@@ -948,6 +948,16 @@ def interacting_migration_events(
             if parents and (parents != members or len(parents) > 1):
                 related.update(parents | members)
             ancestor = ancestor.parent()
+    # Exact arrivals and departures join the enclosing component at their
+    # shared slot. Their origins may be visible only in the immutable base.
+    pending = list(related)
+    for index in pending:
+        event = active[index]
+        for address in (event.from_address, event.to_address):
+            for member in endpoints.pop((event.effective, address), ()):
+                if member not in related:
+                    related.add(member)
+                    pending.append(member)
     return tuple(event for index, event in enumerate(active) if index in related)
 
 

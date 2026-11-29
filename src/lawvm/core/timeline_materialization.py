@@ -210,6 +210,13 @@ class MigrationPrewaveOccupancy:
     ) -> Self:
         if cut is None or any(issue.blocking and issue.address is None for issue in cut.issues):
             return cls(enclosing_wave=enclosing_wave, visible=None, unverified_base_addresses=frozenset(unverified_base_addresses))
+        # Retain the observed source and destination subtrees. Compare slots
+        # across ordinals here so that the proof can see a competing occurrence
+        # of the same label. Exact identity still controls routing and vacating.
+        scope_paths = {
+            (address.root, address.path)
+            for event in enclosing_wave for address in (event.from_address, event.to_address)
+        }
         return cls(
             enclosing_wave=enclosing_wave,
             visible={
@@ -217,6 +224,7 @@ class MigrationPrewaveOccupancy:
                     cut.statute, preserve_compartment_roots=True,
                 )
                 if address not in synthesized
+                and any((address.root, address.path[:depth]) in scope_paths for depth in range(len(address.path) + 1))
             },
             unresolved=tuple(dict.fromkeys((
                 *(issue.address for issue in cut.issues if issue.blocking and issue.address is not None),
@@ -303,9 +311,13 @@ def _check_migration_arrivals(
     }
     carried_children: dict[LegalAddress, dict[LegalAddress, IRNode]] = {}
     possible_sources = visible if visible is not None else occupancy.unverified_base_addresses
+    wave_sources = {event.from_address for event in occupancy.enclosing_wave}
     if possible_sources:
         for address in sorted(possible_sources, key=legal_address_sort_key):
-            if address in earlier_nodes:
+            if address in earlier_nodes or not any(
+                legal_address_prefix(address, depth) in wave_sources
+                for depth in range(len(address.path) + 1)
+            ):
                 continue
             try:
                 route = lineage_segments(address, migration_events, as_of_date=as_of, address_prefix_matches=_address_prefix_matches)
@@ -373,7 +385,7 @@ def _check_migration_arrivals(
     for destination in guarded:
         latest = max(event.effective for arrival in by_destination[destination] for event in arrival.events)
         owner: LegalAddress | None = destination
-        while owner is not None and newer_complete.get(owner, "") <= latest:
+        while owner is not None and (owner not in newer_complete or newer_complete[owner] <= latest):
             owner = owner.parent()
         if owner in newer_complete:
             superseded[destination] = newer_complete[owner]
@@ -2648,7 +2660,7 @@ def project_materialization_selection_states(
     as_of: str,
     source_suppression_events: tuple[MigrationEvent, ...] = (),
     timeline_issue_sink: list[TimelineIssue] | None = None,
-    prewave: MigrationPrewaveOccupancy | None = None,
+    prewaves: Sequence[MigrationPrewaveOccupancy] = (),
     query_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
 ) -> MaterializationSelectionProjection:
     """Project materialization selections onto the address visible at ``as_of``."""
@@ -2745,7 +2757,7 @@ def project_materialization_selection_states(
         if state.version is None:
             continue
         version = state.version
-        if prewave is not None and version.content is not None:
+        if prewaves and version.content is not None:
             arrivals.append(_MigrationArrival(origin=state.address, destination=migrated_address, route=segments))
         is_native = migrated_address == state.address
         if not is_native:
@@ -2809,17 +2821,34 @@ def project_materialization_selection_states(
     active = {}
     active_versions = {}
     ambiguous_addresses: list[LegalAddress] = []
-    placement = (
-        _check_migration_arrivals(
-            arrivals, prewave, selection_states, migration_events=migration_events,
-            as_of=as_of, query_ownership=query_ownership or {}, issues=timeline_issue_sink,
+    admitted: dict[LegalAddress, LegalAddress] = {}
+    admitted_content: dict[LegalAddress, IRNode] = {}
+    blocked: set[LegalAddress] = set()
+    uncovered_sources: set[LegalAddress] = set()
+    superseded: dict[LegalAddress, str] = {}
+    transported_vacancies: set[LegalAddress] = set()
+    placement_issues: list[TimelineIssue] = []
+    for cut in prewaves:
+        placement = _check_migration_arrivals(
+            arrivals, cut, selection_states, migration_events=migration_events,
+            as_of=as_of, query_ownership=query_ownership or {},
+            issues=placement_issues if timeline_issue_sink is not None else None,
         )
-        if prewave is not None else None
-    )
-    admitted = placement.arrivals if placement is not None else {}
-    blocked = placement.blocked if placement is not None else frozenset()
-    uncovered_sources = placement.uncovered_sources if placement is not None else frozenset()
-    superseded = placement.superseded if placement is not None else {}
+        admitted.update(placement.arrivals)
+        if cut.visible is not None:
+            admitted_content.update({dest: cut.visible[origin] for dest, origin in placement.arrivals.items()})
+        blocked.update(placement.blocked)
+        uncovered_sources.update(placement.uncovered_sources)
+        superseded.update(placement.superseded)
+        transported_vacancies.update(placement.transported_vacancies)
+    # A single-dated admission cannot supply a continuation through a later
+    # overlapping move. Retain the affected branch's refusal alongside the
+    # independently witnessed arrivals.
+    for address in blocked:
+        admitted.pop(address, None)
+        superseded.pop(address, None)
+    if timeline_issue_sink is not None:
+        timeline_issue_sink.extend(dict.fromkeys(placement_issues))
     selected = (
         {state.address: state.version for state in selection_states if state.version is not None}
         if admitted or superseded else {}
@@ -2847,10 +2876,7 @@ def project_materialization_selection_states(
             ambiguous_addresses.append(address)
             continue
         if bucket.selected_version is not None:
-            visible_origin = (
-                prewave.visible.get(admitted[address]) if prewave is not None
-                and prewave.visible is not None and address in admitted else None
-            )
+            visible_origin = admitted_content.get(address)
             content = bucket.selected_version.content
             if visible_origin is not None and proved is not None and visible_origin != proved.content:
                 # The selected root is a carrier. Earlier descendant
@@ -2869,10 +2895,9 @@ def project_materialization_selection_states(
         active_versions.pop(address, None)
         if address not in ambiguous_addresses:
             ambiguous_addresses.append(address)
-    if placement is not None:
-        for address in sorted(placement.transported_vacancies, key=legal_address_sort_key):
-            active[address] = None
-            active_versions.pop(address, None)
+    for address in sorted(transported_vacancies - admitted.keys(), key=legal_address_sort_key):
+        active[address] = None
+        active_versions.pop(address, None)
     # ``rekeyed_only`` lineage plans have already projected the selected
     # timeline rows onto their destination addresses, so they deliberately do
     # not pass their events as ``migration_events`` (which would re-key the

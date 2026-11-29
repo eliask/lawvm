@@ -8708,12 +8708,14 @@ def _materialize_pit_ex_captured(
             migration_events = tuple(event for event in migration_events if event not in detached_wave)
             selection_migration_events = tuple(event for event in selection_migration_events if event not in detached_wave)
     interacting = interacting_migration_events(migration_events, as_of=as_of)
-    prewave = None
+    prewaves: list[MigrationPrewaveOccupancy] = []
     query_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] = {}
-    if interacting:
+    events_by_date: dict[str, list[MigrationEvent]] = {}
+    for event in interacting:
+        events_by_date.setdefault(event.effective, []).append(event)
+    for effective, wave in sorted(events_by_date.items()):
         prior = None
         synthesized: set[LegalAddress] = set()
-        effective = min(event.effective for event in interacting)
         # A previous move in the same region needs verified assignment
         # history. An independently addressed region has the same pre-wave
         # occupants with or without those earlier moves.
@@ -8726,7 +8728,6 @@ def _materialize_pit_ex_captured(
             and wave_date is not None
             and wave_date > date.min
             and wave_date.isoformat() == effective
-            and all(event.effective == effective for event in interacting)
         ):
             before_wave = (wave_date - timedelta(days=1)).isoformat()
             prior = _materialize_pit_ex_captured(
@@ -8740,15 +8741,20 @@ def _materialize_pit_ex_captured(
                 _admit_absences=_admit_absences,
                 _synthesized_addresses=synthesized,
             )
-        prewave = MigrationPrewaveOccupancy.observe(
-            interacting, prior, synthesized - base_addresses, base_addresses,
-            earlier_events=tuple(event for event in migration_events if not event.effective or event.effective < effective),
-        )
+        prewaves.append(MigrationPrewaveOccupancy.observe(
+            tuple(wave), prior, synthesized - base_addresses, base_addresses,
+            earlier_events=tuple(
+                event for event in migration_events
+                if event.from_address != event.to_address and (not event.effective or event.effective < effective)
+            ),
+        ))
+    first_observed = min((cut.enclosing_wave[0].effective for cut in prewaves if cut.visible is not None), default=None)
+    if first_observed is not None:
         newer_selected = {
             state.address: state.version for state in selection_states
-            if state.version is not None and state.version.effective > effective
+            if state.version is not None and state.version.effective > first_observed
         }
-        if prior is not None and newer_selected:
+        if newer_selected:
             query_ownership = selected_timeline_snapshot_ownership(
                 newer_selected,
                 version_index_account=version_index_account,
@@ -8761,7 +8767,7 @@ def _materialize_pit_ex_captured(
         as_of=as_of,
         source_suppression_events=selection_migration_events,
         timeline_issue_sink=selection_issues,
-        prewave=prewave,
+        prewaves=prewaves,
         query_ownership=query_ownership,
     )
     # Projection owns frozen maps; enrichment owns mutable working copies.

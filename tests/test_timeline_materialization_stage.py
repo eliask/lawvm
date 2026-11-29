@@ -2903,6 +2903,8 @@ def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> N
     "base", "covered", "masked", "masked_timeline", "vacated", "direct",
     "other_arrival", "carried_arrival", "carried_extraction", "copied_source", "later_wave", "detached",
     "independent_earlier", "later_replacement", "later_replacement_reintroduces", "same_day_replacement",
+    "independent_earlier_enclosing", "independent_earlier_collision", "independent_later_collision",
+    "related_earlier_enclosing", "base_only_coarrival",
 ])
 def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
     def address(part: str, chapter: str = "", section: str = "") -> LegalAddress:
@@ -2935,6 +2937,7 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
     destination = address("D", "4", "2")
     free = address("G", "8", "1")
     outside = address("Z", "1", "1")
+    earlier_destination = address("U", "9", "4")
     events = (
         move("section", source, address("B", "3", "2")),
         move("chapter", address("B", "3"), address("C", "4")),
@@ -2958,6 +2961,12 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
         events += (move("outgoing", destination, free, act="2020/2"),)
     if case == "direct":
         events = (move("direct", source, destination), move("origin_part", address("A"), address("B")))
+    if case == "base_only_coarrival":
+        base_nodes = (part("F", "8", section("9", "other base occupant")),)
+        events = (
+            move("direct", source, destination), move("origin_part", address("A"), address("B")),
+            move("other", address("F", "8", "9"), destination, act="2020/2"),
+        )
     if case == "other_arrival":
         other = address("F", "8", "9")
         timelines[other] = row(other, section("9", "independent arrival"))
@@ -2984,6 +2993,25 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
         other = address("R", "8", "1")
         timelines[other] = row(other, section("1", "disjoint earlier rule"))
         events += (move("earlier", other, free, day="2019-01-01"),)
+    if case in {
+        "independent_earlier_enclosing", "independent_earlier_collision", "independent_later_collision",
+        "related_earlier_enclosing",
+    }:
+        earlier_origin = address("R", "8", "1")
+        timelines[earlier_origin] = row(earlier_origin, section("1", "earlier moved text"))
+        if case == "related_earlier_enclosing":
+            earlier_destination = source
+            timelines.pop(source)
+        if case == "independent_earlier_collision":
+            timelines[earlier_destination] = row(earlier_destination, section("4", "other occupant"))
+        if case == "independent_later_collision":
+            timelines[destination] = row(destination, retained)
+        part_label, chapter_label, section_label = (label for _, label in earlier_destination.path)
+        events += (
+            move("earlier child", earlier_origin, address("Q", "7", section_label), day="2019-01-01"),
+            move("earlier chapter", address("Q", "7"), address("T", chapter_label), day="2019-01-01"),
+            move("earlier part", address("T"), address(part_label), day="2019-01-01"),
+        )
     if case in {"later_replacement", "later_replacement_reintroduces", "same_day_replacement"}:
         day = "2020-01-01" if case == "same_day_replacement" else "2020-02-01"
         children = (section("3", "covering sibling"),)
@@ -3008,6 +3036,8 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
     if case in {"masked", "masked_timeline"}:
         assert destination not in sections(before)
         assert sections(before)[address("D", "4", "3")] == "covering sibling"
+    if case == "base_only_coarrival":
+        assert sections(before)[address("F", "8", "9")] == "other base occupant"
 
     for wave in (events, events[::-1]):
         plan = choose_materialization_lineage_decision(
@@ -3025,6 +3055,30 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
         if case == "independent_earlier":
             expected.update({destination: "moving wording", free: "disjoint earlier rule"})
             assert after.materialization_status == "materialized"
+        elif case == "independent_earlier_enclosing":
+            assert before.materialization_status == "materialized"
+            assert sections(before)[earlier_destination] == "earlier moved text"
+            expected.update({destination: "moving wording", earlier_destination: "earlier moved text"})
+            assert after.materialization_status == "materialized"
+        elif case == "independent_earlier_collision":
+            assert before.ambiguous_addresses == (earlier_destination,)
+            assert after.ambiguous_addresses == (earlier_destination,)
+            assert [i for i in after.issues if i.blocking] == [i for i in before.issues if i.blocking]
+            expected[destination] = "moving wording"
+        elif case == "independent_later_collision":
+            assert before.materialization_status == "materialized"
+            assert sections(before)[earlier_destination] == "earlier moved text"
+            assert after.ambiguous_addresses == (destination,)
+            (issue,) = [i for i in after.issues if i.blocking]
+            assert set(issue.witness_event_ids) == {"section", "chapter", "part"}
+            expected[earlier_destination] = "earlier moved text"
+        elif case == "related_earlier_enclosing":
+            assert before.materialization_status == "materialized"
+            assert sections(before)[source] == "earlier moved text"
+            assert after.materialization_status == "degraded_timeline_issues"
+            assert after.ambiguous_addresses == (destination,)
+            (issue,) = [i for i in after.issues if i.blocking]
+            assert set(issue.witness_event_ids) == {event.event_id for event in wave}
         elif case in {"later_replacement", "later_replacement_reintroduces"}:
             immediate = materialize_pit_ex(plan.timelines, "2020-01-01", base=base, lineage_plan=plan.lineage_plan)
             assert immediate.materialization_status == "materialized"
@@ -3060,9 +3114,12 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
                 assert withheld in after.ambiguous_addresses
                 issue = next(i for i in after.issues if i.blocking and i.address == withheld)
                 assert issue.kind == "ambiguous_migration_branch"
-                assert set(issue.witness_event_ids) == (
-                    {"direct"} if case == "direct" else {event.event_id for event in wave}
-                )
+                expected_witnesses = {event.event_id for event in wave}
+                if case == "base_only_coarrival":
+                    expected_witnesses = {"direct", "other"}
+                elif case == "direct":
+                    expected_witnesses = {"direct"}
+                assert set(issue.witness_event_ids) == expected_witnesses
             else:
                 assert any("from rekeyed timelines" in issue.message for issue in after.issues if issue.blocking)
         assert sections(after) == expected
