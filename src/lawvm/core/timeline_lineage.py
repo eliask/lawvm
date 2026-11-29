@@ -2387,18 +2387,20 @@ def _same_wave_successor(
     ):
         _reject(initial_alternatives)
 
-    # Ancestors can belong to the original source or the expressly named
-    # destination frame. A same-depth sibling cannot capture the arrival.
+    # A descendant arrival can expose another enclosing source frame at each
+    # strictly shallower depth. Siblings at a depth already visited cannot
+    # capture the arrival.
     ancestors: dict[int, list[MigrationEvent]] = {}
     for event in wave:
         source = event.from_address
         depth = len(source.path)
-        if 0 < depth < maximum_depth and (_matches(origin, source) or _matches(first, source)):
+        if 0 < depth < maximum_depth:
             ancestors.setdefault(depth, []).append(event)
     current = first
     visited = [origin, first]
     for depth in sorted(ancestors, reverse=True):
         successors: set[LegalAddress] = set()
+        independent_successors: set[LegalAddress] = set()
         for event in ancestors[depth]:
             source = event.from_address
             if not _matches(current, source):
@@ -2411,8 +2413,11 @@ def _same_wave_successor(
                     # An independently witnessed route to the same destination
                     # supplies corroboration, not another edge to apply.
                     continue
-                _reject(initial_alternatives | {current, successor})
-            successors.add(successor)
+                independent_successors.add(successor)
+            else:
+                successors.add(successor)
+        if independent_successors:
+            _reject(independent_successors | successors | {current})
         if len(successors) > 1:
             _reject(successors)
         if successors:

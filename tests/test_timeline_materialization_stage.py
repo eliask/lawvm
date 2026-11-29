@@ -2812,6 +2812,72 @@ def test_dated_state_composes_only_proved_migration_frames(case: str) -> None:
                 current_address_with_prefix_migrations_from_events(first, wave)
 
 
+@pytest.mark.parametrize("outer_frame", ["same_act", "other_act", "competing"])
+def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> None:
+    def address(part: str, chapter: str = "", section: str = "") -> LegalAddress:
+        return LegalAddress(path=tuple(
+            (kind, label) for kind, label in (("part", part), ("chapter", chapter), ("section", section))
+            if label
+        ))
+
+    def move(source: LegalAddress, destination: LegalAddress, act: str = "2020/1") -> MigrationEvent:
+        return MigrationEvent(
+            event_id=f"mig:{act}:{source}:{destination}",
+            kind="move",
+            from_address=source,
+            to_address=destination,
+            effective="2020-01-01",
+            source_statute=act,
+        )
+
+    origin = address("A", "1", "1")
+    independent = address("Z", "1", "1")
+    destination = address("D", "4", "2")
+    events = (
+        move(origin, address("B", "3", "2")),
+        move(address("B", "3"), address("C", "4")),
+        move(address("C"), address("D"), "2020/2" if outer_frame == "other_act" else "2020/1"),
+    )
+    if outer_frame == "competing":
+        events += (move(address("C"), address("E")),)
+
+    timelines = {
+        slot: ProvisionTimeline(
+            address=slot,
+            versions=(ProvisionVersion(
+                effective="2018-01-01",
+                content=IRNode(kind=IRNodeKind.SECTION, label="1", text=text),
+            ),),
+        )
+        for slot, text in ((origin, "moving occupant"), (independent, "independent occupant"))
+    }
+    base = IRStatute(statute_id="2018/1", title="Test law", body=IRNode(kind=IRNodeKind.BODY))
+    for wave in (events, events[::-1]):
+        reader = materialize_pit_ex(timelines, "2020-01-01", base=base, migration_events=wave)
+        sections = {
+            address(part.label or "", chapter.label or "", section.label or ""): section.text
+            for part in reader.statute.body.children if part.kind == IRNodeKind.PART
+            for chapter in part.children if chapter.kind == IRNodeKind.CHAPTER
+            for section in chapter.children if section.kind == IRNodeKind.SECTION
+        }
+        assert sections[independent] == "independent occupant"
+        if outer_frame == "same_act":
+            assert reader.materialization_status == "materialized"
+            assert sections == {destination: "moving occupant", independent: "independent occupant"}
+            assert current_address_from_migration_events(origin, wave) == destination
+            assert current_address_with_prefix_migrations_from_events(origin, wave) == destination
+        else:
+            assert sections == {independent: "independent occupant"}
+            assert reader.ambiguous_addresses == (origin,)
+            (issue,) = tuple(issue for issue in reader.issues if issue.blocking)
+            assert issue.kind == "ambiguous_migration_branch"
+            assert str(destination) in issue.message
+            other = address("C" if outer_frame == "other_act" else "E", "4", "2")
+            assert str(other) in issue.message
+            with pytest.raises(LineageBranchAmbiguityError):
+                current_address_with_prefix_migrations_from_events(origin, wave)
+
+
 # ---------------------------------------------------------------------------
 # real-corpus dossier feeder + verify_bundle branch (the production consumer)
 # ---------------------------------------------------------------------------
