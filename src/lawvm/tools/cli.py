@@ -16539,6 +16539,19 @@ def _reject_uk_replay_regime_flags_for_non_uk(args: argparse.Namespace, *, comma
 def _main_impl() -> None:
     parser = _build_parser()
     args = parser.parse_args()
+    try:
+        _run_command(parser, args)
+    except ValueError as exc:
+        if args.command not in {"show", "read", "replay", "explain", "diff"}:
+            raise
+        from lawvm.provision_state_response import emit_finnish_replay_refusal
+
+        if not emit_finnish_replay_refusal(args, exc):
+            raise
+        raise SystemExit(1) from None
+
+
+def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     # Exempt commands either normalize both id orders or store num/year
     # projection keys. The guard still rejects year/num engine ids and still
     # suggests a swap only for those engine fields.

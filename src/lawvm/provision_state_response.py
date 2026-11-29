@@ -158,8 +158,63 @@ def main(args: Any) -> None:
     asyncio.run(_main(args))
 
 
+def emit_finnish_replay_refusal(args: Any, refusal: ValueError) -> bool:
+    """Render a known replay refusal on stderr at the command boundary."""
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        FinlandParentCompositionReceivingRefusal,
+    )
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
+
+    if not isinstance(refusal, (
+        FinlandParentCompositionReceivingOutcomeRefusal, FinlandParentCompositionReceivingRefusal,
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )):
+        return False
+    command = getattr(args, "command", "provision-state")
+    subject = (
+        refusal.evaluation.binding.work_id
+        if isinstance(refusal, TransparentDirectSectionFamilyAssemblyRefusal)
+        else refusal.finland_disagreement.candidate.base.statute_id
+    )
+    if provision := getattr(args, "provision", None):
+        subject += f" {provision}"
+    if as_of := getattr(args, "as_of", None):
+        subject += f" as of {as_of}"
+    if isinstance(refusal, TransparentDirectSectionFamilyAssemblyRefusal):
+        evaluation = refusal.evaluation
+        print(
+            f"lawvm {command}: cannot establish the requested text of "
+            f"{subject} ({evaluation.reason_code}).",
+            file=sys.stderr,
+        )
+        return True
+    disagreement = refusal.finland_disagreement
+    if not disagreement.findings:
+        return False
+    primary = disagreement.findings[0]
+    print(
+        f"lawvm {command}: replay refused for {subject} ({primary.code.value}). "
+        f"{primary.detail}",
+        file=sys.stderr,
+    )
+    # A finding indexes the candidate that was actually checked.
+    terminal_paths = {finding.path.partition(".")[0] for finding in disagreement.findings}
+    sources = dict.fromkeys(
+        f"{terminal.source_work_id} ({terminal.terminal_kind.value})"
+        for index, terminal in enumerate(disagreement.candidate.source_terminals)
+        if f"source_terminals[{index}]" in terminal_paths
+    )
+    if sources:
+        print("Sources cited by replay checks: " + ", ".join(sources), file=sys.stderr)
+    else:
+        print("Source attribution unavailable for this refusal.", file=sys.stderr)
+    return True
+
+
 async def _main(args: Any) -> None:
-    from lawvm.finland.replay_entrypoint import FinlandParentCompositionReceivingOutcomeRefusal
     from lawvm.provision_state import resolve_provision_state
 
     try:
@@ -174,26 +229,9 @@ async def _main(args: Any) -> None:
             status_stream=sys.stderr,
             _ordinary_cli_bound_amendment_policy=True,
         )
-    except FinlandParentCompositionReceivingOutcomeRefusal as refusal:
-        disagreement = refusal.finland_disagreement
-        primary_code = disagreement.findings[0].code.value
-        print(
-            f"ERROR: lawvm provision-state: replay refused for {args.statute_id} "
-            f"{args.provision} as of {args.as_of} ({primary_code}).",
-            file=sys.stderr,
-        )
-        # The receiver's paths address its submitted candidate, not the plan.
-        # Report only terminals cited by a finding, using their own identities.
-        terminal_paths = {finding.path.partition(".")[0] for finding in disagreement.findings}
-        sources = dict.fromkeys(
-            f"{terminal.source_work_id} ({terminal.terminal_kind.value})"
-            for index, terminal in enumerate(disagreement.candidate.source_terminals)
-            if f"source_terminals[{index}]" in terminal_paths
-        )
-        if sources:
-            print("Sources cited by replay checks: " + ", ".join(sources), file=sys.stderr)
-        else:
-            print("Source attribution unavailable for this refusal.", file=sys.stderr)
+    except ValueError as refusal:
+        if not emit_finnish_replay_refusal(args, refusal):
+            raise
         raise SystemExit(1) from None
     _emit_cli_diagnostic(payload, stream=sys.stderr)
     print(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2))

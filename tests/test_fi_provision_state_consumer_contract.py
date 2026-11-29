@@ -26,6 +26,7 @@ unexpected pass (XPASS) loudly.
 If the Finland corpus (data/finlex.farchive) is unavailable, the whole module
 skips rather than fails.
 """
+import hashlib
 from pathlib import Path
 from typing import Literal
 
@@ -403,6 +404,12 @@ def test_checked_base_is_in_force_from_commencement(provision_state_runtime_for_
     assert on_commencement["version"]["effective"] == "2024-07-22"
     assert on_commencement["version"]["enacted"] == "2024-07-16"
     assert on_commencement["text"]["available"] is True
+    # All five subsections of the original Finlex sec_4, with display whitespace folded.
+    rendered = on_commencement["text"]["rendered"]
+    assert rendered.startswith("4 § Maahanpääsyn estäminen ja maasta poistaminen")
+    assert hashlib.sha256(rendered.encode()).hexdigest() == (
+        "facef5a56e4e42379377d3622bdbdcc082c457c2c209625e04aea5fcff8085ba"
+    )
 
 
 def test_draft_0_4_checked_temporary_overlay_withholds_locator(

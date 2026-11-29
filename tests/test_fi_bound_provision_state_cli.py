@@ -14,9 +14,6 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
-from lawvm.finland.transparent_direct_section_family_assembly import (
-    TransparentDirectSectionFamilyAssemblyRefusal,
-)
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.runtime_frame_reserve import cli_main
 
@@ -193,9 +190,13 @@ def test_bound_cli_refuses_changed_source_revision(
 
     monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", read_changed)
     reason = "missing_checked_base_origin" if changed_work == "2023/127" else "history_not_compiled"
-    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal, match=reason):
+    with pytest.raises(SystemExit) as refused:
         _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-26")
-    assert capsys.readouterr().out == ""
+    assert refused.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "2023/127 section:4 as of 2026-01-26" in output.err
+    assert reason in output.err
     (request,) = process_requests
     assert request.amendment_id == "2026/87"
     # The original check owns the original refusal downstream of the handoff.
@@ -209,9 +210,13 @@ def test_bound_cli_does_not_profile_other_registered_use(
     capsys: pytest.CaptureFixture[str],
     process_requests: list[ProcessAmendmentRequest],
 ) -> None:
-    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal):
+    with pytest.raises(SystemExit) as refused:
         _dated_section(monkeypatch, "2024/716", "section:1", "2026-02-01")
-    assert capsys.readouterr().out == ""
+    assert refused.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "2024/716 section:1 as of 2026-02-01" in output.err
+    assert "missing_checked_base_origin" in output.err
     (request,) = process_requests
     assert request.amendment_id == "2026/100"
     assert request.strict_profile is None

@@ -183,7 +183,7 @@ def test_checked_refusal_diagnostic(
     assert cli_exit.value.code == 1
     assert captured.out == ""
     assert "Traceback" not in captured.err
-    for text in ("2000/1", "section:1", "2021-01-01", code.value):
+    for text in ("2000/1", "section:1", "2021-01-01", code.value, "test refusal"):
         assert text in captured.err
     assert "2019/10" not in captured.err
     if attributed:
@@ -191,6 +191,29 @@ def test_checked_refusal_diagnostic(
     else:
         assert "2019/20" not in captured.err
         assert "source attribution unavailable" in captured.err.lower()
+
+
+def test_show_prints_the_cited_amendment_and_reason_on_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    refusal = _refusal(
+        FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+        "source_terminals[1].terminal_kind",
+    )
+
+    def refuse(*args: object, **kwargs: object) -> Never:
+        raise refusal
+
+    monkeypatch.setattr("lawvm.tools.show.call_replay_xml", refuse)
+    monkeypatch.setattr("sys.argv", ["lawvm", "show", "2000/1", "--as-of", "2021-01-01"])
+    with pytest.raises(SystemExit) as exited:
+        cli.main()
+    assert exited.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "2000/1 as of 2021-01-01" in output.err
+    assert "test refusal" in output.err
+    assert "2019/20 (rejected)" in output.err
 
 
 @pytest.mark.usefixtures("dated_read_cli")
