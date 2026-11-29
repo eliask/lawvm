@@ -23,6 +23,7 @@ under `data/nz/bench_corpus_smoke.csv`; skip if absent.
 """
 
 import csv
+from contextlib import closing
 from pathlib import Path
 
 from lawvm.corpus_store import resolve_farchive_path
@@ -39,8 +40,18 @@ from lawvm.new_zealand.actual_replay import (
     NZ_ACTUAL_REPLAY_REFUSED_OP_NOT_DRY_RUN_VERIFIED_RULE_ID,
     NZ_ACTUAL_REPLAY_REFUSED_SURFACE_MISSING_RULE_ID,
     NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES,
+    NZ_ACTUAL_REPLAY_FAMILY_TEXT_REPLACE,
     build_archived_work_actual_replay,
 )
+from lawvm.new_zealand.acquisition import open_farchive
+from lawvm.new_zealand.chain_replay import build_archived_work_chain_replay
+from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope
+from lawvm.new_zealand.source_artifact import NZSourceArtifactV0
+from lawvm.new_zealand.source_tree import (
+    NZInstructionOccurrenceKind,
+    parse_nz_source_document,
+)
+from lawvm.new_zealand.version_diff import archived_xml_versions_for_work
 
 _SMOKE_CORPUS = (
     Path(__import__("os").environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
@@ -187,6 +198,86 @@ def test_replay_actual_smoke_corpus_pins_structural_invariants() -> None:
         "structural-divergence case it grounded (witness: act_public_1992_122 should "
         "emit several residual_replacement_mismatch refusals carrying divergence_class=structural_nodeset)."
     )
+
+
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
+@pytest.mark.slow
+def test_juries_2011_s57_instruction_scope_survives_artifact_and_replay() -> None:
+    """Section 57(4)'s ``in each case`` stays on that instruction; it cannot
+    withhold section 57(7)'s single text substitution.
+
+    The exact archived source is decoded through document-v2, then the normal
+    text-replacement replay path materializes section 57(7) at its effective
+    date and checks the result against the archived on-or-after version.
+    """
+    amending_work_id = "act_public_2011_57"
+    with closing(open_farchive(_NZ_ARCHIVE)) as archive:
+        version = next(
+            item
+            for item in archived_xml_versions_for_work(archive, amending_work_id)
+            if item.version_id == "act_public_2011_57_en_2021-10-28"
+        )
+        source_bytes = archive.get(version.xml_locator)
+    assert source_bytes is not None
+
+    document = parse_nz_source_document(
+        source_bytes,
+        xml_locator=version.xml_locator,
+        version_id=version.version_id,
+    )
+    artifact = NZSourceArtifactV0.from_document(source_bytes, document)
+    decoded = NZSourceArtifactV0.from_bytes(artifact.to_bytes(), source_bytes=source_bytes)
+    source_section = next(node for node in decoded.document.nodes if node.xml_id == "DLM3367689")
+    instructions = source_section.amend_instructions
+    section_57_4 = next(item for item in instructions if item.target_citation.startswith("Section 9("))
+    section_57_7 = next(item for item in instructions if item.target_citation.startswith("Section 35("))
+
+    assert section_57_4.occurrence.kind is NZInstructionOccurrenceKind.EACH_CASE
+    assert section_57_4.occurrence.governing_words == "in each case"
+    assert section_57_7.occurrence.kind is NZInstructionOccurrenceKind.SINGLE
+    assert section_57_7.occurrence.governing_words == ""
+    assert section_57_7.old_text == "Chief Registrar of Electors"
+    assert section_57_7.new_text == "Electoral Commission"
+
+    chain = build_archived_work_chain_replay(_NZ_ARCHIVE, "act_public_1981_23", families="text_replace")
+    section_57_rows = {
+        row.target_address: row
+        for row in chain.preflight.candidate_report.rows
+        if row.amending_work_id == amending_work_id
+    }
+    assert all(
+        section_57_rows[f"section:9/subsection:{number}"].candidate_status == "blocked"
+        for number in (1, 2, 3)
+    )
+    single = section_57_rows["section:35/subsection:1/paragraph:a/paragraph:iii"]
+    assert single.candidate_status == "candidate_emitted"
+    assert single.text_substitution_scope is NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
+    assert any(receipt.op_id == single.row_id for receipt in chain.write_receipts)
+    assert chain.to_jsonable(summary_only=True)["preflight"]["summary"]["preflight_status"] == (
+        "blocked_incomplete_candidate_set"
+    )
+
+    report = build_archived_work_actual_replay(
+        _NZ_ARCHIVE,
+        work_id="act_public_1981_23",
+        families=(NZ_ACTUAL_REPLAY_FAMILY_TEXT_REPLACE,),
+    )
+    transition = next(item for item in report.transitions if item.amendment_date_iso == "2012-07-01")
+    mutation = next(
+        item
+        for item in transition.mutations
+        if item.op_id == "nz:act_public_1981_23:nz-opw-180:text_replace"
+    )
+    assert mutation.target_address == "section:35/subsection:1/paragraph:a/paragraph:iii"
+    target = next(
+        node
+        for node in transition.materialized_after.nodes
+        if node.path == ("prov:35", "subprov:1", "label-para:a", "label-para:iii")
+    )
+    assert "Electoral Commission" in target.text
+    assert "Chief Registrar of Electors" not in target.text
+    assert transition.target_slice_agrees is True
+    assert report.summary()["replay_claims"] is False
 
 
 @pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")

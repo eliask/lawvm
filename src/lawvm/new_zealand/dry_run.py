@@ -23,7 +23,7 @@ window is missing, or when any other precondition from preflight is unmet.
 import hashlib
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from collections.abc import Iterable, Mapping
@@ -59,6 +59,7 @@ from lawvm.new_zealand.source_tree import (
     extract_structural_replacement,
     parse_nz_source_document,
 )
+from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope
 from lawvm.new_zealand.version_diff import (
     NZArchivedVersion,
     NZArchivedVersionChangeWindow,
@@ -542,17 +543,7 @@ class NZMutationBoundaryProof:
     text_old_occurrences_after: int = 0
     text_oracle_old_occurrences: int = 0
     text_oracle_contains_new_text: bool = False
-    # Whether the substitution applies at EVERY occurrence in the target node
-    # ("in each place it occurs") rather than at the single occurrence. An
-    # each-place proof legitimately records ``text_old_occurrences_before > 1``;
-    # the apply kernel substitutes every occurrence. False for single-occurrence
-    # substitutions (and for all non-text proofs).
-    text_each_place: bool = False
-    # The occurrence the dry-run applied: ``each``, ``first``, or ``last``.
-    # Empty only on a proof built before this carrier. Actual replay then
-    # reads ``text_each_place`` as each-place and otherwise the leading hit.
-    # An explicit last is never reconstructed as the leading hit.
-    text_selection: str = ""
+    text_substitution_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE
     # Structural whole-provision replace evidence (empty for non-replace proofs).
     # The amending source the replacement payload was read from, the descendant
     # count of the extracted replacement subtree, and the digest of the candidate
@@ -641,6 +632,20 @@ class NZMutationBoundaryProof:
             and not self.temporal_window_unprovable
         )
 
+    @property
+    def text_each_place(self) -> bool:
+        return self.text_substitution_scope is NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE
+
+    @property
+    def text_selection(self) -> str:
+        return {
+            NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE: "exact_one",
+            NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE: "first",
+            NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES: "both",
+            NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE: "each",
+            NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE: "last",
+        }.get(self.text_substitution_scope, "")
+
     def to_jsonable(self) -> dict[str, Any]:
         return {
             "op_id": self.op_id,
@@ -671,6 +676,7 @@ class NZMutationBoundaryProof:
             "text_old_occurrences_after": self.text_old_occurrences_after,
             "text_oracle_old_occurrences": self.text_oracle_old_occurrences,
             "text_oracle_contains_new_text": self.text_oracle_contains_new_text,
+            "text_substitution_scope": self.text_substitution_scope,
             "text_each_place": self.text_each_place,
             "text_selection": self.text_selection,
             "replace_amending_work_id": self.replace_amending_work_id,
@@ -1116,7 +1122,7 @@ def _build_dry_run_text_replace(
     scope: str,
     findings_out: list[Finding],
 ) -> NZDryRunReport:
-    """Dry-run the ready single-occurrence text-substitution operations of a work.
+    """Dry-run the eligible text-substitution operations of a work.
 
     Mirrors :func:`build_dry_run_repeal`'s selected-family discipline: it relaxes
     only the whole-work readiness gate, never any per-operation exactness or
@@ -1287,13 +1293,16 @@ class NZTextSelectionError(ValueError):
     """The NZ text kernel cannot apply this selector."""
 
 
+class NZTextOccurrenceMismatch(NZTextSelectionError):
+    """The target does not contain the required number of occurrences."""
+
+    def __init__(self, count: int, expected: str) -> None:
+        self.count = count
+        super().__init__(f"expected {expected} in the target text, found {count}")
+
+
 def nz_occurrence_selection(occurrence: int) -> TextOccurrenceSelection | None:
-    """NZ legacy integer: 0 is each place, 1 is exactly one hit.
-
-    Any other integer, including -1, is refused. This is not the UK or US
-    reading of those integers.
-    """
-
+    """Project the legacy NZ integer onto the shared selector vocabulary."""
     if occurrence == 0:
         return TextOccurrenceSelection.EACH
     if occurrence == 1:
@@ -1301,66 +1310,80 @@ def nz_occurrence_selection(occurrence: int) -> TextOccurrenceSelection | None:
     return None
 
 
-def _nz_text_selection(selector: TextSelector) -> TextOccurrenceSelection | None:
-    if selector.selection is not None:
-        return selector.selection
-    return nz_occurrence_selection(selector.occurrence)
-
-
-def apply_nz_text_occurrence(
-    text: str,
+def _nz_text_selection(
     selector: TextSelector,
-    replacement: str,
+    bound_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE,
+) -> NZTextSubstitutionScope:
+    if selector.selection is None:
+        legacy = nz_occurrence_selection(selector.occurrence)
+        selection_scope = {
+            TextOccurrenceSelection.FIRST: NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE,
+            TextOccurrenceSelection.EACH: NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
+        }.get(legacy, NZTextSubstitutionScope.NONE)
+    else:
+        selection_scope = {
+            TextOccurrenceSelection.FIRST: NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+            TextOccurrenceSelection.EACH: NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
+            TextOccurrenceSelection.LAST: NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE,
+        }.get(selector.selection, NZTextSubstitutionScope.NONE)
+    if bound_scope is NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES:
+        if selector.selection is None and selector.occurrence == -1:
+            return bound_scope
+        return NZTextSubstitutionScope.NONE
+    if bound_scope is NZTextSubstitutionScope.NONE or bound_scope is selection_scope:
+        return selection_scope
+    return NZTextSubstitutionScope.NONE
+
+
+def apply_nz_text_occurrence(text: str, selector: TextSelector, replacement: str) -> str:
+    """Apply a standalone NZ selector under NZ's occurrence rules."""
+    return _substitute_text(text, selector.match_text, replacement, _nz_text_selection(selector))
+
+
+def _substitute_text(
+    text: str,
+    old_text: str,
+    new_text: str,
+    scope: NZTextSubstitutionScope,
+    *,
+    expected_count: int | None = None,
 ) -> str:
-    """Apply one NZ selector to literal text, without an archive.
-
-    ``FIRST`` keeps the historical exactly-one precondition. ``LAST`` replaces
-    the rightmost literal hit. ``NTH`` and a legacy integer other than 0 or 1
-    fail loud.
-    """
-
-    choice = _nz_text_selection(selector)
-    if choice is None or choice is TextOccurrenceSelection.NTH:
-        raise NZTextSelectionError(
-            f"NZ text apply cannot apply selection {choice!r} "
-            f"for occurrence {selector.occurrence}"
-        )
-    needle = selector.match_text
-    count = text.count(needle) if needle else 0
-    if choice is TextOccurrenceSelection.EACH:
+    count = text.count(old_text) if old_text else 0
+    required_count = {
+        NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE: 1,
+        NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES: 2,
+    }.get(scope)
+    if required_count is not None:
+        if count != required_count:
+            raise NZTextOccurrenceMismatch(count, f"exactly {required_count} literal matches")
+    elif scope in {
+        NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE,
+        NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
+    }:
         if count < 1:
-            raise NZTextSelectionError("NZ each-place selector found no match")
-        return text.replace(needle, replacement)
-    if choice is TextOccurrenceSelection.FIRST:
-        if count != 1:
-            raise NZTextSelectionError(
-                f"NZ first selector requires exactly one match, found {count}"
-            )
-        return text.replace(needle, replacement, 1)
-    if choice is TextOccurrenceSelection.LAST:
-        if count < 1:
-            raise NZTextSelectionError("NZ last selector found no match")
-        start = text.rfind(needle)
-        return text[:start] + replacement + text[start + len(needle) :]
-    raise NZTextSelectionError(f"NZ text apply cannot apply selection {choice!r}")
+            raise NZTextOccurrenceMismatch(count, "at least one literal match")
+    else:
+        raise NZTextSelectionError(f"NZ text substitution cannot apply scope {scope!r}")
+    if expected_count is not None and count != expected_count:
+        raise NZTextOccurrenceMismatch(count, f"{expected_count} literal matches corresponding to normalized matches")
+    if scope is NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE:
+        start = text.rfind(old_text)
+        return text[:start] + new_text + text[start + len(old_text) :]
+    replace_count = -1 if scope is NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE else required_count or 1
+    return text.replace(old_text, new_text, replace_count)
 
 
-def _is_eligible_text_replace_operation(operation: LegalOperation) -> bool:
-    """A text substitution the kernel can apply.
-
-    Legacy 0 is each-place and legacy 1 is exactly one hit. An explicit
-    ``LAST`` is also in scope. A legacy -1, and an explicit ``NTH``, stay out
-    and refuse if forced through the kernel.
-    """
-
+def _is_eligible_text_replace_operation(
+    operation: LegalOperation,
+    bound_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE,
+) -> bool:
     patch = operation.text_patch
-    if patch is None or patch.replacement is None:
-        return False
-    return _nz_text_selection(patch.selector) in {
-        TextOccurrenceSelection.EACH,
-        TextOccurrenceSelection.FIRST,
-        TextOccurrenceSelection.LAST,
-    }
+    return (
+        patch is not None
+        and patch.replacement is not None
+        and _nz_text_selection(patch.selector, bound_scope) is not NZTextSubstitutionScope.NONE
+    )
 
 
 def _replayable_text_replace_rows(
@@ -1368,10 +1391,9 @@ def _replayable_text_replace_rows(
 ) -> tuple[NZCanonicalEffectCandidateRow, ...]:
     """The emitted, exact-target text candidates the kernel can apply.
 
-    Mirrors :func:`_replayable_repeal_rows`: it consumes only what preflight
-    emitted and never broadens the set. Legacy 0, legacy 1, and an explicit
-    last selection are in scope. A legacy -1 and an explicit Nth stay out
-    (typed not-in-scope, and a typed refusal if forced through the kernel).
+    The row's NZ scope must agree with the selector. The exact-two scope needs
+    its NZ row binding, including when the selector is present in a core
+    operation envelope.
     """
 
     rows: list[NZCanonicalEffectCandidateRow] = []
@@ -1388,7 +1410,7 @@ def _replayable_text_replace_rows(
             and row.latest_oracle_target_resolution_status != "exact_source_path"
         ):
             continue
-        if not _is_eligible_text_replace_operation(row.operation):
+        if not _is_eligible_text_replace_operation(row.operation, row.text_substitution_scope):
             continue
         rows.append(row)
     return tuple(rows)
@@ -1413,7 +1435,7 @@ def _selected_family_text_replace_scope_completeness(
 ) -> NZDryRunScopeCompleteness:
     """Type every operation witness in the work as in- or not-in-scope.
 
-    The selected family is the single-occurrence text-substitution family. Every
+    The selected family is text substitution. Every
     other operation witness is carried under a typed not-in-scope reason so the
     partial scope can never silently inflate coverage. The repeal-witness census
     fields are reused as the family-witness census (their names are generic in
@@ -1467,9 +1489,9 @@ def _text_replace_not_in_scope_reason(row: NZCanonicalEffectCandidateRow) -> str
         and row.latest_oracle_target_resolution_status != "exact_source_path"
     ):
         return NZ_DRY_RUN_NOT_IN_SCOPE_REPEAL_TARGET_RECOVERY
-    if not _is_eligible_text_replace_operation(row.operation):
+    if not _is_eligible_text_replace_operation(row.operation, row.text_substitution_scope):
         return NZ_DRY_RUN_NOT_IN_SCOPE_TEXT_REPLACE_UNSUPPORTED_SELECTOR
-    # An emitted, exact, single-occurrence text substitution that is not in the
+    # An emitted, exact text substitution that is not in the
     # in-scope set would contradict the in-scope filter. Name it distinctly so
     # any future filter drift surfaces loudly rather than being absorbed.
     return NZ_DRY_RUN_NOT_IN_SCOPE_NON_TEXT_REPLACE_FAMILY
@@ -1681,33 +1703,20 @@ def _dry_run_one_text_replace(
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
         )
-    # Legacy 0 is each-place and legacy 1 is exactly one hit. Explicit LAST is
-    # the rightmost hit. A legacy -1 and an explicit Nth stay refused, typed,
-    # before any archive read. ``each_place`` and ``last_place`` drive the
-    # before-occurrence precondition below.
-    text_choice = _nz_text_selection(patch.selector)
-    if text_choice not in {
-        TextOccurrenceSelection.EACH,
-        TextOccurrenceSelection.FIRST,
-        TextOccurrenceSelection.LAST,
-    }:
+    text_choice = _nz_text_selection(patch.selector, row.text_substitution_scope)
+    if text_choice is NZTextSubstitutionScope.NONE:
         return NZDryRunRefusal(
             op_id=op_id,
             rule_id=NZ_DRY_RUN_REFUSED_TEXT_SCOPE_NOT_SINGLE_OCCURRENCE_RULE_ID,
-            message=(
-                "dry-run text-replace refused because the selector is neither exactly-one, "
-                f"each-place, nor explicit last (selector.occurrence={patch.selector.occurrence}, "
-                f"selection={text_choice}); not supported"
-            ),
+            message="dry-run text-replace refused an unsupported or inconsistent occurrence selection",
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
             detail={
                 "selector_occurrence": patch.selector.occurrence,
-                "selection": None if text_choice is None else text_choice.value,
+                "selection": patch.selector.selection.value if patch.selector.selection else "",
+                "text_substitution_scope": row.text_substitution_scope,
             },
         )
-    each_place = text_choice is TextOccurrenceSelection.EACH
-    last_place = text_choice is TextOccurrenceSelection.LAST
 
     # Defence in depth: refuse any non-exact target locally (mirror repeal).
     if row.latest_oracle_target_resolution_status and row.latest_oracle_target_resolution_status != "exact_source_path":
@@ -1801,50 +1810,27 @@ def _dry_run_one_text_replace(
 
     old_text = patch.selector.match_text
     new_text = patch.replacement
-    # Occurrence precondition. For single-occurrence the old_text must occur
-    # exactly once in the before target node text (normalized comparison): zero
-    # or many is a typed refusal — the kernel never guesses which occurrence to
-    # edit. For each-place the old_text must occur at least once (every
-    # occurrence is substituted); only zero occurrences is a refusal. The kernel
-    # never guesses: a well-defined match is required either way.
     old_occ_before = normalized_inline_occurrence_count(before_target.text, old_text)
-    if each_place or last_place:
-        precondition_ok = old_occ_before >= 1
-        precondition_msg = (
-            "dry-run text-replace refused because the old_text does not occur "
-            f"at least once in the before target node (normalized occurrences={old_occ_before})"
+    try:
+        after_target = _substitute_node_text(
+            before_target, old_text, new_text, text_choice, expected_count=old_occ_before
         )
-    else:
-        precondition_ok = old_occ_before == 1
-        precondition_msg = (
-            "dry-run text-replace refused because the old_text does not occur exactly once "
-            f"in the before target node (normalized occurrences={old_occ_before})"
-        )
-    if not precondition_ok:
+    except NZTextOccurrenceMismatch as exc:
         return NZDryRunRefusal(
             op_id=op_id,
             rule_id=NZ_DRY_RUN_REFUSED_TEXT_OLD_TEXT_OCCURRENCE_MISMATCH_RULE_ID,
-            message=precondition_msg,
+            message=f"dry-run text-replace refused: {exc}",
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
             detail={
                 "old_text": old_text,
                 "old_occurrences_before": old_occ_before,
-                "each_place": each_place,
+                "literal_occurrences_before": exc.count,
+                "text_substitution_scope": text_choice,
+                "each_place": text_choice is NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
             },
         )
 
-    # --- The boring apply kernel: substitute old->new on the target node text,
-    # keeping the node otherwise identical (addressable in place). For each-place
-    # every literal occurrence is substituted; for single-occurrence only the
-    # first.
-    after_target = _substitute_node_text(
-        before_target,
-        old_text,
-        new_text,
-        count=-1 if each_place else 1,
-        last=last_place,
-    )
     if after_target.text == before_target.text:
         # The normalized count said the old_text occurs but the literal text did
         # not change. Surface loudly rather than emitting a vacuous mutation proof.
@@ -1852,8 +1838,7 @@ def _dry_run_one_text_replace(
             op_id=op_id,
             rule_id=NZ_DRY_RUN_REFUSED_TEXT_APPLY_NO_OP_RULE_ID,
             message=(
-                "dry-run text-replace refused because the apply left the node text unchanged "
-                "(normalized occurrence found but literal old_text not present)"
+                "dry-run text-replace refused because the substitution left the node text unchanged"
             ),
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
@@ -1998,8 +1983,7 @@ def _dry_run_one_text_replace(
         text_old_occurrences_after=old_occ_after,
         text_oracle_old_occurrences=oracle_old_occ,
         text_oracle_contains_new_text=oracle_has_new,
-        text_each_place=each_place,
-        text_selection=text_choice.value,
+        text_substitution_scope=text_choice,
         temporal_window_unprovable=window_unprovable,
         temporal_window_unprovable_reason=window_reason,
         **divergence_fields,
@@ -2109,37 +2093,13 @@ def _substitute_node_text(
     node: NZSourceNode,
     old_text: str,
     new_text: str,
+    scope: NZTextSubstitutionScope,
     *,
-    count: int = 1,
-    last: bool = False,
+    expected_count: int | None = None,
 ) -> NZSourceNode:
-    # Boring kernel: replace literal occurrences of old_text with new_text in the
-    # node text, keeping the node otherwise identical (same
-    # kind/path/xml_id/label/heading/occupancy). Never delete-and-forget.
-    # ``count`` bounds how many occurrences are substituted: 1 for the single
-    # leading occurrence, -1 for every occurrence (each-place). The count is
-    # passed straight to ``str.replace``, whose -1 sentinel replaces all.
-    # ``last`` replaces only the rightmost literal hit.
-    if last and old_text:
-        start = node.text.rfind(old_text)
-        replaced = (
-            node.text
-            if start < 0
-            else node.text[:start] + new_text + node.text[start + len(old_text) :]
-        )
-    else:
-        replaced = node.text.replace(old_text, new_text, count)
-    return NZSourceNode(
-        kind=node.kind,
-        path=node.path,
-        xml_id=node.xml_id,
-        xml_path=node.xml_path,
-        source_zone=node.source_zone,
-        label=node.label,
-        heading=node.heading,
-        deletion_status=node.deletion_status,
-        text=replaced,
-        history=node.history,
+    return replace(
+        node,
+        text=_substitute_text(node.text, old_text, new_text, scope, expected_count=expected_count),
     )
 
 

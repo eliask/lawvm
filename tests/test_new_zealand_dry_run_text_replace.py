@@ -1,8 +1,12 @@
 import json
 
+import pytest
+
 from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.new_zealand.actual_replay import build_actual_replay
+from lawvm.new_zealand.chain_replay import SKIP_TEXT_OCCURRENCE_MISMATCH, build_chain_replay
 from lawvm.new_zealand.dry_run import (
     NZ_DRY_RUN_NOT_IN_SCOPE_BLOCKED_OPERATION_WITNESS,
     NZ_DRY_RUN_NOT_IN_SCOPE_NON_TEXT_REPLACE_FAMILY,
@@ -23,7 +27,13 @@ from lawvm.new_zealand.effect_candidates import (
     NZCanonicalEffectCandidateReport,
     NZCanonicalEffectCandidateRow,
     build_effect_candidate_preflight,
+    build_effect_candidate_surface,
 )
+from lawvm.new_zealand.effect_readiness import build_effect_readiness_surface
+from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope, build_instruction_workqueue
+from lawvm.new_zealand.operation_surface import build_operation_surface
+from lawvm.new_zealand.payload_surface import build_payload_surface
+from lawvm.new_zealand.source_tree import parse_nz_source_document
 
 _WORK_ID = "act_public_2005_87"
 _BEFORE_VERSION = "act_public_2005_87_en_2017-04-19"
@@ -193,13 +203,13 @@ def _version_detail(version_id: str, date: str) -> bytes:
     ).encode()
 
 
-def _archive(after_xml: bytes) -> _FakeArchive:
+def _archive(after_xml: bytes, *, before_xml: bytes = _BEFORE_XML) -> _FakeArchive:
     return _FakeArchive(
         {
             f"https://api.legislation.govt.nz/v0/versions/{_BEFORE_VERSION}/": _version_detail(
                 _BEFORE_VERSION, "2017-04-19"
             ),
-            "https://www.legislation.govt.nz/act/public/2005/87/en/2017-04-19.xml": _BEFORE_XML,
+            "https://www.legislation.govt.nz/act/public/2005/87/en/2017-04-19.xml": before_xml,
             f"https://api.legislation.govt.nz/v0/versions/{_AFTER_VERSION}/": _version_detail(
                 _AFTER_VERSION, "2019-10-24"
             ),
@@ -301,6 +311,144 @@ def _run(after_xml: bytes, rows: tuple[NZCanonicalEffectCandidateRow, ...]):
     )
 
 
+@pytest.mark.parametrize(
+    ("qualifier", "scope", "before", "after", "applies"),
+    [
+        ("", NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE, "A alpha B.", "A beta B.", True),
+        ("", NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE, "A alpha B alpha C.", "A beta B.", False),
+        (
+            "where it first appears",
+            NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+            "A alpha B alpha C alpha D.",
+            "A beta B alpha C alpha D.",
+            True,
+        ),
+        (
+            "in both places",
+            NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
+            "A alpha B alpha C.",
+            "A beta B beta C.",
+            True,
+        ),
+        *[
+            ("in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES, before, "A beta B beta C.", False)
+            for before in ("A B C.", "A alpha B C.", "A alpha B alpha C alpha D.")
+        ],
+        (
+            "in each place",
+            NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
+            "A alpha B alpha C alpha D.",
+            "A beta B beta C beta D.",
+            True,
+        ),
+    ],
+)
+def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
+    qualifier: str,
+    scope: NZTextSubstitutionScope,
+    before: str,
+    after: str,
+    applies: bool,
+) -> None:
+    amendment_work_id = "act_public_2019_5"
+    amending_xml = f"""\
+<act><body><prov id="A3"><label>3</label><prov.body>
+<subprov><para><text>
+  <citation jurisdiction="nz"><extref href="S108">Section 108</extref></citation>
+  is amended by omitting <amend.in>alpha</amend.in> {qualifier}
+  and substituting <amend.in>beta</amend.in>.
+</text></para></subprov>
+<subprov><para><text>
+  <citation jurisdiction="nz"><extref href="S109">Section 109</extref></citation>
+  is amended by omitting <amend.in>gamma</amend.in> and substituting <amend.in>delta</amend.in>.
+</text></para></subprov>
+<subprov><para><text>
+  <citation jurisdiction="nz"><extref href="S110">Section 110</extref></citation>
+  is amended by omitting <amend.in>theta</amend.in> in the second place
+  and substituting <amend.in>kappa</amend.in>.
+</text></para></subprov>
+</prov.body></prov></body></act>
+""".encode()
+
+    def provision_xml(number: int, text: str) -> str:
+        return f"""
+<prov id="S{number}"><label>{number}</label>
+  <prov.body><para><text>{text}</text></para></prov.body>
+  <notes><history-note id="HN{number}">
+    <amended-provision>Section {number}</amended-provision>
+    <amending-operation>amended</amending-operation>
+    <amendment-date>2019-10-24</amendment-date>
+    <amending-provision href="A3">section 3</amending-provision>
+    <amending-leg>Example Amendment Act 2019</amending-leg>
+    Section {number}: amended, on 24 October 2019, by section 3 of the Example Amendment Act 2019 (2019 No 5).
+  </history-note></notes>
+</prov>
+"""
+
+    def target_xml(main: str, sibling: str, unsupported: str) -> bytes:
+        provisions = provision_xml(108, main) + provision_xml(109, sibling) + provision_xml(110, unsupported)
+        return f"<act><body>{provisions}</body></act>".encode()
+
+    after_xml = target_xml(after, "A delta B.", "A theta B kappa C.")
+    target = parse_nz_source_document(after_xml)
+    operations = build_operation_surface(
+        target, work_id=_WORK_ID, archived_dependency_work_ids=frozenset({amendment_work_id})
+    )
+    payloads = build_payload_surface(
+        operations, dependency_documents={amendment_work_id: parse_nz_source_document(amending_xml)}
+    )
+    readiness = build_effect_readiness_surface(operations, payloads)
+    instructions = build_instruction_workqueue(operations, payloads, readiness, target)
+    preflight = build_effect_candidate_preflight(
+        build_effect_candidate_surface(operations, payloads, readiness, instructions)
+    )
+    rows = {row.target_address: row for row in preflight.candidate_report.rows}
+    row = rows["section:108"]
+    assert row.text_substitution_scope is scope
+    assert row.candidate_status == "candidate_emitted"
+    assert rows["section:109"].candidate_status == "candidate_emitted"
+    assert rows["section:110"].instruction_subfamily_rule_id == (
+        "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution"
+    )
+    assert rows["section:110"].operation is None
+    unsupported_evidence = next(item for item in preflight.operation_evidence_rows() if item.resolved_target == "section:110")
+    assert unsupported_evidence.strict_disposition == "block"
+    assert preflight.summary()["preflight_status"] == "blocked_incomplete_candidate_set"
+
+    archive = _archive(after_xml, before_xml=target_xml(before, "A gamma B.", "A theta B theta C."))
+    dry_run = build_dry_run_repeal(
+        archive, work_id=_WORK_ID, preflight=preflight, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE
+    )
+    chain = build_chain_replay(archive, work_id=_WORK_ID, preflight=preflight, families="text_replace")
+    actual = build_actual_replay(archive, work_id=_WORK_ID, preflight=preflight, families=("text_replace",))
+    assert chain.preflight is preflight
+    chain_ops = {op.row_id: op for op in chain.transitions[0].ops}
+    assert chain_ops[row.row_id].text_substitution_scope is scope
+    assert set(chain_ops) == {row.row_id, rows["section:109"].row_id}
+    proofs = {proof.target_address: proof for proof in dry_run.proofs}
+    assert proofs["section:109"].text_substitution_scope is NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
+    if applies:
+        proof = proofs["section:108"]
+        assert proof.text_substitution_scope is scope
+        assert proof.oracle_match == "agrees"
+        assert chain.repeals_applied == 2
+        receipt = next(receipt for receipt in chain.write_receipts if receipt.op_id == row.row_id)
+        assert list(receipt.post_hashes.values()) == [proof.target_digest_after]
+        (transition,) = actual.transitions
+        nodes = {node.path: node.text for node in transition.materialized_after.nodes}
+        assert nodes[("prov:108",)] == after
+        assert nodes[("prov:109",)] == "A delta B."
+        assert nodes[("prov:110",)] == "A theta B theta C."
+    else:
+        assert "section:108" not in proofs
+        (refusal,) = dry_run.refusals
+        assert refusal.rule_id == NZ_DRY_RUN_REFUSED_TEXT_OLD_TEXT_OCCURRENCE_MISMATCH_RULE_ID
+        assert refusal.detail["text_substitution_scope"] is scope
+        assert chain.skip_bucket_counts() == {SKIP_TEXT_OCCURRENCE_MISMATCH: 1}
+        assert [receipt.op_id for receipt in chain.write_receipts] == [rows["section:109"].row_id]
+        assert not actual.transitions
+
+
 def _run_each_place(after_xml: bytes, rows: tuple[NZCanonicalEffectCandidateRow, ...]):
     preflight = _preflight_from_rows(rows)
     archive = _archive_each_place(after_xml)
@@ -340,7 +488,7 @@ def test_text_replace_applies_substitution_and_agrees_with_oracle() -> None:
     assert proof.text_old_occurrences_before == 1
     assert proof.text_old_occurrences_after == 0
     assert proof.text_each_place is False
-    assert proof.text_selection == "first"
+    assert proof.text_selection == "exact_one"
     assert proof.neighbors_unchanged is True
     # Oracle reflects the substitution.
     assert proof.oracle_match == "agrees"

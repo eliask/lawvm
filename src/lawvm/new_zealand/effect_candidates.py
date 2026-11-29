@@ -18,7 +18,13 @@ from typing import Any, Literal
 from collections.abc import Mapping
 
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow, CorpusOperationEvidenceRow, CorpusRowStatus
-from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
+from lawvm.core.ir import (
+    LegalAddress,
+    LegalOperation,
+    TextOccurrenceSelection,
+    TextPatchSpec,
+    TextSelector,
+)
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import FacetKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.source_version_window import (
@@ -34,6 +40,8 @@ from lawvm.new_zealand.effect_readiness import (
 from lawvm.new_zealand.instruction_workqueue import (
     NZInstructionWorkQueueReport,
     NZInstructionWorkQueueRow,
+    NZLatestOracleTextStatus,
+    NZTextSubstitutionScope,
     build_instruction_workqueue,
 )
 from lawvm.new_zealand.operation_surface import NZOperationSurfaceReport, NZOperationWitnessRow
@@ -74,6 +82,7 @@ NZ_REPEAL_PAYLOAD_MISMATCH_BLOCKED_RULE_ID = "nz_repeal_payload_target_mismatch"
 _TEXT_REPLACE_ALLOWED_ORACLE_TEXT_STATUSES = frozenset(
     {
         "oracle_new_text_only",
+        "oracle_new_text_only_both_places",
         "oracle_new_text_only_each_place",
         "oracle_new_text_contains_old_text",
         # Omit-only deletion: the omitted span is gone from the latest text.
@@ -83,6 +92,8 @@ _TEXT_REPLACE_ALLOWED_ORACLE_TEXT_STATUSES = frozenset(
 _TEXT_REPLACE_CANDIDATE_SUBFAMILIES = frozenset(
     {
         "direct_single_text_substitution",
+        "direct_first_place_text_substitution",
+        "direct_both_places_text_substitution",
         "direct_each_place_text_substitution",
     }
 )
@@ -188,7 +199,7 @@ class NZCanonicalEffectCandidateRow:
     payload_structural_subfamily_rule_id: str = ""
     old_text: str = ""
     new_text: str = ""
-    text_substitution_scope: str = ""
+    text_substitution_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE
     latest_oracle_text_status: str = ""
     latest_oracle_text_rule_id: str = ""
     latest_oracle_target_resolution_status: str = ""
@@ -1344,8 +1355,30 @@ def _source_change_text_status(
     scope: str,
     is_deletion: bool = False,
 ) -> str:
-    if before_old == 1 and before_new == 0 and after_old == 0 and after_new == 1:
+    if (
+        scope in {"inline_text_single_occurrence", "inline_text_each_place"}
+        and before_old == 1
+        and before_new == 0
+        and after_old == 0
+        and after_new == 1
+    ):
         return "observed_single_replacement"
+    if (
+        scope == "inline_text_first_place"
+        and before_old >= 1
+        and before_new == 0
+        and after_old == before_old - 1
+        and after_new == 1
+    ):
+        return "observed_first_place_replacement"
+    if (
+        scope == "inline_text_both_places"
+        and before_old == 2
+        and before_new == 0
+        and after_old == 0
+        and after_new == 2
+    ):
+        return "observed_both_places_replacement"
     if (
         scope == "inline_text_each_place"
         and before_old > 0
@@ -1358,8 +1391,12 @@ def _source_change_text_status(
     # construction. A genuine single deletion has the span present before and
     # absent after; the each-place form removes every occurrence at once.
     if is_deletion:
-        if before_old == 1 and after_old == 0:
+        if scope in {"inline_text_single_occurrence", "inline_text_each_place"} and before_old == 1 and after_old == 0:
             return "observed_single_deletion"
+        if scope == "inline_text_first_place" and before_old >= 1 and after_old == before_old - 1:
+            return "observed_first_place_deletion"
+        if scope == "inline_text_both_places" and before_old == 2 and after_old == 0:
+            return "observed_both_places_deletion"
         if scope == "inline_text_each_place" and before_old > 0 and after_old == 0:
             return "observed_each_place_deletion"
         return "deletion_not_observed"
@@ -1501,7 +1538,14 @@ def _text_replace_candidate(
         return None
     instruction_fields = _instruction_candidate_fields(instruction_row)
     witness_is_usable = (
-        instruction_row.latest_oracle_text_status in _TEXT_REPLACE_ALLOWED_ORACLE_TEXT_STATUSES
+        (
+            instruction_row.latest_oracle_text_status in _TEXT_REPLACE_ALLOWED_ORACLE_TEXT_STATUSES
+            or (
+                instruction_row.text_substitution_scope is NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE
+                and instruction_row.latest_oracle_text_status is NZLatestOracleTextStatus.ORACLE_OLD_AND_NEW_TEXT
+                and instruction_row.latest_oracle_new_text_occurrences == 1
+            )
+        )
         and instruction_row.latest_oracle_target_resolution_status in _TEXT_REPLACE_ALLOWED_ORACLE_TARGET_RESOLUTION_STATUSES
     )
     source_change_witness = (
@@ -1612,6 +1656,15 @@ def _text_replace_operation(
             selector=TextSelector(
                 match_text=instruction_row.old_text,
                 occurrence=_text_selector_occurrence(instruction_row),
+                selection=(
+                    TextOccurrenceSelection.FIRST
+                    if instruction_row.text_substitution_scope
+                    == "inline_text_first_place"
+                    else TextOccurrenceSelection.EACH
+                    if instruction_row.text_substitution_scope
+                    == "inline_text_each_place"
+                    else None
+                ),
             ),
             replacement=instruction_row.new_text,
         ),
@@ -1636,6 +1689,9 @@ def _text_replace_operation(
 def _text_selector_occurrence(row: NZInstructionWorkQueueRow) -> int:
     if row.text_substitution_scope == "inline_text_each_place":
         return 0
+    if row.text_substitution_scope == "inline_text_both_places":
+        # An unbound NZ selector refuses -1. EXACT_TWO lives on the NZ row.
+        return -1
     return 1
 
 

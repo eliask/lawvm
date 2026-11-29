@@ -20,6 +20,7 @@ from lawvm.new_zealand.effect_candidates import (
     NZCanonicalEffectCandidateRow,
     build_effect_candidate_preflight,
 )
+from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope
 
 _WORK_ID = "act_public_2005_87"
 _BEFORE_VERSION = "act_public_2005_87_en_2017-04-19"
@@ -490,10 +491,7 @@ def test_actual_replay_confirms_block_insert_composite_transition() -> None:
     assert report.agreement_surface()["materialization_kind"] != "legal_text_state"
 
 
-def test_apply_verified_mutation_each_place_replaces_every_occurrence() -> None:
-    # The promotion kernel materializes an each-place text substitution at EVERY
-    # occurrence (not just the first), driven by the proof's ``text_each_place``
-    # flag. Single-occurrence proofs still replace only the leading occurrence.
+def test_apply_verified_mutation_carries_first_and_each_place_scopes() -> None:
     from lawvm.new_zealand.actual_replay import _apply_verified_mutation
     from lawvm.new_zealand.dry_run import NZMutationBoundaryProof
     from lawvm.new_zealand.source_tree import NZSourceNode
@@ -511,7 +509,7 @@ def test_apply_verified_mutation_each_place_replaces_every_occurrence() -> None:
         history=(),
     )
 
-    def _proof(each_place: bool) -> NZMutationBoundaryProof:
+    def _proof(scope: NZTextSubstitutionScope) -> NZMutationBoundaryProof:
         return NZMutationBoundaryProof(
             op_id="nz:x:1:text_replace",
             action=str(StructuralAction.TEXT_PATCH),
@@ -537,14 +535,15 @@ def test_apply_verified_mutation_each_place_replaces_every_occurrence() -> None:
             oracle_match_rule_id="r",
             text_old_text="the old phrase",
             text_new_text="the new phrase",
-            text_each_place=each_place,
+            text_old_occurrences_before=2,
+            text_substitution_scope=scope,
         )
 
-    each = _apply_verified_mutation(node, _proof(each_place=True))
+    each = _apply_verified_mutation(node, _proof(NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE))
     assert each.text == "the new phrase here and the new phrase there"
 
-    single = _apply_verified_mutation(node, _proof(each_place=False))
-    assert single.text == "the new phrase here and the old phrase there"
+    first = _apply_verified_mutation(node, _proof(NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE))
+    assert first.text == "the new phrase here and the old phrase there"
 
 
 def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> None:
@@ -584,7 +583,7 @@ def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> Non
 
     before = _node("alpha alpha")
 
-    def _proof(selection: str, after_text: str) -> NZMutationBoundaryProof:
+    def _proof(scope: NZTextSubstitutionScope, after_text: str) -> NZMutationBoundaryProof:
         return NZMutationBoundaryProof(
             op_id="nz:x:1:text_replace",
             action=str(StructuralAction.TEXT_PATCH),
@@ -610,17 +609,20 @@ def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> Non
             oracle_match_rule_id="r",
             text_old_text="alpha",
             text_new_text="beta",
-            text_each_place=False,
-            text_selection=selection,
+            text_old_occurrences_before=2,
+            text_substitution_scope=scope,
         )
 
-    last = _apply_verified_mutation(before, _proof("last", "alpha beta"))
+    last_proof = _proof(NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE, "alpha beta")
+    last = _apply_verified_mutation(before, last_proof)
     assert last.text == "alpha beta"
 
-    first = _apply_verified_mutation(before, _proof("first", "beta alpha"))
+    first = _apply_verified_mutation(
+        before,
+        _proof(NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE, "beta alpha"),
+    )
     assert first.text == "beta alpha"
 
-    last_proof = _proof("last", "alpha beta")
     wrong = _reconfirm_slice_agreement(
         _document("beta alpha"),
         _document("alpha beta"),

@@ -1,6 +1,9 @@
 import argparse
+import hashlib
 import json
 from typing import Any, cast
+
+import pytest
 
 from lawvm.core.evidence_contracts import validate_corpus_operation_evidence_row
 from lawvm.core.target_resolution import TargetResolutionCoverage
@@ -25,7 +28,13 @@ from lawvm.new_zealand.payload_surface import (
     NZPayloadInstructionShape,
     build_payload_surface,
 )
+from lawvm.new_zealand.source_artifact import (
+    NZSourceArtifactV0,
+    NZ_SOURCE_DOCUMENT_SCHEMA_V1,
+    NZ_SOURCE_PARSER_SCHEMA_V1,
+)
 from lawvm.new_zealand.source_tree import parse_nz_source_document
+from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.report_query import load_report_query_records
 
@@ -2316,6 +2325,145 @@ def _typed_amend_in_surfaces(target_xml: bytes, amendment_xml: bytes):
     )
     effect_readiness = build_effect_readiness_surface(operation_surface, payload_surface)
     return operation_surface, payload_surface, effect_readiness
+
+
+def _legacy_v1_artifact_bytes(artifact: NZSourceArtifactV0) -> bytes:
+    payload = artifact.to_jsonable()
+    payload["document_schema"] = NZ_SOURCE_DOCUMENT_SCHEMA_V1
+    identity = cast(dict[str, object], payload["identity"])
+    identity["parser_schema"] = NZ_SOURCE_PARSER_SCHEMA_V1
+    document = cast(dict[str, object], payload["document"])
+    nodes = cast(list[dict[str, object]], document["nodes"])
+    for node in nodes:
+        instructions = cast(list[dict[str, object]], node["amend_instructions"])
+        for instruction in instructions:
+            occurrence = cast(dict[str, str], instruction.pop("occurrence"))
+            instruction["each_place"] = occurrence["kind"] == "each"
+    payload["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(cast(Any, document))).hexdigest()}"
+    return canonical_json_bytes(cast(Any, payload))
+
+
+@pytest.mark.parametrize(
+    "unsupported_phrase",
+    [
+        "in the second place",
+        "in the last place",
+        "on every occasion",
+        "in each place and in each case except in the second place",
+    ],
+)
+@pytest.mark.parametrize("legacy_v1", [False, True], ids=["document-v2", "document-v1"])
+def test_typed_occurrence_scope_is_instruction_local_through_artifact_and_workqueue(
+    unsupported_phrase: str,
+    legacy_v1: bool,
+) -> None:
+    target_xml = b"""\
+<act>
+  <body>
+    <prov id="S32"><label>32</label><heading>Each-place control</heading>
+      <prov.body><para><text>old each wording.</text></para></prov.body>
+      <notes><history-note id="HN32">
+        <amended-provision>Section 32</amended-provision>
+        <amending-operation>amended</amending-operation>
+        <amending-provision href="A35">section 35</amending-provision>
+        <amending-leg>Example Amendment Act 2010</amending-leg>
+        Section 32: amended by section 35 of the Example Amendment Act 2010 (2010 No 35).
+      </history-note></notes>
+    </prov>
+    <prov id="S33"><label>33</label><heading>Unsupported occurrence</heading>
+      <prov.body><para><text>old first wording.</text></para></prov.body>
+      <notes><history-note id="HN33">
+        <amended-provision>Section 33</amended-provision>
+        <amending-operation>amended</amending-operation>
+        <amending-provision href="A35">section 35</amending-provision>
+        <amending-leg>Example Amendment Act 2010</amending-leg>
+        Section 33: amended by section 35 of the Example Amendment Act 2010 (2010 No 35).
+      </history-note></notes>
+    </prov>
+    <prov id="S35"><label>35</label><heading>Single-occurrence control</heading>
+      <prov.body><para><text>Chief Registrar of Electors.</text></para></prov.body>
+      <notes><history-note id="HN35">
+        <amended-provision>Section 35</amended-provision>
+        <amending-operation>amended</amending-operation>
+        <amending-provision href="A35">section 35</amending-provision>
+        <amending-leg>Example Amendment Act 2010</amending-leg>
+        Section 35: amended by section 35 of the Example Amendment Act 2010 (2010 No 35).
+      </history-note></notes>
+    </prov>
+  </body>
+</act>
+"""
+    amendment_xml = f"""\
+<act>
+  <body>
+    <prov id="A35"><label>35</label><heading>Amend</heading>
+      <prov.body>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM32">Section 32</extref></citation>
+          is amended by omitting <amend.in>old each wording</amend.in> in each place where it appears
+          and substituting in each case <amend.in>new each wording</amend.in>.
+        </text></para></subprov>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM33">Section 33</extref></citation>
+          is amended by omitting <amend.in>old first wording</amend.in> {unsupported_phrase}
+          and substituting <amend.in>new first wording</amend.in>.
+        </text></para></subprov>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM35">Section 35</extref></citation>
+          is amended by omitting <amend.in>Chief Registrar of Electors</amend.in>
+          and substituting <amend.in>Electoral Commission</amend.in>.
+        </text></para></subprov>
+      </prov.body>
+    </prov>
+  </body>
+</act>
+""".encode()
+
+    operation_surface = build_operation_surface(
+        parse_nz_source_document(target_xml),
+        work_id="act_public_2009_13",
+        archived_dependency_work_ids=frozenset({"act_public_2010_35"}),
+    )
+    amendment_document = parse_nz_source_document(amendment_xml, xml_locator="amendment.xml", version_id="v2")
+    artifact = NZSourceArtifactV0.from_document(amendment_xml, amendment_document)
+    if legacy_v1:
+        encoded_artifact = _legacy_v1_artifact_bytes(artifact)
+    else:
+        encoded_artifact = artifact.to_bytes()
+    decoded_artifact = NZSourceArtifactV0.from_bytes(encoded_artifact, source_bytes=amendment_xml)
+    payload_surface = build_payload_surface(
+        operation_surface,
+        dependency_documents={"act_public_2010_35": decoded_artifact.document},
+    )
+    effect_readiness = build_effect_readiness_surface(operation_surface, payload_surface)
+    report = build_instruction_workqueue(operation_surface, payload_surface, effect_readiness)
+    by_target = {row.target_address: row for row in report.rows}
+
+    # EACH remains a supported positive on v2. The unsupported scope blocks
+    # only section 33; a single instruction in the same <prov> still
+    # reaches the candidate the source authorizes.
+    if legacy_v1:
+        assert all(by_target[target].instruction_subfamily_status == "blocked_multiple_occurrence_text_substitution"
+                   for target in ("section:32", "section:33", "section:35"))
+        assert all(
+            by_target[target].instruction_subfamily_rule_id
+            == "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution"
+            for target in ("section:32", "section:33", "section:35")
+        )
+    else:
+        assert by_target["section:32"].instruction_subfamily_status == (
+            "candidate_direct_each_place_typed_amend_in_text_substitution"
+        )
+        assert by_target["section:32"].text_substitution_scope == "inline_text_each_place"
+        assert by_target["section:33"].instruction_subfamily_status == (
+            "blocked_multiple_occurrence_text_substitution"
+        )
+        assert by_target["section:35"].instruction_subfamily_status == (
+            "candidate_direct_typed_amend_in_text_substitution"
+        )
+        assert by_target["section:35"].text_substitution_scope == "inline_text_single_occurrence"
+        assert by_target["section:35"].old_text == "Chief Registrar of Electors"
+        assert by_target["section:35"].new_text == "Electoral Commission"
 
 
 def test_typed_amend_in_splits_multi_instruction_provision_into_keyed_candidates() -> None:

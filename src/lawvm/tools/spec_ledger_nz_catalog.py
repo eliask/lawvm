@@ -243,12 +243,11 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
         "Refusal: the lowering did not produce a text patch (old/new text) for a text-substitution op."
     ),
     "nz_dry_run_refused_text_replace_scope_not_single_occurrence": (
-        "Refusal: the substitution does not resolve to a single-occurrence scope and the source did not "
-        "declare each-place — ambiguous scope is refused, not guessed (§1.7)."
+        "Refusal: the NZ occurrence scope is unsupported or inconsistent with the candidate selector (§1.7)."
     ),
     "nz_dry_run_refused_text_replace_old_text_occurrence_not_single_in_before_target": (
-        "Refusal: the old_text does not occur exactly once in the before target — neither a single-occurrence "
-        "substitution nor a valid each-place proof (occurrence count inconsistent with intent)."
+        "Refusal: the before target lacks the literal occurrence count required by the NZ scope, "
+        "or a normalized match has no corresponding literal match."
     ),
     "nz_dry_run_refused_text_replace_apply_left_node_unchanged": (
         "Refusal: the substitution applied to the candidate after-node produced no change (no-op); the proof "
@@ -490,6 +489,12 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
         "Direct-instruction candidate (typed amend-in, each-place): a typed amend-in whose body is an "
         "each-place text-substitution; lowers as an each-place text-replace."
     ),
+    "nz_instruction_semantics_direct_first_place_typed_amend_in_text_substitution_candidate": (
+        "A typed substitution explicitly selects the first occurrence within the cited target."
+    ),
+    "nz_instruction_semantics_direct_both_places_typed_amend_in_text_substitution_candidate": (
+        "A typed substitution requires two occurrences within the cited target and replaces both together."
+    ),
     "nz_instruction_semantics_direct_typed_amend_in_omit_deletion_candidate": (
         "Direct-instruction candidate (typed amend-in omit): a typed amend-in whose body deletes text "
         "(new_text empty); lowers as a single-occurrence text-replace that removes the old_text."
@@ -498,6 +503,12 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
         "Direct-instruction candidate (typed amend-in omit, each-place): a typed amend-in whose body "
         "deletes the old_text at every occurrence; lowers as an each-place deletion text-replace."
     ),
+    "nz_instruction_semantics_direct_first_place_typed_amend_in_omit_deletion_candidate": (
+        "A typed omission explicitly selects the first occurrence within the cited target."
+    ),
+    "nz_instruction_semantics_direct_both_places_typed_amend_in_omit_deletion_candidate": (
+        "A typed omission requires two occurrences within the cited target and removes both together."
+    ),
     "nz_instruction_semantics_direct_typed_amend_in_insert_candidate": (
         "Direct-instruction candidate (typed amend-in insert): a typed amend-in that wraps an insert "
         "(anchor + new); lowers as a single-occurrence text-replace that prepends/appends the new to the anchor."
@@ -505,6 +516,12 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
     "nz_instruction_semantics_direct_each_place_typed_amend_in_insert_candidate": (
         "Direct-instruction candidate (typed amend-in insert, each-place): the wrap-an-insert shape with "
         "explicit each-place scope; lowers as an each-place text-replace."
+    ),
+    "nz_instruction_semantics_direct_first_place_typed_amend_in_insert_candidate": (
+        "A typed anchored insertion selects the first occurrence of the anchor within the cited target."
+    ),
+    "nz_instruction_semantics_direct_both_places_typed_amend_in_insert_candidate": (
+        "A typed anchored insertion requires two occurrences of the anchor and acts at both together."
     ),
     # --- Instruction workqueue: refusals (NOT lowered) --------------------------------
     "nz_instruction_semantics_blocked_text_substitution_parse_failed": (
@@ -531,11 +548,9 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
         "target address — the lowering refuses rather than silently rebinding to a different target (§1.1)."
     ),
     "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution": (
-        "Refusal: the occurrence scope is ambiguous (neither a single-occurrence nor an explicitly "
-        "each-place scope; e.g. occurrence wording such as 'in both places', 'in the second place', "
-        "'where it first appears', 'wherever' or 'in each case' inside the old or new text or the "
-        "clause words rather than at the instruction's scope position) — ambiguity is refused rather "
-        "than resolved by parser order (§1.7)."
+        "Refusal: the matched instruction has unsupported, conflicting, or unbound occurrence wording. "
+        "Typed instructions use their own governing words, and an old artifact must establish its scope "
+        "without claiming that binding (§1.7)."
     ),
     "nz_instruction_semantics_blocked_structural_replacement_payload": (
         "Refusal: the payload is a structural replacement ('replace with:' whole-provision shape) that "

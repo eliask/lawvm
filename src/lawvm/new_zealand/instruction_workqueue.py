@@ -34,10 +34,18 @@ from lawvm.new_zealand.operation_surface import NZOperationSurfaceReport, build_
 from lawvm.new_zealand.payload_surface import (
     NZPayloadInstructionSafety,
     NZPayloadInstructionShape,
+    NZPayloadNodeWitness,
     NZPayloadSurfaceReport,
     build_archived_work_payload_surface,
 )
-from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode, parse_archived_work_latest
+from lawvm.new_zealand.source_tree import (
+    NZAmendInstruction,
+    NZInstructionOccurrenceKind,
+    NZInstructionOccurrenceOrigin,
+    NZSourceDocument,
+    NZSourceNode,
+    parse_archived_work_latest,
+)
 from lawvm.new_zealand.text_comparison import (
     normalized_nz_inline_contains,
     normalized_nz_inline_occurrence_count,
@@ -105,6 +113,12 @@ class NZTextSubstitutionStatus(StrEnum):
     CANDIDATE_DIRECT_EACH_PLACE_TYPED_AMEND_IN_TEXT_SUBSTITUTION = (
         "candidate_direct_each_place_typed_amend_in_text_substitution"
     )
+    CANDIDATE_DIRECT_FIRST_PLACE_TYPED_AMEND_IN_TEXT_SUBSTITUTION = (
+        "candidate_direct_first_place_typed_amend_in_text_substitution"
+    )
+    CANDIDATE_DIRECT_BOTH_PLACES_TYPED_AMEND_IN_TEXT_SUBSTITUTION = (
+        "candidate_direct_both_places_typed_amend_in_text_substitution"
+    )
     CANDIDATE_DIRECT_MULTI_CLAUSE_EACH_PLACE_OMITTING_SUBSTITUTING_TEXT_SUBSTITUTION = (
         "candidate_direct_multi_clause_each_place_omitting_substituting_text_substitution"
     )
@@ -133,6 +147,8 @@ class NZTextSubstitutionSubfamily(StrEnum):
 
     NONE = ""
     DIRECT_SINGLE_TEXT_SUBSTITUTION = "direct_single_text_substitution"
+    DIRECT_FIRST_PLACE_TEXT_SUBSTITUTION = "direct_first_place_text_substitution"
+    DIRECT_BOTH_PLACES_TEXT_SUBSTITUTION = "direct_both_places_text_substitution"
     DIRECT_EACH_PLACE_TEXT_SUBSTITUTION = "direct_each_place_text_substitution"
 
 
@@ -141,7 +157,10 @@ class NZTextSubstitutionScope(StrEnum):
 
     NONE = ""
     INLINE_TEXT_SINGLE_OCCURRENCE = "inline_text_single_occurrence"
+    INLINE_TEXT_FIRST_PLACE = "inline_text_first_place"
+    INLINE_TEXT_BOTH_PLACES = "inline_text_both_places"
     INLINE_TEXT_EACH_PLACE = "inline_text_each_place"
+    INLINE_TEXT_LAST_PLACE = "inline_text_last_place"
     # An occurrence-scope phrase sits inside the old or new text instead of at
     # the instruction's own scope position, so the scope cannot be read.
     INLINE_TEXT_SCOPE_AMBIGUOUS = "inline_text_scope_ambiguous"
@@ -233,6 +252,7 @@ class NZLatestOracleTextStatus(StrEnum):
     ORACLE_OLD_TEXT_DELETED = "oracle_old_text_deleted"
     ORACLE_OLD_TEXT_NOT_DELETED = "oracle_old_text_not_deleted"
     ORACLE_NEW_TEXT_ONLY = "oracle_new_text_only"
+    ORACLE_NEW_TEXT_ONLY_BOTH_PLACES = "oracle_new_text_only_both_places"
     ORACLE_NEW_TEXT_ONLY_EACH_PLACE = "oracle_new_text_only_each_place"
     ORACLE_NEW_TEXT_CONTAINS_OLD_TEXT = "oracle_new_text_contains_old_text"
     ORACLE_OLD_TEXT_ONLY = "oracle_old_text_only"
@@ -468,6 +488,8 @@ def _summarize_rows(work_id: str, rows: tuple[NZInstructionWorkQueueRow, ...]) -
         "latest_oracle_text_status_counts": dict(sorted(latest_oracle_text_status_counts.items())),
         "latest_oracle_target_resolution_status_counts": dict(sorted(latest_oracle_target_resolution_counts.items())),
         "direct_single_text_substitution_candidates": subfamily_counts["direct_single_text_substitution"],
+        "direct_first_place_text_substitution_candidates": subfamily_counts["direct_first_place_text_substitution"],
+        "direct_both_places_text_substitution_candidates": subfamily_counts["direct_both_places_text_substitution"],
         "direct_each_place_text_substitution_candidates": subfamily_counts["direct_each_place_text_substitution"],
         "candidate_instruction_rows": queue_status_counts[NZWorkQueueStatus.CANDIDATE],
         "review_instruction_rows": queue_status_counts[NZWorkQueueStatus.REVIEW],
@@ -828,24 +850,24 @@ def _classify_typed_amend_in_text_substitution(
     *,
     operation_family: str,
     target_address: str,
-    payload_matches: tuple[Any, ...],
+    payload_matches: tuple[NZPayloadNodeWitness, ...],
 ) -> _TextSubstitutionCandidate | None:
     """Classify a text substitution from typed ``<amend.in>`` instructions.
 
     A single amending provision (one href) may hold N typed instructions, one
     per ``<text>``; the operation-witness row identifies which by its
     ``target_address``. We select the typed instruction whose ``target_citation``
-    matches this row's address, then emit an exact single-occurrence
-    substitution candidate from its paired ``<amend.in>`` old/new text.
+    matches this row's address, then emit a substitution candidate from its
+    paired ``<amend.in>`` spans and its occurrence scope.
 
     Returns ``None`` (defer to the prose path) when there are no typed
     instructions at all, or when no typed instruction targets this row — never
     regressing the existing prose emissions. Returns a typed *blocker* (not a
-    guess) when the matched instruction is a not-yet-supported shape (insert,
-    omit-only, each-place, structural payload, missing old/new).
+    guess) when the matched instruction has an unresolved scope, unsupported
+    verb, or incomplete payload.
     """
     typed_instructions = tuple(
-        instruction for match in payload_matches for instruction in getattr(match, "amend_instructions", ())
+        instruction for match in payload_matches for instruction in match.amend_instructions
     )
     if not typed_instructions:
         return None
@@ -871,7 +893,7 @@ def _classify_typed_amend_in_text_substitution(
             target_citation_status=NZTargetCitationStatus.MATCHED,
         )
     instruction = matched[0]
-    if _typed_scope_unread(instruction, payload_matches):
+    if _typed_occurrence_unread(instruction, payload_matches):
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_MULTIPLE_OCCURRENCE_TEXT_SUBSTITUTION,
             rule_id="nz_instruction_semantics_blocked_multiple_occurrence_text_substitution",
@@ -912,7 +934,7 @@ def _classify_typed_amend_in_text_substitution(
     # downstream single-occurrence oracle + dry-run kernel reject anything that
     # is not a clean single substitution, so a mis-shaped payload becomes an
     # honest residual rather than a false agreement.
-    if instruction.each_place:
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.EACH:
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_EACH_PLACE_TYPED_AMEND_IN_TEXT_SUBSTITUTION,
             subfamily=NZTextSubstitutionSubfamily.DIRECT_EACH_PLACE_TEXT_SUBSTITUTION,
@@ -922,6 +944,28 @@ def _classify_typed_amend_in_text_substitution(
             old_text=old_text,
             new_text=new_text,
             scope=NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
+        )
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.FIRST:
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_FIRST_PLACE_TYPED_AMEND_IN_TEXT_SUBSTITUTION,
+            subfamily=NZTextSubstitutionSubfamily.DIRECT_FIRST_PLACE_TEXT_SUBSTITUTION,
+            rule_id="nz_instruction_semantics_direct_first_place_typed_amend_in_text_substitution_candidate",
+            explicit_target_citation=instruction.target_citation,
+            target_citation_status=NZTargetCitationStatus.MATCHED,
+            old_text=old_text,
+            new_text=new_text,
+            scope=NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        )
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.BOTH:
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_BOTH_PLACES_TYPED_AMEND_IN_TEXT_SUBSTITUTION,
+            subfamily=NZTextSubstitutionSubfamily.DIRECT_BOTH_PLACES_TEXT_SUBSTITUTION,
+            rule_id="nz_instruction_semantics_direct_both_places_typed_amend_in_text_substitution_candidate",
+            explicit_target_citation=instruction.target_citation,
+            target_citation_status=NZTargetCitationStatus.MATCHED,
+            old_text=old_text,
+            new_text=new_text,
+            scope=NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
         )
     return _TextSubstitutionCandidate(
         substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_TYPED_AMEND_IN_TEXT_SUBSTITUTION,
@@ -935,24 +979,52 @@ def _classify_typed_amend_in_text_substitution(
     )
 
 
-def _typed_scope_unread(instruction: Any, payload_matches: tuple[Any, ...]) -> bool:
-    """Whether the typed reading cannot place an occurrence-scope phrase.
+def _typed_occurrence_unread(
+    instruction: NZAmendInstruction,
+    payload_matches: tuple[NZPayloadNodeWitness, ...],
+) -> bool:
+    """Whether the instruction's occurrence carrier is insufficient to lower it."""
+    if instruction.occurrence.origin is NZInstructionOccurrenceOrigin.LEGACY_DOCUMENT_V1:
+        return _legacy_v1_scope_unread(instruction, payload_matches)
 
-    The typed instruction carries only ``each_place``. Two shapes defeat it:
-    "in each place" marked up inside an ``<amend.in>``/``<quote.in>`` span (a
-    markup slip), and occurrence wording the flag cannot express ("in the
-    second place", "in both places", "where it first appears", "in each case"
-    without an each-place instruction). The second is read from the provision
-    text with every typed payload span of that provision removed; wording in a
-    sibling instruction of the same provision also refuses this one.
-    """
     if any(
         _IN_EACH_PLACE_PHRASE.search(payload) is not None
         for payload in (instruction.old_text, instruction.new_text, instruction.anchor_text)
     ):
         return True
+    if instruction.occurrence.kind in {
+        NZInstructionOccurrenceKind.FIRST,
+        NZInstructionOccurrenceKind.BOTH,
+    }:
+        return instruction.verb not in {
+            "omitting_substituting",
+            "replace_with",
+            "omitting",
+            "inserting",
+        }
+    return instruction.occurrence.kind not in {
+        NZInstructionOccurrenceKind.SINGLE,
+        NZInstructionOccurrenceKind.EACH,
+    }
+
+
+def _legacy_v1_scope_unread(
+    instruction: NZAmendInstruction,
+    payload_matches: tuple[NZPayloadNodeWitness, ...],
+) -> bool:
+    """Refuse document-v1 scopes that its boolean cannot bind to one instruction."""
+    # The old boolean did not retain the words or occurrence they governed.
+    # Even when it says ``each``, it cannot prove which instruction in this
+    # enclosing provision carried that wording.
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.EACH:
+        return True
+    if any(
+        _OCCURRENCE_SCOPE_PHRASE.search(payload) is not None
+        for payload in (instruction.old_text, instruction.new_text, instruction.anchor_text)
+    ):
+        return True
     for match in payload_matches:
-        siblings = tuple(getattr(match, "amend_instructions", ()))
+        siblings = match.amend_instructions
         if instruction not in siblings:
             continue
         residue = " ".join(match.text.split())
@@ -961,15 +1033,12 @@ def _typed_scope_unread(instruction: Any, payload_matches: tuple[Any, ...]) -> b
                 payload = " ".join(payload.split())
                 if payload:
                     residue = residue.replace(payload, " ")
-        residue, each_place_phrases = _TYPED_EACH_PLACE_WORDS.subn(" ", residue)
-        if each_place_phrases:
-            residue = _IN_EACH_CASE_WORDS.sub(" ", residue)
         if _OCCURRENCE_SCOPE_PHRASE.search(residue) is not None:
             return True
     return False
 
 
-def _classify_typed_omit_only(instruction: Any) -> _TextSubstitutionCandidate:
+def _classify_typed_omit_only(instruction: NZAmendInstruction) -> _TextSubstitutionCandidate:
     """Lower a typed omit-only ``<amend.in>`` instruction to a deletion.
 
     "is amended by omitting <amend.in>X</amend.in>" deletes the span ``X`` with
@@ -987,7 +1056,7 @@ def _classify_typed_omit_only(instruction: Any) -> _TextSubstitutionCandidate:
             target_citation_status=NZTargetCitationStatus.MATCHED,
             old_text=old_text,
         )
-    if instruction.each_place:
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.EACH:
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_EACH_PLACE_TYPED_AMEND_IN_OMIT_DELETION,
             subfamily=NZTextSubstitutionSubfamily.DIRECT_EACH_PLACE_TEXT_SUBSTITUTION,
@@ -997,6 +1066,28 @@ def _classify_typed_omit_only(instruction: Any) -> _TextSubstitutionCandidate:
             old_text=old_text,
             new_text="",
             scope=NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
+        )
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.FIRST:
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_TYPED_AMEND_IN_OMIT_DELETION,
+            subfamily=NZTextSubstitutionSubfamily.DIRECT_FIRST_PLACE_TEXT_SUBSTITUTION,
+            rule_id="nz_instruction_semantics_direct_first_place_typed_amend_in_omit_deletion_candidate",
+            explicit_target_citation=instruction.target_citation,
+            target_citation_status=NZTargetCitationStatus.MATCHED,
+            old_text=old_text,
+            new_text="",
+            scope=NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        )
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.BOTH:
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_TYPED_AMEND_IN_OMIT_DELETION,
+            subfamily=NZTextSubstitutionSubfamily.DIRECT_BOTH_PLACES_TEXT_SUBSTITUTION,
+            rule_id="nz_instruction_semantics_direct_both_places_typed_amend_in_omit_deletion_candidate",
+            explicit_target_citation=instruction.target_citation,
+            target_citation_status=NZTargetCitationStatus.MATCHED,
+            old_text=old_text,
+            new_text="",
+            scope=NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
         )
     return _TextSubstitutionCandidate(
         substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_TYPED_AMEND_IN_OMIT_DELETION,
@@ -1010,7 +1101,7 @@ def _classify_typed_omit_only(instruction: Any) -> _TextSubstitutionCandidate:
     )
 
 
-def _classify_typed_insert_after(instruction: Any) -> _TextSubstitutionCandidate:
+def _classify_typed_insert_after(instruction: NZAmendInstruction) -> _TextSubstitutionCandidate:
     """Lower a typed insert-relative-to-anchor ``<amend.in>`` instruction.
 
     "is amended by inserting, after the word <quote.in>ANCHOR</quote.in>, the
@@ -1038,7 +1129,7 @@ def _classify_typed_insert_after(instruction: Any) -> _TextSubstitutionCandidate
         replacement = f"{anchor} {new}"
     else:
         replacement = f"{new} {anchor}"
-    if instruction.each_place:
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.EACH:
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_EACH_PLACE_TYPED_AMEND_IN_INSERT,
             subfamily=NZTextSubstitutionSubfamily.DIRECT_EACH_PLACE_TEXT_SUBSTITUTION,
@@ -1048,6 +1139,28 @@ def _classify_typed_insert_after(instruction: Any) -> _TextSubstitutionCandidate
             old_text=anchor,
             new_text=replacement,
             scope=NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE,
+        )
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.FIRST:
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_TYPED_AMEND_IN_INSERT,
+            subfamily=NZTextSubstitutionSubfamily.DIRECT_FIRST_PLACE_TEXT_SUBSTITUTION,
+            rule_id="nz_instruction_semantics_direct_first_place_typed_amend_in_insert_candidate",
+            explicit_target_citation=instruction.target_citation,
+            target_citation_status=NZTargetCitationStatus.MATCHED,
+            old_text=anchor,
+            new_text=replacement,
+            scope=NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        )
+    if instruction.occurrence.kind is NZInstructionOccurrenceKind.BOTH:
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_TYPED_AMEND_IN_INSERT,
+            subfamily=NZTextSubstitutionSubfamily.DIRECT_BOTH_PLACES_TEXT_SUBSTITUTION,
+            rule_id="nz_instruction_semantics_direct_both_places_typed_amend_in_insert_candidate",
+            explicit_target_citation=instruction.target_citation,
+            target_citation_status=NZTargetCitationStatus.MATCHED,
+            old_text=anchor,
+            new_text=replacement,
+            scope=NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
         )
     return _TextSubstitutionCandidate(
         substitution_status=NZTextSubstitutionStatus.CANDIDATE_DIRECT_TYPED_AMEND_IN_INSERT,
@@ -1657,6 +1770,8 @@ def _latest_oracle_text_witness(
 ) -> _LatestOracleTextWitness:
     if text_substitution.subfamily not in {
         NZTextSubstitutionSubfamily.DIRECT_SINGLE_TEXT_SUBSTITUTION,
+        NZTextSubstitutionSubfamily.DIRECT_FIRST_PLACE_TEXT_SUBSTITUTION,
+        NZTextSubstitutionSubfamily.DIRECT_BOTH_PLACES_TEXT_SUBSTITUTION,
         NZTextSubstitutionSubfamily.DIRECT_EACH_PLACE_TEXT_SUBSTITUTION,
     }:
         return _LatestOracleTextWitness(
@@ -1685,6 +1800,12 @@ def _latest_oracle_text_witness(
         status = NZLatestOracleTextStatus.ORACLE_OLD_TEXT_NOT_DELETED
     elif old_occurrences == 0 and new_occurrences == 1:
         status = NZLatestOracleTextStatus.ORACLE_NEW_TEXT_ONLY
+    elif (
+        text_substitution.scope is NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES
+        and old_occurrences == 0
+        and new_occurrences == 2
+    ):
+        status = NZLatestOracleTextStatus.ORACLE_NEW_TEXT_ONLY_BOTH_PLACES
     elif (
         text_substitution.scope == NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE
         and old_occurrences == 0
@@ -2152,22 +2273,6 @@ _EACH_CASE_NEW_TEXT_HEAD = compile_classifier_regex(
     r"^in each case ",
     re.IGNORECASE,
     classifier_id="nz.instruction_workqueue.each_case_new_text_head",
-    enable_prefilter=False,
-)
-# Each-place wording ``source_tree`` reads into a typed instruction's
-# ``each_place`` flag; "in each case" accompanies it ("substituting in each case").
-_TYPED_EACH_PLACE_WORDS = compile_classifier_regex(
-    r"\bin each place where (?:it|they) (?:appears|appear|occurs|occur)\b|\bin each place\b"
-    r"|\bwherever (?:it|they|that word|those words|that expression|those expressions) (?:appears|appear|occurs|occur)\b"
-    r"|\bwherever\b",
-    re.IGNORECASE,
-    classifier_id="nz.instruction_workqueue.typed_each_place_words",
-    enable_prefilter=False,
-)
-_IN_EACH_CASE_WORDS = compile_classifier_regex(
-    r"\bin each case\b",
-    re.IGNORECASE,
-    classifier_id="nz.instruction_workqueue.in_each_case_words",
     enable_prefilter=False,
 )
 # A numbered or lettered instruction label after a sentence or list break

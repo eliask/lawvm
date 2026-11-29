@@ -11,6 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from pathlib import Path
 from types import MappingProxyType
@@ -95,6 +96,42 @@ def _itertext_unsafe_nodes(root: etree._Element) -> frozenset[etree._Element]:
 _DEF_TERM_TAG = "def-term"
 
 
+class NZInstructionOccurrenceKind(StrEnum):
+    """Occurrence instructions that survive the source reader boundary."""
+
+    SINGLE = "single"
+    FIRST = "first"
+    BOTH = "both"
+    EACH = "each"
+    EACH_CASE = "each_case"
+    UNRESOLVED = "unresolved"
+
+
+class NZInstructionOccurrenceOrigin(StrEnum):
+    """Which versioned reader established an instruction's occurrence value."""
+
+    INSTRUCTION_WORDS_V2 = "instruction_words_v2"
+    LEGACY_DOCUMENT_V1 = "legacy_document_v1"
+
+
+@dataclass(frozen=True)
+class NZInstructionOccurrence:
+    """Occurrence value bound to the governing words of one instruction.
+
+    The v2 source reader removes typed payload spans before interpreting these
+    words, then retains the exact phrase that established a non-default scope.
+    Historical document-v1 artifacts cannot bind words to one instruction;
+    their origin keeps them on the explicitly versioned legacy workqueue path.
+    """
+
+    kind: NZInstructionOccurrenceKind
+    governing_words: str = ""
+    origin: NZInstructionOccurrenceOrigin = NZInstructionOccurrenceOrigin.INSTRUCTION_WORDS_V2
+
+    def to_jsonable(self) -> dict[str, str]:
+        return {"kind": self.kind.value, "governing_words": self.governing_words}
+
+
 @dataclass(frozen=True)
 class NZAmendInstruction:
     """One typed amending instruction read from an amending act's ``<text>``.
@@ -119,7 +156,7 @@ class NZAmendInstruction:
     verb: str
     old_text: str
     new_text: str
-    each_place: bool
+    occurrence: NZInstructionOccurrence
     # Structural-amend payloads beyond the omit/substitute pair. ``anchor_text``
     # is the existing text an ``inserting`` instruction inserts relative to (the
     # ``<quote.in>`` reference word); ``insert_position`` is ``"after"`` or
@@ -136,7 +173,7 @@ class NZAmendInstruction:
             "verb": self.verb,
             "old_text": self.old_text,
             "new_text": self.new_text,
-            "each_place": self.each_place,
+            "occurrence": self.occurrence.to_jsonable(),
             "anchor_text": self.anchor_text,
             "insert_position": self.insert_position,
             "omit_only": self.omit_only,
@@ -2692,7 +2729,7 @@ def _amend_instructions_from_text_nodes(
         instruction_words = _instruction_words_text(text_node)
         verb = _amend_instruction_verb(instruction_words)
         target_citation = _amend_instruction_target(text_node)
-        each_place = _EACH_PLACE_INSTRUCTION_WORDS.search(instruction_words) is not None
+        occurrence = _instruction_occurrence(instruction_words)
         old_text = ""
         new_text = ""
         anchor_text = ""
@@ -2718,7 +2755,7 @@ def _amend_instructions_from_text_nodes(
                 verb=verb,
                 old_text=old_text,
                 new_text=new_text,
-                each_place=each_place,
+                occurrence=occurrence,
                 anchor_text=anchor_text,
                 insert_position=insert_position,
                 omit_only=omit_only,
@@ -2773,9 +2810,44 @@ def _insert_after_anchor_payload(
 # not decide them.
 _INSTRUCTION_PAYLOAD_TAGS = frozenset({"amend.in", "quote.in"})
 _EACH_PLACE_INSTRUCTION_WORDS = compile_classifier_regex(
-    r"\bin each place\b|\bwherever\b",
+    r"\bin each place(?: where (?:it|they) (?:appears|appear|occurs|occur))?\b"
+    r"|\bwherever(?: (?:it|they) (?:appears|appear|occurs|occur))?\b",
     re.IGNORECASE,
-    classifier_id="nz.source_tree.each_place_instruction_words",
+    classifier_id="nz.source_tree.each_place_instruction_words_v2",
+    enable_prefilter=False,
+)
+_FIRST_PLACE_INSTRUCTION_WORDS = compile_classifier_regex(
+    r"\b(?:in|at) the first (?:place|occurrence|instance)s?(?: where (?:it|they) (?:appears|appear|occurs|occur))?\b"
+    r"|\bfirst (?:place|occurrence|instance)s?\b"
+    r"|\bwhere (?:it|they) first (?:appears|appear|occurs|occur)\b",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.first_place_instruction_words_v2",
+    enable_prefilter=False,
+)
+_BOTH_PLACES_INSTRUCTION_WORDS = compile_classifier_regex(
+    r"\b(?:in )?both places?(?: where (?:it|they) (?:appears|appear|occurs|occur))?\b",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.both_places_instruction_words_v2",
+    enable_prefilter=False,
+)
+_EACH_CASE_INSTRUCTION_WORDS = compile_classifier_regex(
+    r"\bin each case\b",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.each_case_instruction_words_v2",
+    enable_prefilter=False,
+)
+_OTHER_OCCURRENCE_SCOPE_WORDS = compile_classifier_regex(
+    r"\bin (?:each|every|all|both|any|either) (?:of the |of those )?(?:places?|cases?|instances?|occurrences?)\b"
+    r"|\b(?:in|at) the (?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|next|\d{1,2}(?:st|nd|rd|th))"
+    r" (?:places?|occurrences?|instances?)\b"
+    r"|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|next|\d{1,2}(?:st|nd|rd|th))"
+    r" (?:places?|occurrences?|instances?)\b"
+    r"|\bwhere(?:ver)? (?:it|they|that word|those words|that expression|those expressions|that reference|those references|the word|the words|the expression|the expressions)"
+    r" (?:(?:first|second|third|last|next) )?(?:appears?|appearing|occurs?|occurring|is used|are used)\b"
+    r"|\b(?:wherever|(?:on |in )?(?:each|every) (?:time|occasion)|(?:both|all) (?:places|occurrences|instances))\b"
+    r"|\b(?:firstly|secondly|thirdly|lastly|first|second|third|last|next)[ -](?:occurring|appearing|mentioned|used)\b",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.other_occurrence_scope_words_v2",
     enable_prefilter=False,
 )
 _INSERT_POSITION_WORD = compile_classifier_regex(
@@ -2784,6 +2856,61 @@ _INSERT_POSITION_WORD = compile_classifier_regex(
     classifier_id="nz.source_tree.insert_position_word",
     enable_prefilter=False,
 )
+
+
+def _instruction_occurrence(instruction_words: str) -> NZInstructionOccurrence:
+    """Classify occurrence words within one typed instruction's own words."""
+
+    pattern_kinds = (
+        (NZInstructionOccurrenceKind.EACH, _EACH_PLACE_INSTRUCTION_WORDS),
+        (NZInstructionOccurrenceKind.FIRST, _FIRST_PLACE_INSTRUCTION_WORDS),
+        (NZInstructionOccurrenceKind.BOTH, _BOTH_PLACES_INSTRUCTION_WORDS),
+        (NZInstructionOccurrenceKind.EACH_CASE, _EACH_CASE_INSTRUCTION_WORDS),
+    )
+    recognized = [
+        (kind, match.start(), match.end(), match.group(0))
+        for kind, pattern in pattern_kinds
+        for match in pattern.finditer(instruction_words)
+    ]
+    recognized.sort(key=lambda row: (row[1], row[2]))
+    other = [
+        (match.start(), match.end(), match.group(0))
+        for match in _OTHER_OCCURRENCE_SCOPE_WORDS.finditer(instruction_words)
+    ]
+    recognized_spans = tuple((start, end) for _kind, start, end, _phrase in recognized)
+    unrecognized = [
+        (start, end, phrase)
+        for start, end, phrase in other
+        if not any(start >= known_start and end <= known_end for known_start, known_end in recognized_spans)
+    ]
+    governing_rows = sorted(
+        [(start, end, phrase) for _kind, start, end, phrase in recognized] + unrecognized,
+        key=lambda row: (row[0], row[1]),
+    )
+
+    if not governing_rows:
+        return NZInstructionOccurrence(NZInstructionOccurrenceKind.SINGLE)
+
+    kinds = {kind for kind, _start, _end, _phrase in recognized}
+    each_case_accompanies_each_place = kinds == {
+        NZInstructionOccurrenceKind.EACH,
+        NZInstructionOccurrenceKind.EACH_CASE,
+    }
+    if not unrecognized and (len(kinds) == 1 or each_case_accompanies_each_place):
+        kind = (
+            NZInstructionOccurrenceKind.EACH
+            if each_case_accompanies_each_place
+            else next(iter(kinds))
+        )
+        return NZInstructionOccurrence(
+            kind,
+            governing_words="; ".join(phrase for _start, _end, phrase in governing_rows),
+        )
+
+    return NZInstructionOccurrence(
+        NZInstructionOccurrenceKind.UNRESOLVED,
+        governing_words="; ".join(phrase for _start, _end, phrase in governing_rows),
+    )
 
 
 def _instruction_words_text(text_node: etree._Element) -> str:

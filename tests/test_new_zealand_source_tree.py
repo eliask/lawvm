@@ -4,7 +4,10 @@ import pytest
 from lxml import etree
 
 from lawvm.new_zealand import source_tree
-from lawvm.new_zealand.source_tree import parse_nz_source_document
+from lawvm.new_zealand.source_tree import (
+    NZInstructionOccurrenceKind,
+    parse_nz_source_document,
+)
 from lawvm.tools.cli import _build_parser
 
 def test_parse_nz_source_document_extracts_nodes_and_history() -> None:
@@ -458,7 +461,7 @@ def test_amend_instructions_split_multi_instruction_provision() -> None:
     assert first.old_text == "The Schedule"
     # The nested ``<citation>`` text is part of the new payload, not the target.
     assert first.new_text == "Schedule 1"
-    assert first.each_place is False
+    assert first.occurrence.kind is NZInstructionOccurrenceKind.SINGLE
     assert second.target_citation == "Section 11(5)"
     assert second.old_text == "old phrase"
     assert second.new_text == "new phrase"
@@ -529,9 +532,71 @@ def test_amend_instructions_extract_insert_after_anchor_and_each_place() -> None
     assert insert.old_text == ""
     assert insert.omit_only is False
     assert each_place.verb == "omitting_substituting"
-    assert each_place.each_place is True
+    assert each_place.occurrence.kind is NZInstructionOccurrenceKind.EACH
+    assert each_place.occurrence.governing_words == "wherever it appears; in each case"
     assert each_place.old_text == "widow"
     assert each_place.new_text == "spouse or partner"
+
+
+@pytest.mark.parametrize(
+    ("phrase", "kind"),
+    [
+        ("in the first place where it appears", NZInstructionOccurrenceKind.FIRST),
+        ("in both places where they occur", NZInstructionOccurrenceKind.BOTH),
+        ("in each place where it appears", NZInstructionOccurrenceKind.EACH),
+        ("in each case", NZInstructionOccurrenceKind.EACH_CASE),
+        ("in the second place", NZInstructionOccurrenceKind.UNRESOLVED),
+    ],
+)
+def test_amend_instruction_occurrence_is_bound_to_its_instruction_words(phrase, kind) -> None:
+    xml = f"""\
+<act>
+  <body>
+    <prov id="A10"><label>10</label><heading>Occurrence</heading>
+      <prov.body><subprov><para><text>
+        <citation jurisdiction="nz"><extref href="DLM10">Section 21</extref></citation>
+        is amended by omitting <amend.in>the Minister</amend.in> {phrase}
+        and substituting <amend.in>the Secretary</amend.in>.
+      </text></para></subprov></prov.body>
+    </prov>
+  </body>
+</act>
+""".encode()
+    document = parse_nz_source_document(xml)
+    instruction = next(node for node in document.nodes if node.xml_id == "A10").amend_instructions[0]
+
+    assert instruction.occurrence.kind is kind
+    assert phrase in instruction.occurrence.governing_words
+
+
+def test_amend_instruction_occurrence_does_not_cross_sibling_text_nodes() -> None:
+    xml = b"""\
+<act>
+  <body>
+    <prov id="A11"><label>11</label><heading>Occurrence siblings</heading>
+      <prov.body>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM11">Section 21(1)</extref></citation>
+          is amended by omitting <amend.in>the Board</amend.in> in the first place where it appears
+          and substituting <amend.in>the Authority</amend.in>.
+        </text></para></subprov>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM12">Section 21(2)</extref></citation>
+          is amended by omitting <amend.in>the Minister</amend.in>
+          and substituting <amend.in>the Secretary</amend.in>.
+        </text></para></subprov>
+      </prov.body>
+    </prov>
+  </body>
+</act>
+"""
+    document = parse_nz_source_document(xml)
+    instructions = next(node for node in document.nodes if node.xml_id == "A11").amend_instructions
+
+    assert tuple(instruction.occurrence.kind for instruction in instructions) == (
+        NZInstructionOccurrenceKind.FIRST,
+        NZInstructionOccurrenceKind.SINGLE,
+    )
 
 
 def test_amend_instructions_omit_only_carries_deletion_span() -> None:

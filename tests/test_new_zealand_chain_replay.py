@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import cast
 
 from lawvm.corpus_store import resolve_farchive_path
@@ -14,7 +15,12 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.new_zealand.effect_candidates import NZEffectCandidatePreflightReport
+from lawvm.new_zealand.effect_candidates import (
+    NZCanonicalEffectCandidateReport,
+    NZEffectCandidatePreflightReport,
+    build_effect_candidate_preflight,
+)
+from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope
 from lawvm.new_zealand import chain_replay as chain_replay_module
 
 from lawvm.new_zealand.chain_replay import (
@@ -100,6 +106,7 @@ def _op(
     resolution: str = "exact_source_path",
     operation: LegalOperation | None = None,
     amending_provision_href: str = "",
+    text_substitution_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE,
 ) -> NZChainRepealOp:
     return NZChainRepealOp(
         family=family,
@@ -110,6 +117,7 @@ def _op(
         target_resolution_status=resolution,
         operation=operation,
         amending_provision_href=amending_provision_href,
+        text_substitution_scope=text_substitution_scope,
     )
 
 
@@ -250,7 +258,8 @@ def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> 
     # first-wins exact index; both entries must remain discoverable and updated.
     tree.tombstone(("part:1", "prov:2"))
     assert_indexes_match_document(tree)
-    tree.substitute_text(("prov:3",), "tail", "new tail")
+    tail = tree.node_index()[("prov:3",)]
+    tree.substitute_text(tail, replace(tail, text="new tail"))
     assert_indexes_match_document(tree)
 
     replacement = _node(("prov:9",), text="replacement")
@@ -896,7 +905,7 @@ def test_build_chain_replay_over_fixture_chain(monkeypatch: pytest.MonkeyPatch) 
     report = build_chain_replay(
         archive,
         work_id=work_id,
-        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        preflight=build_effect_candidate_preflight(NZCanonicalEffectCandidateReport(work_id, ())),
         families="repeal",
     )
 
@@ -976,7 +985,7 @@ def test_build_chain_replay_amending_act_root_swallow_reaches_report_findings(
     report = build_chain_replay(
         archive,
         work_id=work_id,
-        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        preflight=build_effect_candidate_preflight(NZCanonicalEffectCandidateReport(work_id, ())),
         surface=object(),
         families="replace",
     )
@@ -1029,7 +1038,7 @@ def test_build_chain_replay_carries_same_moment_findings_to_report_boundary(
     report = build_chain_replay(
         _FakeArchive("act_no_versions", []),
         work_id="act_no_versions",
-        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        preflight=build_effect_candidate_preflight(NZCanonicalEffectCandidateReport("act_no_versions", ())),
         families="repeal",
     )
 
@@ -1068,7 +1077,7 @@ def test_chain_report_conserves_withheld_ops_without_an_archived_base(
     report = build_chain_replay(
         _FakeArchive("act_no_archived_base", []),
         work_id="act_no_archived_base",
-        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        preflight=build_effect_candidate_preflight(NZCanonicalEffectCandidateReport("act_no_archived_base", ())),
         families="all",
     )
 
@@ -1216,6 +1225,7 @@ def _text_op(
         date,
         source_path,
         family="text_replace",
+        text_substitution_scope=NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE,
         operation=LegalOperation(
             op_id=f"test-{row_id}",
             sequence=0,
@@ -1548,7 +1558,7 @@ def test_build_chain_replay_multi_family_transition(monkeypatch: pytest.MonkeyPa
     report = build_chain_replay(
         archive,
         work_id=work_id,
-        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        preflight=build_effect_candidate_preflight(NZCanonicalEffectCandidateReport(work_id, ())),
         surface=object(),
         families="all",
     )
@@ -1602,7 +1612,7 @@ def test_divergence_flagged_when_op_produces_wrong_content(monkeypatch: pytest.M
     report = build_chain_replay(
         archive,
         work_id=work_id,
-        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        preflight=build_effect_candidate_preflight(NZCanonicalEffectCandidateReport(work_id, ())),
         surface=object(),
         families="replace",
     )

@@ -1,4 +1,6 @@
 import dataclasses
+import hashlib
+import json
 from typing import cast
 
 import pytest
@@ -7,10 +9,18 @@ from lawvm.new_zealand.source_artifact import (
     NZSourceArtifactDecodeError,
     NZSourceArtifactIntegrityError,
     NZSourceArtifactV0,
+    NZ_SOURCE_DOCUMENT_SCHEMA_V1,
+    NZ_SOURCE_DOCUMENT_SCHEMA_V2,
+    NZ_SOURCE_PARSER_SCHEMA_V1,
     compare_nz_source_artifacts,
 )
 from lawvm.new_zealand.corpus_cache import corpus_run_cache
-from lawvm.new_zealand.source_tree import _parse_nz_source_document_uncached, parse_nz_source_document
+from lawvm.new_zealand.source_tree import (
+    NZInstructionOccurrenceKind,
+    NZInstructionOccurrenceOrigin,
+    _parse_nz_source_document_uncached,
+    parse_nz_source_document,
+)
 from lawvm.substrate.canonical_json import canonical_json_bytes
 
 _XML = b"""\
@@ -34,10 +44,58 @@ _XML = b"""\
 </act>
 """
 
+_OCCURRENCE_XML = b"""\
+<act id="ACT2" date.as.at="2026-04-05" date.assent="2010-10-24">
+  <cover><title>Occurrence Act</title></cover>
+  <body>
+    <prov id="A1"><label>1</label><heading>Amendments</heading>
+      <prov.body>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM10">Section 10</extref></citation>
+          is amended by omitting <amend.in>first old</amend.in> in the first place where it appears
+          and substituting <amend.in>first new</amend.in>.
+        </text></para></subprov>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM11">Section 11</extref></citation>
+          is amended by omitting <amend.in>each old</amend.in> in each place where it appears
+          and substituting in each case <amend.in>each new</amend.in>.
+        </text></para></subprov>
+        <subprov><para><text>
+          <citation jurisdiction="nz"><extref href="DLM12">Section 12</extref></citation>
+          is amended by omitting <amend.in>single old</amend.in>
+          and substituting <amend.in>single new</amend.in>.
+        </text></para></subprov>
+      </prov.body>
+    </prov>
+  </body>
+</act>
+"""
+
 
 def _artifact() -> NZSourceArtifactV0:
     document = parse_nz_source_document(_XML, xml_locator="loc/1.xml", version_id="v1")
     return NZSourceArtifactV0.from_document(_XML, document)
+
+
+def _occurrence_artifact() -> NZSourceArtifactV0:
+    document = parse_nz_source_document(_OCCURRENCE_XML, xml_locator="loc/2.xml", version_id="v2")
+    return NZSourceArtifactV0.from_document(_OCCURRENCE_XML, document)
+
+
+def _v1_wire_bytes(artifact: NZSourceArtifactV0) -> bytes:
+    payload = artifact.to_jsonable()
+    payload["document_schema"] = NZ_SOURCE_DOCUMENT_SCHEMA_V1
+    identity = cast(dict[str, object], payload["identity"])
+    identity["parser_schema"] = NZ_SOURCE_PARSER_SCHEMA_V1
+    document = cast(dict[str, object], payload["document"])
+    nodes = cast(list[dict[str, object]], document["nodes"])
+    for node in nodes:
+        instructions = cast(list[dict[str, object]], node["amend_instructions"])
+        for instruction in instructions:
+            occurrence = cast(dict[str, str], instruction.pop("occurrence"))
+            instruction["each_place"] = occurrence["kind"] == NZInstructionOccurrenceKind.EACH.value
+    payload["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(document)).hexdigest()}"
+    return canonical_json_bytes(payload)
 
 
 def test_source_artifact_roundtrip_is_canonical_and_detached() -> None:
@@ -52,6 +110,65 @@ def test_source_artifact_roundtrip_is_canonical_and_detached() -> None:
     assert decoded.document.summary() == artifact.document.summary()
     with pytest.raises(TypeError):
         cast(dict[str, str], decoded.document.metadata)["new"] = "value"
+
+
+def test_source_artifact_v2_roundtrip_preserves_instruction_bound_occurrence() -> None:
+    artifact = _occurrence_artifact()
+    payload = artifact.to_jsonable()
+    assert payload["document_schema"] == NZ_SOURCE_DOCUMENT_SCHEMA_V2
+    document = cast(dict[str, object], payload["document"])
+    nodes = cast(list[dict[str, object]], document["nodes"])
+    amendment = next(node for node in nodes if node["xml_id"] == "A1")
+    instructions = cast(list[dict[str, object]], amendment["amend_instructions"])
+    occurrences = [cast(dict[str, str], instruction["occurrence"]) for instruction in instructions]
+    assert [row["kind"] for row in occurrences] == ["first", "each", "single"]
+    assert occurrences[0]["governing_words"] == "in the first place where it appears"
+    assert occurrences[1]["governing_words"] == "in each place where it appears; in each case"
+    assert all("each_place" not in instruction for instruction in instructions)
+
+    decoded = NZSourceArtifactV0.from_bytes(artifact.to_bytes(), source_bytes=_OCCURRENCE_XML)
+    decoded_instructions = next(node for node in decoded.document.nodes if node.xml_id == "A1").amend_instructions
+    assert [row.occurrence.kind for row in decoded_instructions] == [
+        NZInstructionOccurrenceKind.FIRST,
+        NZInstructionOccurrenceKind.EACH,
+        NZInstructionOccurrenceKind.SINGLE,
+    ]
+    assert all(
+        row.occurrence.origin is NZInstructionOccurrenceOrigin.INSTRUCTION_WORDS_V2
+        for row in decoded_instructions
+    )
+    assert decoded == artifact
+
+
+def test_source_artifact_v1_decoder_keeps_legacy_occurrence_distinct() -> None:
+    artifact = _occurrence_artifact()
+    encoded = _v1_wire_bytes(artifact)
+
+    decoded = NZSourceArtifactV0.from_bytes(encoded, source_bytes=_OCCURRENCE_XML)
+    instructions = next(node for node in decoded.document.nodes if node.xml_id == "A1").amend_instructions
+    assert decoded.document_schema == NZ_SOURCE_DOCUMENT_SCHEMA_V1
+    assert decoded.identity.parser_schema == NZ_SOURCE_PARSER_SCHEMA_V1
+    assert [row.occurrence.kind for row in instructions] == [
+        NZInstructionOccurrenceKind.SINGLE,
+        NZInstructionOccurrenceKind.EACH,
+        NZInstructionOccurrenceKind.SINGLE,
+    ]
+    assert all(
+        row.occurrence.origin is NZInstructionOccurrenceOrigin.LEGACY_DOCUMENT_V1
+        and not row.occurrence.governing_words
+        for row in instructions
+    )
+    assert decoded.to_bytes() == encoded
+
+
+def test_source_artifact_v1_rejects_mixed_instruction_fields() -> None:
+    wire = json.loads(_v1_wire_bytes(_occurrence_artifact()))
+    amendment = next(node for node in wire["document"]["nodes"] if node["xml_id"] == "A1")
+    amendment["amend_instructions"][0]["occurrence"] = {"kind": "first", "governing_words": "in the first place"}
+    wire["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(wire['document'])).hexdigest()}"
+
+    with pytest.raises(NZSourceArtifactDecodeError, match="amend_instructions.*fields mismatch"):
+        NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_OCCURRENCE_XML)
 
 
 def test_source_artifact_rejects_source_mismatch() -> None:

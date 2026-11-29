@@ -70,6 +70,7 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.dry_run import (
+    NZTextOccurrenceMismatch,
     _amending_act_root,
     _amending_node_by_href,
     _counts,
@@ -84,6 +85,7 @@ from lawvm.new_zealand.dry_run import (
     _is_leading_part_segment,
     _NON_BODY_SOURCE_ZONES,
     _node_digest,
+    _nz_text_selection,
     _occupancy,
     _parse_archived_version,
     _rebase_replacement_root,
@@ -101,6 +103,7 @@ from lawvm.new_zealand.effect_candidates import (
     NZEffectCandidatePreflightReport,
     build_archived_work_effect_candidate_preflight,
 )
+from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope
 from lawvm.new_zealand.source_tree import (
     NZSourceDocument,
     NZSourceNode,
@@ -262,7 +265,7 @@ class NZChainOp:
 
     ``family`` is one of :data:`CHAIN_FAMILY_ORDER`. The payload fields are
     family-specific: repeal/text_replace carry the canonical ``LegalOperation``
-    (text substitutions read their old/new text from its ``text_patch``);
+    (text substitutions also carry the NZ occurrence scope);
     replace/insert carry the amending act id + cited provision href, from which
     the apply kernel re-extracts the one-to-one structural payload. ``source_path``
     is the inserted/target node's own source-tree path; for an INSERT it is where
@@ -278,6 +281,7 @@ class NZChainOp:
     target_resolution_status: str
     operation: LegalOperation | None = None
     amending_provision_href: str = ""  # replace/insert: cited amending provision
+    text_substitution_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE
 
 
 # Back-compat alias: the original repeal-only surface exported ``NZChainRepealOp``.
@@ -439,6 +443,7 @@ class NZChainReplayReport:
     oracle_tombstone_agreements: int
     oracle_tombstone_disagreements: int
     skips: tuple[NZChainSkip, ...]
+    preflight: NZEffectCandidatePreflightReport
     per_family_stats: tuple[NZChainPerFamilyStat, ...] = ()
     divergences: tuple[NZChainDivergence, ...] = ()
     write_receipts: tuple[WriteReceipt, ...] = ()
@@ -519,6 +524,7 @@ class NZChainReplayReport:
             "truth_claim": self.truth_claim,
             "replay_claims": self.replay_claims,
             "summary": self.summary(),
+            "preflight": self.preflight.to_jsonable(summary_only=summary_only),
             "similarity_curve": [point.to_jsonable() for point in self.similarity_curve],
             "divergences": [div.to_jsonable() for div in self.divergences],
             "write_receipts": [
@@ -539,6 +545,7 @@ class NZChainReplayReport:
                     "amending_work_id": op.amending_work_id,
                     "source_path": list(op.source_path) if op.source_path else None,
                     "target_resolution_status": op.target_resolution_status,
+                    "text_substitution_scope": op.text_substitution_scope,
                 }
 
             payload["transitions"] = [
@@ -586,7 +593,8 @@ def _enumerate_text_replace_ops(preflight: NZEffectCandidatePreflightReport) -> 
     ops: list[NZChainOp] = []
     for row in _replayable_text_replace_rows(preflight):
         operation = row.operation
-        source_path = _source_path_for_address(operation) if operation is not None else None
+        assert operation is not None and operation.text_patch is not None
+        source_path = _source_path_for_address(operation)
         ops.append(
             NZChainOp(
                 family="text_replace",
@@ -596,6 +604,9 @@ def _enumerate_text_replace_ops(preflight: NZEffectCandidatePreflightReport) -> 
                 source_path=source_path,
                 target_resolution_status=row.latest_oracle_target_resolution_status or "",
                 operation=operation,
+                text_substitution_scope=_nz_text_selection(
+                    operation.text_patch.selector, row.text_substitution_scope
+                ),
             )
         )
     return ops
@@ -1159,22 +1170,12 @@ class _EvolvingTree:
             replacements=tuple(replacements),
         )
 
-    def substitute_text(self, target_path: tuple[str, ...], old_text: str, new_text: str) -> None:
-        """Single-occurrence text substitution on the node at ``target_path``."""
-
-        new_nodes: list[NZSourceNode] = []
-        replacements: list[tuple[NZSourceNode, NZSourceNode]] = []
-        for node in self.document.nodes:
-            if node.path == target_path:
-                replacement = _substitute_node_text(node, old_text, new_text)
-                new_nodes.append(replacement)
-                replacements.append((node, replacement))
-            else:
-                new_nodes.append(node)
+    def substitute_text(self, target: NZSourceNode, replacement: NZSourceNode) -> None:
+        """Publish the text substitution on the exact resolved node."""
         self._rebuild_with_path_replacements(
-            new_nodes,
-            path=target_path,
-            replacements=tuple(replacements),
+            [replacement if node is target else node for node in self.document.nodes],
+            path=target.path,
+            replacements=((target, replacement),),
         )
 
     def swap_subtree(
@@ -1537,7 +1538,7 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
     if patch is None:
         return _skip(SKIP_UNEXTRACTABLE, op)
     new_text = patch.replacement
-    if new_text is None:
+    if new_text is None or op.text_substitution_scope is NZTextSubstitutionScope.NONE:
         return _skip(SKIP_UNEXTRACTABLE, op)
     if op.target_resolution_status and op.target_resolution_status != "exact_source_path":
         return _skip(SKIP_UNRESOLVED_TARGET, op)
@@ -1551,23 +1552,24 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
         return _skip(SKIP_ALREADY_TOMBSTONED, op)
 
     old_text = patch.selector.match_text
-    # Single-occurrence precondition checked against the CARRIED node text (mirror
-    # the dry-run kernel, which checks the before-tree node text). Zero or many is
-    # a typed skip — the kernel never guesses which occurrence to edit.
-    if normalized_inline_occurrence_count(target.text, old_text) != 1:
+    try:
+        replacement = _substitute_node_text(
+            target,
+            old_text,
+            new_text,
+            op.text_substitution_scope,
+            expected_count=normalized_inline_occurrence_count(target.text, old_text),
+        )
+    except NZTextOccurrenceMismatch:
         return _skip(SKIP_TEXT_OCCURRENCE_MISMATCH, op)
-    new_node_text = target.text.replace(old_text, new_text, 1)
-    if new_node_text == target.text:
-        # Normalized count found one occurrence but the literal old_text did not
-        # change the node — surface loudly rather than emit a vacuous mutation.
+    if replacement.text == target.text:
         return _skip(SKIP_TEXT_APPLY_NO_OP, op)
-    tree.substitute_text(target.path, old_text, new_text)
-    after_target = tree.node_index().get(target.path)
+    tree.substitute_text(target, replacement)
     receipt = _nz_write_receipt(
         op=op,
         action="text_replace",
         before_node=target,
-        after_node=after_target,
+        after_node=replacement,
         bound_path=target.path,
         landed_path=target.path,
         replaced=True,
@@ -2787,6 +2789,7 @@ def build_chain_replay(
         oracle_tombstone_agreements=0,
         oracle_tombstone_disagreements=0,
         skips=unavailable_skips,
+        preflight=preflight,
         per_family_stats=tuple(
             NZChainPerFamilyStat(
                 family=family,
@@ -2993,6 +2996,7 @@ def build_chain_replay(
         oracle_tombstone_agreements=repeal_agree,
         oracle_tombstone_disagreements=repeal_disagree,
         skips=tuple(all_skips),
+        preflight=preflight,
         per_family_stats=per_family_stats,
         divergences=tuple(divergences),
         write_receipts=tuple(write_receipts),

@@ -24,6 +24,9 @@ from typing import Any, Literal, cast
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.new_zealand.source_tree import (
     NZAmendInstruction,
+    NZInstructionOccurrence,
+    NZInstructionOccurrenceKind,
+    NZInstructionOccurrenceOrigin,
     NZHistoryWitness,
     NZSourceDocument,
     NZSourceNode,
@@ -34,10 +37,13 @@ from lawvm.substrate.canonical_json import (
     canonical_json_bytes,
 )
 
-NZ_SOURCE_DOCUMENT_SCHEMA = "lawvm.nz.source_document.v1"
+NZ_SOURCE_DOCUMENT_SCHEMA_V1 = "lawvm.nz.source_document.v1"
+NZ_SOURCE_DOCUMENT_SCHEMA_V2 = "lawvm.nz.source_document.v2"
+NZ_SOURCE_DOCUMENT_SCHEMA = NZ_SOURCE_DOCUMENT_SCHEMA_V2
 NZ_SOURCE_ARTIFACT_SCHEMA = "lawvm.nz.source_artifact.v0"
 NZ_SOURCE_ARTIFACT_IDENTITY_SCHEMA = "lawvm.nz.source_artifact_identity.v0"
-NZ_SOURCE_PARSER_SCHEMA = "lawvm.new_zealand.source_tree.v1"
+NZ_SOURCE_PARSER_SCHEMA_V1 = "lawvm.new_zealand.source_tree.v1"
+NZ_SOURCE_PARSER_SCHEMA = "lawvm.new_zealand.source_tree.v2"
 
 
 class NZSourceArtifactError(ValueError):
@@ -159,17 +165,60 @@ def _validate_document(document: NZSourceDocument, *, error_type: type[Exception
             raise error_type(f"source artifact node[{index}].history has an invalid row")
         if not all(isinstance(row, NZAmendInstruction) for row in node.amend_instructions):
             raise error_type(f"source artifact node[{index}].amend_instructions has an invalid row")
+        if not all(isinstance(row.occurrence, NZInstructionOccurrence) for row in node.amend_instructions):
+            raise error_type(f"source artifact node[{index}].amend_instructions has an invalid occurrence")
+        if not all(
+            isinstance(row.occurrence.kind, NZInstructionOccurrenceKind)
+            and isinstance(row.occurrence.origin, NZInstructionOccurrenceOrigin)
+            and type(row.occurrence.governing_words) is str
+            for row in node.amend_instructions
+        ):
+            raise error_type(f"source artifact node[{index}].amend_instructions has malformed occurrence data")
     if not all(isinstance(row, NZHistoryWitness) for row in document.document_history):
         raise error_type("source artifact document_history has an invalid row")
 
 
-def _document_json(document: NZSourceDocument) -> dict[str, Any]:
+def _document_json(document: NZSourceDocument, *, schema: str) -> dict[str, Any]:
     _validate_document(document)
-    return document.to_jsonable(include_nodes=True)
+    if schema == NZ_SOURCE_DOCUMENT_SCHEMA_V2:
+        if any(
+            instruction.occurrence.origin is not NZInstructionOccurrenceOrigin.INSTRUCTION_WORDS_V2
+            for node in document.nodes
+            for instruction in node.amend_instructions
+        ):
+            raise NZSourceArtifactIntegrityError(
+                "document-v2 encoding requires instruction-word occurrence evidence"
+            )
+        return document.to_jsonable(include_nodes=True)
+    if schema == NZ_SOURCE_DOCUMENT_SCHEMA_V1:
+        return _document_v1_json(document)
+    raise NZSourceArtifactIntegrityError(f"unsupported NZ source document schema: {schema!r}")
 
 
-def _document_digest(document: NZSourceDocument) -> str:
-    return _digest(cast(JsonValue, _document_json(document)))
+def _document_v1_json(document: NZSourceDocument) -> dict[str, Any]:
+    payload = document.to_jsonable(include_nodes=True)
+    nodes = cast(list[dict[str, Any]], payload["nodes"])
+    for node, node_payload in zip(document.nodes, nodes, strict=True):
+        instruction_payloads = cast(list[dict[str, Any]], node_payload["amend_instructions"])
+        for instruction, instruction_payload in zip(node.amend_instructions, instruction_payloads, strict=True):
+            if (
+                instruction.occurrence.origin is not NZInstructionOccurrenceOrigin.LEGACY_DOCUMENT_V1
+                or instruction.occurrence.kind
+                not in {NZInstructionOccurrenceKind.SINGLE, NZInstructionOccurrenceKind.EACH}
+                or instruction.occurrence.governing_words
+            ):
+                raise NZSourceArtifactIntegrityError(
+                    "document-v1 encoding requires legacy single/each occurrence values"
+                )
+            instruction_payload.pop("occurrence")
+            instruction_payload["each_place"] = (
+                instruction.occurrence.kind is NZInstructionOccurrenceKind.EACH
+            )
+    return payload
+
+
+def _document_digest(document: NZSourceDocument, *, schema: str) -> str:
+    return _digest(cast(JsonValue, _document_json(document, schema=schema)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,10 +263,13 @@ class NZSourceArtifactV0:
     document: NZSourceDocument
     document_sha256: str
     artifact_schema: str = NZ_SOURCE_ARTIFACT_SCHEMA
+    document_schema: str = NZ_SOURCE_DOCUMENT_SCHEMA
 
     def __post_init__(self) -> None:
         if self.artifact_schema != NZ_SOURCE_ARTIFACT_SCHEMA:
             raise ValueError(f"unsupported NZ source artifact schema: {self.artifact_schema!r}")
+        if self.document_schema not in {NZ_SOURCE_DOCUMENT_SCHEMA_V1, NZ_SOURCE_DOCUMENT_SCHEMA_V2}:
+            raise ValueError(f"unsupported NZ source document schema: {self.document_schema!r}")
         if not isinstance(self.identity, NZSourceArtifactIdentity):
             raise TypeError("NZSourceArtifactV0.identity must be NZSourceArtifactIdentity")
         _validate_document(self.document)
@@ -228,7 +280,7 @@ class NZSourceArtifactV0:
             raise NZSourceArtifactIntegrityError(
                 "source artifact document identity does not match artifact identity"
             )
-        expected = _document_digest(self.document)
+        expected = _document_digest(self.document, schema=self.document_schema)
         _require_digest(self.document_sha256, path="NZSourceArtifactV0.document_sha256")
         if expected != self.document_sha256:
             raise NZSourceArtifactIntegrityError(
@@ -258,7 +310,7 @@ class NZSourceArtifactV0:
         return cls(
             identity=identity,
             document=frozen,
-            document_sha256=_document_digest(frozen),
+            document_sha256=_document_digest(frozen, schema=NZ_SOURCE_DOCUMENT_SCHEMA),
         )
 
     @classmethod
@@ -304,8 +356,8 @@ class NZSourceArtifactV0:
         return {
             "artifact_schema": self.artifact_schema,
             "identity": self.identity.to_jsonable(),
-            "document_schema": NZ_SOURCE_DOCUMENT_SCHEMA,
-            "document": cast(JsonValue, _document_json(self.document)),
+            "document_schema": self.document_schema,
+            "document": cast(JsonValue, _document_json(self.document, schema=self.document_schema)),
             "document_sha256": self.document_sha256,
         }
 
@@ -350,16 +402,18 @@ class NZSourceArtifactV0:
             artifact_schema = _string(row["artifact_schema"], path="artifact.artifact_schema")
             if artifact_schema != NZ_SOURCE_ARTIFACT_SCHEMA:
                 raise NZSourceArtifactDecodeError("source artifact schema mismatch")
-            if _string(row["document_schema"], path="artifact.document_schema") != NZ_SOURCE_DOCUMENT_SCHEMA:
+            document_schema = _string(row["document_schema"], path="artifact.document_schema")
+            if document_schema not in {NZ_SOURCE_DOCUMENT_SCHEMA_V1, NZ_SOURCE_DOCUMENT_SCHEMA_V2}:
                 raise NZSourceArtifactDecodeError("source document schema mismatch")
             identity = _decode_identity(row["identity"])
-            document = _decode_document(row["document"])
+            document = _decode_document(row["document"], schema=document_schema)
             document_sha256 = _require_digest(row["document_sha256"], path="artifact.document_sha256")
             artifact = cls(
                 identity=identity,
                 document=document,
                 document_sha256=document_sha256,
                 artifact_schema=artifact_schema,
+                document_schema=document_schema,
             )
         except NZSourceArtifactError:
             raise
@@ -450,8 +504,10 @@ def _decode_identity(value: object) -> NZSourceArtifactIdentity:
     )
 
 
-def _decode_instruction(value: object, *, path: str) -> NZAmendInstruction:
+def _decode_instruction(value: object, *, path: str, schema: str) -> NZAmendInstruction:
     row = _mapping(value, path=path)
+    legacy = schema == NZ_SOURCE_DOCUMENT_SCHEMA_V1
+    occurrence_field = "each_place" if legacy else "occurrence"
     _exact_keys(
         row,
         frozenset(
@@ -460,7 +516,7 @@ def _decode_instruction(value: object, *, path: str) -> NZAmendInstruction:
                 "verb",
                 "old_text",
                 "new_text",
-                "each_place",
+                occurrence_field,
                 "anchor_text",
                 "insert_position",
                 "omit_only",
@@ -468,15 +524,44 @@ def _decode_instruction(value: object, *, path: str) -> NZAmendInstruction:
         ),
         path=path,
     )
+    occurrence_path = f"{path}.{occurrence_field}"
+    occurrence = (
+        _decode_v1_occurrence(row[occurrence_field], path=occurrence_path)
+        if legacy
+        else _decode_occurrence(row[occurrence_field], path=occurrence_path)
+    )
     return NZAmendInstruction(
         target_citation=_string(row["target_citation"], path=f"{path}.target_citation"),
         verb=_string(row["verb"], path=f"{path}.verb"),
         old_text=_string(row["old_text"], path=f"{path}.old_text"),
         new_text=_string(row["new_text"], path=f"{path}.new_text"),
-        each_place=_boolean(row["each_place"], path=f"{path}.each_place"),
+        occurrence=occurrence,
         anchor_text=_string(row["anchor_text"], path=f"{path}.anchor_text"),
         insert_position=_string(row["insert_position"], path=f"{path}.insert_position"),
         omit_only=_boolean(row["omit_only"], path=f"{path}.omit_only"),
+    )
+
+
+def _decode_v1_occurrence(value: object, *, path: str) -> NZInstructionOccurrence:
+    kind = NZInstructionOccurrenceKind.EACH if _boolean(value, path=path) else NZInstructionOccurrenceKind.SINGLE
+    return NZInstructionOccurrence(kind=kind, origin=NZInstructionOccurrenceOrigin.LEGACY_DOCUMENT_V1)
+
+
+def _decode_occurrence(value: object, *, path: str) -> NZInstructionOccurrence:
+    row = _mapping(value, path=path)
+    _exact_keys(row, frozenset({"kind", "governing_words"}), path=path)
+    kind_text = _string(row["kind"], path=f"{path}.kind")
+    try:
+        kind = NZInstructionOccurrenceKind(kind_text)
+    except ValueError as exc:
+        raise NZSourceArtifactDecodeError(f"{path}.kind is not a recognized occurrence kind") from exc
+    words = _string(row["governing_words"], path=f"{path}.governing_words")
+    if bool(words.strip()) != (kind is not NZInstructionOccurrenceKind.SINGLE):
+        raise NZSourceArtifactDecodeError(f"{path}.governing_words does not support {kind.value}")
+    return NZInstructionOccurrence(
+        kind=kind,
+        governing_words=words,
+        origin=NZInstructionOccurrenceOrigin.INSTRUCTION_WORDS_V2,
     )
 
 
@@ -522,7 +607,7 @@ def _decode_history(value: object, *, path: str) -> NZHistoryWitness:
     )
 
 
-def _decode_node(value: object, *, path: str) -> NZSourceNode:
+def _decode_node(value: object, *, path: str, schema: str) -> NZSourceNode:
     row = _mapping(value, path=path)
     _exact_keys(
         row,
@@ -548,7 +633,7 @@ def _decode_node(value: object, *, path: str) -> NZSourceNode:
         for index, item in enumerate(_list(row["history"], path=f"{path}.history"))
     )
     instructions = tuple(
-        _decode_instruction(item, path=f"{path}.amend_instructions[{index}]")
+        _decode_instruction(item, path=f"{path}.amend_instructions[{index}]", schema=schema)
         for index, item in enumerate(_list(row["amend_instructions"], path=f"{path}.amend_instructions"))
     )
     return NZSourceNode(
@@ -566,7 +651,7 @@ def _decode_node(value: object, *, path: str) -> NZSourceNode:
     )
 
 
-def _decode_document(value: object) -> NZSourceDocument:
+def _decode_document(value: object, *, schema: str) -> NZSourceDocument:
     row = _mapping(value, path="artifact.document")
     _exact_keys(
         row,
@@ -584,7 +669,7 @@ def _decode_document(value: object) -> NZSourceDocument:
         )
     )
     nodes = tuple(
-        _decode_node(item, path=f"artifact.document.nodes[{index}]")
+        _decode_node(item, path=f"artifact.document.nodes[{index}]", schema=schema)
         for index, item in enumerate(_list(row["nodes"], path="artifact.document.nodes"))
     )
     document = NZSourceDocument(
@@ -612,6 +697,9 @@ __all__ = [
     "NZ_SOURCE_ARTIFACT_IDENTITY_SCHEMA",
     "NZ_SOURCE_ARTIFACT_SCHEMA",
     "NZ_SOURCE_DOCUMENT_SCHEMA",
+    "NZ_SOURCE_DOCUMENT_SCHEMA_V1",
+    "NZ_SOURCE_DOCUMENT_SCHEMA_V2",
     "NZ_SOURCE_PARSER_SCHEMA",
+    "NZ_SOURCE_PARSER_SCHEMA_V1",
     "compare_nz_source_artifacts",
 ]

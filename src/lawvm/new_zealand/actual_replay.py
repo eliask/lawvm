@@ -31,8 +31,8 @@ It is deliberately small:
   perturbed a neighbour, the whole transition is refused with a distinct named
   diagnostic and NOTHING is materialized for it. There is never a silent skip
   and never a guessed fallback.
-* Four families are promotable: direct repeal, direct text substitution (each
-  place, the first hit, or the last hit), structural whole-provision replace,
+* Four families are promotable: direct repeal, direct text substitution with
+  an admitted occurrence scope, structural whole-provision replace,
   and structural whole-provision or nested insert. Source-diff-only /
   recovered-carrier candidates never reach
   this surface: the dry-run kernel refuses them upstream (target-recovery,
@@ -70,6 +70,7 @@ from lawvm.new_zealand.dry_run import (
     NZDryRunReport,
     NZMutationBoundaryProof,
     NZStructuralMaterializationError,
+    NZTextSelectionError,
     _leaf_source_kind,
     _oracle_partition,
     _oracle_partition_insert,
@@ -1187,56 +1188,20 @@ def _kind_of_source_segment(source_path: tuple[str, ...]) -> str:
     return source_path[-1].split(":", 1)[0]
 
 
-def _text_substitution_bounds(proof: NZMutationBoundaryProof) -> tuple[int, bool]:
-    """Return ``(count, last)`` for the proof's recorded text selection.
-
-    An empty ``text_selection`` is the older carrier: each place when
-    ``text_each_place`` is set, otherwise the leading hit. A recorded
-    selection that contradicts that flag, or any other value, fails closed.
-    """
-
-    selection = proof.text_selection
-    if selection == "":
-        selection = "each" if proof.text_each_place else "first"
-    if selection == "each":
-        if proof.text_selection != "" and not proof.text_each_place:
-            raise ValueError(
-                "actual replay refused text substitution because text_selection "
-                "is each but text_each_place is false"
-            )
-        return -1, False
-    if selection == "last":
-        if proof.text_each_place:
-            raise ValueError(
-                "actual replay refused text substitution because text_selection "
-                "is last but text_each_place is true"
-            )
-        return 1, True
-    if selection == "first":
-        if proof.text_each_place:
-            raise ValueError(
-                "actual replay refused text substitution because text_selection "
-                "is first but text_each_place is true"
-            )
-        return 1, False
-    raise ValueError(
-        "actual replay refused text substitution because text_selection "
-        f"{proof.text_selection!r} is not each, first, or last"
-    )
-
-
 def _apply_verified_mutation(node: NZSourceNode, proof: NZMutationBoundaryProof) -> NZSourceNode:
     if proof.action == str(StructuralAction.REPEAL):
         return _tombstone_node(node)
     if proof.action in NZ_TEXT_REPLACE_ACTION_STRINGS:
-        count, last = _text_substitution_bounds(proof)
-        return _substitute_node_text(
-            node,
-            proof.text_old_text,
-            proof.text_new_text,
-            count=count,
-            last=last,
-        )
+        try:
+            return _substitute_node_text(
+                node,
+                proof.text_old_text,
+                proof.text_new_text,
+                proof.text_substitution_scope,
+                expected_count=proof.text_old_occurrences_before,
+            )
+        except NZTextSelectionError as exc:
+            raise NZStructuralMaterializationError(str(exc)) from exc
     # Defence in depth: only the four promotable families reach here (others are
     # refused before they can be verified). Fail loud rather than guess a kernel.
     raise ValueError(
