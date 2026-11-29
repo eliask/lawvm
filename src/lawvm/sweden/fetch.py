@@ -49,7 +49,7 @@ from lawvm.sweden.se_overwrite_event_ledger import (
     SEOverwriteEvent,
     se_store_with_overwrite_event,
 )
-from lawvm.sweden.official_pdf_body import _se_printed_body_disagreement
+from lawvm.sweden.official_pdf_body import _se_independently_printed_sections, _se_printed_body_disagreement
 from lawvm.sweden.grafter import (
     SEOfficialActCompilation,
     SeCapabilityGap,
@@ -73,6 +73,10 @@ from lawvm.sweden.grafter import (
     _bind_se_section_placement,
     _build_se_official_compilation_plan,
     _se_has_chapter_heading_context,
+    _se_has_plain_commencement,
+    _se_chapter_insertions_match_published_work,
+    _se_independent_chapter_insertions,
+    _se_independent_unscoped_insert_labels,
     _infer_amended_act_sfs_id_from_clause,
     _coerce_official_act,
     _lower_se_official_effects_plan,
@@ -1980,15 +1984,58 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
                     pdf_locator=se_official_pdf_locator(sfs_id), clause_text=parsed.enacting_clause[:400],
                 ),
             ))
+        apparent_day = _parse_swedish_date_text(parsed.effective_clause)
+        if apparent_day and parsed.issued_date and apparent_day < parsed.issued_date:
+            kind = "se_official_effect_plan_unsupported"
+            # A legislative document can expressly adopt retroactive
+            # applicability. A date mined from the body before the commencement
+            # boundary proves neither that enactment nor its conditions.
+            lines = raw_pdf_text.splitlines()
+            commencement_index = next(
+                (
+                    index for index, line in enumerate(lines)
+                    if " träder i kraft " in line.casefold() and "denna " in line.casefold()
+                ),
+                None,
+            )
+            commencement = (
+                " ".join(" ".join(lines[commencement_index:commencement_index + 8]).split())
+                if commencement_index is not None else parsed.effective_clause
+            )
+            return _SEArchivedOfficialAct(act, CompileAdjudication(
+                kind=kind,
+                message="The Sweden amendment has no established commencement date for these effects.",
+                source_statute=f"se/{sfs_id}", blocking=True, phase="extract",
+                detail=diagnostic_detail(
+                    rule_id=kind, phase="extract", family="replay_conservation", blocking=True,
+                    pdf_locator=se_official_pdf_locator(sfs_id), clause_text=commencement[:400],
+                    frontier_detail="chapter_heading_commencement_scope_unproved",
+                    extracted_date=apparent_day, issued_date=parsed.issued_date,
+                ),
+            ))
         if (
             original_text and not retained_disagrees
             and cleaned_pdf_text.partition("\n")[0].casefold() == "svensk författningssamling"
             and tuple(mastheads) == (f"SFS {sfs_id}",)
-            and parsed.printed_chapter_heading_target is not None
             and archived_title == parsed.title and act.get("issued_date") == parsed.issued_date
             and parsed.published_date and (not archived_publication or archived_publication == parsed.published_date)
         ):
-            return _SEArchivedOfficialAct(act, printed_act=parsed)
+            if parsed.printed_chapter_heading_target is not None:
+                return _SEArchivedOfficialAct(act, printed_act=parsed)
+            # The first section is coupled to its heading. Require a
+            # separately closed printed body for each interior member.
+            independent = tuple(
+                LegalAddress(path=(("section", label),)) for label in _se_independent_unscoped_insert_labels(parsed)
+            )
+            if _se_chapter_insertions_match_published_work(parsed):
+                independent = _se_independent_chapter_insertions(parsed.enacting_clause)[1:-1] or independent
+            if independent and pdf is not None and _se_has_plain_commencement(parsed.effective_clause, parsed.act_type):
+                proven = _se_independently_printed_sections(pdf, parsed)
+                targets = tuple(
+                    target for target in independent
+                    if proven.get(target.leaf_label()) == (target.path[0][1] if target.depth() > 1 else "")
+                )
+                return _SEArchivedOfficialAct(act, printed_act=replace(parsed, printed_independent_insertions=targets))
         return archived
     # The older "Utkom från trycket" layout left the structured date blank.
     # A printed day may fill that gap, but must agree with any recorded day.

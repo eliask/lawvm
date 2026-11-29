@@ -231,6 +231,59 @@ def test_real_heading_and_new_section_share_the_printed_chapter(sfs_id, base, ch
 
 
 @_needs_archive
+@pytest.mark.parametrize(("source", "base", "chapter", "section", "prefix", "withheld"), [
+    ("2004:389", "2003:37", "", "3", "Meddelande till socialnämnden", {("insert_section", "4")}),
+    ("2007:495", "1957:297", "11", "9", "Regeringen får meddela föreskrifter", {
+        ("replace_section", "7"), ("insert_section", "8"), ("insert_heading", "8"), ("insert_section", "10"),
+    }),
+    ("2010:320", "2003:1223", "4", "6", "För att uppfylla konkursboets förpliktelser", {
+        ("replace_section", "3"), ("insert_section", "5"), ("insert_heading", "5"),
+        ("insert_section", "7"), ("insert_section", "8"),
+    }),
+])
+def test_real_closed_interior_section_survives_unproved_siblings(
+    source, base, chapter, section, prefix, withheld,
+) -> None:
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, open_se_archive
+    from lawvm.sweden.grafter import apply_se_ops_conserved, se_legal_operation_from_dict
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, source)
+    assert effects.population_gap()
+    assert {(row.detail.get("item_kind"), row.detail.get("target_label")) for row in effects.residuals or ()
+            if row.blocking} == withheld
+    [insert] = list(map(se_legal_operation_from_dict, effects.ops_json or ()))
+    expected = (("chapter", chapter), ("section", section)) if chapter else (("section", section),)
+    assert insert.target == LegalAddress(path=expected)
+    previous = IRNode(kind=IRNodeKind.SECTION, label="2", text="Befintlig paragraf.")
+    children = (previous,)
+    if chapter:
+        children = (IRNode(kind=IRNodeKind.CHAPTER, label=chapter, children=children),)
+    statute = IRStatute(statute_id=base, title="Replay control", body=IRNode(kind=IRNodeKind.BODY, children=children))
+    applied = apply_se_ops_conserved(statute, (insert,), emit_receipts=True)
+    assert applied.applied_ops == (insert,)
+    container = applied.statute.body.children[0] if chapter else applied.statute.body
+    assert [node.label for node in container.children] == ["2", section]
+    assert irnode_to_text(container.children[1]).strip().startswith(prefix)
+
+
+@_needs_archive
+def test_real_chapter_heading_does_not_replay_at_a_date_from_its_payload() -> None:
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, open_se_archive
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, "2008:690")
+    assert not effects.ops_json
+    assert effects.population_gap()
+    [refusal] = [row for row in effects.residuals or () if row.blocking]
+    assert refusal.detail["frontier_detail"] == "chapter_heading_commencement_scope_unproved"
+    assert refusal.detail["extracted_date"] == "2006-01-18"
+    assert "träder i kraft den 1 augusti 2008" in refusal.detail["clause_text"]
+    assert "30 juni 2008" in refusal.detail["clause_text"]
+
+
+@_needs_archive
 def test_real_unscoped_heading_is_served_by_official_replay() -> None:
     from lawvm.sweden.fetch import check_se_official_replay, open_se_archive
 

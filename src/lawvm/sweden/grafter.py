@@ -437,6 +437,7 @@ class SEOfficialActText:
     printed_wrapped_replacement_clause: str = ""
     wrapped_body_needs_layout: bool = False
     printed_chapter_heading_target: LegalAddress | None = None
+    printed_independent_insertions: tuple[LegalAddress, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -491,6 +492,8 @@ class SEOfficialElaboratedIntent:
     appendix_labels: tuple[str, ...] = ()
     interstitial_replacements: tuple[_SEOfficialInterstitialReplacement, ...] = ()
     printed_chapter_heading_target: LegalAddress | None = None
+    printed_independent_insertions: tuple[LegalAddress, ...] = ()
+    chapter_insert_range: tuple[LegalAddress, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2800,6 +2803,87 @@ def _se_has_chapter_heading_context(clause: str) -> bool:
     return "rubrik" in normalized and any(word in normalized for word in ("kap.", "kapitel", "kapitl"))
 
 
+_SE_INDEPENDENT_UNSCOPED_INSERT_RE = compile_classifier_regex(
+    r"det i förordningen (?:ska|skall) införas (?P<count>två|tre|fyra|fem) nya paragrafer, "
+    r"(?P<labels>[0-9a-zåäö, –-]{1,80}) §§,? av följande lydelse",
+    classifier_id="sweden.grafter.independent_unscoped_insert",
+    enable_prefilter=False,
+)
+
+
+def _se_independent_unscoped_insert_labels(act: SEOfficialActText) -> tuple[str, ...]:
+    """Recognize a flat insertion bounded by equally ranked enacting clauses."""
+    # A separately announced instrument title may follow the enacting
+    # sentence. Only the coordinated operative clauses name insertions.
+    formula = _normalize_space(act.enacting_clause.partition("\n\n")[0]).casefold().removesuffix(".")
+    opening, sep, coordinated = formula.partition(" dels att ")
+    if not sep or not opening.startswith("regeringen föreskriver i fråga om förordningen ("):
+        return ()
+    base_title = act.title.casefold().partition(" om ändring i ")[2].removesuffix(";")
+    declared_work = opening.removeprefix("regeringen föreskriver i fråga om ")
+    if not base_title.startswith(f"förordningen ({act.amended_act_sfs_id}) ") or " enligt " not in base_title:
+        return ()
+    title_citation = declared_work.removeprefix(base_title)
+    if declared_work != base_title and _TITLE_BASE_SFS_RE.fullmatch(title_citation.strip()) is None:
+        return ()
+    clauses = coordinated.split(", dels att ")
+    if not any(replacement in clauses for replacement in (
+        "förordningens rubrik skall ha följande lydelse", "förordningens rubrik ska ha följande lydelse",
+    )):
+        return ()
+    # A chapter in the work's title is a reference in that title. A chapter
+    # outside it could qualify an amendment operand, so do not admit these
+    # as independent body-root insertions.
+    if any("kap." in clause or "kapit" in clause or "närmast " in clause for clause in clauses):
+        return ()
+    matches = [match for clause in clauses if (match := _SE_INDEPENDENT_UNSCOPED_INSERT_RE.fullmatch(clause))]
+    if len(matches) != 1:
+        return ()
+    (match,) = matches
+    operands = match["labels"].replace(" och ", ", ").split(", ")
+    if not all(_SE_CLOSED_REPLACEMENT_TERM_RE.fullmatch(term) for term in operands):
+        return ()
+    labels = _extract_labels_from_label_list(match["labels"])
+    return labels if len(labels) == {"två": 2, "tre": 3, "fyra": 4, "fem": 5}[match["count"]] else ()
+
+
+_SE_INDEPENDENT_CHAPTER_INSERT_RE = compile_classifier_regex(
+    r"det i lagen (?:ska|skall) införas (?P<count>tre|fyra|fem) nya paragrafer, "
+    r"(?P<chapter>[0-9]{1,3}) kap\. (?P<first>[0-9]{1,3})[–-](?P<last>[0-9]{1,3}) §§,? "
+    r"samt närmast före (?P<anchor_chapter>[0-9]{1,3}) kap\. (?P<anchor>[0-9]{1,3}) § en ny rubrik av följande lydelse",
+    classifier_id="sweden.grafter.independent_chapter_insert",
+    enable_prefilter=False,
+)
+
+
+def _se_independent_chapter_insertions(clause: str) -> tuple[LegalAddress, ...]:
+    """Read the expressly named members and first-section heading anchor."""
+    opening, sep, instruction = _normalize_space(clause).casefold().removesuffix(".").rpartition(" dels att ")
+    if not sep or not (opening.startswith("enligt riksdagens beslut") and " i fråga om " in opening):
+        return ()
+    match = _SE_INDEPENDENT_CHAPTER_INSERT_RE.fullmatch(instruction)
+    if match is None or match["chapter"] != match["anchor_chapter"] or match["first"] != match["anchor"]:
+        return ()
+    first, last = int(match["first"]), int(match["last"])
+    if last - first + 1 != {"tre": 3, "fyra": 4, "fem": 5}[match["count"]]:
+        return ()
+    return tuple(
+        LegalAddress(path=(("chapter", match["chapter"]), ("section", str(label))))
+        for label in range(first, last + 1)
+    )
+
+
+def _se_chapter_insertions_match_published_work(act: SEOfficialActText) -> bool:
+    opening = _normalize_space(act.enacting_clause).casefold()
+    declared = opening.partition(" i fråga om ")[2].partition(" dels att ")[0]
+    published = act.title.casefold().partition(" om ändring i ")[2].removesuffix(";")
+    note = declared.removeprefix(published)
+    return (
+        bool(published) and _SE_SFS_ID_RE.findall(published) == [act.amended_act_sfs_id]
+        and (not note or (len(note) <= 2 and note.isascii() and note.isdecimal()))
+    )
+
+
 def _se_printed_chapter_heading_target(
     clause: str,
     title: str,
@@ -3474,6 +3558,11 @@ def _build_se_official_elaboration(
 ) -> SEOfficialElaboratedIntent:
     """Combine the clause and payload waists into a typed elaboration object."""
     clause_surface = _build_se_official_clause_surface(act)
+    chapter_insert_range = _se_independent_chapter_insertions(clause_surface.enacting_clause)
+    if chapter_insert_range:
+        clause_surface = replace(
+            clause_surface, inserted_section_labels=tuple(target.leaf_label() for target in chapter_insert_range),
+        )
     payload_surface = _build_se_official_payload_surface(act)
     provision_labels = tuple(
         _label_norm(provision.label) for provision in payload_surface.provisions if _label_norm(provision.label)
@@ -3492,22 +3581,33 @@ def _build_se_official_elaboration(
         _label_norm(appendix.label) for appendix in payload_surface.appendices if _label_norm(appendix.label)
     )
     chapter_heading = None
+    independent_insertions: tuple[LegalAddress, ...] = ()
     if (
-        printed_act is not None and printed_act.printed_chapter_heading_target is not None
-        and printed_act.sfs_id == act.sfs_id
+        printed_act is not None and printed_act.sfs_id == act.sfs_id
         and printed_act.amended_act_sfs_id == clause_surface.amended_act_sfs_id
         and _normalize_space(printed_act.enacting_clause) == _normalize_space(act.enacting_clause)
         and _normalize_space(printed_act.effective_clause) == _normalize_space(act.effective_clause)
-        and printed_act.provisions == payload_surface.provisions
-        and printed_act.inserted_headings == payload_surface.inserted_headings
-        and not payload_surface.appendices
     ):
-        chapter_heading = printed_act.printed_chapter_heading_target
-        # The complete clause names one inserted section twice, once for its
-        # own text and once as the heading anchor. Chapter numbers are scope.
-        label = chapter_heading.leaf_label()
-        clause_surface = replace(clause_surface, affected_section_labels=(label,), inserted_section_labels=(label,))
-        supported_section_labels = (label,)
+        independent: list[LegalAddress] = []
+        for target in printed_act.printed_independent_insertions:
+            label = target.leaf_label()
+            printed = tuple(provision for provision in printed_act.provisions if provision.label == label)
+            retained = tuple(provision for provision in payload_surface.provisions if provision.label == label)
+            if len(printed) == 1 and printed == retained:
+                independent.append(target)
+        independent_insertions = tuple(independent)
+        if (
+            printed_act.printed_chapter_heading_target is not None
+            and printed_act.provisions == payload_surface.provisions
+            and printed_act.inserted_headings == payload_surface.inserted_headings
+            and not payload_surface.appendices
+        ):
+            chapter_heading = printed_act.printed_chapter_heading_target
+            # The complete clause names one inserted section twice, once for
+            # its text and once as the heading anchor.
+            label = chapter_heading.leaf_label()
+            clause_surface = replace(clause_surface, affected_section_labels=(label,), inserted_section_labels=(label,))
+            supported_section_labels = (label,)
     return SEOfficialElaboratedIntent(
         clause_surface=clause_surface,
         payload_surface=payload_surface,
@@ -3518,6 +3618,8 @@ def _build_se_official_elaboration(
         appendix_labels=appendix_labels,
         interstitial_replacements=interstitial_replacements,
         printed_chapter_heading_target=chapter_heading,
+        printed_independent_insertions=independent_insertions,
+        chapter_insert_range=chapter_insert_range,
     )
 
 
@@ -3556,7 +3658,11 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
     replace_labels = set(surface.replace_section_labels)
     inserted_section_labels = set(surface.inserted_section_labels)
     chapter_heading = intent.printed_chapter_heading_target
+    independent_insertions = {
+        target.leaf_label(): target for target in intent.printed_independent_insertions
+    }
     unresolved_heading_scope = _se_has_chapter_heading_context(surface.enacting_clause) and chapter_heading is None
+    compound_chapter = intent.chapter_insert_range
     interstitial_replacements = {item.label: item for item in intent.interstitial_replacements}
     for provision in payload_surface.provisions:
         label = _label_norm(provision.label)
@@ -3575,10 +3681,12 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
                 payload_label=label,
                 interstitial_replacement=interstitial_replacements.get(label),
                 target_address=(
-                    chapter_heading if kind == "insert_section" and chapter_heading is not None
-                    and chapter_heading.leaf_label() == label else None
+                    (chapter_heading or independent_insertions.get(label)) if kind == "insert_section" else None
                 ),
-                heading_scope_unproved=kind == "insert_section" and unresolved_heading_scope,
+                heading_scope_unproved=(
+                    (kind == "insert_section" and unresolved_heading_scope and label not in independent_insertions)
+                    or (kind == "replace_section" and bool(compound_chapter))
+                ),
             )
         )
     for heading in payload_surface.inserted_headings:
@@ -3594,6 +3702,22 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
                 heading_scope_unproved=unresolved_heading_scope,
             )
         )
+    if compound_chapter:
+        existing_insertions = {item.target_label for item in items if item.kind == "insert_section"}
+        for address in compound_chapter:
+            label = address.leaf_label()
+            if label not in existing_insertions:
+                items.append(SEOfficialEffectPlanItem(
+                    kind="insert_section", target_label=label, payload_label=label, target_address=address,
+                    heading_scope_unproved=True,
+                ))
+        anchor = compound_chapter[0]
+        label = anchor.leaf_label()
+        if not any(item.kind == "insert_heading" and item.target_label == label for item in items):
+            items.append(SEOfficialEffectPlanItem(
+                kind="insert_heading", target_label=label, payload_label=label, target_address=anchor,
+                heading_scope_unproved=True,
+            ))
     unlabeled_appendix_count = sum(1 for appendix in payload_surface.appendices if not _label_norm(appendix.label))
     inferred_appendix_label = ""
     if unlabeled_appendix_count == 1 and len(surface.inserted_appendix_labels) == 1:
@@ -4171,7 +4295,7 @@ def _lower_se_official_effect_plan_item(
         _append_se_official_lowering_adjudication(
             adjudications_out, plan=plan, item=item,
             reason_code="se_official_effect_plan_unsupported",
-            message="Sweden official-act lowering could not establish the chapter of the heading and its inserted anchor.",
+            message="Sweden official wording does not establish this effect's complete text and placement.",
         )
         return [], sequence
     if item.kind == "repeal":

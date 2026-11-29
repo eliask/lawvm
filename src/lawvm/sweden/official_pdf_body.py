@@ -10,6 +10,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 
 from lawvm.sweden.grafter import (
     SEOfficialActText,
+    _CHAPTER_RE,
     _SECTION_RE,
     _clean_official_section_tail,
     _is_se_body_footnote_line,
@@ -218,3 +219,88 @@ def _se_printed_body_disagreement(pdf_bytes: bytes, act: SEOfficialActText) -> s
         if _without_spaces(_join_wrapped_lines(lines)) != _without_spaces(provision.text):
             return f"The extracted text of section {provision.label} differs from the printed section body."
     return ""
+
+
+def _se_closed_printed_section(
+    lines: list[_PrintedLine], start: int, end: int,
+) -> str | None:
+    """Read one section between two numbered anchors on a printed page."""
+    first, following = lines[start], lines[end]
+    style = first.marker_type
+    if (
+        style is None or following.marker_type != style or first.marker is None
+        or abs(first.chars[0]["x0"] - following.chars[0]["x0"]) > 0.8
+    ):
+        return None
+    margin = first.chars[0]["x0"]
+    first_body = first.chars[first.marker_width:]
+    while first_body and first_body[0]["text"].isdecimal() and first_body[0]["size"] < style.size - 0.5:
+        first_body = first_body[1:]
+    if (
+        not first_body or not all(_ordinary_body_glyph(char, style) for char in first_body)
+        or first_body[0]["x0"] > first.chars[first.marker_width - 1]["x1"] + 2 * style.size
+        or first_body[-1]["x1"] > margin + style.column_width + 1.5
+    ):
+        return None
+    wording = [_clean_official_section_tail(first.text, first.marker["tail"])]
+    last_top = first_body[0]["top"]
+    for line in lines[start + 1:end]:
+        if not line.text:
+            continue
+        if (
+            not all(_ordinary_body_glyph(char, style) for char in line.chars)
+            or not margin - 0.8 <= line.chars[0]["x0"] <= margin + style.size + 0.8
+            or line.chars[-1]["x1"] > margin + style.column_width + 1.5
+            or abs(line.chars[0]["top"] - last_top - style.line_pitch) > 0.8
+        ):
+            return None
+        wording.append(line.text)
+        last_top = line.chars[0]["top"]
+    return _without_spaces(_join_wrapped_lines(wording))
+
+
+def _se_independently_printed_sections(pdf_bytes: bytes, act: SEOfficialActText) -> dict[str, str]:
+    """Find sections whose complete wording agrees with an independent layout read."""
+    try:
+        pdf = pdfplumber.open(BytesIO(pdf_bytes))
+    except PdfminerException:
+        return {}
+    seen: dict[str, list[tuple[str, str | None]]] = {}
+    chapter_label = ""
+    with pdf:
+        if len(pdf.pages) > 16:
+            return {}
+        for page in pdf.pages:
+            lines = [_read_printed_line(row, f"SFS {act.sfs_id}") for row in page.extract_text_lines()]
+            boundaries: list[int] = []
+            chapter_at: dict[int, str] = {}
+            for index, line in enumerate(lines):
+                if (
+                    (header := _CHAPTER_RE.fullmatch(line.text))
+                    and all(_font(char) in {"Times-Bold", "TimesNewRomanPS-BoldMT"} for char in line.chars)
+                ):
+                    if not header["title"]:
+                        chapter_label = _label_norm(header["label"])
+                        boundaries.append(index)
+                    elif chapter_label:
+                        chapter_label = "unproved"
+                        boundaries.append(index)
+                if line.marker_type is not None:
+                    boundaries.append(index)
+                    chapter_at[index] = chapter_label
+            for start, end in zip(boundaries, boundaries[1:], strict=False):
+                marker = lines[start].marker
+                if marker is not None and start in chapter_at:
+                    seen.setdefault(_label_norm(marker["label"]), []).append(
+                        (chapter_at[start], _se_closed_printed_section(lines, start, end))
+                    )
+            if boundaries and (terminal := boundaries[-1]) in chapter_at:
+                marker = lines[terminal].marker
+                assert marker is not None
+                seen.setdefault(_label_norm(marker["label"]), []).append((chapter_at[terminal], None))
+    return {
+        provision.label: sightings[0][0]
+        for provision in act.provisions
+        if len(sightings := seen.get(provision.label, ())) == 1
+        and sightings[0][1] == _without_spaces(provision.text)
+    }
