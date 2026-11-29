@@ -21,6 +21,7 @@ from lawvm.finland.editorial_notice import (
     complete_repeal_notice,
     scan_finlex_editorial_notices,
 )
+from lawvm.finland.oracle_comparison import strip_editorial_annotations
 from lawvm.semantic import projection
 from lawvm.semantic.projection import semantic_structure_from_oracle
 from lawvm.tools import bench, dangling_temporal_cause as dc, evidence, reconcile
@@ -117,6 +118,35 @@ def test_oracle_projection_dispatches_to_the_finland_owner() -> None:
     assert editorial.label == "1"
     # Repeal does not shift ordinals: the surviving momentti keeps ordinal 3.
     assert surviving.label == "3"
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "84 § ON KUMOTTU p 22/2018 V. 2020, JOKA TULEE VOIMAAN 1.2.2021, AIEMPI SANAMUOTO KUULUU:",
+        "1–2momentit OVAT KUMOTTU L 30.4.1998/298.",
+        "16 A § OLI VÄLIAIKAISESTI VOIMASSA 1.1.2022–30.6.2022 l:lla 1221/2021.",
+        "l:lla 12/1999 MUUTETTU 10 § TULEE VOIMAAN 1.2.2000.",
+        "  (29.2.2000/٣٥)  ",
+    ],
+)
+def test_whole_oracle_node_keeps_case_insensitive_notice_forms(notice: str) -> None:
+    assert is_finlex_editorial_notice_text(notice)
+    assert not is_finlex_editorial_notice_text(f"{notice} Hakijan on liitettävä selvitys.")
+
+
+def test_inline_editorial_stripping_preserves_its_case_sensitive_grammar() -> None:
+    lower = "1–2momentit ovat kumottu L 30.4.1998/298."
+    upper = "1–2momentit OVAT KUMOTTU L 30.4.1998/298."
+    assert strip_editorial_annotations(f"{lower} Hakijan on liitettävä selvitys.") == (
+        "Hakijan on liitettävä selvitys."
+    )
+    assert strip_editorial_annotations(upper) == upper
+
+
+def test_whole_oracle_node_rejects_a_long_incomplete_commencement_tail() -> None:
+    text = "1 momentti ovat kumottu A 1/2000, joka " + " " * 100_000 + "tulee voimatta."
+    assert not is_finlex_editorial_notice_text(text)
 
 
 def test_jurisdiction_without_a_notice_owner_stays_raw() -> None:

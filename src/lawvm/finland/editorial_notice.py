@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.finland.oracle_comparison import _EDITORIAL_RE, _TEMPORARY_RESIDUE_RE
+from lawvm.finland.oracle_comparison import is_whole_editorial_annotation
 
 NoticeKind = Literal["repeal", "temporary_validity"]
 NoticeUnit = Literal["section", "chapter", "subsection", "item", "subitem"]
@@ -157,15 +157,6 @@ def _leading_notice(text: str) -> FinlexEditorialNotice | None:
     return None
 
 
-# Whole-node form for oracle projection: the node's entire text is one of the
-# notices oracle comparison strips (the citation grammar stays with
-# oracle_comparison so stripping and classification cannot drift apart).
-_WHOLE_NODE_NOTICE_RE = re.compile(
-    r"^\s*(?:" + _EDITORIAL_RE.pattern + r"|" + _TEMPORARY_RESIDUE_RE.pattern + r")\s*$",
-    re.DOTALL | re.IGNORECASE,
-)
-
-
 # Finlex sometimes inserts the source-law title between "L:lla"/"A:lla" and
 # the repeal citation ("1 momentti on kumottu L:lla isyyslain voimaanpanosta
 # 5.9.1975/701."), which the stripped-notice grammar does not read verbatim.
@@ -193,7 +184,7 @@ def is_finlex_editorial_notice_text(text: str, kind: str = "") -> bool:
     stripped = text.strip()
     if not stripped:
         return False
-    if _WHOLE_NODE_NOTICE_RE.match(stripped):
+    if is_whole_editorial_annotation(stripped):
         return True
     if not (_REPEAL_VERB_RE.search(stripped) and _ABBREVIATED_AUTHORITY_RE.search(stripped)):
         return False

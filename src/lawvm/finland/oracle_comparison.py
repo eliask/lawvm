@@ -36,17 +36,35 @@ _REPEAL_CITATION_RE = (
 )
 
 
-_AIEMPI_SANAMUOTO_SUFFIX = r'(?:\s*Aiempi\s+sanamuoto\s+kuuluu\s*:?\s*)?'
+_NOTICE_DATE = r'\d{1,2}\.\d{1,2}\.\d{4}'
+# The suffix letter can also open an attached unit name, as in "1–2momentit".
+_NOTICE_NUMBER = r'\d++\s*+(?:[a-zäöå]\s*+)?'
+_NOTICE_ENTRY_INTO_FORCE = rf'tul(?:ee|i)\s++voimaan\s++{_NOTICE_DATE}'
+_AIEMPI_SANAMUOTO_SUFFIX = r'(?:Aiempi\s++sanamuoto\s++kuuluu\s*+:?+\s*+)?'
+_REPEAL_ENTRY_INTO_FORCE_END = rf'joka\s++{_NOTICE_ENTRY_INTO_FORCE}[,.\s]*+'
+_REPEAL_PUNCTUATION = r'[,.]++\s*+'
 
-_EDITORIAL_RE = re.compile(
-    rf'\d+\s*[a-zäöå]?\s*§\s+on\s+kumottu\s+(?:\d{{1,2}}\.\d{{1,2}}\.\d{{4}}\s+)?{_REPEAL_CITATION_RE}'
-    rf'(?:\s*,\s*joka\s+tul(?:ee|i)\s+voimaan\s+\d{{1,2}}\.\d{{1,2}}\.\d{{4}}\s*[,.\s]*|\s*[,.]+\s*){_AIEMPI_SANAMUOTO_SUFFIX}|'
-    rf'\d+\s*[a-zäöå]?\s*(?:[–\-—]\s*\d+\s*[a-zäöå]?\s*)?(?:luku|mome?ntti|momentit|mom\.?|kohta|kohdat|§)\s+(?:on|ovat)\s+kumottu\s+(?:\d{{1,2}}\.\d{{1,2}}\.\d{{4}}\s+)?{_REPEAL_CITATION_RE}'
-    rf'(?:\s*,\s+joka\s+tul(?:ee|i)\s+voimaan\s+\d{{1,2}}\.\d{{1,2}}\.\d{{4}}\s*[,.\s]*|\s*[,.]+\s*){_AIEMPI_SANAMUOTO_SUFFIX}|'
-    r'[LAP]:ll[äa]\s+\d+/\d{4}\s+(?:muutettu|lisätty|kumottu|siirretty)\s+[^.]*?'
-    r'(?:tul(?:ee|i)\s+voimaan\s+\d{1,2}\.\d{1,2}\.\d{4}\.?\s*|\.\s*)|'
-    r'\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)',
+_EDITORIAL_PATTERN = (
+    rf'{_NOTICE_NUMBER}§\s++on\s++kumottu\s++(?:{_NOTICE_DATE}\s++)?+{_REPEAL_CITATION_RE}'
+    rf'\s*+(?:,\s*+{_REPEAL_ENTRY_INTO_FORCE_END}|{_REPEAL_PUNCTUATION}){_AIEMPI_SANAMUOTO_SUFFIX}|'
+    rf'{_NOTICE_NUMBER}(?:[–\-—]\s*+{_NOTICE_NUMBER}|)(?:luku|mome?ntti|momentit|mom\.?|kohta|kohdat|§)'
+    rf'\s++(?:on|ovat)\s++kumottu\s++(?:{_NOTICE_DATE}\s++)?+{_REPEAL_CITATION_RE}'
+    rf'\s*+(?:,\s++{_REPEAL_ENTRY_INTO_FORCE_END}|{_REPEAL_PUNCTUATION}){_AIEMPI_SANAMUOTO_SUFFIX}|'
+    r'[LAP]:ll[äa]\s++\d++/\d{4}\s++(?:muutettu|lisätty|kumottu|siirretty)\s++[^.]*?'
+    rf'(?:{_NOTICE_ENTRY_INTO_FORCE}\.?+\s*+|\.\s*+)|'
+    rf'\({_NOTICE_DATE}/\d++\)'
+)
+_EDITORIAL_RE = compile_classifier_regex(
+    _EDITORIAL_PATTERN,
     re.DOTALL,
+    classifier_id="fi.oracle_comparison.editorial_annotation",
+    enable_prefilter=False,  # Substitution bypasses prefilters.
+)
+_WHOLE_EDITORIAL_RE = compile_classifier_regex(
+    _EDITORIAL_PATTERN,
+    re.DOTALL | re.IGNORECASE,
+    classifier_id="fi.oracle_comparison.whole_editorial_annotation",
+    enable_prefilter=False,  # A bare parenthetical citation needs no literal notice wording.
 )
 
 # Finlex sometimes appends the decree that brought an amending act into force
@@ -352,19 +370,22 @@ def finlex_oracle_relayout_text_key(text: str) -> str:
 # Byte patterns for heuristic kumottu-fraction counting in raw oracle XML bytes.
 _KUMOTTU_BYTE_PATTERNS = (b"kumottu L:lla", b"kumottu A:lla")
 
-_TEMPORARY_RESIDUE_RE = re.compile(
-    rf'(?:'
-    rf'(?:\d+\s*[a-zäöå]?\s*§|\d+\s+(?:mome?ntti|mom\.?|kohta))\s+(?:oli|on\s+ollut)\s+(?:väliaikaisesti\s+)?voimassa\s+'
-    r'\d{1,2}\.\d{1,2}\.\d{4}\s*[–—\-]\s*\d{1,2}\.\d{1,2}\.\d{4}'
-    rf'(?:\s+{_REPEAL_CITATION_RE})?'
-    rf'|'
-    rf'\d+\s*[a-zäöå]?\s*§\s+on\s+kumottu\s+{_REPEAL_CITATION_RE}\s*,\s*'
-    rf'väliaikaisesti\s+voimassa\s+'
-    r'\d{1,2}\.\d{1,2}\.\d{4}\s*[–—\-]\s*\d{1,2}\.\d{1,2}\.\d{4}'
-    r'(?:\s+[^.]{0,500})?'
-    rf')\.{{0,3}}\s*',
+_NOTICE_PERIOD = rf'{_NOTICE_DATE}\s*+[–—\-]\s*+{_NOTICE_DATE}'
+_TEMPORARY_RESIDUE_RE = compile_classifier_regex(
+    rf'(?:(?:{_NOTICE_NUMBER}§|\d++\s++(?:mome?ntti|mom\.?|kohta))'
+    rf'\s++(?:oli|on\s++ollut)\s++(?:väliaikaisesti\s++)?+voimassa\s++{_NOTICE_PERIOD}'
+    rf'(?:\s++{_REPEAL_CITATION_RE})?+|'
+    rf'{_NOTICE_NUMBER}§\s++on\s++kumottu\s++{_REPEAL_CITATION_RE}\s*+,\s*+'
+    rf'väliaikaisesti\s++voimassa\s++{_NOTICE_PERIOD}(?:\s++[^.]{{0,500}})?+'
+    rf')\.{{0,3}}\s*+',
     re.DOTALL | re.IGNORECASE,
+    classifier_id="fi.oracle_comparison.temporary_residue_annotation",
 )
+
+
+def is_whole_editorial_annotation(text: str) -> bool:
+    """Read trimmed oracle node text using case-insensitive notice grammar."""
+    return _WHOLE_EDITORIAL_RE.fullmatch(text) is not None or _TEMPORARY_RESIDUE_RE.fullmatch(text) is not None
 
 
 def strip_aiempi_sanamuoto_blocks(text: str) -> str:
