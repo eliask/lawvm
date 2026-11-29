@@ -3815,6 +3815,12 @@ def _timeline_break_matches_finding(
         target_section, target_chapter = occupancy_display_labels(
             detail_map, occupancy_address_from_detail(detail_map),
         )
+        if "target_address" not in detail_map and not target_chapter:
+            # Draft 0.4 wrote the chapter of an occupancy violation in ctx_label.
+            # This decodes historical records only; it never establishes a replay address.
+            prefix, marker, _ = str(detail_map.get("ctx_label") or "").partition(" luku ")
+            if marker and prefix.strip():
+                target_chapter = prefix.rsplit(maxsplit=1)[-1]
         return all(
             (
                 timeline_break.get("scope")

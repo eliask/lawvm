@@ -1002,6 +1002,29 @@ def test_status_relation_accepts_each_honest_producer_shape(
     check_state_payload_status_relations(honest_status_payloads[status])
 
 
+def test_draft_04_accepts_an_occupancy_finding_with_its_historical_chapter() -> None:
+    address = LegalAddress(path=(("chapter", "2"), ("section", "7")))
+    diagnostic = "APPLY.OCCUPANCY_POLICY_VIOLATION"
+    refusal = TimelineBreak(
+        amendment_id="2020/900", diagnostic_code=diagnostic, scope="address",
+        target_unit_kind="section", target_section="7", target_chapter="2",
+        effective="2020-06-01", reason="absent",
+    )
+    payload = build_provision_state_response(
+        timelines={address: ProvisionTimeline(address=address, versions=[_status_fixture_version("7 §")])},
+        statute_id="2000/1", jurisdiction="fi", provision="chapter:2/section:7",
+        as_of="2020-07-01", timeline_breaks=(refusal,),
+    )
+    finding: JsonObj = {
+        "diagnostic_code": diagnostic, "source_refs": ["fi.finlex.alkup.2020.900"],
+        "detail": {"target_label": "7", "current_occupancy": "absent", "ctx_label": "REPEAL 2 luku 7 §"},
+    }
+    check_state_payload_status_relations(payload)
+    assert _projection_status_matches_bundle_ledger(payload, finding_rows=[finding], residual_rows=[])
+    finding["detail"]["ctx_label"] = "REPEAL 3 luku 7 §"
+    assert not _projection_status_matches_bundle_ledger(payload, finding_rows=[finding], residual_rows=[])
+
+
 @pytest.mark.parametrize("structured_target", (False, True))
 def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
     structured_target: bool,
