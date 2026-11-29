@@ -100,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fieldnames = [
         "statute_id",
+        "amendment_id",
         "audit_status",
         "violation_type",
         "path",

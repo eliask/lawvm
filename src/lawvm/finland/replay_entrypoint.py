@@ -15,7 +15,6 @@ from typing import Any, cast
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
-from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
 from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
 from lawvm.core.timeline_results import (
     TimelineParentCompositionDisagreement,
@@ -564,7 +563,6 @@ def replay_xml(
                 pre_scan_repeal_targets=_pre_scan_repeal_targets,
                 future_repeals_for_index=build_future_repeal_suffix,
                 post_process_tree=post_process_tree,
-                check_tree_invariants=_check_tree_invariants,
                 compiled_ops_out=capture_sinks.compiled_ops,
                 lo_ops_out=capture_sinks.legal_operations,
                 failed_ops_out=capture_sinks.failed_ops,

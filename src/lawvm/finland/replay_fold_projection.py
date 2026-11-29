@@ -18,7 +18,7 @@ from lawvm.finland.apply_ir_ops import (
     _strip_standalone_subsection_item_prefixes_ir,
 )
 from lawvm.finland.definition_introducer import fi_definition_list_introducer_predicate
-from lawvm.finland.replay_pipeline import build_tree_invariant_finding
+from lawvm.finland.replay_findings import build_tree_invariant_finding
 from lawvm.finland.replay_tree_normalize import hoist_trailing_wrapup_ir
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.tree_invariant_allowances import (
@@ -82,17 +82,16 @@ def project_replay_fold(request: ReplayFoldProjectionRequest) -> ReplayState:
             violation, request.base_final_provisions_labels
         )
     )
-    invariant_violations = [violation.message for violation in typed_invariant_violations]
-    if request.replay_meta_out is not None and invariant_violations:
-        request.replay_meta_out["invariant_violations"] = list(invariant_violations)
+    if request.replay_meta_out is not None and typed_invariant_violations:
+        request.replay_meta_out["invariant_violations"] = [violation.message for violation in typed_invariant_violations]
         request.replay_meta_out["typed_invariant_violations"] = list(
             project_tree_invariant_dicts(
                 typed_invariant_violations,
                 _FI_REPLAY_FOLD_TREE_PROFILE,
             )
         )
-    if invariant_violations:
-        for violation in invariant_violations:
+    if typed_invariant_violations:
+        for violation in typed_invariant_violations:
             request.replay_findings.append(
                 build_tree_invariant_finding(
                     violation=violation,
@@ -101,24 +100,10 @@ def project_replay_fold(request: ReplayFoldProjectionRequest) -> ReplayState:
                     message="Replay tree invariant violated.",
                 )
             )
-        seen_tree_invariants = {
-            (
-                finding.kind,
-                str(finding.detail.get("violation") or ""),
-                str(finding.detail.get("phase") or ""),
-                str(finding.source_statute or ""),
-            )
-            for finding in request.replay_findings
-            if finding.kind == "APPLY.TREE_INVARIANT_VIOLATION"
-        }
         for finding in request.replay_findings:
             if finding.kind != "APPLY.TREE_INVARIANT_VIOLATION":
                 continue
             violation = str(finding.detail.get("violation") or "")
-            phase = str(finding.detail.get("phase") or "")
             request.replay_print(f"WARNING tree invariant: {violation}")
-            seen_tree_invariants.add(
-                ("APPLY.TREE_INVARIANT_VIOLATION", violation, phase, str(finding.source_statute or ""))
-            )
 
     return replay_fold_state

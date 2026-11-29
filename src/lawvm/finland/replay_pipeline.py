@@ -99,6 +99,7 @@ from lawvm.core.replay_contracts import (
     ReplayCheckpointSignalOffsets,
     ReplaySignalRange,
 )
+from lawvm.core.tree_ops import TreeInvariantViolation, iter_tree_invariant_violations
 from lawvm.core.tree_ops import resort_children as _resort_children
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.amendment_selection import (
@@ -155,6 +156,7 @@ from lawvm.finland.corrigendum import (
 )
 from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
 
+from lawvm.finland.replay_findings import build_tree_invariant_finding
 from lawvm.finland.statute import ReplayState, StatuteContext, _serialize_text_node as _serialize_text
 from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMissing,
@@ -1306,29 +1308,6 @@ def build_attachment_ir_store_absent_finding(
     )
 
 
-def build_tree_invariant_finding(
-    *,
-    violation: str,
-    source_statute: str,
-    phase: str,
-    message: str,
-) -> Finding:
-    """Build the replay-time tree invariant finding carried by Finland execution."""
-    return Finding(
-        kind="APPLY.TREE_INVARIANT_VIOLATION",
-        role="violation",
-        stage="apply",
-        blocking=True,
-        source_statute=source_statute,
-        detail={
-            "message": message,
-            "phase": phase,
-            "violation": violation,
-            "barrier_code": "APPLY.TREE_INVARIANT_VIOLATION",
-        },
-    )
-
-
 def build_amendment_selection_source_pathologies(
     residuals: tuple[AmendmentSourcePathology, ...],
     *,
@@ -2046,7 +2025,7 @@ def execute_replay_plan(
     pre_scan_repeal_targets: Callable[..., Any],
     future_repeals_for_index: Callable[..., Any],
     post_process_tree: Callable[[Any, bool], Any],
-    check_tree_invariants: Callable[[Any], list[str]],
+    check_tree_invariants: Callable[[IRNode], Iterable[TreeInvariantViolation]] = iter_tree_invariant_violations,
     compiled_ops_out: list[dict[str, object]] | None = None,
     lo_ops_out: list[Any] | None = None,
     failed_ops_out: list[Any] | None = None,
@@ -3630,7 +3609,7 @@ def execute_replay_plan(
 
     if logger is not None and logger.isEnabledFor(10):  # logging.DEBUG
         for violation in check_tree_invariants(state.ir):
-            logger.debug("  INVARIANT: %s", violation)
+            logger.debug("  INVARIANT: %s", violation.message)
 
     capture_sinks.export_legacy_destinations()
     if signal_buffers is None:
@@ -3642,7 +3621,6 @@ __all__ = [
     "ReplayPlan",
     "ReplaySignalBuffers",
     "append_chapter_seed_compiled_ops",
-    "build_tree_invariant_finding",
     "prepare_replay_plan",
     "populate_replay_meta",
     "execute_replay_plan",

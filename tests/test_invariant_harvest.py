@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 import pytest
 
 from lawvm.core.phase_result import Finding
@@ -139,7 +141,13 @@ def test_harvest_replay_invariants_includes_finding_ledger() -> None:
             stage="apply",
             detail={
                 "message": "Replay tree invariant violated.",
-                "violation": "body/section:3: duplicate section:6 (2 times)",
+                "violation": "Previously rendered description",
+                "tree_violation": {
+                    "kind": "duplicate_label",
+                    "path": "body/section:3",
+                    "child_kind": "section",
+                    "label": "6",
+                },
                 "phase": "replay_fold",
                 "barrier_code": "APPLY.TREE_INVARIANT_VIOLATION",
             },
@@ -175,3 +183,68 @@ def test_harvest_rejects_rendered_tree_violations_without_typed_records() -> Non
         harvest_replay_invariants(
             replay_meta={"invariant_violations": ["body/section:1: duplicate section:5a (2 times)"]},
         )
+
+
+def test_duplicate_provisions_identify_each_amendment_in_the_audit_and_signal_rows() -> None:
+    from lawvm.core.ir import IRNode, IRNodeKind
+    from lawvm.finland.process_apply_fold import normalize_process_apply_fold
+    from lawvm.finland.statute import ReplayState
+    from lawvm.tools.fi_invariant_audit import annotate_phase_scope
+    from lawvm.tools.self_consistency import _project_invariant_signals
+
+    def state(other_label: str) -> ReplayState:
+        sections = (
+            IRNode(IRNodeKind.SECTION, "3", text="First physical section"),
+            IRNode(IRNodeKind.SECTION, other_label, text="Second physical section"),
+        )
+        chapter = IRNode(IRNodeKind.CHAPTER, "7", children=sections)
+        return ReplayState(ir=IRNode(IRNodeKind.BODY, children=(chapter,)))
+
+    findings: list[Finding] = []
+    for amendment_id in ("1997/45", "1997/46"):
+        initial = state("3")
+        retained = normalize_process_apply_fold(initial, amendment_id=amendment_id, process_findings=findings)
+        assert retained.ir == initial.ir
+    normalize_process_apply_fold(state("4"), amendment_id="1997/47", process_findings=findings)
+    rows = _project_invariant_signals("1991/1", {}, findings)
+    assert [(r["amendment_id"], r["category"], r["target_scope"], r["reason"]) for r in rows] == [
+        ("1997/45", "duplicate_label", "body/chapter:7", "section:3"),
+        ("1997/46", "duplicate_label", "body/chapter:7", "section:3"),
+    ]
+    records = harvest_replay_invariants(replay_meta={}, findings=findings)
+    audit = records_to_audit_rows("1991/1", records)
+    assert [(r["amendment_id"], r["phase"]) for r in audit] == [
+        ("1997/45", "process_muutoslaki.post_apply"), ("1997/46", "process_muutoslaki.post_apply"),
+    ]
+    structural_record = findings[0].detail["tree_violation"]
+    assert isinstance(structural_record, Mapping)
+    meta = {"typed_invariant_violations": [{**structural_record, "surface": "replay_fold_tree"}]}
+    annotated = annotate_phase_scope(records_to_audit_rows(
+        "1991/1", harvest_replay_invariants(replay_meta=meta, findings=findings), chain_length="2",
+    ))
+    assert [(row["amendment_id"], row["phase_scope"], row["actionability"]) for row in annotated] == [
+        ("", "replay_fold_only", "benign"),
+        ("1997/45", "process_muutoslaki.post_apply", "fixable"),
+        ("1997/46", "process_muutoslaki.post_apply", "fixable"),
+    ]
+
+
+
+def test_native_tree_finding_requires_the_structural_witness() -> None:
+    finding = Finding(
+        kind="APPLY.TREE_INVARIANT_VIOLATION", role="violation", stage="apply", blocking=True,
+        detail={"phase": "post_process", "violation": "body: duplicate section:5a (2 times)"},
+    )
+    record, = harvest_replay_invariants(replay_meta={}, findings=(finding,))
+    assert record.violation_type == "tree_violation_evidence_missing"
+    assert "duplicate section:5a" in record.detail
+    assert record.path == ""
+
+
+@pytest.mark.parametrize("record", [
+    {}, {"kind": "duplicate_label", "label": "3"}, {"kind": "duplicate_label", "path": "body"},
+    {"kind": "duplicate_label", "path": "body", "child_kind": "section", "label": "3", "count": 1},
+])
+def test_incomplete_structural_record_cannot_supply_an_audit_row(record: dict[str, object]) -> None:
+    observation, = harvest_replay_invariants(replay_meta={"typed_invariant_violations": [record]})
+    assert observation.violation_type == "tree_violation_evidence_missing"

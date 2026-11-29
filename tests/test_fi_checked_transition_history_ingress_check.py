@@ -193,7 +193,6 @@ from lawvm.finland.replay_pipeline import (
     execute_replay_plan,
 )
 from lawvm.finland.chapter_seed import seed_missing_chapters
-from lawvm.core.tree_ops import check_invariants
 from lawvm.finland.future_repeal import build_future_repeal_suffix
 from lawvm.finland.future_repeal_prescan import _pre_scan_repeal_targets
 from lawvm.finland.ops import FailedOp, get_replay_profile
@@ -9187,7 +9186,6 @@ def test_parent_replay_retention_request_preserves_checked_process_custody() -> 
             pre_scan_repeal_targets=_pre_scan_repeal_targets,
             future_repeals_for_index=build_future_repeal_suffix,
             post_process_tree=post_process_tree,
-            check_tree_invariants=check_invariants,
             compiled_ops_out=compiled_operations,
             lo_ops_out=legal_operations,
             signal_buffers=signals,

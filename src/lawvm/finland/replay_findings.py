@@ -15,6 +15,34 @@ from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.parse_witness import parse_witness_to_dict
 from lawvm.core.phase_result import Finding
+from lawvm.core.tree_ops import TreeInvariantViolation
+
+
+def build_tree_invariant_finding(
+    *,
+    violation: TreeInvariantViolation,
+    source_statute: str,
+    phase: str,
+    message: str,
+    rule_id: str = "",
+) -> Finding:
+    """Build the replay-time tree invariant finding carried by Finland execution."""
+    return Finding(
+        kind="APPLY.TREE_INVARIANT_VIOLATION",
+        role="violation",
+        stage="apply",
+        blocking=True,
+        source_statute=source_statute,
+        detail={
+            "message": message,
+            "phase": phase,
+            "violation": violation.message,
+            "tree_violation": violation.to_dict(),
+            **({"rule_id": rule_id} if rule_id else {}),
+            "barrier_code": "APPLY.TREE_INVARIANT_VIOLATION",
+        },
+    )
+
 
 def _replay_product_invariant_finding(
     *,
