@@ -36,6 +36,7 @@ from lawvm.core.canonical_intent import (
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.payload_surface import TargetUnitKind
+from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.ops import (
@@ -50,7 +51,11 @@ from lawvm.finland.apply_policy import (
     _check_occupancy_policy,
     evaluate_fi_occupancy_policy,
 )
-from lawvm.timeline_integrity import occupancy_address_from_detail
+from lawvm.timeline_integrity import (
+    attach_effective_dates,
+    occupancy_address_from_detail,
+    timeline_breaks_from_findings,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -772,11 +777,17 @@ def test_facet_unknown_target_special_produces_warning(caplog) -> None:
     assert intent_compat_stats.facet > before_f
 
 
-def test_occupancy_policy_violation_emits_finding() -> None:
+@pytest.mark.parametrize(
+    ("source_work", "expected_effective"),
+    (("2020/1", "2020-06-01"), ("2020/2", ""), ("", "")),
+)
+def test_occupancy_policy_violation_emits_finding(source_work: str, expected_effective: str) -> None:
     from lawvm.core.occupancy import OccupancyClass
 
     op = _op(op_type=OpType.REPLACE, target_unit_kind="section")
     rop = _rop(op)
+    if source_work:
+        rop._op_source_override = OperationSource(statute_id=source_work, effective="2020-06-01")
     intent = Replace(
         kind=IntentKind.REPLACE,
         target=_node_target("section", ("section", "1")),
@@ -815,6 +826,14 @@ def test_occupancy_policy_violation_emits_finding() -> None:
     assert finding.detail["allowed_from"] == ("substantive",)
     assert finding.detail["primary_expected_from"] == ("substantive",)
     assert finding.detail["strict_disposition"] == "record"
+    assert finding.detail["incoming_source_statute"] == "2020/1"
+    assert finding.detail["incoming_effective"] == expected_effective
+    (timeline_break,) = attach_effective_dates(
+        timeline_breaks_from_findings(findings),
+        ({"statute_id": "2020/1", "effective_date": "2020-01-15"},),
+        occupancy_date_from_lineage=False,
+    )
+    assert timeline_break.effective == expected_effective
 
 
 def test_occupancy_policy_violation_quiet_replay_suppresses_warning(caplog) -> None:

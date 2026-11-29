@@ -47,14 +47,29 @@ from lawvm.core.certificate_hashing import (
     projection_payload_hash,
 )
 from lawvm.api.domain import (
+    _check_state_address_wire,
     check_state_payload_materialization_invariant,
     check_state_payload_status_relations,
 )
+from lawvm.core.effect_lifecycle import legal_address_wire
+from lawvm.core.ir import LegalAddress
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.stage_result import StageResult
+from lawvm.core.temporal_scheduler import (
+    OccupancyObservationKey,
+    has_competing_window,
+    matches_reconciled_occupancy,
+    occupancy_observation_key,
+)
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
-from lawvm.provision_state_response import SPEC_VERSION as _SEAM_CONTRACT_VERSION
+from lawvm.provision_state_response import (
+    DRAFT_SPEC_VERSION,
+    ProvisionStateSpecVersion,
+    SPEC_VERSION as _SEAM_CONTRACT_VERSION,
+    _relevant_timeline_breaks,
+    _timeline_integrity_payloads,
+)
 from lawvm.substrate.transition_graph_replay import (
     ReplayMaterializationCache,
     admitted_covering_units,
@@ -62,7 +77,12 @@ from lawvm.substrate.transition_graph_replay import (
 from lawvm.substrate.canonical_json import (
     canonical_json_bytes as _substrate_canonical_json_bytes,
 )
-from lawvm.timeline_integrity import occupancy_address_from_detail, occupancy_display_labels
+from lawvm.timeline_integrity import (
+    TimelineBreak,
+    occupancy_address_from_detail,
+    occupancy_display_labels,
+    timeline_break_from_finding,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
@@ -1911,8 +1931,12 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def _seam_spec_hash() -> str:
-    spec_path = _repo_root() / "notes" / "SEAM_SPEC_PROVISION_STATE.md"
+def _seam_spec_hash(version: str = SEAM_SPEC_VERSION) -> str:
+    filename = {
+        "0.4": "SEAM_SPEC_PROVISION_STATE.md",
+        "0.5": "SEAM_SPEC_PROVISION_STATE_V05.md",
+    }[version]
+    spec_path = _repo_root() / "notes" / filename
     if not spec_path.is_file():
         raise BundleSpecError(
             f"seam spec document not found at {spec_path}; cannot pin projection_spec_hash (§3.4)"
@@ -1946,6 +1970,7 @@ def _finding_row(
     source_refs: List[str],
     phase: str,
     detail: Mapping[str, Any],
+    timeline_evidence: Mapping[str, Any] | None = None,
 ) -> Dict[str, Any]:
     row = {
         "diagnostic_code": diagnostic_code,
@@ -1956,6 +1981,8 @@ def _finding_row(
         "phase": phase,
         "detail": _plainify(detail, "finding.detail"),
     }
+    if timeline_evidence is not None:
+        row.update(timeline_evidence)
     row["finding_id"] = leaf_hash(D_FINDING_LEDGER + ".id", row)
     return row
 
@@ -2018,7 +2045,9 @@ def _write_json(path: Path, obj: Any) -> None:
     )
 
 
-def compile_seam_row_runtime(statute_id: str) -> "ProvisionStateRuntime":
+def compile_seam_row_runtime(
+    statute_id: str, *, spec_version: ProvisionStateSpecVersion = SEAM_SPEC_VERSION,
+) -> "ProvisionStateRuntime":
     """Compile the LIVE provision-state runtime the bundle's seam rows use.
 
     One canonical runtime waist: this is literally
@@ -2033,7 +2062,7 @@ def compile_seam_row_runtime(statute_id: str) -> "ProvisionStateRuntime":
     """
     from lawvm.provision_state import compile_provision_state_runtime
 
-    return compile_provision_state_runtime(statute_id=statute_id)
+    return compile_provision_state_runtime(statute_id=statute_id, spec_version=spec_version)
 
 
 def build_certificate_bundle(
@@ -2043,6 +2072,7 @@ def build_certificate_bundle(
     granularity: str = DEFAULT_GRANULARITY,
     quiet: bool = True,
     graph_store_root: str | Path | None = None,
+    provision_state_spec_version: ProvisionStateSpecVersion = SEAM_SPEC_VERSION,
 ) -> BundleWriteResult:
     """Write an EXPERIMENTAL certificate bundle for one Finnish statute.
 
@@ -2065,12 +2095,18 @@ def build_certificate_bundle(
             f"granularity {granularity!r} outside the experimental-writer boundary "
             "(certificate spec §11.3: subsection or section)"
         )
+    if provision_state_spec_version not in (SEAM_SPEC_VERSION, DRAFT_SPEC_VERSION):
+        raise BundleSpecError(f"unsupported provision-state version {provision_state_spec_version!r}")
+    draft = provision_state_spec_version == DRAFT_SPEC_VERSION
     notes: List[str] = []
     canonical_id = _canonical_statute_id(statute_id)
     engine_id = _engine_statute_id(canonical_id)
     out_path = Path(out_dir)
 
     bundle = run_engine_replay(engine_id)
+    draft_runtime = (
+        compile_seam_row_runtime(canonical_id, spec_version=DRAFT_SPEC_VERSION) if draft else None
+    )
 
     # --- time axis: ALL timeline boundary dates (certificate spec §2.1) ---
     from lawvm.finland.fixed_term_expiry import extract_fixed_term_bounds
@@ -2086,6 +2122,14 @@ def build_certificate_bundle(
             f"statute {canonical_id} has no committed boundary dates; cannot declare a "
             "closed_interval time_scope (§1)"
         )
+    if draft_runtime is not None:
+        first_date = min(boundary_dates)
+        temporal_dates = _timeline_break_boundaries(draft_runtime.timeline_breaks)
+        temporal_dates.update(
+            day for delta in draft_runtime.temporal_schedule_deltas
+            for day in (delta.interval.effective, delta.interval.expires)
+        )
+        boundary_dates.update(day for day in temporal_dates if day >= first_date)
     boundary = sorted(boundary_dates)
     time_scope = {"kind": "closed_interval", "from": boundary[0], "to": boundary[-1]}
 
@@ -2798,13 +2842,13 @@ def build_certificate_bundle(
     }
     policy_hash = leaf_hash(D_INTERPRETATION_POLICY, policy_manifest)
 
-    seam_spec_hash = _seam_spec_hash()
+    seam_spec_hash = _seam_spec_hash(provision_state_spec_version)
     projection_specs_manifest = {
         "schema": D_PROJECTION_SPECS,
         "projections": {
             "seam": {
                 "schema": SEAM_SCHEMA,
-                "spec_version": SEAM_SPEC_VERSION,
+                "spec_version": provision_state_spec_version,
                 "spec_hash": seam_spec_hash,
                 # §3.4/§3.5: pinned run-provenance exclusion list for the
                 # projection-hash input.
@@ -2848,6 +2892,17 @@ def build_certificate_bundle(
     checker_contract_hash = leaf_hash(D_CHECKER_CONTRACT, checker_contract_manifest)
 
     # --- findings ledger (§5.7) ---
+    lineage_dated_breaks = {
+        dataclasses.replace(item, effective=""): item.effective
+        for item in (draft_runtime.timeline_breaks if draft_runtime is not None else ())
+        if item.scope != "window" and item.diagnostic_code != _TIMELINE_OCCUPANCY_VIOLATION_CODE
+    }
+    scheduled_windows = {
+        occupancy_observation_key(
+            item.interval.target_address, item.interval.source_work_id, item.interval.op_id,
+        ): item.to_wire(include_identity=True)
+        for item in (draft_runtime.temporal_schedule_deltas if draft_runtime is not None else ())
+    }
     finding_rows: List[Dict[str, Any]] = []
     seen_finding_ids: set[str] = set()
     full_range: List[Optional[str]] = [time_scope["from"], time_scope["to"]]
@@ -2872,6 +2927,31 @@ def build_certificate_bundle(
             sid = _engine_statute_id(finding.source_statute)
             if sid in artifact_id_by_engine_sid:
                 src_refs = [artifact_id_by_engine_sid[sid]]
+        timeline_evidence = None
+        detail = finding.detail
+        if not draft and finding.kind == _TIMELINE_OCCUPANCY_VIOLATION_CODE:
+            detail = {
+                key: value for key, value in detail.items()
+                if key not in {"incoming_source_statute", "incoming_effective"}
+            }
+        timeline_break = (
+            timeline_break_from_finding(finding.kind, finding.source_statute, detail) if draft else None
+        )
+        if timeline_break is not None:
+            timeline_evidence = {"timeline_source_work_id": timeline_break.amendment_id}
+            if timeline_break.scope == "window":
+                key = occupancy_observation_key(
+                    timeline_break.target_address, timeline_break.amendment_id, timeline_break.op_id,
+                )
+                schedule = scheduled_windows.get(key) if key is not None else None
+                if schedule is not None:
+                    if not _schedule_matches_window(schedule, timeline_break):
+                        raise BundleSpecError("live schedule cannot bind to the exact draft window finding")
+                    timeline_evidence["timeline_schedule_delta"] = schedule
+            elif timeline_break.diagnostic_code != _TIMELINE_OCCUPANCY_VIOLATION_CODE:
+                if timeline_break not in lineage_dated_breaks:
+                    raise BundleSpecError("timeline finding is absent from the live dated source population")
+                timeline_evidence["timeline_lineage_effective"] = lineage_dated_breaks[timeline_break]
         row = _finding_row(
             diagnostic_code=finding.kind,
             role=finding.role,
@@ -2880,7 +2960,8 @@ def build_certificate_bundle(
             date_range=list(full_range),
             source_refs=src_refs,
             phase=finding.stage,
-            detail=finding.detail,
+            detail=detail,
+            timeline_evidence=timeline_evidence,
         )
         added = _add_finding(row)
         if added is not None and finding.blocking:
@@ -3037,7 +3118,7 @@ def build_certificate_bundle(
     # previously let a bundle row assert `absent`/`selected` where the live
     # seam refuses with `timeline_unverified` — a bundle must never certify
     # a weaker read than the seam itself performs).
-    seam_runtime = compile_seam_row_runtime(canonical_id)
+    seam_runtime = draft_runtime if draft_runtime is not None else compile_seam_row_runtime(canonical_id)
     seam_entries: List[Dict[str, Any]] = []  # wrapper rows, parentage filled later
     projection_hashes: List[str] = []
     blocked_row_count = 0
@@ -3417,7 +3498,7 @@ def build_certificate_bundle(
                     "certificate_root": certificate_root,
                     "projection_kind": "lawvm.provision_state",
                     "projection_schema": SEAM_SCHEMA,
-                    "projection_spec_version": SEAM_SPEC_VERSION,
+                    "projection_spec_version": provision_state_spec_version,
                     "projection_spec_hash": seam_spec_hash,
                     "projection_hash": entry["_projection_hash"],
                     "inclusion_path": ["projections/seam_rows.jsonl"],
@@ -3768,6 +3849,7 @@ def _timeline_break_matches_finding(
     timeline_break: Mapping[str, object],
     finding: Mapping[str, Any],
 ) -> bool:
+    """Check one recorded 0.4 witness with the historical finding shape."""
     detail = finding.get("detail")
     if not isinstance(detail, Mapping):
         return False
@@ -3866,14 +3948,184 @@ def _timeline_status_matches_bundle_finding(
     integrity = payload.get("timeline_integrity")
     if not isinstance(integrity, Mapping):
         return False
-    broken_at = integrity.get("broken_at")
-    if not isinstance(broken_at, Mapping):
-        return False
-    broken_at_map = cast("Mapping[str, object]", broken_at)
-    return any(
-        _timeline_break_matches_finding(broken_at_map, finding)
-        for finding in finding_rows
+    anchor = integrity.get("broken_at")
+    return isinstance(anchor, Mapping) and any(
+        _timeline_break_matches_finding(anchor, finding) for finding in finding_rows
     )
+
+
+def _schedule_matches_window(
+    delta: object, window: TimelineBreak,
+) -> bool:
+    if not isinstance(delta, Mapping) or not isinstance(delta.get("interval"), Mapping):
+        return False
+    interval = delta["interval"]
+    return (
+        window.scope == "window"
+        and window.target_address is not None
+        and window.target_address.special is None
+        and window.target_address == window.occupant_address
+        and bool(window.op_id and window.occupant_op_id and window.occupant_source_statute)
+        and bool(window.window_start and window.window_end and window.window_start < window.window_end)
+        and window.window_end == window.occupant_effective
+        and window.rule_id == "temporally_disjoint_twin_insert"
+        and delta.get("diagnostic_code") == _TIMELINE_WINDOW_UNMATERIALIZED_CODE
+        and delta.get("schedule_status") == "materialized"
+        and interval.get("target_address") == legal_address_wire(window.target_address)
+        and interval.get("source_work_id") == window.amendment_id
+        and interval.get("op_id") == window.op_id
+        and interval.get("effective") == window.window_start
+        and interval.get("expires") == window.window_end
+        and interval.get("origin_rule_id") == window.rule_id
+        and delta.get("occupant_source_work_id") == window.occupant_source_statute
+        and delta.get("occupant_effective") == window.occupant_effective
+        and delta.get("occupant_op_id") == window.occupant_op_id
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _DraftTimelineEvidence:
+    breaks: tuple[TimelineBreak, ...]
+    schedules: Mapping[LegalAddress, Sequence[Mapping[str, Any]]]
+    ordinal_displays: frozenset[str]
+
+
+def _timeline_break_boundaries(breaks: Iterable[TimelineBreak]) -> set[str]:
+    dates = {item.effective for item in breaks if item.scope != "window" and item.effective}
+    for item in breaks:
+        if item.scope == "window" and item.window_start and item.window_start < item.window_end:
+            dates.update((item.window_start, item.window_end))
+    return dates
+
+
+def _draft_timeline_evidence(
+    findings: Sequence[Mapping[str, Any]],
+) -> _DraftTimelineEvidence:
+    """Rebuild the entire timeline scope independently of the served rows."""
+    breaks: dict[TimelineBreak, None] = {}
+    claims: dict[LegalAddress, list[TimelineBreak]] = {}
+    violations: dict[OccupancyObservationKey, list[TimelineBreak]] = {}
+    materialized: dict[TimelineBreak, Mapping[str, Any]] = {}
+    for finding in findings:
+        kind = finding.get("diagnostic_code")
+        detail = finding.get("detail")
+        if not isinstance(detail, Mapping) or type(kind) is not str:
+            raise BundleSelfCheckError("draft finding ledger entry lacks typed diagnostic or detail")
+        source = finding.get("timeline_source_work_id")
+        item = timeline_break_from_finding(kind, source if type(source) is str else "", detail)
+        if item is None:
+            continue
+        named_sources = _finding_work_ids(finding)
+        _require(
+            type(source) is str and bool(source) and item.amendment_id == source
+            and (not named_sources or source in named_sources),
+            "draft timeline finding lacks its exact source work identity",
+        )
+        if item.scope != "window" and item.diagnostic_code != _TIMELINE_OCCUPANCY_VIOLATION_CODE:
+            effective = finding.get("timeline_lineage_effective")
+            _require(
+                type(effective) is str and (not effective or _is_real_iso_date(effective)),
+                "draft timeline finding lacks its independently dated lineage witness",
+            )
+            item = dataclasses.replace(item, effective=effective)
+        if item not in breaks:
+            breaks[item] = None
+            if item.scope == "window" and item.target_address is not None:
+                claims.setdefault(item.target_address, []).append(item)
+            if item.diagnostic_code == _TIMELINE_OCCUPANCY_VIOLATION_CODE:
+                key = occupancy_observation_key(item.target_address, item.amendment_id, item.op_id)
+                if key is not None:
+                    violations.setdefault(key, []).append(item)
+        if "timeline_schedule_delta" in finding:
+            delta = finding["timeline_schedule_delta"]
+            _require(
+                _schedule_matches_window(delta, item)
+                and (item not in materialized or materialized[item] == delta),
+                "draft timeline finding does not bind one exact materialized window",
+            )
+            materialized[item] = delta
+
+    schedules: dict[LegalAddress, list[Mapping[str, Any]]] = {}
+    retired = set(materialized)
+    for window, delta in materialized.items():
+        address = window.target_address
+        if address is None or has_competing_window(window, claims[address]):
+            raise BundleSelfCheckError("draft schedule has competing or unscoped window findings")
+        if window.reconciles_occupancy:
+            key = occupancy_observation_key(address, window.amendment_id, window.op_id)
+            matching = violations.get(key, ()) if key is not None else ()
+            _require(
+                matches_reconciled_occupancy(window, matching),
+                "draft schedule does not reconcile one matching occupancy operation",
+            )
+            retired.update(matching)
+        schedules.setdefault(address, []).append(delta)
+    return _DraftTimelineEvidence(
+        tuple(item for item in breaks if item not in retired),
+        schedules,
+        frozenset(
+            str(item.target_address) for item in breaks
+            if item.target_address is not None and item.target_address.ordinals
+        ),
+    )
+
+
+def _verify_draft_timeline_projection(
+    wrapper: _SeamRowWrapper, evidence: _DraftTimelineEvidence,
+) -> None:
+    payload = wrapper.payload
+    address = None
+    try:
+        if payload.get("resolved_address") is not None:
+            address = _check_state_address_wire(
+                payload["resolved_address"], member="resolved_address", include_identity=True,
+            )
+    except (TypeError, ValueError) as exc:
+        raise BundleSelfCheckError(f"draft timeline projection address is malformed: {exc}") from exc
+    _require(
+        address is None or (str(address) == wrapper.address and not address.ordinals),
+        "draft certificate universe cannot bind an ordinal or a different resolved address",
+    )
+    _require(
+        not any(
+            wrapper.address == display or wrapper.address.startswith(f"{display}/")
+            for display in evidence.ordinal_displays
+        ),
+        "draft certificate universe cannot distinguish an ordinal-scoped timeline finding",
+    )
+    _require(
+        address is not None or payload.get("address_candidates") == [],
+        "draft certificate universe cannot bind an unresolved set of address candidates",
+    )
+    as_of = wrapper.interval[0]
+    relevant = _relevant_timeline_breaks(
+        evidence.breaks, address=address, candidates=(), requested=wrapper.address, as_of=as_of,
+        include_identity=True,
+    )
+    marker, expected, blocking = _timeline_integrity_payloads(relevant, as_of, include_identity=True)
+    supplied = payload.get("timeline_integrity")
+    if expected is not None and address is None:
+        expected["resolution_status"] = "address_not_found"
+    _require(
+        supplied == expected and payload.get("timeline_broken_at") == marker,
+        "seam row timeline evidence does not match the complete dated bundle-local findings",
+    )
+    status = payload["provision_status"]
+    _require(
+        not blocking or status in {"timeline_unverified", "materialization_unverified"},
+        "seam row status ignores a governing bundle-local timeline break",
+    )
+    if status == "selected" and address is not None:
+        expected_deltas = [
+            delta for delta in evidence.schedules.get(address, ())
+            if delta["interval"]["effective"] <= as_of < delta["interval"]["expires"]
+        ]
+        schedule = payload.get("temporal_schedule")
+        _require(
+            (schedule is None and not expected_deltas)
+            or (isinstance(schedule, Mapping) and schedule.get("deltas") == expected_deltas),
+            "seam row temporal schedule does not match its exact bundle-local materialization",
+        )
 
 
 def _expiry_status_matches_bundle_ledger(
@@ -3956,6 +4208,14 @@ def _registered_seam_projection_spec(value: object) -> Mapping[str, Any]:
         raise BundleSelfCheckError(
             "registered seam hash_excluded_members must be a duplicate-free string list"
         )
+    version = seam_map["spec_version"]
+    _require(
+        version in {"0.4", "0.5"}
+        and seam_map["schema"] == SEAM_SCHEMA
+        and seam_map["spec_hash"] == _seam_spec_hash(version)
+        and excluded == list(SEAM_HASH_EXCLUDED_MEMBERS),
+        "seam manifest does not identify the pinned projection contract",
+    )
     return seam_map
 
 
@@ -4009,9 +4269,10 @@ def seam_payload_derived_state_hash(payload: Mapping[str, Any]) -> str:
     )
     resolved_address = _seam_hash_member(payload, "resolved_address", "payload")
     if resolved_address is not None:
-        resolved_address = _seam_hash_block(
-            resolved_address, ("path", "special", "text"), "resolved_address"
-        )
+        address_members = ("path", "special", "text")
+        if payload.get("spec_version") == "0.5" and isinstance(resolved_address, Mapping):
+            address_members += tuple(name for name in ("root", "ordinals") if name in resolved_address)
+        resolved_address = _seam_hash_block(resolved_address, address_members, "resolved_address")
         # Hashed lineage is the reduced control block; it is null for
         # unresolved responses even though those emit a lineage wire block.
         lineage: Optional[Dict[str, Any]] = {
@@ -4343,11 +4604,28 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     # certification re-derivation below needs the qualifying-residual
     # population (its root recompute happens further down, unchanged).
     residual_rows = _read_jsonl(bundle_path / artifacts["residual_ledger"]["locator"])
-    # Typed projection blockers retain a separately hash-committed bundle-local
-    # ledger match as an inclusion-consistency condition. The match is authored
-    # inside the same rerootable bundle and therefore grants no BOOT-01 C-2
-    # witness; its root is recomputed below only as ledger integrity.
+    # This rerootable ledger is independent of the seam rows. Its relation to
+    # the rows is internal consistency, not a BOOT-01 C-2 witness.
     finding_rows = _read_jsonl(bundle_path / artifacts["finding_ledger"]["locator"])
+    draft_timeline = (
+        _draft_timeline_evidence(finding_rows)
+        if registered_seam_spec["spec_version"] == "0.5" else None
+    )
+    if draft_timeline is not None:
+        temporal_dates = _timeline_break_boundaries(draft_timeline.breaks)
+        temporal_dates.update(
+            delta["interval"][member]
+            for schedules in draft_timeline.schedules.values()
+            for delta in schedules
+            for member in ("effective", "expires")
+        )
+        missing_dates = sorted(
+            {day for day in temporal_dates if scope_from <= day <= scope_to} - set(boundary)
+        )
+        _require(
+            not missing_dates,
+            f"draft committed time axis omits timeline evidence boundaries {missing_dates}",
+        )
     projection_hashes = []
     emitted_universe: set[Tuple[str, str, str]] = set()
     validated_wrapper_statuses: List[str] = []
@@ -4402,17 +4680,16 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
         # materialization-projection invariant, plus an independent
         # derived_state_hash recompute from the seam spec §3 preimage.
         check_seam_row_state_payload(payload)
-        bundle_ledger_match = _projection_status_matches_bundle_ledger(
-            payload,
-            finding_rows=finding_rows,
-            residual_rows=residual_rows,
-        )
-        if payload.get("provision_status") in (
-            "timeline_unverified",
-            "expiry_unverified",
+        if draft_timeline is not None:
+            _verify_draft_timeline_projection(wrapper, draft_timeline)
+        status = payload.get("provision_status")
+        if status == "expiry_unverified" or (
+            status == "timeline_unverified" and draft_timeline is None
         ):
             _require(
-                bundle_ledger_match,
+                _projection_status_matches_bundle_ledger(
+                    payload, finding_rows=finding_rows, residual_rows=residual_rows,
+                ),
                 "seam row typed blocker does not match its separately "
                 "hash-committed bundle-local finding/residual ledger",
             )

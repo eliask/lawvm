@@ -9,6 +9,7 @@ window bounds, and deferred occupant agree exactly.
 """
 
 from dataclasses import dataclass, replace
+from copy import deepcopy
 
 import pytest
 from typing import Any, cast
@@ -37,6 +38,14 @@ from lawvm.finland.process_temporal_postprocessing import (
 )
 from lawvm.core.ir import LegalOperation
 from lawvm.tools.provision_state import build_provision_state_response
+from lawvm.tools.certificate_bundle import (
+    BundleSelfCheckError,
+    _SeamRowWrapper,
+    _draft_timeline_evidence,
+    _verify_draft_timeline_projection,
+    check_seam_row_state_payload,
+    seam_payload_derived_state_hash,
+)
 from lawvm.tools.timeline_integrity import (
     WINDOW_UNMATERIALIZED_CODE,
     TimelineBreak,
@@ -451,6 +460,7 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
         timelines,
         [occupant, _temporary_window_op()],
         [_window_break()],
+        include_identity=True,
     )
     assert scheduled.unresolved_breaks == ()
     assert len(scheduled.deltas) == 1
@@ -461,6 +471,7 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
         jurisdiction="fi",
         provision="chapter:1/section:1",
         as_of="2021-03-15",
+        spec_version="0.5",
         timeline_breaks=cast(Any, scheduled.unresolved_breaks),
         temporal_schedule_deltas=scheduled.deltas,
     )
@@ -469,7 +480,42 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
     assert payload["text"]["rendered"] == "Temporary provision duty."
     assert "timeline_integrity" not in payload
     assert payload["temporal_schedule"]["scheduler"] == "temporal_write_interval_stage_1"
-    assert payload["temporal_schedule"]["deltas"][0]["interval"]["source_work_id"] == "2020/900"
+    delta = payload["temporal_schedule"]["deltas"][0]
+    assert delta["interval"]["source_work_id"] == "2020/900"
+    assert delta["interval"]["target_address"] == legal_address_wire(occupant.target)
+    assert delta["interval"]["op_id"] == "op_0"
+    assert delta["occupant_op_id"] == "op_perm"
+    check_seam_row_state_payload(payload)
+    historical = _scheduled_response(
+        materialize_temporal_write_windows(timelines, [occupant, _temporary_window_op()], [_window_break()]),
+        "2021-03-15",
+    )
+    assert historical["spec_version"] == "0.4"
+    assert historical["text"] == payload["text"]
+    historical_delta, = historical["temporal_schedule"]["deltas"]
+    assert historical_delta["interval"]["target_address"] == "chapter:1/section:1"
+    assert "occupant_op_id" not in historical_delta
+    owner = _disjoint_finding()
+    finding = {
+        "diagnostic_code": owner.kind,
+        "source_refs": ["fi.finlex.alkup.2020.900"],
+        "detail": owner.detail,
+        "timeline_source_work_id": owner.source_statute,
+        "timeline_schedule_delta": deepcopy(delta),
+    }
+    evidence = _draft_timeline_evidence((finding,))
+    row = _SeamRowWrapper(payload, {}, "confirmed", "chapter:1/section:1", ("2021-03-15", "2021-07-01"))
+    _verify_draft_timeline_projection(row, evidence)
+    invalid = deepcopy(payload)
+    invalid["temporal_schedule"]["deltas"][0]["occupant_op_id"] = "another_occupant"
+    with pytest.raises(BundleSelfCheckError, match="exact bundle-local materialization"):
+        _verify_draft_timeline_projection(replace(row, payload=invalid), evidence)
+    omitted = {key: value for key, value in payload.items() if key != "temporal_schedule"}
+    with pytest.raises(BundleSelfCheckError, match="exact bundle-local materialization"):
+        _verify_draft_timeline_projection(replace(row, payload=omitted), evidence)
+    invalid["temporal_schedule"]["deltas"][0]["interval"]["target_address"]["ordinals"] = [[1, 2]]
+    with pytest.raises(BundleSelfCheckError, match="target must equal the exact resolved section"):
+        check_seam_row_state_payload(invalid)
     assert _scheduled_response(scheduled, "2020-12-31")["provision_status"] == "absent"
     assert _scheduled_response(scheduled, "2021-06-30")["text"]["rendered"] == "Temporary provision duty."
     assert _scheduled_response(scheduled, "2021-07-01")["text"]["rendered"] == "Permanent provision duty."
@@ -616,6 +662,60 @@ def test_competing_window_findings_refuse_without_installing_either() -> None:
         assert scheduled.deltas == ()
         assert scheduled.timelines == initial
         assert {item.op_id for item in scheduled.unresolved_breaks} == {"op_0", "second_operation"}
+
+
+def test_distinct_breaks_retain_exact_scope_and_op_ids_at_the_seam() -> None:
+    chapter, timeline = next(iter(_timeline().items()))
+    exact = replace(chapter, root="supplements", ordinals=((1, 2),))
+    first = _disjoint_finding(target_address=exact)
+    other = replace(first, detail={**first.detail, "op_id": "second_operation"})
+    findings = timeline_breaks_from_findings((first, other))
+    evidence = [
+        {
+            "diagnostic_code": finding.kind,
+            "source_refs": ["fi.finlex.alkup.2020.900"],
+            "detail": finding.detail,
+            "timeline_source_work_id": finding.source_statute,
+        }
+        for finding in (first, other)
+    ]
+    observed = []
+    for order in (findings, (*reversed(findings), findings[0])):
+        payload = build_provision_state_response(
+            timelines={exact: replace(timeline, address=exact)},
+            statute_id="2000/1",
+            jurisdiction="fi",
+            provision="section:1",
+            as_of="2021-03-15",
+            spec_version="0.5",
+            timeline_breaks=order,
+        )
+        assert payload["spec_version"] == "0.5"
+        assert payload["provision_status"] == "timeline_unverified"
+        assert payload["text"]["available"] is False
+        assert payload["resolved_address"]["root"] == "supplements"
+        assert payload["resolved_address"]["ordinals"] == [[1, 2]]
+        projected = payload["timeline_integrity"]["breaks"]
+        assert [item["op_id"] for item in projected] == ["op_0", "second_operation"]
+        assert all(item["target_address"] == legal_address_wire(exact) for item in projected)
+        assert all(item["window"]["occupant_op_id"] == "op_perm" for item in projected)
+        check_seam_row_state_payload(payload)
+        assert _draft_timeline_evidence(evidence).breaks == findings
+        observed.append(payload)
+    assert observed[0] == observed[1]
+
+    forged = deepcopy(observed[0])
+    forged["timeline_integrity"]["breaks"][1]["op_id"] = "third_operation"
+    forged["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(forged)
+    check_seam_row_state_payload(forged)
+    row = _SeamRowWrapper(forged, {}, "blocked", str(exact), ("2021-03-15", "2021-07-01"))
+    with pytest.raises(BundleSelfCheckError, match="universe cannot bind an ordinal"):
+        _verify_draft_timeline_projection(row, _draft_timeline_evidence(evidence))
+
+    forged["timeline_integrity"]["breaks"][1]["target_address"]["ordinals"] = [[1, 1]]
+    forged["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(forged)
+    with pytest.raises(BundleSelfCheckError, match="target_address does not govern resolved_address"):
+        check_seam_row_state_payload(forged)
 
 
 def test_distinct_permanent_operation_disallows_a_false_window() -> None:

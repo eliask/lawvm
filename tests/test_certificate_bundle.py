@@ -1015,6 +1015,9 @@ def test_draft_04_accepts_an_occupancy_finding_with_its_historical_chapter() -> 
         statute_id="2000/1", jurisdiction="fi", provision="chapter:2/section:7",
         as_of="2020-07-01", timeline_breaks=(refusal,),
     )
+    payload["spec_version"] = "0.4"
+    payload["timeline_integrity"]["broken_at"] = refusal.to_wire()
+    payload["timeline_integrity"]["breaks"] = [refusal.to_wire()]
     finding: JsonObj = {
         "diagnostic_code": diagnostic, "source_refs": ["fi.finlex.alkup.2020.900"],
         "detail": {"target_label": "7", "current_occupancy": "absent", "ctx_label": "REPEAL 2 luku 7 §"},
@@ -1058,6 +1061,9 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         as_of="2020-07-01",
         timeline_breaks=(timeline_break,),
     )
+    payload["spec_version"] = "0.4"
+    payload["timeline_integrity"]["broken_at"] = timeline_break.to_wire()
+    payload["timeline_integrity"]["breaks"] = [timeline_break.to_wire()]
     detail: JsonObj = {
         "target_label": "7",
         "target_chapter": "2",
@@ -1073,6 +1079,7 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         "source_refs": ["fi.finlex.alkup.2020.900"],
         "detail": detail,
     }
+    detail: JsonObj = owner_finding["detail"]
     if structured_target:
         del detail["target_label"]
         del detail["target_chapter"]
@@ -1115,6 +1122,22 @@ def bundle_482(tmp_path_factory: pytest.TempPathFactory) -> Path:
         out,
         granularity="section",
         graph_store_root=root / "provenance_graph",
+    )
+    return out
+
+
+@pytest.fixture(scope="module")
+def draft_bundle_482(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    from lawvm.tools.certificate_bundle import build_certificate_bundle
+
+    root = tmp_path_factory.mktemp("certbundle_draft")
+    out = root / "482_2024"
+    build_certificate_bundle(
+        "482/2024",
+        out,
+        granularity="section",
+        graph_store_root=root / "provenance_graph",
+        provision_state_spec_version="0.5",
     )
     return out
 
@@ -2235,6 +2258,7 @@ class _SeamRuntimeWitness:
     runtime: Any
     parent_address: LegalAddress  # composite parent (materialization witness)
     break_address: LegalAddress  # unresolved-break + scheduler-delta target
+    breaks: tuple[TimelineBreak, ...]
 
 
 @pytest.fixture(scope="module")
@@ -2274,11 +2298,10 @@ def seam_witness_482(runtime_482: Any) -> _SeamRuntimeWitness:
     leaves = _leaf_timeline_addresses(runtime_482)
     assert len(leaves) >= 2, "need one graft parent and one break target"
     parent = leaves[0]
-    break_target = next(
-        addr
-        for addr in leaves[1:]
-        if any(kind == "section" for kind, _ in addr.path)
-    )
+    break_target = LegalAddress(path=(("section", "2"),))
+    if parent.has_prefix(break_target):
+        break_target = LegalAddress(path=(("section", "1"),))
+    assert break_target in runtime_482.timelines
     child = LegalAddress(path=(*parent.path, ("subsection", "99")))
     grafted = dict(runtime_482.timelines)
     grafted[child] = ProvisionTimeline(
@@ -2293,9 +2316,7 @@ def seam_witness_482(runtime_482: Any) -> _SeamRuntimeWitness:
             )
         ],
     )
-    target_effective = runtime_482.timelines[break_target].versions[0].effective
-    if target_effective == "0000-00-00":
-        target_effective = "2020-01-01"
+    target_effective = "2025-07-02"
     section_label = next(
         label for kind, label in break_target.path if kind == "section"
     )
@@ -2311,7 +2332,10 @@ def seam_witness_482(runtime_482: Any) -> _SeamRuntimeWitness:
         target_chapter=chapter_label,
         effective=target_effective,
         reason="absent",
+        target_address=break_target,
+        op_id="test.occupancy:first",
     )
+    breaks = (synthetic_break, dataclasses.replace(synthetic_break, op_id="test.occupancy:second"))
     synthetic_delta = TemporalScheduleDelta(
         schedule_status="materialized",
         scheduled_version_id="test.synthetic_scheduled_version",
@@ -2334,19 +2358,22 @@ def seam_witness_482(runtime_482: Any) -> _SeamRuntimeWitness:
         diagnostic_code="APPLY.OCCUPANCY_POLICY_VIOLATION",
         occupant_source_work_id="9999/2024",
         occupant_effective="",
+        occupant_op_id="test.synthetic_occupant",
     )
     return _SeamRuntimeWitness(
         runtime=dataclasses.replace(
             runtime_482,
             timelines=grafted,
-            timeline_breaks=(*runtime_482.timeline_breaks, synthetic_break),
+            timeline_breaks=(*runtime_482.timeline_breaks, *breaks),
             temporal_schedule_deltas=(
                 *runtime_482.temporal_schedule_deltas,
                 synthetic_delta,
             ),
+            spec_version="0.5",
         ),
         parent_address=parent,
         break_address=break_target,
+        breaks=breaks,
     )
 
 
@@ -2370,7 +2397,7 @@ def materialization_bundle(
     out = root / "482_2024_materialization"
     try:
         mp.setattr(
-            cb, "compile_seam_row_runtime", lambda statute_id: seam_witness_482.runtime
+            cb, "compile_seam_row_runtime", lambda statute_id, *, spec_version: seam_witness_482.runtime
         )
         # The grafted break is intentionally outside the real replay result,
         # so the ordinary writer self-check must wait until this fixture has
@@ -2382,40 +2409,41 @@ def materialization_bundle(
             out,
             granularity="section",
             graph_store_root=root / "provenance_graph",
+            provision_state_spec_version="0.5",
         )
     finally:
         mp.undo()
 
-    break_address = seam_witness_482.break_address
-    target_section = next(
-        label for kind, label in break_address.path if kind == "section"
-    )
-    target_chapter = next(
-        (label for kind, label in break_address.path if kind == "chapter"), ""
-    )
+    _append_timeline_findings(out, [
+        {
+            "diagnostic_code": item.diagnostic_code,
+            "role": "observation",
+            "blocking": False,
+            "scope": {"address": None, "date_range": ["2024-07-22", None]},
+            "source_refs": ["fi.finlex.alkup.2024.482"],
+            "phase": "apply",
+            "timeline_source_work_id": item.amendment_id,
+            "detail": {
+                "target_address": legal_address_wire(item.target_address),
+                "current_occupancy": item.reason,
+                "incoming_source_statute": item.amendment_id,
+                "incoming_effective": item.effective,
+                "op_id": item.op_id,
+            },
+        }
+        for item in seam_witness_482.breaks
+    ])
+    # This explicit residual supplies the fixture's C-2 witness.
+    _append_blocking_residual(out)
+    verify_bundle(out)
+    return out
+
+
+def _append_timeline_findings(out: Path, added_rows: Sequence[JsonObj]) -> None:
     finding_path = out / "residue/findings.jsonl"
-    finding_rows = [
-        json.loads(line)
-        for line in finding_path.read_text(encoding="utf-8").splitlines()
-        if line
-    ]
-    owner_finding: JsonObj = {
-        "diagnostic_code": "APPLY.OCCUPANCY_POLICY_VIOLATION",
-        "role": "observation",
-        "blocking": False,
-        "scope": {"address": None, "date_range": ["2024-07-22", None]},
-        "source_refs": ["fi.finlex.alkup.2024.482"],
-        "phase": "apply",
-        "detail": {
-            "target_label": target_section,
-            "target_chapter": target_chapter,
-            "current_occupancy": "absent",
-        },
-    }
-    owner_finding["finding_id"] = leaf_hash(
-        D_FINDING_LEDGER + ".id", owner_finding
-    )
-    finding_rows.append(owner_finding)
+    finding_rows = [json.loads(line) for line in finding_path.read_text(encoding="utf-8").splitlines()]
+    for row in added_rows:
+        finding_rows.append({**row, "finding_id": leaf_hash(D_FINDING_LEDGER + ".id", row)})
     finding_path.write_text(
         "\n".join(
             canonical_json_bytes(row).decode("ascii") for row in finding_rows
@@ -2442,11 +2470,6 @@ def materialization_bundle(
         wrapper["certificate"]["certificate_id"] = certificate_id
         wrapper["certificate"]["certificate_root"] = certificate_id
     _write_seam_wrappers(out, wrappers)
-    # The separately hashed finding match closes only bundle inclusion
-    # consistency. This explicit residual is the fixture's actual C-2 witness.
-    _append_blocking_residual(out)
-    verify_bundle(out)
-    return out
 
 
 def _seam_wrappers(bundle_dir: Path) -> list[JsonObj]:
@@ -2577,6 +2600,7 @@ def _relabel_as_timeline_unverified(
     *,
     amendment_id: str,
     diagnostic_code: str,
+    effective: str = "2020-01-01",
 ) -> None:
     _withhold_selected_payload_value(payload)
     payload["provision_status"] = "timeline_unverified"
@@ -2588,9 +2612,11 @@ def _relabel_as_timeline_unverified(
     timeline_break = _timeline_break_wire(
         amendment_id=amendment_id,
         diagnostic_code=diagnostic_code,
-        effective="2020-01-01",
+        effective=effective,
         target_section=target_section,
     )
+    if payload["spec_version"] == "0.5":
+        timeline_break.update(target_address=None, op_id=None)
     payload["timeline_broken_at"] = {
         "amendment_id": amendment_id,
         "diagnostic_code": diagnostic_code,
@@ -3370,6 +3396,7 @@ def test_bundle_rows_serve_the_live_runtime_temporal_state(
     break_addr = "/".join(break_path)
     break_rows = [w for w in wrappers if w["universe"]["address"] == break_addr]
     assert break_rows, "temporal-witness address emitted no bundle rows"
+    assert "2025-07-02" in {wrapper["universe"]["interval"][0] for wrapper in break_rows}
     for wrapper in break_rows:
         payload = wrapper["projection_payload"]
         live = runtime.resolve(
@@ -3379,16 +3406,21 @@ def test_bundle_rows_serve_the_live_runtime_temporal_state(
             query_type="governing",
             territory=None,
         )
-        assert payload["provision_status"] == "timeline_unverified"
-        assert live["provision_status"] == "timeline_unverified"
+        governs = wrapper["universe"]["interval"][0] >= "2025-07-02"
+        expect = "timeline_unverified" if governs else "selected"
+        assert payload["provision_status"] == live["provision_status"] == expect
         assert (
             payload["hashes"]["derived_state_hash"]
             == live["hashes"]["derived_state_hash"]
         )
         assert _live_payload_view(payload) == _live_payload_view(live)
-        # The temporal refusal withholds any value and can never certify.
-        assert payload["version"] is None
-        assert wrapper["certification_status"] == "blocked"
+        assert payload["timeline_integrity"]["blocking"] is governs
+        assert [item["op_id"] for item in payload["timeline_integrity"]["breaks"]] == [
+            "test.occupancy:first", "test.occupancy:second",
+        ]
+        if governs:
+            assert payload["version"] is None
+            assert wrapper["certification_status"] == "blocked"
         # At the section frontier the synthetic scheduler delta is attached to
         # a descendant subsection; the section row's live payload may omit that
         # descendant-only schedule shape. The row/live parity above is the
@@ -3411,6 +3443,82 @@ def test_bundle_rows_serve_the_live_runtime_temporal_state(
     assert _live_payload_view(other["projection_payload"]) == _live_payload_view(
         live_other
     )
+
+
+@_corpus_skip
+@pytest.mark.parametrize("change", ("advance", "restore_selection", "drop_distinct", "drop_warning"))
+def test_draft_bundle_rejects_changed_dated_occupancy_population(
+    draft_bundle_482: Path, materialization_bundle: Path, tmp_path: Path, change: str,
+) -> None:
+    forged = tmp_path / change
+    shutil.copytree(materialization_bundle, forged)
+    wrappers = _seam_wrappers(forged)
+    as_of = "2024-07-22" if change in {"advance", "drop_warning"} else "2025-07-22"
+    target = next(
+        row for row in wrappers
+        if "timeline_integrity" in row["projection_payload"] and row["universe"]["interval"][0] == as_of
+    )
+    payload = target["projection_payload"]
+    if change in {"drop_warning", "restore_selection"}:
+        clean = next(row for row in _seam_wrappers(draft_bundle_482) if row["universe"] == target["universe"])
+        target["projection_payload"] = payload = clean["projection_payload"]
+        assert payload["provision_status"] == "selected"
+        _set_wrapper_status(forged, wrappers, target, clean["certification_status"])
+    elif change == "drop_distinct":
+        payload["timeline_integrity"]["breaks"].pop()
+    else:
+        assert payload["provision_status"] == "selected"
+        _withhold_selected_payload_value(payload)
+        payload.pop("materialization_integrity", None)
+        payload["provision_status"] = "timeline_unverified"
+        block = payload["timeline_integrity"]
+        block["blocking"] = True
+        for item in (block["broken_at"], *block["breaks"]):
+            item["effective"] = as_of
+        _set_wrapper_status(forged, wrappers, target, "blocked")
+    payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(payload)
+    check_seam_row_state_payload(payload)
+    _write_seam_wrappers(forged, wrappers)
+    _reroot_after_seam_row_forge(forged)
+    assert _envelope(forged)["roots"]["finding_root"] == _envelope(materialization_bundle)["roots"]["finding_root"]
+    with pytest.raises(BundleSelfCheckError, match="complete dated bundle-local findings"):
+        verify_bundle(forged)
+
+
+@_corpus_skip
+@pytest.mark.parametrize(
+    ("effective", "ordinal", "diagnostic"),
+    (
+        ("2025-07-02", False, "committed time axis omits.*2025-07-02"),
+        ("2025-07-22", True, "cannot distinguish an ordinal-scoped timeline finding"),
+    ),
+)
+def test_draft_bundle_requires_an_exact_finding_subject(
+    draft_bundle_482: Path, tmp_path: Path, effective: str, ordinal: bool, diagnostic: str,
+) -> None:
+    forged = tmp_path / "missing_timeline_subject"
+    shutil.copytree(draft_bundle_482, forged)
+    # Both variants retain the same unqualified selected state. The full
+    # finding above that state exposes the lost date boundary or occurrence.
+    address = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),) if ordinal else ())
+    _append_timeline_findings(forged, [{
+        "diagnostic_code": "APPLY.OCCUPANCY_POLICY_VIOLATION",
+        "role": "observation",
+        "blocking": False,
+        "scope": {"address": None, "date_range": ["2024-07-22", None]},
+        "source_refs": ["fi.finlex.alkup.2024.482"],
+        "phase": "apply",
+        "timeline_source_work_id": "2024/482",
+        "detail": {
+            "target_address": legal_address_wire(address),
+            "incoming_source_statute": "2024/482",
+            "incoming_effective": effective,
+            "current_occupancy": "absent",
+            "op_id": "test.occupancy:off-axis",
+        },
+    }])
+    with pytest.raises(BundleSelfCheckError, match=diagnostic):
+        verify_bundle(forged)
 
 
 @_corpus_skip

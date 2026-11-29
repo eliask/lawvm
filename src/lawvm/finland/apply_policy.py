@@ -1634,6 +1634,7 @@ def _check_occupancy_policy(
                 set(allowed_from),
             )
         if findings_out is not None:
+            source = rop.resolved_op_source
             findings_out.append(
                 Finding(
                     kind="APPLY.OCCUPANCY_POLICY_VIOLATION",
@@ -1644,6 +1645,11 @@ def _check_occupancy_policy(
                         "ctx_label": ctx_label,
                         "op_id": rop.op_id,
                         "legacy_action": rop.resolved_action_type,
+                        "incoming_source_statute": rop.resolved_source_statute,
+                        "incoming_effective": (
+                            source.effective
+                            if source is not None and source.statute_id == rop.resolved_source_statute else ""
+                        ),
                         **target_detail,
                         "current_occupancy": current.value,
                         "allowed_from": allowed_from,
