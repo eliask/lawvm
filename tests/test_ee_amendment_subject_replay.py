@@ -318,3 +318,23 @@ def test_archived_qualified_prefix_cannot_borrow_the_regulation_citation(qualifi
     ))
     assert operation.action is StructuralAction.META
     assert qualifier in operation.raw_text
+
+
+
+def test_named_work_heading_cannot_strip_a_citation_inside_deletion_wording() -> None:
+    operation, = _archived_clause("128052025001", "", "Arengu- ja humanitaarabi andmise tingimuse")
+    assert operation.action is StructuralAction.TEXT_PATCH
+    assert operation.target.path == (("section", "11"), ("subsection", "3"))
+    assert operation.raw_text.startswith("paragrahvi 11 lõikest 3 jäetakse välja lauseosa")
+    assert operation.text_patch is not None
+    assert "Arengu- ja humanitaarabi andmise tingimused ja kord" in operation.text_patch.selector.match_text
+
+
+
+def test_printed_regulation_heading_owns_the_following_journal_and_repeal() -> None:
+    title = "Noteerimisnõuded"
+    snippet = "§ 71 lõige 1 tunnistatakse kehtetuks."
+    operation, = _archived_clause("109112010001", title, snippet)
+    assert operation.action is StructuralAction.REPEAL
+    assert operation.target.path == (("section", "71"), ("subsection", "1"))
+    assert not _archived_clause("109112010001", "Eesti NSV töökoodeks", snippet)

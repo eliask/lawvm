@@ -2130,6 +2130,17 @@ def strip_direct_target_title_prefix(
     if not text or not (target_title or quoted_title_context or repeal_work_heading):
         return text, False
     normalized = " ".join(text.split())
+    if (
+        normalized.startswith("(")
+        and repeal_work_heading
+        and _strip_leading_quoted_act_reference(repeal_work_heading) == ""
+        and (not target_title or title_matcher(target_title, repeal_work_heading))
+    ):
+        # The printed section heading supplies the complete regulation
+        # citation before the journal history and operative clause.
+        operand = _strip_bound_repeal_publication_citation(normalized)
+        if operand != normalized:
+            return operand, True
     title = " ".join(target_title.casefold().split())
     work_heading = " ".join(repeal_work_heading.casefold().split())
     genitives = {
@@ -2158,6 +2169,9 @@ def strip_direct_target_title_prefix(
         operand = _strip_bound_repeal_publication_citation(parts[-1])
         if _read_ee_repeal_subject(operand) is not None:
             return operand, True
+    quoted_work = target_title or quoted_title_context
+    if not quoted_work:
+        return text, False
     match = re.match(
         r"^[A-ZÜÕÖÄ].{0,360}?\b"
         r"(?:seaduse|seadustiku|koodeksi|määruse)\b"
@@ -2170,7 +2184,7 @@ def strip_direct_target_title_prefix(
         return text, False
     quoted_title = re.sub(r"\s+", " ", match.group("title")).strip()
     tail = re.sub(r"\s+", " ", match.group("tail")).strip()
-    if not tail or not title_matcher(target_title or quoted_title_context, quoted_title):
+    if not tail or not title_matcher(quoted_work, quoted_title):
         return text, False
     operative_tail = _strip_bound_repeal_publication_citation(tail)
     if _read_ee_repeal_subject(operative_tail) is not None:
