@@ -48,6 +48,7 @@ import sys
 import unicodedata
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import pairwise
 
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.ir import (
@@ -93,7 +94,7 @@ _EE_SECTION_REF_RE = compile_classifier_regex(
     enable_prefilter=False,
 )
 _EE_SUBITEM_REF_RE = compile_classifier_regex(
-    r"\balampunkt(?:i|is|ist|iga)?\s{1,5}(\d{1,4} \d{1,3}|\d{1,4}[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3}|\d{1,4}|[a-z]\d{0,4})\b",
+    r"\balam?punkt(?:i|is|ist|iga)?\s{1,5}(\d{1,4} \d{1,3}|\d{1,4}[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3}|\d{1,4}|[a-z]\d{0,4})\b",
     re.IGNORECASE,
     classifier_id="estonia.peg.target.subitem_reference",
     enable_prefilter=False,
@@ -3578,6 +3579,58 @@ def _ee_mask_quoted_spans(clean: str) -> str:
     return surface
 
 
+def ee_has_appendix_subject(text: str) -> bool:
+    """Recognize an appendix as the governing noun, after any quoted title."""
+    text = text.lstrip()
+    if text.startswith(("„", "“", '"', "«")):
+        # lawvm-regex: owning_parser consumes the cited title before the subject.
+        title = _EE_QUOTED_SPAN_RE.match(text)
+        if title is None:
+            return False
+        text = text[title.end():]
+    words = iter(text.casefold().split(maxsplit=3))
+    word = next(words, "")
+    if word in {"määruse", "seaduse"}:
+        word = next(words, "")
+    if word == "senise":
+        word = next(words, "")
+    return word in {"lisa", "lisas", "lisad", "lisaga"}
+
+
+def _ee_unqualified_wording_pairs(text: str) -> list[tuple[str, str]]:
+    """Consume the wording list and its modifiers before admitting a work-wide patch."""
+    # lawvm-regex: owning_parser separates quoted operands from their complete instruction.
+    quotes = list(_EE_QUOTED_SPAN_RE.finditer(text))
+    delimiters = {("„", "“"), ("„", "”"), ("“", "”"), ('"', '"'), ("«", "»")}
+    if len(quotes) < 3 or any(
+        (m.group()[0], m.group()[-1]) not in delimiters or not m.group()[1:-1].strip() for m in quotes
+    ):
+        return []
+    prefix = " ".join(text[:quotes[0].start()].casefold().split())
+    nouns = {"sõnad", "sõnu", "lauseosad", "tekstiosad"}
+    leading_verb = prefix.startswith("kogu tekstis asendatakse ")
+    if prefix.removeprefix("kogu tekstis asendatakse ") not in nouns:
+        return []
+    gaps = [
+        " ".join(text[left.end():right.start()].casefold().split())
+        for left, right in pairwise(quotes)
+    ]
+    if any(gap not in {",", "ja", "ning", ", ja", ", ning"} for gap in gaps[:-1]):
+        return []
+    verb, _, destination = gaps[-1].rpartition(" ")
+    if leading_verb:
+        destination = gaps[-1]
+    elif verb not in {"asendatakse", "asendatakse kogu seaduse tekstis", "mis tahes käändes asendatakse"}:
+        return []
+    if destination not in {"sõnaga", "sõnadega", "tekstiosaga", "lauseosaga"}:
+        return []
+    tail = " ".join(text[quotes[-1].end():].casefold().split()).removesuffix(";").removesuffix(".")
+    if tail not in {"", "vastavas käändes", "vastavas käändes kogu teksti ulatuses"}:
+        return []
+    words = [m.group()[1:-1].strip() for m in quotes]
+    return [(old, words[-1]) for old in sorted(words[:-1], key=len, reverse=True)]
+
+
 def _ee_instruction_surface(clean: str) -> str:
     """The instruction words of a clause: quoted payload blanked, unquoted payload cut off.
 
@@ -4495,7 +4548,10 @@ def extract_ee_ops(
     """
     per_op_clause_text = _ee_per_op_clause_text(op_text)
     ops = _extract_ee_ops_inner(op_text, source, seq_start)
-    if "alampunkt" in per_op_clause_text.casefold() and any(op.action is not StructuralAction.META for op in ops):
+    clause_folded = per_op_clause_text.casefold()
+    if ("alapunkt" in clause_folded or "alampunkt" in clause_folded) and any(
+        op.action is not StructuralAction.META for op in ops
+    ):
         preamble = _instruction_preamble(per_op_clause_text, mask_quoted=True)
         references = list(_EE_SUBITEM_REF_RE.finditer(preamble))
         if references:
@@ -4741,6 +4797,9 @@ def _extract_ee_ops_inner(
 
     # Strip leading "N) " item marker
     clean = re.sub(r'^\(?\d+\)\s*', '', op_text.strip())
+    governed = _strip_leading_clause_wrapper(clean)
+    if _EE_SECTION_REF_RE.match(governed):
+        clean = governed
     clean_before_act_ref_strip = clean
     clean = _strip_leading_quoted_act_reference(clean)
     stripped_explicit_act_reference = clean != clean_before_act_ref_strip
@@ -4750,6 +4809,11 @@ def _extract_ee_ops_inner(
         source = replace(source, effective=local_effective)
 
     action = _classify_verb(clean)
+    if ee_has_appendix_subject(instruction_scope):
+        return [_ee_parse_residual_op(
+            clean, source, seq, rule_id="ee_out_of_body_appendix_clause_not_section_scoped",
+            parser_action=action, unconsumed=instruction_scope,
+        )]
     if action == "repeal" and clean.startswith("§"):
         wrapper, dot, operand = _ee_instruction_surface(clean).partition(".")
         words = operand.casefold().split()
@@ -5280,18 +5344,14 @@ def _extract_ee_ops_inner(
                     make_subsection_selection_meta,
                 )
 
-                subsection_selection_meta = make_subsection_selection_meta(
-                    explicit_labels=labels,
-                    plain_numeric_ranges=plain_numeric_ranges,
-                    label_ranges=label_ranges,
+                selection = make_subsection_selection_meta(
+                    explicit_labels=labels, plain_numeric_ranges=plain_numeric_ranges, label_ranges=label_ranges,
                 )
-                # R3: repeal carries no payload; subsection selection meta rides
-                # as a serialized provenance note.
-                _selection_meta_note = encode_ee_selection_meta_note(subsection_selection_meta)
                 for sub_label in labels:
                     sub_path = (("section", sect_label), ("subsection", sub_label))
                     if sub_path in seen_sub_paths:
                         continue
+                    _selection_meta_note = encode_ee_selection_meta_note(selection.for_repeal_member(sub_label))
                     ops.append(LegalOperation(
                         op_id=f"ee-repeal-sub-{sect_label}-{sub_label}-{seq}-{source.statute_id}",
                         sequence=seq,
@@ -5781,12 +5841,6 @@ def _extract_ee_ops_inner(
             )
             from lawvm.estonia.text_morphology import sentence_indexes_from_notes
 
-            labels_by_section: dict[str, list[str]] = {}
-            for target in subsection_targets:
-                if target.path in sentence_target_paths:
-                    continue
-                section_label = target.path[0][1]
-                labels_by_section.setdefault(section_label, []).append(target.path[1][1])
             for target in subsection_targets:
                 section_label = target.path[0][1]
                 subsection_label = target.path[1][1]
@@ -5833,7 +5887,7 @@ def _extract_ee_ops_inner(
                             clean[:200],
                             encode_ee_selection_meta_note(
                                 make_subsection_selection_meta(
-                                    explicit_labels=tuple(labels_by_section.get(section_label, ()))
+                                    explicit_labels=(subsection_label,)
                                 )
                             ),
                         ),
@@ -6023,7 +6077,9 @@ def _extract_ee_ops_inner(
                 from lawvm.estonia.ee_instruction_waist import encode_ee_selection_meta_note
 
                 payload = None
-                _selection_meta_note = encode_ee_selection_meta_note(subsection_selection_meta)
+                _selection_meta_note = encode_ee_selection_meta_note(
+                    subsection_selection_meta.for_repeal_member(addr.path[-1][1])
+                )
             ops.append(LegalOperation(
                 op_id=f"ee-{action}-{str(addr)}-{seq}-{source.statute_id}",
                 sequence=seq,
@@ -6119,18 +6175,14 @@ def _extract_ee_ops_inner(
                         make_subsection_selection_meta,
                     )
 
-                    subsection_selection_meta = make_subsection_selection_meta(
-                        explicit_labels=labels,
-                        plain_numeric_ranges=plain_numeric_ranges,
-                        label_ranges=label_ranges,
+                    selection = make_subsection_selection_meta(
+                        explicit_labels=labels, plain_numeric_ranges=plain_numeric_ranges, label_ranges=label_ranges,
                     )
-                    # R6: repeal carries no payload; subsection selection meta
-                    # rides as a serialized provenance note.
-                    _selection_meta_note = encode_ee_selection_meta_note(subsection_selection_meta)
                     for extra_sub in labels:
                         sub_path = (("section", extra_sect), ("subsection", extra_sub))
                         if sub_path in seen_sub_paths:
                             continue
+                        _selection_meta_note = encode_ee_selection_meta_note(selection.for_repeal_member(extra_sub))
                         ops.append(LegalOperation(
                             op_id=f"ee-repeal-sub-{extra_sect}-{extra_sub}-{seq}-{seq}-{source.statute_id}",
                             sequence=seq,
@@ -6550,9 +6602,9 @@ def _extract_ee_ops_inner(
                             clean[:200],
                             encode_ee_selection_meta_note(
                                 make_subsection_selection_meta(
-                                    explicit_labels=extra_same_section_labels_by_section.get(extra_sect, ()),
+                                    explicit_labels=extra_same_section_labels_by_section[extra_sect],
                                     label_ranges=extra_same_section_ranges_by_section.get(extra_sect, ()),
-                                )
+                                ).for_repeal_member(extra_sub)
                             ),
                         ),
                     ))
@@ -6585,15 +6637,6 @@ def _extract_ee_ops_inner(
                     ))
                     seq += 1
 
-                secondary_subsection_labels_by_section: dict[str, list[str]] = {}
-                for extra_sect, extra_sub in subsection_repeals:
-                    labels = secondary_subsection_labels_by_section.setdefault(extra_sect, [])
-                    if extra_sub not in labels:
-                        labels.append(extra_sub)
-                for extra_sect, extra_sub in companion_subsection_repeals:
-                    labels = secondary_subsection_labels_by_section.setdefault(extra_sect, [])
-                    if extra_sub not in labels:
-                        labels.append(extra_sub)
                 for extra_sect, extra_sub in subsection_repeals:
                     # R8: repeal carries no payload; subsection selection meta
                     # rides as a serialized provenance note.
@@ -6608,7 +6651,7 @@ def _extract_ee_ops_inner(
                             clean[:200],
                             encode_ee_selection_meta_note(
                                 make_subsection_selection_meta(
-                                    explicit_labels=secondary_subsection_labels_by_section.get(extra_sect, ())
+                                    explicit_labels=(extra_sub,)
                                 )
                             ),
                         ),
@@ -6630,7 +6673,7 @@ def _extract_ee_ops_inner(
                             clean[:200],
                             encode_ee_selection_meta_note(
                                 make_subsection_selection_meta(
-                                    explicit_labels=secondary_subsection_labels_by_section.get(extra_sect, ())
+                                    explicit_labels=(extra_sub,)
                                 )
                             ),
                         ),
@@ -6944,7 +6987,7 @@ def _extract_ee_ops_inner(
                 ))
                 return ops
         if action == "text_replace":
-            unscoped_pairs = _extract_many_old_single_new_text_replace_pairs(clean)
+            unscoped_pairs = _ee_unqualified_wording_pairs(clean)
             if unscoped_pairs:
                 rule_id = "ee_unscoped_many_old_single_new_text_replace"
                 for old_t, new_t in unscoped_pairs:
@@ -6969,6 +7012,11 @@ def _extract_ee_ops_inner(
                     ))
                     seq += 1
                 return ops
+            if _extract_many_old_single_new_text_replace_pairs(clean):
+                return [_ee_parse_residual_op(
+                    clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                    parser_action=action, unconsumed=instruction_scope,
+                )]
         # Could not identify a provision target — return unknown op for diagnostics
         unparsed_action = _to_structural_action(action)
         # R11: when the unparsed clause classifies as a REPEAL, the repeal op
@@ -8018,11 +8066,6 @@ def _extract_ee_ops_inner(
             and op.target.path[1][0] == "subsection"
         }
         companion_subsection_repeals = _extract_trailing_section_item_companion_subsection_repeals(clean)
-        companion_labels_by_section: dict[str, list[str]] = {}
-        for extra_sect, extra_sub in companion_subsection_repeals:
-            labels = companion_labels_by_section.setdefault(extra_sect, [])
-            if extra_sub not in labels:
-                labels.append(extra_sub)
         for extra_sect, extra_sub in _extract_trailing_section_subsection_repeals(clean):
             sub_path = (("section", extra_sect), ("subsection", extra_sub))
             if sub_path in seen_sub_paths:
@@ -8059,7 +8102,7 @@ def _extract_ee_ops_inner(
                     clean[:200],
                     encode_ee_selection_meta_note(
                         make_subsection_selection_meta(
-                            explicit_labels=companion_labels_by_section.get(extra_sect, ())
+                            explicit_labels=(extra_sub,)
                         )
                     ),
                 ),

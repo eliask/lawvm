@@ -44,6 +44,7 @@ from lawvm.estonia.peg import (
     _extract_quoted_content,
     _instruction_preamble,
     _normalize_num,
+    ee_has_appendix_subject,
     extract_ee_ops,
     parse_html_op_items,
 )
@@ -256,9 +257,8 @@ def _strip_old_format_item_prefix(text: str) -> str:
 def _is_out_of_body_appendix_or_note_clause(text: str) -> bool:
     stripped = _strip_old_format_item_prefix(text).replace("\xa0", " ").lower()
     return bool(
-        re.match(r"^(?:määruse|seaduse)\s+(?:senise\s+)?lisa(?:s|d|ga)?\b", stripped)
+        ee_has_appendix_subject(stripped)
         or re.match(r"^(?:määrust|seadust)\s+täiendatakse\s+(?:senise\s+)?lisa(?:ga|dega)?\b", stripped)
-        or re.match(r"^lisa(?:s|d|ga)?\b", stripped)
         or re.search(
             r"[„\"“][^”\"]+[”\"]\s+lisa(?:s|d|ga)?\s*\d*"
             r"\s+(?:kehtestatakse|sõnastatakse|tunnistatakse)\b",
@@ -367,8 +367,6 @@ def _statute_title_replace_op(
 
 
 def _mark_old_format_out_of_body_clause(op: LegalOperation, source_text: str) -> LegalOperation:
-    if op.target.path:
-        return op
     tags = tuple((*op.provenance_tags, _EE_OLD_FORMAT_OUT_OF_BODY_APPENDIX_CLAUSE_RULE))
     # The META relabel moves a body op into the out-of-body evidence lane.
     # Body-replay-only fields (text_patch/anchor/destination) are forbidden on
@@ -1945,7 +1943,7 @@ def split_old_format_wrapper_blocks(section_html: str) -> list[str]:
         return []
 
     wrapper_pat = compile_classifier_regex(
-        r"^§\s*\d+\.",
+        r"^§\s{0,5}\d{1,5}\s{0,5}\.",
         re.IGNORECASE,
         classifier_id="estonia.target_resolution.split_old_format_wrapper_blocks.wrapper_pat",
         enable_prefilter=True,

@@ -1,0 +1,90 @@
+"""An amending section number, an appendix, or a quote cannot supply a body target."""
+
+import pytest
+
+from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.estonia.fetch import _DEFAULT_RT_DB, open_rt_archive
+from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
+from lawvm.estonia.peg import extract_ee_ops
+
+
+def _archived_clause(act: str, title: str, snippet: str) -> list[LegalOperation]:
+    if not _DEFAULT_RT_DB.is_file():
+        pytest.skip("Riigi Teataja archive unavailable")
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        raw = archive.get(f"https://www.riigiteataja.ee/akt/{act}.xml")
+        assert raw
+    ops = parse_ee_amendment_ops(raw, f"ee/{act}", target_title=title)
+    return [op for op in ops if snippet in (op.raw_text or "")]
+
+
+@pytest.mark.parametrize("title", ["", "Korteriühistuseadus"])
+def test_printed_amendment_section_is_not_an_additional_repeal(title: str) -> None:
+    ops = _archived_clause("77274", title, "Paragrahvi 11 lõiked 3 ja 4")
+    wrapper_number = IRNode(kind=IRNodeKind.SECTION, label="5", text="Teine säte")
+    section = IRNode(kind=IRNodeKind.SECTION, label="11", children=tuple(
+        IRNode(kind=IRNodeKind.SUBSECTION, label=label, text=label) for label in ("2", "3", "4")
+    ))
+    work = IRStatute(statute_id="ee/korteri", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(wrapper_number, section),
+    ))
+    result = apply_ee_ops_conserved(work, ops)
+    assert [op.target.path for op in result.applied_ops] == [
+        (("section", "11"), ("subsection", "3")), (("section", "11"), ("subsection", "4")),
+    ]
+    assert not result.skipped_items
+    assert result.statute.body.children[0] == wrapper_number
+    assert [child.text for child in result.statute.body.children[1].children] == ["2", "", ""]
+    # Each operation has authority for exactly its own enumerated subsection.
+    first = apply_ee_ops_conserved(work, ops[:1])
+    assert [child.text for child in first.statute.body.children[1].children] == ["2", "", "4"]
+
+
+@pytest.mark.parametrize(("act", "title", "snippet", "protected"), [
+    ("114012011006", "Riigisaladuse ja salastatud välisteabe kaitse kord",
+     "taotleja ankeedi lisa", "Riigisaladuse ja salastatud välisteabe kaitse korra; taotleja ankeedi lisa"),
+    ("13357712", "", "1. osa III jao", "Projekti koondeelarve"),
+    ("919178", "", "parargrahvi 49", "halduskohtule halduskohtumenetluse seadustikus sätestatud korras"),
+    ("12793199", "", "punkti 22 täiendatakse alapunktiga 3", "Kinnisasi"),
+])
+def test_unread_local_subject_cannot_change_a_body_provision(
+    act: str, title: str, snippet: str, protected: str,
+) -> None:
+    ops = _archived_clause(act, title, snippet)
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.META
+    body = IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="14", text=protected),
+        IRNode(kind=IRNodeKind.PART, label="1_1", text=protected),
+        IRNode(kind=IRNodeKind.SECTION, label="23", children=(
+            IRNode(kind=IRNodeKind.ITEM, label="22", text=protected),
+        )),
+    ))
+    work = IRStatute(statute_id="ee/proov", title=title, body=body)
+    result = apply_ee_ops_conserved(work, ops)
+    assert result.statute == work
+    assert len(result.skipped_items) == 1
+    assert result.skipped_items[0].reason_code in {
+        "ee_replay_meta_non_body_skipped", "ee_replay_unparsed_operation_skipped",
+    }
+
+
+@pytest.mark.parametrize(("text", "admitted"), [
+    ("kogu tekstis asendatakse sõnad „vana” ja „endine” sõnaga „uus”.", True),
+    ("sõnad „vana” ja „endine” asendatakse sõnaga „uus”.", True),
+    ("sõnad „vana” ja „endine” asendatakse sõnaga „uus” ainult tabelis.", False),
+    ("sõnad „vana” ja „endine” üksnes tabelis asendatakse sõnaga „uus”.", False),
+])
+def test_work_wide_wording_requires_the_entire_instruction(text: str, admitted: bool) -> None:
+    ops = extract_ee_ops(text, OperationSource(statute_id="ee/muutja"))
+    work = IRStatute(statute_id="ee/proov", title="Proovi seadus", body=IRNode(
+        kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="vana endine"),),
+    ))
+    result = apply_ee_ops_conserved(work, ops)
+    if admitted:
+        assert len(result.applied_ops) == 2
+        assert result.statute.body.children[0].text == "uus uus"
+    else:
+        assert result.statute == work
+        assert [s.reason_code for s in result.skipped_items] == ["ee_replay_unparsed_operation_skipped"]

@@ -13,9 +13,10 @@ from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
 from lawvm.estonia.peg import parse_target
 
 
-@pytest.mark.parametrize("surface", ["alampunkt", "alampunkti", "alampunktis", "alampunktist", "alampunktiga"])
-def test_subitem_case_forms_are_read_as_a_suffix_alternation(surface: str) -> None:
-    target = parse_target(f"paragrahvi 7 lõike 1 punkti 3 {surface} 2 tunnistatakse kehtetuks")
+@pytest.mark.parametrize("stem", ["alampunkt", "alapunkt"])
+@pytest.mark.parametrize("suffix", ["", "i", "is", "ist", "iga"])
+def test_subitem_case_forms_are_read_as_a_suffix_alternation(stem: str, suffix: str) -> None:
+    target = parse_target(f"paragrahvi 7 lõike 1 punkti 3 {stem}{suffix} 2 tunnistatakse kehtetuks")
 
     assert target == LegalAddress(
         path=(("section", "7"), ("subsection", "1"), ("item", "3"), ("subitem", "2"))

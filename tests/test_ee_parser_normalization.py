@@ -10590,9 +10590,10 @@ def test_extract_ee_ops_keeps_mixed_subsection_and_sentence_repeals_distinct() -
         (StructuralAction.REPLACE, "section:9/subsection:2"),
     ]
     assert ops[0].payload is None
-    selection_meta = read_op_subsection_selection_meta(ops[0])
-    assert selection_meta is not None
-    assert selection_meta.explicit_labels == ("3", "3_1")
+    for op, label in zip(ops[:2], ("3", "3_1"), strict=True):
+        selection_meta = read_op_subsection_selection_meta(op)
+        assert selection_meta is not None
+        assert selection_meta.explicit_labels == (label,)
     sentence_meta = read_sentence_target_meta(_payload(ops[2]))
     assert sentence_meta is not None
     assert sentence_meta.sentence_indexes == (3,)
