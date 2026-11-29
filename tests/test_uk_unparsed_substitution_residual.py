@@ -206,6 +206,32 @@ def test_real_instruction_is_not_whole_node_replacement_body(
 
 
 @pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+@pytest.mark.parametrize(
+    ("statute_id", "effect_id"),
+    (
+        # uksi/1994/857 inserts words at the end of sections 108 to 113. The
+        # instruction is not the new text of those sections.
+        ("ukpga/1845/33", "key-c846c68dc3a76915e0f37b9c1d77da87"),
+        # eur/2019/2074 Art. 3(5), uksi/2020/1462 reg. 23(5)(d): 'for paragraph
+        # 5 substitute—' followed by a P1 numbered 5. The payload is section-
+        # shaped, so it does not match the subsection target and stays residual.
+        ("eur/2019/2074", "key-f8f9eb94926a67bdbdb0f4037dd6cc5b"),
+    ),
+)
+def test_real_unmatched_quoted_structure_stays_residual(
+    statute_id: str, effect_id: str
+) -> None:
+    ops, records = _compile_real(statute_id, effect_id)
+
+    assert ops == []
+    blocking = _blocking(records)
+    assert len(blocking) == 1
+    assert blocking[0]["reason_code"] == "structural_substitution_fragment_parse_failed"
+    assert blocking[0]["strict_disposition"] == "block"
+    assert len(blocking[0]["extracted_text_preview"]) >= 80
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
 def test_real_quoted_section_substitution_still_replaces_section() -> None:
     # ukpga/2003/39 s. 47(1): 'For section 51 of the 1980 Act (issue of summons
     # on complaint) substitute— Issue of summons on complaint 51 Where a
@@ -216,4 +242,18 @@ def test_real_quoted_section_substitution_still_replaces_section() -> None:
     assert ops[0].target.path == (("section", "51"),)
     assert ops[0].payload is not None
     assert ops[0].payload.label == "51"
+    assert _blocking(records) == []
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+def test_real_quoted_schedule_substitution_still_replaces_schedule() -> None:
+    # asp/2010/13 s. 19: 'For schedule 6 to the Custodial Sentences and Weapons
+    # (Scotland) Act 2007 ... substitute—' the quoted Schedule 6.
+    ops, records = _compile_real("asp/2007/17", "key-8abd3505c052b2d295857fc2774124bc")
+
+    assert [op.action for op in ops] == [StructuralAction.REPLACE]
+    assert ops[0].target.path == (("schedule", "6"),)
+    assert ops[0].target.root == "supplements"
+    assert ops[0].payload is not None
+    assert ops[0].payload.kind.value == "schedule"
     assert _blocking(records) == []

@@ -542,6 +542,7 @@ UK_LISTED_WORD_AND_RANGE_TO_END_REPEAL_RULE_ID = (
     "uk_effect_listed_word_and_range_to_end_repeal_text_patch"
 )
 UK_MULTI_QUOTED_WORD_REPEAL_RULE_ID = "uk_effect_multi_quoted_word_repeal_text_patches"
+UK_IN_DEFINITION_QUOTED_WORDS_REPEAL_RULE_ID = "uk_effect_in_definition_quoted_words_repeal_text_patch"
 UK_ORDINAL_SENTENCE_REPEAL_RULE_ID = "uk_effect_ordinal_sentence_repeal_text_patch"
 UK_ORDINAL_PARAGRAPH_REPEAL_RULE_ID = "uk_effect_ordinal_paragraph_repeal_text_patch"
 UK_OPENING_WORDS_OMISSION_RULE_ID = "uk_effect_opening_words_omission_text_patch"
@@ -805,6 +806,197 @@ def _strip_leading_source_payload_label(replacement: str, *, target_label: str) 
         return replacement
     return re.sub(rf"^\s*{re.escape(label)}\s+", "", replacement, count=1)
 
+
+_OMISSION_OPERAND_SEPARATOR_TOKENS = frozenset({",", "and", "the", "word", "words"})
+# Words that make a preceding quote an anchor or a defined term, not an operand.
+_OMISSION_ANCHOR_PREFIX_TOKENS = frozenset(
+    {
+        "after",
+        "before",
+        "between",
+        "definition",
+        "following",
+        "followed",
+        "from",
+        "preceding",
+        "where",
+        "wherever",
+    }
+)
+# An operand list followed by an occurrence or position qualifier selects
+# particular occurrences; a plain deletion fragment cannot carry that scope.
+_OMISSION_OCCURRENCE_QUALIFIER_PREFIXES = (
+    "immediately",
+    "preceding",
+    "following",
+    "before it",
+    "after it",
+    "before that",
+    "after that",
+    "where",
+    "wherever",
+    "in each place",
+    "in both places",
+    "in every place",
+    "in the first",
+    "in the second",
+    "in the third",
+    "in the fourth",
+    "in the last",
+    "in each case",
+    "in both cases",
+    "on each occasion",
+    "each time",
+)
+# Omission clause heads: an operative verb whose operands follow it, a passive
+# predicate (whose operands precede it, or follow it in "there is omitted"),
+# and the "the words" noun phrase that opens a passive or implicit list.
+_OMISSION_CLAUSE_HEAD_RE = compile_classifier_regex(
+    r"\b(?:(?P<verb>omit(?:ting)?|repeal)"
+    r"|(?P<passive>(?:is|are|shall\s+be)\s+(?:omitted|repealed))"
+    r"|(?P<words>the\s+words?))\b",
+    flags=re.I,
+    classifier_id="uk_legislation.nlp_parser.omission_clause_head_re",
+    enable_prefilter=False,
+)
+_QUOTED_SPAN_RE = compile_classifier_regex(
+    r"“(?P<curly>[^”]{0,2000})”|\"(?P<double>[^\"]{0,2000})\"",
+    classifier_id="uk_legislation.nlp_parser.quoted_span_re",
+    enable_prefilter=False,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UKOmissionClauseOperands:
+    """Quoted operands of one word-omission clause and the span they occupy."""
+
+    operands: tuple[str, ...]
+    start: int
+    end: int
+
+
+def _is_omission_operand_separator(gap: str) -> bool:
+    """True when ``gap`` only joins two quoted omission operands."""
+    return all(
+        token in _OMISSION_OPERAND_SEPARATOR_TOKENS
+        for token in gap.replace(",", " , ").lower().split()
+    )
+
+
+def _quoted_operand_run(
+    text: str, start: int, end: int, *, runs_to_predicate: bool
+) -> UKOmissionClauseOperands | None:
+    """Return the run of quoted operands opening ``text[start:end]``.
+
+    Every gap before and between the quoted spans may only be a separator.
+    With ``runs_to_predicate`` the run must reach ``end`` (a passive
+    predicate); otherwise the operand set is unproved.
+    """
+    operands: list[str] = []
+    cursor = start
+    # lawvm-regex: owning_parser quoted-span tokenizer of the omission-clause production
+    for match in _QUOTED_SPAN_RE.finditer(text, start, end):
+        if not _is_omission_operand_separator(text[cursor : match.start()]):
+            break
+        operand = match.group("curly") if match.group("curly") is not None else match.group("double")
+        operand = " ".join(operand.split()).strip()
+        if operand:
+            operands.append(operand)
+        cursor = match.end()
+    if not operands:
+        return None
+    if runs_to_predicate and not _is_omission_operand_separator(text[cursor:end]):
+        return None
+    tail = text[cursor:].lstrip(" ,;").lower()
+    if tail.startswith(_OMISSION_OCCURRENCE_QUALIFIER_PREFIXES):
+        return None
+    return UKOmissionClauseOperands(operands=tuple(operands), start=start, end=cursor)
+
+
+def omission_clause_operands(
+    text: str, *, implicit_verb: bool = False, verbless_quoted_list: bool = False
+) -> UKOmissionClauseOperands | None:
+    """Return the quoted operands of the first word-omission clause in ``text``.
+
+    Operands are the run of quoted spans directly after ``omit``/``omitting``/
+    ``repeal`` or a postposed ``is/are omitted|repealed``, or between ``the
+    words`` and its ``are/is repealed|omitted`` predicate, joined only by
+    commas, ``and`` and ``the words``.  ``implicit_verb`` also admits a bare
+    ``the words “…”`` list.  ``verbless_quoted_list`` admits a quoted list
+    after a scope phrase that contains no anchor word (a repeal-table row
+    whose verb is the table's).
+    A quoted term, anchor, title or citation reached through any other word
+    (``following``, ``after``, ``from … to``, ``in the definition of``) is
+    context, never an operand.  ``text`` is whitespace-normalized by the caller.
+    """
+    # lawvm-regex: owning_parser clause-head tokenizer of the omission-clause production
+    heads = tuple(_OMISSION_CLAUSE_HEAD_RE.finditer(text))
+    for index, head in enumerate(heads):
+        if head.group("verb") is not None or head.group("passive") is not None:
+            run = _quoted_operand_run(text, head.end(), len(text), runs_to_predicate=False)
+            if run is not None:
+                return run
+            continue
+        predicate = next(
+            (later for later in heads[index + 1 :] if later.group("passive") is not None),
+            None,
+        )
+        if predicate is not None:
+            run = _quoted_operand_run(
+                text, head.end(), predicate.start(), runs_to_predicate=True
+            )
+            if run is not None:
+                return run
+        if implicit_verb:
+            run = _quoted_operand_run(text, head.end(), len(text), runs_to_predicate=False)
+            if run is not None:
+                return run
+    if not verbless_quoted_list:
+        return None
+    # lawvm-regex: owning_parser locates the first quoted span of a verbless list
+    first = _QUOTED_SPAN_RE.search(text)
+    if first is None:
+        return None
+    prefix_tokens = text[: first.start()].replace(",", " ").lower().split()
+    if any(token in _OMISSION_ANCHOR_PREFIX_TOKENS for token in prefix_tokens):
+        return None
+    run = _quoted_operand_run(text, first.start(), len(text), runs_to_predicate=False)
+    if run is None:
+        return None
+    outside = text[: run.start] + text[run.end :]
+    if "“" in outside or '"' in outside:
+        return None
+    return run
+
+
+
+def _definition_repeal_clause(terms_text: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """Classify the quoted span list before ``is/are omitted|repealed``.
+
+    ``“A”, “B” and “C”`` names whole definitions: ``(terms, ())``.
+    ``“X”, the words “Y” and “Z”`` omits words inside definition X:
+    ``((X,), (Y, Z))``.  Any other wording between the quotes proves neither
+    and returns ``None``.
+    """
+    terms_text = " ".join(terms_text.split())
+    whole = _quoted_operand_run(terms_text, 0, len(terms_text), runs_to_predicate=True)
+    if whole is None:
+        return None
+    # lawvm-regex: owning_parser locates the defined term that opens the definition clause
+    first = _QUOTED_SPAN_RE.search(terms_text)
+    if first is None:
+        return None
+    rest = terms_text[first.end() :]
+    # lawvm-regex: owning_parser gap words between the quoted spans of the definition clause
+    gaps = [gap.lower() for gap in _QUOTED_SPAN_RE.split(rest)[::3]]
+    if not any("word" in gap for gap in gaps):
+        return whole.operands, ()
+    if "word" not in gaps[0]:
+        return None
+    scoped = _quoted_operand_run(terms_text, first.end(), len(terms_text), runs_to_predicate=True)
+    if scoped is None:
+        return None
+    return (whole.operands[0],), scoped.operands
 
 def _quoted_terms(text: str) -> list[str]:
     terms: list[str] = []
@@ -5338,13 +5530,31 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
         text,
         re.I,
     )
+    # ``in the definition of “X”, the words “Y” are repealed`` omits words
+    # inside one entry; it must not lower as a repeal of the whole entry X.
+    in_definition_word_repeal_spans: list[tuple[int, int]] = []
     for m in matches_definition_repeal:
-        for term in _quoted_terms(m.group("terms")):
+        definition_clause = _definition_repeal_clause(m.group("terms"))
+        if definition_clause is None:
+            continue
+        defined_terms, scoped_operands = definition_clause
+        if not scoped_operands:
+            for term in defined_terms:
+                subs.append(
+                    {
+                        "original": f"TEXT_DEFINITION_ENTRY_{term}",
+                        "replacement": "",
+                        "rule_id": "uk_effect_definition_entry_repeal_text_patch",
+                    }
+                )
+            continue
+        in_definition_word_repeal_spans.append((m.start(), m.end()))
+        for operand in scoped_operands:
             subs.append(
                 {
-                    "original": f"TEXT_DEFINITION_ENTRY_{term}",
+                    "original": f"TEXT_IN_DEFINITION_{defined_terms[0]}{US}DELETE{US}{operand}",
                     "replacement": "",
-                    "rule_id": "uk_effect_definition_entry_repeal_text_patch",
+                    "rule_id": UK_IN_DEFINITION_QUOTED_WORDS_REPEAL_RULE_ID,
                 }
             )
 
@@ -5454,6 +5664,8 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
         re.I,
     )
     for m in matches_words_are_omitted:
+        if any(start <= m.start() < end for start, end in in_definition_word_repeal_spans):
+            continue
         subs.append({"original": m.group(1).strip(), "replacement": ""})
 
     matches_words_shall_be_omitted = re.finditer(
@@ -5462,6 +5674,8 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
         re.I,
     )
     for m in matches_words_shall_be_omitted:
+        if any(start <= m.start() < end for start, end in in_definition_word_repeal_spans):
+            continue
         subs.append(
             {
                 "original": m.group(1).strip(),

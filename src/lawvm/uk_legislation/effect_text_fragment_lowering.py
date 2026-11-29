@@ -28,11 +28,14 @@ from lawvm.uk_legislation.nlp_parser import (
     _ORDINAL_OCCURRENCE_WORDS,
     UK_AFTER_QUOTED_ANCHOR_EXCEPT_CHILD_INSERT_RULE_ID,
     UK_IN_DEFINITION_AT_END_TARGET_CONTEXT_INSERT_RULE_ID,
+    UK_IN_DEFINITION_QUOTED_WORDS_REPEAL_RULE_ID,
     US,
+    omission_clause_operands,
     parse_fragment_substitution,
 )
 from lawvm.uk_legislation.replay_text import _multi_fragment_text_selector
 from lawvm.uk_legislation.source_context import _source_ancestor_chain
+from lawvm.uk_legislation.source_action_inference import parse_uk_source_action_instruction
 from lawvm.uk_legislation.source_amendment_program_fragments import (
     UK_AMENDMENT_PROGRAM_INSERTED_ANCHOR_STRUCTURAL_INSERT_RULE_ID,
     _fragment_substitution_amendment_program_inserted_parent_child_insert,
@@ -141,7 +144,12 @@ from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_rejection,
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
-from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag, _text_content
+from lawvm.uk_legislation.xml_helpers import (
+    _direct_structural_num,
+    _structural_children,
+    _tag,
+    _text_content,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 _UK_EFFECT_WORD_SUBSTITUTION_ESCALATED_TO_STRUCTURAL_REPLACE_RULE_ID = (
@@ -172,6 +180,12 @@ _SOURCE_CHILD_WHERE_ORDINAL_INSERT_RE = compile_classifier_regex(
 )
 UK_SOURCE_SIBLING_EXCEPT_OCCURRENCE_SUBSTITUTION_RULE_ID = (
     "uk_effect_source_sibling_except_occurrence_substitution_text_patch"
+)
+# Reason code on the unlowered-overlap rejection when an empty fragment parse
+# is not admitted as a whole-node replace. The tail classifier (not this
+# module) keeps a more specific source-shape rule when one applies.
+UK_STRUCTURAL_SUBSTITUTION_FRAGMENT_PARSE_FAILED_RULE_ID = (
+    "structural_substitution_fragment_parse_failed"
 )
 _SOURCE_SIBLING_EXCEPT_AS_MENTIONED_SUBSTITUTION_RE = re.compile(
     r"\bfor\s+(?:(?:the\s+)?words?\s+)?[“\"'‘](?P<original>[^”\"'’]{1,500})[”\"'’],?\s+"
@@ -471,13 +485,76 @@ def _source_mentions_subsection_target(text: str, target_label: str) -> bool:
     return False
 
 
-def _source_quotes_amending_structure(extracted_el: ET._Element | None) -> bool:
-    """True when the extracted source is, holds, or sits in a BlockAmendment."""
+def _text_outside_block_amendments(el: ET._Element) -> str:
+    """Return ``el``'s text with every quoted ``BlockAmendment`` subtree left out."""
+    parts: list[str] = []
+
+    def _walk(node: ET._Element) -> None:
+        if _tag(node) == "BlockAmendment":
+            return
+        if isinstance(node.tag, str) and node.text:
+            parts.append(node.text)
+        for child in node:
+            _walk(child)
+            if child.tail:
+                parts.append(child.tail)
+
+    _walk(el)
+    return " ".join(" ".join(parts).split())
+
+
+def _empty_parse_whole_node_replace_admitted(
+    *,
+    extracted_el: ET._Element | None,
+    target: LegalAddress,
+    content_ir: dict[str, Any] | None,
+    payload_matches_target: bool,
+) -> bool:
+    """Decide whether a row with no text-patch parse may replace the whole target.
+
+    Admitted when the extracted source is, or sits inside, the quoted
+    ``BlockAmendment`` (it is the amending structure itself), or when it holds
+    one and (a) its own words outside the quoted structure parse as a
+    substitution, (b) a top-level quoted structure carries the target's label,
+    and (c) the payload is that quoted structure (its label matches the target
+    and its text does not carry the instruction's own words).  Anything else
+    would make instruction prose the replacement body (§1.3).
+    """
     if extracted_el is None:
         return False
-    if any(_tag(ancestor) == "BlockAmendment" for ancestor in extracted_el.iterancestors()):
+    if _tag(extracted_el) == "BlockAmendment" or any(
+        _tag(ancestor) == "BlockAmendment" for ancestor in extracted_el.iterancestors()
+    ):
         return True
-    return any(_tag(element) == "BlockAmendment" for element in extracted_el.iter())
+    blocks = [element for element in extracted_el.iter() if _tag(element) == "BlockAmendment"]
+    if not blocks or not payload_matches_target or content_ir is None:
+        return False
+    lead_in = _text_outside_block_amendments(extracted_el)
+    action = parse_uk_source_action_instruction(lead_in)
+    if action is None or action.action != "replace":
+        return False
+    target_label = _clean_num(_addr_leaf_label(target) or "")
+    quoted_labels: set[str] = set()
+    for block in blocks:
+        for child in _structural_children(block):
+            label = _clean_num(_direct_structural_num(child))
+            if label:
+                quoted_labels.add(label)
+            elif _tag(child) in {"P1group", "Pblock"}:
+                # An unnumbered heading group wraps the numbered provisions.
+                quoted_labels.update(
+                    _clean_num(_direct_structural_num(grandchild))
+                    for grandchild in _structural_children(child)
+                )
+    if not target_label or target_label not in quoted_labels:
+        return False
+    own_number = _clean_num(_direct_structural_num(extracted_el))
+    lead_words = lead_in.split()
+    if lead_words and own_number and _clean_num(lead_words[0]) == own_number:
+        lead_words = lead_words[1:]
+    lead_probe = " ".join(lead_words)[:60]
+    payload_text = " ".join(str(content_ir.get("text") or "").split())
+    return not (lead_probe and lead_probe in payload_text)
 
 
 @dataclass(frozen=True)
@@ -849,11 +926,15 @@ def lower_uk_text_fragment_rewrite(
         and not parse_fragment_substitution(extracted_text)
     ):
         # The fragment parser found no text patch.  That empty parse is not
-        # evidence of a whole-node replacement (§1.3): only a payload the
-        # source quotes as amending structure is.  Without one, the payload
-        # is the instruction itself (even when its label happens to equal the
-        # target's), so the row stays a typed residual.
-        if _source_quotes_amending_structure(extracted_el):
+        # evidence of a whole-node replacement (§1.3); only the quoted
+        # amending structure for this target is.  Otherwise the row stays a
+        # typed residual.
+        if _empty_parse_whole_node_replace_admitted(
+            extracted_el=extracted_el,
+            target=target,
+            content_ir=content_ir,
+            payload_matches_target=treat_as_source_structural_replace,
+        ):
             return UKTextFragmentLowering(
                 target=target,
                 curr_action=curr_action,
@@ -873,7 +954,7 @@ def lower_uk_text_fragment_rewrite(
             op_text_replacement=op_text_replacement,
             op_text_occurrence=op_text_occurrence,
             op_text_end_occurrence=op_text_end_occurrence,
-            unlowered_overlap_reason="structural_substitution_fragment_parse_failed",
+            unlowered_overlap_reason=UK_STRUCTURAL_SUBSTITUTION_FRAGMENT_PARSE_FAILED_RULE_ID,
         )
     if treat_as_source_structural_replace:
         return UKTextFragmentLowering(
@@ -1380,8 +1461,14 @@ def _extract_text_fragment_substitutions(
             or str(subs[0].get("replacement") or "") == ""
         )
         # A lone operand the parser already selected keeps the parser's fragment.
+        # A definition-scoped deletion already names the entry and the words;
+        # replacing it with the bare operand would repeal those words anywhere
+        # in the host provision.
         and [fragment["original"] for fragment in multi_quoted_word_repeals]
         != [str(subs[0].get("original") or "")]
+        and str(subs[0].get("rule_id") or "")
+        != UK_IN_DEFINITION_QUOTED_WORDS_REPEAL_RULE_ID
+        and not str(subs[0].get("original") or "").startswith("TEXT_IN_DEFINITION_")
     ):
         subs = list(multi_quoted_word_repeals)
     if not subs:
@@ -2392,22 +2479,11 @@ def _refine_source_carried_child_text_target(
 
 
 def _simple_quoted_omission_fragment(extracted_text: str) -> dict[str, str] | None:
-    open_quotes = "\"\u201c\u2018'"
-    close_quotes = "\"\u201d\u2019'"
-    m_omit = re.search(
-        "(?:omit|repeal) [" + open_quotes + "](.*?)[" + close_quotes + "]",
-        extracted_text,
-        re.I,
-    )
-    if not m_omit:
-        m_omit = re.search(
-            "[" + open_quotes + "](.*?)[" + close_quotes + "] is (?:omitted|repealed)",
-            extracted_text,
-            re.I,
-        )
-    if not m_omit:
+    """Return the lone quoted operand of an omission clause, if it has exactly one."""
+    clause = omission_clause_operands(" ".join(str(extracted_text or "").split()))
+    if clause is None or len(clause.operands) != 1:
         return None
-    return {"original": m_omit.group(1), "replacement": ""}
+    return {"original": clause.operands[0], "replacement": ""}
 
 
 def _effect_beginning_each_child_text_insert_fragment(
@@ -2510,23 +2586,17 @@ def _effect_metadata_carried_quoted_words_repeal_fragment(
     effect_type: str,
     extracted_text: str,
 ) -> dict[str, str] | None:
+    """Lower a feed-typed word repeal whose source quotes exactly one operand.
+
+    The single quoted span must be the operand of the omission clause
+    (including a repeal-table ``the words “…”`` row); a quote reached through
+    ``following``/``before``/``after``/``the definition of`` is an anchor.
+    """
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word repealed", "words repealed", "word omitted", "words omitted"}:
         return None
     text = " ".join(str(extracted_text or "").split()).strip()
-    table_entry_scoped_quote = (
-        re.search(r"\btable\b", text, flags=re.I) is not None
-        and re.search(r"\bentry\s+relating\s+to\b", text, flags=re.I) is not None
-    )
-    if (
-        not text
-        or (
-            not table_entry_scoped_quote
-            and not re.search(r"\bthe\s+words?\b", text, flags=re.I)
-        )
-    ):
-        return None
-    if re.search(r"\bwhere\s+they\s+occur\b", text, flags=re.I):
+    if not text:
         return None
     if re.search(
         r"\bin\s+(?:subsection|paragraph|sub-?paragraph)\s*\([^)]+\)(?:\([^)]+\))?",
@@ -2534,19 +2604,16 @@ def _effect_metadata_carried_quoted_words_repeal_fragment(
         flags=re.I,
     ):
         return None
-    quote_matches = tuple(re.finditer(r"(?:\u201c(?P<curly>.*?)\u201d|\"(?P<double>.*?)\")", text))
-    quoted = tuple(
-        match.group("curly") if match.group("curly") is not None else match.group("double")
-        for match in quote_matches
-    )
-    quoted = tuple(" ".join(fragment.split()).strip() for fragment in quoted if " ".join(fragment.split()).strip())
-    if len(quoted) != 1 or len(quote_matches) != 1:
+    clause = omission_clause_operands(text, implicit_verb=True)
+    if clause is None or len(clause.operands) != 1:
         return None
-    tail = text[quote_matches[0].end() :]
-    if re.search(r"\bin\s+(?:paragraph|sub-?paragraph|subsection)\b", tail, flags=re.I):
+    outside_operand = text[: clause.start] + text[clause.end :]
+    if "“" in outside_operand or '"' in outside_operand:
+        return None
+    if re.search(r"\bin\s+(?:paragraph|sub-?paragraph|subsection)\b", text[clause.end :], flags=re.I):
         return None
     return {
-        "original": quoted[0],
+        "original": clause.operands[0],
         "replacement": "",
         "rule_id": UK_METADATA_CARRIED_QUOTED_WORDS_REPEAL_RULE_ID,
     }
@@ -2558,26 +2625,20 @@ def _effect_metadata_carried_omitting_words_repeal_fragments(
     extracted_text: str,
     target: LegalAddress,
 ) -> tuple[dict[str, str], ...]:
+    """Lower a feed-typed word omission scoped to the target from its clause operands."""
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word repealed", "words repealed", "word omitted", "words omitted"}:
         return ()
     text = " ".join(str(extracted_text or "").split()).strip()
     lowered = text.lower()
-    if not text or not re.search(r"\bomitt?ing\b|\bomit\b|\bomitted\b", lowered):
+    if not text or "omit" not in lowered:
         return ()
-    if re.search(r"\bwhere\s+they\s+occur\b|\bsubject\s+to\b|\bexcept\b", lowered):
+    if "subject to" in lowered or re.search(r"\bexcept\b", lowered):
         return ()
     if not _metadata_carried_quote_scope_matches_target(text, target):
         return ()
-    quote_matches = tuple(re.finditer(r"(?:\u201c(?P<curly>.*?)\u201d|\"(?P<double>.*?)\")", text))
-    if not quote_matches:
-        return ()
-    fragments = tuple(
-        " ".join((match.group("curly") or match.group("double") or "").split()).strip()
-        for match in quote_matches
-    )
-    fragments = tuple(fragment for fragment in fragments if fragment)
-    if not fragments:
+    clause = omission_clause_operands(text)
+    if clause is None:
         return ()
     return tuple(
         {
@@ -2585,7 +2646,7 @@ def _effect_metadata_carried_omitting_words_repeal_fragments(
             "replacement": "",
             "rule_id": UK_METADATA_CARRIED_OMITTING_WORDS_REPEAL_RULE_ID,
         }
-        for fragment in fragments
+        for fragment in clause.operands
     )
 
 
@@ -2728,6 +2789,7 @@ def _effect_metadata_carried_scoped_quoted_words_repeal_fragments(
     extracted_text: str,
     target: LegalAddress,
 ) -> tuple[dict[str, str], ...]:
+    """Lower a verbless repeal-table row (``in section 5(2), the words “…”``)."""
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word repealed", "words repealed", "word omitted", "words omitted"}:
         return ()
@@ -2740,12 +2802,10 @@ def _effect_metadata_carried_scoped_quoted_words_repeal_fragments(
         return ()
     if not _metadata_carried_quote_scope_matches_target(text, target):
         return ()
-    quoted = tuple(
-        " ".join((match.group("curly") or match.group("double") or "").split()).strip()
-        for match in re.finditer(r"(?:\u201c(?P<curly>.*?)\u201d|\"(?P<double>.*?)\")", text)
+    clause = omission_clause_operands(
+        text, implicit_verb=True, verbless_quoted_list=True
     )
-    quoted = tuple(fragment for fragment in quoted if fragment)
-    if not quoted:
+    if clause is None:
         return ()
     return tuple(
         {
@@ -2753,7 +2813,7 @@ def _effect_metadata_carried_scoped_quoted_words_repeal_fragments(
             "replacement": "",
             "rule_id": UK_METADATA_CARRIED_QUOTED_WORDS_REPEAL_RULE_ID,
         }
-        for fragment in quoted
+        for fragment in clause.operands
     )
 
 

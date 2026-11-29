@@ -1733,5 +1733,9 @@ _UK_RULE_SPECS.update(
             "A schedule-entry child-paragraph omission patches only the explicitly named child paragraph and preserves neighbouring schedule descendants.",
         "uk_effect_source_parent_definition_range_to_end_text_patch":
             "A source definition child range-to-end substitution patches the named definition child from its source-owned start phrase through the child end, never widening to the parent definition without proof.",
+        "uk_effect_in_definition_quoted_words_repeal_text_patch":
+            "A clause that repeals quoted words inside one named definition deletes those words in that definition entry and does not repeal the entry itself.",
+        "structural_substitution_fragment_parse_failed":
+            "An empty fragment parse is not a whole-node replacement; when no more specific source-shape rule applies, the row is this blocking residual rather than a generic parse-failed bucket or a replace of the target with the instruction.",
     }
 )
