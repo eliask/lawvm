@@ -5288,7 +5288,7 @@ def test_check_se_official_replay_collects_skipped_replay_ops_as_adjudications(m
         return SEOfficialActCompilation((*compiled.operations, unsupported_op), (), 2)
 
     # Inject at the compiler boundary to exercise the downstream apply guard.
-    monkeypatch.setattr("lawvm.sweden.fetch.compile_se_official_act_compilation", compile_with_unsupported_target)
+    monkeypatch.setattr("lawvm.sweden.fetch._compile_se_official_effects_plan", compile_with_unsupported_target)
     archive = _FakeArchive(
         _readonly=True,
         stored={
@@ -8339,13 +8339,18 @@ def _two_page_replacement_pdf(
         (71, 655, False, "Andra paragrafens nya lydelse."),
         (57, 610, False, "Denna förordning träder i kraft den 1 mars 2016."),
     ]
+    return _se_test_pdf((first, second))
+
+
+def _se_test_pdf(pages: tuple[list[tuple[int | float, int | float, bool, str]], ...]) -> bytes:
+    kids = " ".join(f"{5 + 2 * index} 0 R" for index in range(len(pages)))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>",
     ]
-    for rows in (first, second):
+    for rows in pages:
         stream = bytearray()
         for left, top, bold, wording in rows:
             escaped = wording.encode("cp1252").replace(b"(", b"\\(").replace(b")", b"\\)")
@@ -8368,6 +8373,59 @@ def _two_page_replacement_pdf(
         pdf.extend(f"{offset:010d} 00000 n \n".encode())
     pdf.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
     return bytes(pdf)
+
+
+@pytest.mark.parametrize("citation_year", [2015, 2016])
+def test_chapter_heading_cannot_take_its_date_from_a_printed_eu_citation(citation_year: int) -> None:
+    from shutil import which
+
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, clean_se_pdf_text, se_pdf_text_locator
+    from lawvm.sweden.grafter import (
+        _parse_swedish_date_text, parse_se_official_act_text, se_official_act_text_to_dict, se_pdf_bytes_to_text,
+    )
+
+    if which("pdftotext") is None:
+        pytest.skip("the production PDF text extractor is unavailable")
+    sid = "2016:13"
+    pdf = _se_test_pdf(([
+        (57, 710, False, "Svensk författningssamling"),
+        (57, 690, False, "SFS 2016:13"),
+        (57, 669, False, "Förordning"),
+        (57, 652, False, "om ändring i förordningen (2015:284);"),
+        (57, 640, False, "Publicerad"),
+        (57, 620, False, "den 10 februari 2016"),
+        (57, 600, False, "Utfärdad den 5 februari 2016"),
+        (57, 550, False, "Regeringen föreskriver att det i förordningen (2015:284) ska införas"),
+        (57, 538, False, "en ny paragraf, 2 kap. 2 §, och närmast före"),
+        (57, 526, False, "2 kap. 2 § en ny rubrik av följande lydelse."),
+        (57, 490, True, "2 kap."),
+        (57, 470, True, "En myndighets uppgifter"),
+        (57, 450, True, "2 §"),
+        (79, 450, False, "En myndighet ska tillämpa"),
+        (57, 438, False, f"denna förordning (EU) nr 232/2016 av den 18 februari {citation_year}."),
+        (57, 380, False, "Denna förordning träder i kraft den 1 mars 2016."),
+        (57, 330, False, "På regeringens vägnar"),
+    ],))
+    text = se_pdf_bytes_to_text(pdf)
+    assert text is not None
+    printed = parse_se_official_act_text(clean_se_pdf_text(text), sid)
+    assert _parse_swedish_date_text(printed.effective_clause) == f"{citation_year}-02-18"
+    archive = _FakeArchive(stored={
+        se_official_pdf_locator(sid): pdf,
+        se_pdf_text_locator(sid): text.encode(),
+        se_official_act_locator(sid): json.dumps(se_official_act_text_to_dict(printed)).encode(),
+    })
+    effects = _se_resolve_chain_step_effects(archive, sid)
+    assert not effects.ops_json
+    [refusal] = [row for row in effects.residuals or () if row.blocking]
+    assert refusal.detail["frontier_detail"] == "chapter_heading_commencement_scope_unproved"
+    assert refusal.detail["extracted_date"] == f"{citation_year}-02-18"
+    assert refusal.detail["printed_commencement_date"] == "2016-03-01"
+    public = check_se_official_replay(archive, sid, as_of="2016-03-01")
+    assert public["outcome"] == "unresolved_effective_date"
+    assert not public["effective_date"] and not public["rows"]
+    assert public["message"] == refusal.message
+
 
 
 @pytest.mark.parametrize(("continuation_left", "section_text_left", "retained"), [

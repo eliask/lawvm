@@ -231,6 +231,33 @@ def test_real_heading_and_new_section_share_the_printed_chapter(sfs_id, base, ch
 
 
 @_needs_archive
+@pytest.mark.parametrize("sfs_id", ["2007:495", "2023:641"])
+def test_public_official_compiler_rejects_a_caller_derived_printed_target(sfs_id: str) -> None:
+    from inspect import signature
+
+    from lawvm.sweden.fetch import _se_read_archived_official_act, open_se_archive
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        archived = _se_read_archived_official_act(archive, sfs_id)
+    assert archived.act is not None and archived.printed_act is not None
+    addresses = archived.printed_act.printed_independent_insertions or (
+        archived.printed_act.printed_chapter_heading_target,
+    )
+    [address] = addresses
+    assert address is not None
+    forged = replace(address, path=(("chapter", "99"), address.path[-1]))
+    supplied = replace(
+        archived.printed_act, printed_independent_insertions=(forged,), printed_chapter_heading_target=forged,
+    )
+    with pytest.raises(TypeError, match="printed_act"):
+        signature(compile_se_official_act_compilation).bind(archived.act, printed_act=supplied)
+    amended_json = dict(archived.act, printed_independent_insertions=(forged,), printed_chapter_heading_target=forged)
+    result = compile_se_official_act_compilation(amended_json)
+    assert not result.operations
+    assert any(row.blocking for row in result.residuals)
+
+
+@_needs_archive
 @pytest.mark.parametrize(("source", "base", "chapter", "section", "prefix", "withheld"), [
     ("2004:389", "2003:37", "", "3", "Meddelande till socialnämnden", {("insert_section", "4")}),
     ("2007:495", "1957:297", "11", "9", "Regeringen får meddela föreskrifter", {

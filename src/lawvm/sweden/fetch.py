@@ -57,7 +57,7 @@ from lawvm.sweden.grafter import (
     apply_se_ops_conserved,
     build_se_official_base_statute,
     canonicalize_se_table_section_text,
-    compile_se_official_act_compilation,
+    _compile_se_official_effects_plan,
     enrich_se_source_record_with_doc_page,
     extract_se_current_section_texts,
     materialize_se_statute_as_of,
@@ -1926,11 +1926,20 @@ def load_se_bundle_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjec
     return _read_json_locator(archive, se_bundle_manifest_locator(sfs_id))
 
 
+_SE_UNPROVED_HEADING_COMMENCEMENT = "chapter_heading_commencement_scope_unproved"
+
+
 @dataclass(frozen=True, slots=True)
 class _SEArchivedOfficialAct:
     act: JsonObject | None
     refusal: CompileAdjudication | None = None
     printed_act: SEOfficialActText | None = None
+
+    def has_unproved_commencement(self) -> bool:
+        return (
+            self.refusal is not None
+            and self.refusal.detail.get("frontier_detail") == _SE_UNPROVED_HEADING_COMMENCEMENT
+        )
 
 
 def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArchivedOfficialAct:
@@ -1985,19 +1994,24 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
                 ),
             ))
         apparent_day = _parse_swedish_date_text(parsed.effective_clause)
-        if apparent_day and parsed.issued_date and apparent_day < parsed.issued_date:
-            kind = "se_official_effect_plan_unsupported"
-            # A legislative document can expressly adopt retroactive
-            # applicability. A date mined from the body before the commencement
-            # boundary proves neither that enactment nor its conditions.
-            lines = raw_pdf_text.splitlines()
-            commencement_index = next(
-                (
-                    index for index, line in enumerate(lines)
-                    if " träder i kraft " in line.casefold() and "denna " in line.casefold()
-                ),
-                None,
+        archived_day = _parse_swedish_date_text(str(act.get("effective_clause") or ""))
+        lines = raw_pdf_text.splitlines()
+        commencements = {
+            _parse_swedish_date_text(line): index for index, line in enumerate(lines)
+            if _se_has_plain_commencement(line.strip().removeprefix("1. "), parsed.act_type)
+        }
+        commencement_index = max(commencements.values(), default=None)
+        ordinary_day = _parse_swedish_date_text(lines[commencement_index]) if commencement_index is not None else ""
+        if len(commencements) > 1 or any(
+            day and (
+                (ordinary_day and day != ordinary_day)
+                or (parsed.issued_date and day < parsed.issued_date)
             )
+            for day in (apparent_day, archived_day)
+        ):
+            kind = "se_official_effect_plan_unsupported"
+            # A dated citation in operative text cannot displace the actual
+            # commencing clause, regardless of which side of issue it falls.
             commencement = (
                 " ".join(" ".join(lines[commencement_index:commencement_index + 8]).split())
                 if commencement_index is not None else parsed.effective_clause
@@ -2009,8 +2023,9 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
                 detail=diagnostic_detail(
                     rule_id=kind, phase="extract", family="replay_conservation", blocking=True,
                     pdf_locator=se_official_pdf_locator(sfs_id), clause_text=commencement[:400],
-                    frontier_detail="chapter_heading_commencement_scope_unproved",
-                    extracted_date=apparent_day, issued_date=parsed.issued_date,
+                    frontier_detail=_SE_UNPROVED_HEADING_COMMENCEMENT,
+                    extracted_date=apparent_day, archived_date=archived_day,
+                    printed_commencement_date=ordinary_day, issued_date=parsed.issued_date,
                 ),
             ))
         if (
@@ -2020,16 +2035,20 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
             and archived_title == parsed.title and act.get("issued_date") == parsed.issued_date
             and parsed.published_date and (not archived_publication or archived_publication == parsed.published_date)
         ):
+            if not _se_has_plain_commencement(parsed.effective_clause, parsed.act_type):
+                return archived
             if parsed.printed_chapter_heading_target is not None:
                 return _SEArchivedOfficialAct(act, printed_act=parsed)
             # The first section is coupled to its heading. Require a
             # separately closed printed body for each interior member.
+            original_heading = " ".join(" ".join(heading).casefold().split())
             independent = tuple(
-                LegalAddress(path=(("section", label),)) for label in _se_independent_unscoped_insert_labels(parsed)
+                LegalAddress(path=(("section", label),))
+                for label in _se_independent_unscoped_insert_labels(parsed, original_heading)
             )
             if _se_chapter_insertions_match_published_work(parsed):
                 independent = _se_independent_chapter_insertions(parsed.enacting_clause)[1:-1] or independent
-            if independent and pdf is not None and _se_has_plain_commencement(parsed.effective_clause, parsed.act_type):
+            if independent and pdf is not None:
                 proven = _se_independently_printed_sections(pdf, parsed)
                 targets = tuple(
                     target for target in independent
@@ -3330,11 +3349,11 @@ def _se_resolve_chain_step_effects(
         def load_official_text(sid: str) -> str | None:
             return _load_se_official_pdf_text(archive, sid) if source_context_matches else None
 
-        compilation = compile_se_official_act_compilation(
-            act, source_id=sfs_id, adjudications_out=residuals,
-            load_official_text=load_official_text,
+        plan = _build_se_official_compilation_plan(
+            act, sfs_id, residuals, load_official_text=load_official_text,
             printed_act=archived.printed_act if source_context_matches else None,
         )
+        compilation = _compile_se_official_effects_plan(plan, sfs_id, residuals)
     except SeCapabilityGap as exc:
         return _SEChainStepEffects(
             ops_json=None,
@@ -4028,6 +4047,16 @@ def _se_analyze_official_replay_feasibility(
     if not resolved_base_sfs_id:
         raise ValueError(f"could not determine base SFS ID for {amending_sfs_id}")
 
+    if archived.has_unproved_commencement():
+        refusal = archived.refusal
+        assert refusal is not None
+        unresolved = _se_unresolved_effective_date_analysis(
+            amending_sfs_id=amending_sfs_id, base_sfs_id=resolved_base_sfs_id,
+            ops_json=[], official_act=official_act,
+        )
+        unresolved["compilation_adjudications"] = [se_compile_adjudication_to_dict(refusal)]
+        return unresolved
+
     current_json = archive.get(se_rk_current_json_locator(resolved_base_sfs_id))
     if current_json is None:
         if refusal := archived.refusal:
@@ -4436,6 +4465,11 @@ def check_se_official_replay(
     if not str(analysis.get("effective_date") or ""):
         unresolved = _se_check_unresolved_publication_relative_commencement(archive, analysis)
         unresolved["adjudications"] = analysis["compilation_adjudications"]
+        if archived.has_unproved_commencement():
+            refusal = archived.refusal
+            assert refusal is not None
+            unresolved["message"] = refusal.message
+
         return unresolved
     resolved_base_sfs_id = str(analysis["base_sfs_id"])
     effective_date = str(analysis["effective_date"])

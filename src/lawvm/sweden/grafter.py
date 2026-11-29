@@ -2811,7 +2811,7 @@ _SE_INDEPENDENT_UNSCOPED_INSERT_RE = compile_classifier_regex(
 )
 
 
-def _se_independent_unscoped_insert_labels(act: SEOfficialActText) -> tuple[str, ...]:
+def _se_independent_unscoped_insert_labels(act: SEOfficialActText, original_heading: str) -> tuple[str, ...]:
     """Recognize a flat insertion bounded by equally ranked enacting clauses."""
     # A separately announced instrument title may follow the enacting
     # sentence. Only the coordinated operative clauses name insertions.
@@ -2821,11 +2821,16 @@ def _se_independent_unscoped_insert_labels(act: SEOfficialActText) -> tuple[str,
         return ()
     base_title = act.title.casefold().partition(" om ändring i ")[2].removesuffix(";")
     declared_work = opening.removeprefix("regeringen föreskriver i fråga om ")
-    if not base_title.startswith(f"förordningen ({act.amended_act_sfs_id}) ") or " enligt " not in base_title:
+    if not base_title.startswith(f"förordningen ({act.amended_act_sfs_id}) "):
         return ()
-    title_citation = declared_work.removeprefix(base_title)
-    if declared_work != base_title and _TITLE_BASE_SFS_RE.fullmatch(title_citation.strip()) is None:
-        return ()
+    if declared_work != base_title:
+        title_citation = declared_work.removeprefix(base_title)
+        if (
+            " enligt " not in base_title
+            or _TITLE_BASE_SFS_RE.fullmatch(title_citation.strip()) is None
+            or f" om ändring i {declared_work};" not in original_heading
+        ):
+            return ()
     clauses = coordinated.split(", dels att ")
     if not any(replacement in clauses for replacement in (
         "förordningens rubrik skall ha följande lydelse", "förordningens rubrik ska ha följande lydelse",
@@ -4991,7 +4996,6 @@ def compile_se_official_act_compilation(
     adjudications_out: list[CompileAdjudication] | None = None,
     *,
     load_official_text: Callable[[str], str | None] | None = None,
-    printed_act: SEOfficialActText | None = None,
 ) -> SEOfficialActCompilation:
     """Compile official-act ops and retain the effect-plan lowering residuals.
 
@@ -5001,8 +5005,14 @@ def compile_se_official_act_compilation(
     """
     residuals = adjudications_out if adjudications_out is not None else []
     plan = _build_se_official_compilation_plan(
-        payload, source_id, residuals, load_official_text=load_official_text, printed_act=printed_act,
+        payload, source_id, residuals, load_official_text=load_official_text,
     )
+    return _compile_se_official_effects_plan(plan, source_id, residuals)
+
+
+def _compile_se_official_effects_plan(
+    plan: SEOfficialEffectsPlan, source_id: str, residuals: list[CompileAdjudication],
+) -> SEOfficialActCompilation:
     ops = _lower_se_official_effects_plan(plan, source_id=source_id, adjudications_out=residuals)
     return SEOfficialActCompilation(
         operations=tuple(ops),
