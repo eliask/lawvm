@@ -33,16 +33,6 @@
       "reviewed_on": "2026-08-11"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestUnsupportedNodeResiduals::test_meta_clause_emits_residual",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "synthetic unsupported surface node exercises typed residual emission",
-      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
-      "proposition": "an unlowerable meta clause emits a residual and no guessed operation",
-      "independence": "asserts the residual contract directly and does not use a rendered oracle",
-      "reviewed_on": "2026-08-11"
-    },
-    {
       "test_id": "tests/test_fi_apply_properties.py::test_omission_markers_do_not_authorize_undeclared_deletion",
       "phase": "apply",
       "categories": ["metamorphic_state_machine_bounded_exhaustive"],
@@ -470,16 +460,6 @@
       "source_or_reviewer": "E1 FI normalization rail review inspected by complexity-reduction/test-evidence",
       "proposition": "mixed numeric section lists expand inclusively and deterministically while preserving source order",
       "independence": "the expected labels are stated directly by the normalization contract, without a parser, oracle, or replay comparison",
-      "reviewed_on": "2026-08-13"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestUnsupportedNodeResiduals::test_text_amend_and_valio_ref_emit_residuals",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "two unsupported surface node kinds are lowered through the production residual output seam",
-      "source_or_reviewer": "E1 FI lowering-residual review inspected by complexity-reduction/test-evidence",
-      "proposition": "unsupported text-amend and heading-reference nodes remain typed residuals and emit no guessed parsed operation",
-      "independence": "the residual kinds and empty operation lane follow the lowering contract, not a rival recognizer or oracle projection",
       "reviewed_on": "2026-08-13"
     },
     {
@@ -4493,177 +4473,7 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestSingleReplaceSectionRef::test_single_section_replace",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a synthetic SurfaceClause with one MUUTTAA section target enters the lowering bridge",
-      "source_or_reviewer": "E1 FI lowering-surface review inspected by complexity-reduction/test-evidence",
-      "proposition": "the bridge emits one typed M P 7 operation with the explicit section identity",
-      "independence": "the operation fields follow the surface-to-operation contract without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestSingleReplaceSectionRef::test_matches_parser_output",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "the simple section bridge fixture is compared with the incumbent parser's operation code",
-      "source_or_reviewer": "E1 FI lowering-surface parity review inspected by complexity-reduction/test-evidence",
-      "proposition": "the bridge retains the incumbent M P 7 code for a simple section replacement",
-      "independence": "this is a compatibility observation between two typed paths, not replay authority from parser output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestSectionWithChapter::test_chapter_scoped_section",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a synthetic SurfaceTargetRef carries chapter 3 while lowering a section target",
-      "source_or_reviewer": "E1 FI lowering-surface scope review inspected by complexity-reduction/test-evidence",
-      "proposition": "chapter context is retained as L:3 in the lowered M P operation",
-      "independence": "the scoped address follows typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestSectionWithChapter::test_matches_parser_output",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "the chapter-scoped bridge fixture is compared with the incumbent parser's operation code",
-      "source_or_reviewer": "E1 FI lowering-surface parity review inspected by complexity-reduction/test-evidence",
-      "proposition": "the bridge retains the incumbent M P L:3 12 code for a chapter-scoped section",
-      "independence": "this is a compatibility observation between typed paths, not replay authority from parser output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestSectionWithMomenttiSubRef::test_section_with_momentti",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a section target carries one typed momentti sub-reference through the bridge",
-      "source_or_reviewer": "E1 FI lowering-surface sub-reference review inspected by complexity-reduction/test-evidence",
-      "proposition": "the bridge emits M P 7 2 and preserves the subsection discriminator",
-      "independence": "the sub-reference expansion follows typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestSectionWithMomenttiSubRef::test_matches_parser_output",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "the momentti bridge fixture is compared with the incumbent parser's operation code",
-      "source_or_reviewer": "E1 FI lowering-surface parity review inspected by complexity-reduction/test-evidence",
-      "proposition": "the bridge retains the incumbent M P 7 2 code for a momentti target",
-      "independence": "this is a compatibility observation between typed paths, not replay authority from parser output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestMultipleTargetsOneVerbGroup::test_two_sections",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "one typed verb group contains two explicit section targets",
-      "source_or_reviewer": "E1 FI lowering-surface coordination review inspected by complexity-reduction/test-evidence",
-      "proposition": "one governing verb expands to two ordered M P operations without dropping either target",
-      "independence": "the expansion follows typed node ownership and source order without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestMultiVerbClause::test_replace_and_repeal",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a SurfaceClause contains separate MUUTTAA and KUMOTA verb groups",
-      "source_or_reviewer": "E1 FI lowering-surface multi-verb review inspected by complexity-reduction/test-evidence",
-      "proposition": "the bridge preserves verb-group order and emits M P 5 followed by K P 8",
-      "independence": "action-family and ordering follow typed lowering without Python-order or oracle authority",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestChapterRef::test_chapter_heading",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a chapter target carries the typed HEADING facet through the bridge",
-      "source_or_reviewer": "E1 FI lowering-surface facet review inspected by complexity-reduction/test-evidence",
-      "proposition": "chapter heading lowering emits M L 3 o with the heading facet intact",
-      "independence": "the facet projection follows typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestChapterRef::test_chapter_intro",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a chapter target carries the typed INTRO facet through the bridge",
-      "source_or_reviewer": "E1 FI lowering-surface facet review inspected by complexity-reduction/test-evidence",
-      "proposition": "chapter introduction lowering emits M L 3 j with the introduction facet intact",
-      "independence": "the facet projection follows typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestInsertion::test_section_insertion",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a typed SurfaceInsertion names a new section label under LISATA",
-      "source_or_reviewer": "E1 FI lowering-surface insertion review inspected by complexity-reduction/test-evidence",
-      "proposition": "section insertion lowers to one L P 5a operation without converting action family",
-      "independence": "the insertion action and target follow typed lowering without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestInsertionWithSubTarget::test_momentti_insertion",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a typed section insertion carries a momentti sub-target",
-      "source_or_reviewer": "E1 FI lowering-surface insertion review inspected by complexity-reduction/test-evidence",
-      "proposition": "momentti insertion lowers to L P 7 3 and preserves the declared insertion depth",
-      "independence": "the nested insertion target follows typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestHeadingPlacement::test_heading_placement",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a typed SurfaceHeadingPlacement names section 53 under chapter 3",
-      "source_or_reviewer": "E1 FI lowering-surface heading review inspected by complexity-reduction/test-evidence",
-      "proposition": "heading placement lowers to L P L:3 53 o with explicit chapter and heading scope",
-      "independence": "the placement target follows typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestMoveTail::test_move_tail_patches_chapter",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a SurfaceMoveTail follows an unscoped section target and supplies destination chapter 5",
-      "source_or_reviewer": "E1 FI lowering-surface move-tail review inspected by complexity-reduction/test-evidence",
-      "proposition": "move-tail recovery records chapter scope and move target kind without smuggling a note",
-      "independence": "the bounded tail application follows typed lowering without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestMoveTail::test_move_tail_preserves_existing_chapter_scope",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a SurfaceMoveTail follows a section target that already has chapter 2 scope",
-      "source_or_reviewer": "E1 FI lowering-surface move-tail review inspected by complexity-reduction/test-evidence",
-      "proposition": "move-tail handling does not overwrite explicit source chapter scope",
-      "independence": "the no-hijack result follows typed scope precedence without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestMoveTail::test_move_tail_preserves_part_scope_inside_scope_block",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a part-scoped SurfaceScopeBlock is followed by a destination-part move tail",
-      "source_or_reviewer": "E1 FI lowering-surface move-tail review inspected by complexity-reduction/test-evidence",
-      "proposition": "part scope remains II and the move target kind is part rather than a widened section scope",
-      "independence": "the scope-preservation result follows typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestDescendantCoordination::test_coordination",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "one SurfaceDescendantCoordination names a section base and three typed descendant arms",
-      "source_or_reviewer": "E1 FI lowering-surface coordination review inspected by complexity-reduction/test-evidence",
-      "proposition": "coordination expands to three ordered M P operations and retains the intro facet arm",
-      "independence": "the expansion follows typed descendant ownership without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestEnums::test_verb_kind_from_code",
+      "test_id": "tests/test_fi_surface_resolve.py::TestEnums::test_verb_kind_from_code",
       "phase": "lowering",
       "categories": ["static_implementation_pin"],
       "basis": "the closed VerbKind code map is exercised for all four structural verbs",
@@ -4673,7 +4483,7 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestEnums::test_target_kind_helpers",
+      "test_id": "tests/test_fi_surface_resolve.py::TestEnums::test_target_kind_helpers",
       "phase": "lowering",
       "categories": ["static_implementation_pin"],
       "basis": "TargetKind leaf and subsection helper projections are exercised directly",
@@ -4683,7 +4493,7 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestEnums::test_pair_kind_projection_helper",
+      "test_id": "tests/test_fi_surface_resolve.py::TestEnums::test_pair_kind_projection_helper",
       "phase": "lowering",
       "categories": ["static_implementation_pin"],
       "basis": "the pair-kind projection helper is exercised for section, chapter, and unknown codes",
@@ -4693,7 +4503,7 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestEnums::test_verb_kind_value",
+      "test_id": "tests/test_fi_surface_resolve.py::TestEnums::test_verb_kind_value",
       "phase": "lowering",
       "categories": ["static_implementation_pin"],
       "basis": "representative VerbKind wire values are inspected directly",
@@ -4703,7 +4513,7 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestEnums::test_target_kind_value",
+      "test_id": "tests/test_fi_surface_resolve.py::TestEnums::test_target_kind_value",
       "phase": "lowering",
       "categories": ["static_implementation_pin"],
       "basis": "representative TargetKind wire values are inspected directly",
@@ -4713,7 +4523,7 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestFrozen::test_target_ref_frozen",
+      "test_id": "tests/test_fi_surface_resolve.py::TestFrozen::test_target_ref_frozen",
       "phase": "lowering",
       "categories": ["independent_semantic"],
       "basis": "a SurfaceTargetRef is subjected to post-construction label mutation",
@@ -4723,53 +4533,13 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_lower_surface.py::TestFrozen::test_clause_frozen",
+      "test_id": "tests/test_fi_surface_resolve.py::TestFrozen::test_clause_frozen",
       "phase": "lowering",
       "categories": ["independent_semantic"],
       "basis": "a SurfaceClause is subjected to post-construction verb-group mutation",
       "source_or_reviewer": "E1 FI lowering-surface carrier review inspected by complexity-reduction/test-evidence",
       "proposition": "surface clause carriers reject mutation and keep the parse waist stable",
       "independence": "the immutability result follows typed carrier semantics without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestScopeBlock::test_scope_block_applies_chapter",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a chapter-scoped SurfaceScopeBlock contains two unscoped section targets",
-      "source_or_reviewer": "E1 FI lowering-surface scope review inspected by complexity-reduction/test-evidence",
-      "proposition": "scope elaboration applies chapter 3 to both declared targets without broadening beyond the block",
-      "independence": "the scope projection follows typed block ownership without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestEmptyClause::test_empty",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "an empty SurfaceClause enters the lowering bridge",
-      "source_or_reviewer": "E1 FI lowering-surface totality review inspected by complexity-reduction/test-evidence",
-      "proposition": "empty surface input returns no operations without inventing a default action or target",
-      "independence": "the totality result follows typed empty-input handling without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestUnsupportedNodeResiduals::test_supported_node_lowers_with_no_residual",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a supported SurfaceTargetRef is lowered with an explicit residuals_out ledger",
-      "source_or_reviewer": "E1 FI lowering-surface residual review inspected by complexity-reduction/test-evidence",
-      "proposition": "supported nodes retain their operation and emit no spurious residual",
-      "independence": "the residual conservation result follows the typed lowering contract without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_lower_surface.py::TestUnsupportedNodeResiduals::test_residuals_out_omitted_is_backward_compatible",
-      "phase": "lowering",
-      "categories": ["public_contract"],
-      "basis": "the legacy bridge call omits the optional residuals_out ledger for an unsupported meta node",
-      "source_or_reviewer": "E1 FI lowering-surface compatibility review inspected by complexity-reduction/test-evidence",
-      "proposition": "omitting the optional residual sink preserves the prior empty-operation return shape",
-      "independence": "this pins a public compatibility boundary rather than treating silent omission as replay authority",
       "reviewed_on": "2026-08-14"
     },
     {

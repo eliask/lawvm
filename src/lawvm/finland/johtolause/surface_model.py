@@ -1,32 +1,8 @@
-"""surface_model — Phase 3 surface clause data model for Finnish amendment clauses.
+"""Surface syntax of Finnish amendment clauses.
 
-This module defines the typed surface node model that replaces the current
-ParsedOp-centric parser output.  Surface nodes represent what the parser
-*sees in the token stream* without flattening to ops or resolving context.
-
-Architecture (from PRO_FI_PEG_VPRI_2026-04-07.md, Phase 3):
-
-    tokens -> AnnotatedTape/View -> SurfaceClause -> ResolvedSurfaceClause -> ClauseAST
-
-SurfaceClause is Finland-local and private: it holds Finnish phenomena like
-backrefs, consequence tails, heading placements, renumber/move tails, and
-meta clauses as explicit typed nodes before lowering.
-
-The current clause_surface.py types (SurfaceTarget, SurfaceBackref,
-SurfaceValiotsikkoRef, SurfaceVerbGroup, SurfaceClause) carry ParsedOps inside
-SurfaceTarget and are already used in the Phase 4 resolver.  The types
-defined here are the Phase 3 replacement: rich enough to represent all
-parser phenomena without information loss and without early flattening to
-ParsedOps.
-
-Migration path:
-    1. Parser rules start emitting SurfaceNode types from this module.
-    2. lower_surface.py bridges SurfaceClause -> list[ParsedOp] while
-       downstream consumers still expect ParsedOps.
-    3. Once all rules emit surface nodes, clause_surface.py types become
-       thin wrappers or are replaced entirely.
-
-All types are frozen dataclasses using tuples for immutable sequences.
+The parser represents references, consequence tails, heading placements and
+meta clauses as immutable nodes. The resolver binds context before lowering
+the resolved clause to ClauseAST.
 """
 
 from dataclasses import dataclass
