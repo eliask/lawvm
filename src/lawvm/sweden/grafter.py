@@ -52,6 +52,7 @@ from collections.abc import Callable
 import contextvars
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from itertools import pairwise
 import json
 from pathlib import Path
 import re
@@ -3154,10 +3155,13 @@ def _se_prior_wording_note_ids(text: str) -> dict[str, str]:
 def _se_has_single_dated_base(act: SEOfficialActText, base_sfs_id: str) -> bool:
     onset = _normalize_space(act.effective_clause).casefold().removesuffix(".")
     subject, _separator, date_text = onset.partition(" träder i kraft ")
+    title_words = act.title.split()
+    printed_ids = [following for word, following in pairwise(title_words) if word == "SFS"]
     title = act.title.removeprefix(f"SFS {act.sfs_id} ")
     act_type, _space, _rest = title.casefold().partition(" ")
     return bool(
         act.is_amending_act
+        and printed_ids == [act.sfs_id]
         and act.amended_act_sfs_id == base_sfs_id
         and act_type in {"lag", "förordning", "kungörelse"}
         and subject == f"denna {act_type}"
@@ -4562,6 +4566,10 @@ def _build_se_official_compilation_plan(
 ) -> SEOfficialEffectsPlan:
     payload_row_diagnostics: list[dict[str, Any]] = []
     act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
+    if load_official_text is not None and source_id and source_id != act.sfs_id:
+        raise ValueError(
+            f"Swedish official act under {source_id} identifies itself as {act.sfs_id!r}"
+        )
     _append_se_official_payload_row_adjudications(
         residuals,
         source_id=source_id or act.sfs_id,

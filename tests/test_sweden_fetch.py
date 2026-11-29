@@ -5345,7 +5345,7 @@ def _se_replacement_range_archive(label: str) -> _FakeArchive:
     current_provisions.insert(3 if label == "3a" else 6, new_section)
     current_body = "\n".join(current_provisions)
     current_text = (
-        f"Förordning om ändring i förordningen ({base_id})\n"
+        f"SFS {current_id}\nFörordning om ändring i förordningen ({base_id})\n"
         "utfärdad den 18 december 2023.\n"
         f"Regeringen föreskriver att i förordningen ({base_id}) 1–6 §§ ska ha följande lydelse.\n"
         f"{current_body}\n"
@@ -5353,7 +5353,7 @@ def _se_replacement_range_archive(label: str) -> _FakeArchive:
         f"2 Senaste lydelse {prior_id}.\n"
     )
     prior_text = (
-        f"Förordning om ändring i förordningen ({base_id})\n"
+        f"SFS {prior_id}\nFörordning om ändring i förordningen ({base_id})\n"
         "utfärdad den 18 december 2021.\n"
         f"Regeringen föreskriver att det i förordningen ({base_id}) ska införas en ny paragraf, {label} §.\n"
         f"{label} § Äldre lydelse av paragraf {label}.\n"
@@ -5399,6 +5399,31 @@ def test_official_replay_qualifies_interstitial_range_member_and_rejects_stale_c
     [unclaimed] = result["adjudications"]
     assert unclaimed["detail"]["payload_label"] == "3a"
     assert unclaimed["detail"]["strict_disposition"] == "block"
+
+
+def test_replay_rejects_another_amendment_at_requested_locator() -> None:
+    archive = _se_replacement_range_archive("3a")
+    source = archive.get(se_official_act_locator("2024:2"))
+    assert source is not None
+    archive.store(se_official_act_locator("2024:99"), source)
+    with pytest.raises(ValueError, match="under 2024:99 identifies itself as '2024:2'"):
+        check_se_official_replay(archive, "2024:99")
+    with pytest.raises(ValueError, match="under 2024:99 identifies itself as '2024:2'"):
+        compile_se_official_ops_to_archive(archive, "2024:99")
+    assert archive.get(se_official_ops_locator("2024:99")) is None
+
+
+@pytest.mark.parametrize("publication", ["2024:2", "2022:3"])
+def test_range_replacement_requires_the_cited_publication_number(publication: str) -> None:
+    archive = _se_replacement_range_archive("3a")
+    locator = se_pdf_text_locator(publication)
+    original = archive.get(locator)
+    assert original is not None
+    archive.store(locator, original.replace(f"SFS {publication}".encode(), b"SFS 2023:10"))
+    result = check_se_official_replay(archive, "2024:2")
+    assert result["outcome"] == "precondition_issues_blocking"
+    assert result["rows"] == []
+    assert any(entry["detail"].get("payload_label") == "3a" and entry["blocking"] for entry in result["adjudications"])
 
 
 @pytest.mark.parametrize("label", ["6a", "7a"])
