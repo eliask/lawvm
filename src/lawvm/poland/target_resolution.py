@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.poland.amendment_ast import PLTargetKind, PLTargetRef
+from lawvm.poland.structural_source import POLAND_FLATTENED_ANNEX_ATTR
 from lawvm.core.semantic_types import StructuralAction
 
 POLAND_TARGET_RESOLUTION_SCHEMA = "lawvm.poland.target_resolution.v1"
@@ -287,11 +288,14 @@ def _position_part_candidates(
     ):
         return ()
     requested_leaf = address.path[-1]
+    names_annex = address.path[:-1] == (("appendix", "załącznik"),)
     candidates: list[LegalAddress] = []
-    for full_path, _node in _walk_address_paths(state):
+    for full_path, node in _walk_address_paths(state):
         if len(full_path) != 1:
             continue
         if not _address_step_matches(full_path[0], requested_leaf):
+            continue
+        if names_annex and not node.attrs.get(POLAND_FLATTENED_ANNEX_ATTR):
             continue
         candidates.append(
             LegalAddress(

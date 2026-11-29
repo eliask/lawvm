@@ -23,8 +23,13 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.amendment_ast import PLSourceClause, PLSourceSpan, PLTargetKind, PLTargetRef
 from lawvm.poland.amendment_parser import (
     PLDeclaredScopeParseError,
+    POLAND_DECLARED_SCOPE_AMBIGUOUS,
+    POLAND_GOVERNING_CHAPEAU_UNPROVED,
     POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE,
     POLAND_TEXT_INSERT_AFTER_WORDS_RULE,
+    _scoped_target,
+    _target_within_scope,
+    _unproved_chapeau,
     poland_amendment_marker_start,
     poland_governing_citation,
     parse_poland_amendment_clause,
@@ -59,6 +64,11 @@ POLAND_ARCHIVE_PILOT_SCHEMA = "lawvm.poland.archive_pilot.v1"
 POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED = (
     "POLAND.EXTRACTION.AMENDMENT_LEAF_UNADMITTED"
 )
+_AMENDMENT_LEAF_RESIDUALS = frozenset({
+    POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
+    POLAND_GOVERNING_CHAPEAU_UNPROVED,
+    POLAND_DECLARED_SCOPE_AMBIGUOUS,
+})
 _DETAIL_BASE = "https://api.sejm.gov.pl/eli/acts/"
 # Leaves this lexicon already routes stay on that route.  The exported family
 # prefilter names the wider set; additional leaves need a typed reading.
@@ -596,6 +606,49 @@ def _official_pdf_evidence(
     )
 
 
+def _document_introduction(node: PLStructureNode, prefix: str) -> bool:
+    """Recognize the publication envelope and its introductory enactment formula."""
+    title = node.title.casefold()
+    if title not in {"treść ustawy", "treść rozporządzenia", "treść dekretu"}:
+        return False
+    printed = prefix.casefold()
+    if not printed or printed == title:
+        return True
+    if not printed.startswith(title + " "):
+        return False
+    formula = printed[len(title):].strip()
+    if title == "treść ustawy" and formula.startswith("na mocy art. "):
+        article, _, proclamation = formula.removeprefix("na mocy art. ").partition(" ")
+        return article.isdecimal() and proclamation == "konstytucji ogłaszam ustawę następującej treści:"
+    return (
+        title == "treść rozporządzenia"
+        and formula.startswith("na podstawie ")
+        and formula.endswith("zarządza się, co następuje:")
+        or title != "treść rozporządzenia" and formula.endswith("stanowi się, co następuje:")
+    )
+
+
+def _chapeau_prefix(node: PLStructureNode, *, root: bool) -> str:
+    context = node.html_context
+    prefix = context.before_children if context is not None else ""
+    if root and node.source_type == "part" and _document_introduction(node, prefix):
+        return ""
+    if node.label is not None:
+        label = node.label.casefold()
+        container = {"bran": "dział", "chpt": "rozdział", "schp": "oddział", "titl": "tytuł"}.get(node.source_type)
+        printed_kind_label = " ".join(prefix.casefold().split()[:2])
+        # The ELI caption separates its numbering and title with a dash.
+        if (
+            container is not None and printed_kind_label == f"{container} {label}"
+            and prefix == _normalise_text(node.title.replace(" - ", " "))
+        ):
+            return ""
+        heading = {"arti": f"art. {label}.", "para": f"§ {label}."}.get(node.source_type)
+        if prefix.casefold() == heading or prefix.casefold() in {f"{label}.", f"{label})"}:
+            return ""
+    return prefix
+
+
 def _leaf_related_targets(
     document: PLStructureDocument,
     targets: dict[str, PolandActMetadata],
@@ -604,25 +657,22 @@ def _leaf_related_targets(
     """Bind each leaf to its governing citation or its structural parent's chapeau."""
     by_leaf: dict[str, frozenset[str] | None] = {}
 
-    def visit(node: PLStructureNode, inherited: frozenset[str] | None) -> None:
-        if not node.children:
-            if node.element_id in eligible_leaves:
-                local = poland_governing_citation(node.html_text, targets)
-                by_leaf[node.element_id] = inherited if local is None else local.target_ids
+    def visit(node: PLStructureNode, inherited: frozenset[str] | None, *, root: bool = False) -> None:
+        if not node.children and node.element_id not in eligible_leaves:
             return
-        local = inherited
-        first_child = next((child.html_text for child in node.children if child.html_text), "")
-        if first_child:
-            prefix, found, _ = node.html_text.partition(first_child)
-            if found:
-                citation = poland_governing_citation(prefix, targets)
-                if citation is not None:
-                    local = citation.target_ids
+        prefix = _chapeau_prefix(node, root=root) if node.children else node.html_text
+        citation = poland_governing_citation(prefix, targets) if prefix else None
+        related = inherited
+        if citation is not None:
+            related = citation.target_ids if inherited is None else inherited & citation.target_ids
+        if not node.children:
+            by_leaf[node.element_id] = related
+            return
         for child in node.children:
-            visit(child, local)
+            visit(child, related)
 
     for node in document.nodes:
-        visit(node, None)
+        visit(node, None, root=True)
     return by_leaf
 
 
@@ -712,34 +762,50 @@ def extract_poland_amendment_clauses(
         article_label: str,
         inherited_scope: PLTargetRef | None = None,
         inherited_source_heading: PLTargetRef | None = None,
+        governing_residual: PLDeclaredScopeParseError | None = None,
+        *, root: bool = False,
     ) -> None:
         current_article = node.label if node.source_type == "arti" and node.label else article_label
-        source_heading = inherited_source_heading
+        own_heading: PLTargetRef | None = None
         if node.label and node.source_type == "arti":
-            source_heading = PLTargetRef(
+            own_heading = PLTargetRef(
                 kind=PLTargetKind.ARTICLE,
                 label=node.label,
                 source_text=f"Art. {node.label}",
             )
         elif node.label and node.source_type == "para":
-            source_heading = PLTargetRef(
+            own_heading = PLTargetRef(
                 kind=PLTargetKind.SECTION,
                 label=node.label,
                 source_text=f"§ {node.label}",
             )
+        source_heading = own_heading or inherited_source_heading
         text = _normalise_text(node.html_text)
         current_scope = inherited_scope
-        scope_residual: PLDeclaredScopeParseError | None = None
-        if node.children and node.source_type not in {"arti", "part"} and text:
+        context = node.html_context
+        if node.children and governing_residual is None:
             try:
-                current_scope = parse_poland_declared_scope(text) or inherited_scope
+                document_wrapper = root and node.source_type == "part" and not text and _document_introduction(node, "")
+                missing_boundary = (
+                    not document_wrapper if context is None else not context.all_children_identified
+                )
+                if missing_boundary:
+                    raise _unproved_chapeau(
+                        text or node.title or node.element_id, "the owning HTML parent and child boundaries are unproved",
+                    )
+                if context is not None and context.after_first_child.strip(" \t\r\n.;,"):
+                    raise _unproved_chapeau(
+                        context.after_first_child, "governing wording after a child is outside the supported chapeau",
+                    )
+                prefix = _chapeau_prefix(node, root=root)
+                if prefix:
+                    local = parse_poland_declared_scope(prefix, source_heading=own_heading, complete_chapeau=True)
+                    joined = _scoped_target(local, inherited_scope)
+                    if inherited_scope is not None and joined is not None and not _target_within_scope(joined, inherited_scope):
+                        raise _unproved_chapeau(prefix, "the nested scope contradicts the enclosing chapeau")
+                    current_scope = joined
             except PLDeclaredScopeParseError as exc:
-                # A structural context node can contain several nested
-                # clauses.  Its surface text is not authority for choosing a
-                # single scope; retain the exact ambiguity and let children
-                # proceed with only their independently proved/inherited scope.
-                current_scope = inherited_scope
-                scope_residual = exc
+                governing_residual = exc
         if node.children:
             units.append(
                 PLAmendmentExtractionUnit(
@@ -747,20 +813,23 @@ def extract_poland_amendment_clauses(
                     element_id=node.element_id,
                     source_type=node.source_type,
                     article_label=current_article,
-                    text=text,
+                    text=(
+                        _normalise_text(f"{context.before_children} {context.after_first_child}")
+                        if context is not None else text
+                    ),
                     disposition=(
                         PLExtractionUnitDisposition.RESIDUAL
-                        if scope_residual is not None
+                        if governing_residual is not None
                         else PLExtractionUnitDisposition.CONTEXT
                     ),
                     rule_id=(
-                        scope_residual.rule_id
-                        if scope_residual is not None
+                        governing_residual.rule_id
+                        if governing_residual is not None
                         else "POLAND.EXTRACTION.STRUCTURAL_CONTEXT"
                     ),
                     reason=(
-                        f"{scope_residual.reason}; source={scope_residual.source_text!r}"
-                        if scope_residual is not None
+                        f"{governing_residual.reason}; source={governing_residual.source_text!r}"
+                        if governing_residual is not None
                         else "internal structural node is retained as context; leaf units own clauses"
                     ),
                     scope=current_scope,
@@ -768,7 +837,7 @@ def extract_poland_amendment_clauses(
                 )
             )
             for child in node.children:
-                visit(child, current_article, current_scope, source_heading)
+                visit(child, current_article, current_scope, source_heading, governing_residual)
             return
         if not text:
             units.append(
@@ -812,9 +881,18 @@ def extract_poland_amendment_clauses(
                     source_type=node.source_type,
                     article_label=current_article,
                     text=text,
-                    disposition=PLExtractionUnitDisposition.CLAUSE,
-                    rule_id="POLAND.EXTRACTION.AMENDMENT_LEAF",
-                    reason="the amendment leaf is admitted to typed parsing",
+                    disposition=(
+                        PLExtractionUnitDisposition.RESIDUAL
+                        if governing_residual is not None else PLExtractionUnitDisposition.CLAUSE
+                    ),
+                    rule_id=(
+                        governing_residual.rule_id
+                        if governing_residual is not None else "POLAND.EXTRACTION.AMENDMENT_LEAF"
+                    ),
+                    reason=(
+                        f"{governing_residual.reason}; source={governing_residual.source_text!r}"
+                        if governing_residual is not None else "the amendment leaf is admitted to typed parsing"
+                    ),
                     scope=current_scope,
                     source_heading=source_heading,
                     quoted_paragraph_spans=node.quoted_paragraph_spans,
@@ -855,7 +933,7 @@ def extract_poland_amendment_clauses(
         )
 
     for node in document.nodes:
-        visit(node, "")
+        visit(node, "", root=True)
     return tuple(units)
 
 
@@ -898,7 +976,7 @@ def _build_extraction_report(
     )
     residuals: list[PLArchivePilotResidual] = [*scope_residuals, *official_pdf_residuals]
     for unit in units:
-        if unit.rule_id != POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED:
+        if unit.rule_id not in _AMENDMENT_LEAF_RESIDUALS:
             continue
         if unit.element_id not in selected_ids:
             continue
@@ -1070,13 +1148,15 @@ def _extract_poland_amendment_clauses_from_archive(
     candidate_units = tuple(
         unit for unit in extraction_units
         if unit.disposition is PLExtractionUnitDisposition.CLAUSE
-        or unit.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+        or unit.rule_id in _AMENDMENT_LEAF_RESIDUALS
     )
     by_leaf = _leaf_related_targets(
         document, target_detail_by_id, {unit.element_id for unit in candidate_units},
     )
     single_related = frozenset(relation_targets) if len(relation_targets) == 1 else frozenset()
     for unit in candidate_units:
+        if unit.element_id not in by_leaf:
+            continue
         cited = by_leaf[unit.element_id]
         possible = single_related if cited is None else cited
         if len(possible) == 1:

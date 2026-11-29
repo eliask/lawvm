@@ -36,6 +36,8 @@ from lawvm.poland.sources import PolandActMetadata
 POLAND_AMENDMENT_PARSER_SCHEMA = "lawvm.poland.amendment_parser.v1"
 POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE = "POLAND.AST.REPLACE_LIST_QUOTED_PARAGRAPHS"
 POLAND_TEXT_INSERT_AFTER_WORDS_RULE = "POLAND.AST.TEXT_INSERT_AFTER_EXACT_WORDS"
+POLAND_DECLARED_SCOPE_AMBIGUOUS = "POLAND.AST.DECLARED_SCOPE_AMBIGUOUS"
+POLAND_GOVERNING_CHAPEAU_UNPROVED = "POLAND.AST.GOVERNING_CHAPEAU_UNPROVED"
 
 # These patterns only answer "could this clause belong to a known family?".
 # Captures are validated by the typed scanners below before an instruction is
@@ -73,7 +75,7 @@ _TARGET_TOKEN_RE = compile_classifier_regex(
     # The corpus uses both abbreviated and full-form target nouns.  Keep the
     # lexical variants in the one canonical target scanner; downstream
     # productions still validate level/order/parent scope before admission.
-    r"(?P<marker>art(?:yku[lł]|ykul|ykule|ykułu|ykułem)?|rozdzia(?:[lł]|le)|rozdz|"
+    r"(?P<marker>art(?:yku[lł]|ykul|ykule|ykułu|ykułem)?|rozdzia(?:[lł]|le)|rozdz|dziale|"
     r"ust(?:ępy|ęp|epy|ep)?|"
     r"pkt|punkt(?:y)?|ppkt|podpunkt(?:y)?|lit|poz|§)"
     r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])\s{0,8}\.?\s{0,8}"
@@ -315,10 +317,12 @@ class PLAmendmentParseError(ValueError):
 
 
 class PLDeclaredScopeParseError(PLAmendmentParseError):
-    """A declared target chapeau is ambiguous and cannot be narrowed."""
+    """A declared chapeau could not establish the requested scope."""
 
-    def __init__(self, *, source_text: str, reason: str) -> None:
-        self.rule_id = "POLAND.AST.DECLARED_SCOPE_AMBIGUOUS"
+    def __init__(
+        self, *, source_text: str, reason: str, rule_id: str = POLAND_DECLARED_SCOPE_AMBIGUOUS,
+    ) -> None:
+        self.rule_id = rule_id
         self.source_text = source_text[:400]
         self.reason = reason[:400]
         super().__init__(
@@ -442,6 +446,8 @@ def _marker_kind(marker: str) -> PLTargetKind:
         return PLTargetKind.ARTICLE
     if normalized in {"rozdział", "rozdzial", "rozdziale", "rozdz"}:
         return PLTargetKind.CHAPTER
+    if normalized == "dziale":
+        return PLTargetKind.DIVISION
     if normalized in {"ust", "ustęp", "ustępy", "ustep", "ustepy"}:
         return PLTargetKind.PARAGRAPH
     if normalized in {"pkt", "punkt", "punkty"}:
@@ -605,6 +611,7 @@ def _source_article_heading_end(
     source_article: str,
     source_heading: PLTargetRef | None = None,
     action_end: int,
+    governing_act: PLSourceSpan | None = None,
 ) -> int:
     """Return the proven source-heading boundary, or zero.
 
@@ -612,9 +619,8 @@ def _source_article_heading_end(
     ``§ N.`` heading in the same text as an amendment to another unit.  The
     structural source label is the only authority allowed to identify that
     heading; without it the parser must retain the full target-token stream
-    and may emit an ambiguity residual.  We only skip the heading when a
-    second, unquoted target token appears before the action marker, so a
-    normal single-target heading keeps its target.
+    and may emit an ambiguity residual. Another unquoted target or the
+    intervening governing act citation identifies the amendment body.
     """
 
     expected = source_article.strip().lower().rstrip(".")
@@ -640,6 +646,12 @@ def _source_article_heading_end(
         or text[: heading.start].strip()
     ):
         return 0
+    if (
+        heading.source_text.endswith(".")
+        and governing_act is not None
+        and heading.end <= governing_act.start < governing_act.end <= action_end
+    ):
+        return heading.end
     quoted_spans = tuple(
         (match.start(), match.end()) for match in _QUOTED_RE.finditer(text, 0, action_end)
     )
@@ -651,7 +663,9 @@ def _source_article_heading_end(
     return heading.end if has_body_target else 0
 
 
-def parse_poland_declared_scope(text: str) -> PLTargetRef | None:
+def parse_poland_declared_scope(
+    text: str, *, source_heading: PLTargetRef | None = None, complete_chapeau: bool = False,
+) -> PLTargetRef | None:
     """Parse the typed target chapeau before a nested colon.
 
     This is a surface-to-AST helper for structural extraction.  It never
@@ -661,23 +675,76 @@ def parse_poland_declared_scope(text: str) -> PLTargetRef | None:
 
     if not isinstance(text, str) or not text.strip():
         raise PLAmendmentParseError("scope text must be non-empty")
-    colon = text.find(":")
+    clause = text.strip()
+    syntax, _ = poland_source_quotations(clause)
+    colon = syntax.rfind(":") if complete_chapeau else syntax.find(":")
     if colon < 0:
+        if complete_chapeau:
+            raise _unproved_chapeau(clause, "the governing wording has no admitted chapeau boundary")
         return None
-    tokens = _scan_target_tokens(text, end=colon)
-    target_ranks = tuple(_KIND_RANK[token.kind] for token in tokens)
-    if any(
-        current <= previous
-        for previous, current in zip(target_ranks, target_ranks[1:], strict=False)
+    citation = poland_governing_citation(clause[:colon], {})
+    printed = clause
+    if citation is not None and citation.act_span is not None:
+        printed = _without_governing_operand(clause, citation.act_span)
+    syntax, _ = poland_source_quotations(printed)
+    introduction = _INTRODUCES_CHANGES_RE.search(syntax, 0, colon)
+    subject_end = colon if introduction is None else introduction.start()
+    heading_end = 0
+    if source_heading is not None:
+        heading_tokens = _scan_target_tokens(printed, end=subject_end)
+        token = heading_tokens[0] if heading_tokens else None
+        if (
+            token is not None and token.start == 0 and token.source_text.endswith(".")
+            and token.kind is source_heading.kind and token.label == source_heading.label.casefold()
+        ):
+            heading_end = token.end
+    structural = _StructuralFrame(printed, _after_source_enumerator(printed, heading_end))
+    tokens = _scan_target_tokens(printed, start=structural.start, end=subject_end)
+    subject_text = " ".join(printed[structural.start:subject_end].split())
+    if complete_chapeau and (
+        clause[colon + 1:].strip(" \t\r\n.;,")
+        or introduction is not None and (
+            " ".join(printed[introduction.end():colon].casefold().split())
+            not in {"zmiany", "następujące zmiany", "zmiany następujące"}
+        )
+    ):
+        raise _unproved_chapeau(clause, "the complete governing wording does not introduce a proved amendment group")
+    if structural.subject(subject_end, tokens):
+        return _target_ref_from_tokens(tokens)
+    if subject_text.casefold() == "w załączniku":
+        return PLTargetRef(kind=PLTargetKind.ANNEX, label="załącznik", source_text=subject_text)
+    if (
+        introduction is not None and not tokens
+        and subject_text.casefold() in {"w ustawie", "w rozporządzeniu", "w dekrecie"}
+    ):
+        return None
+    if len(tokens) > 1 and all(token.kind is tokens[0].kind for token in tokens) and (
+        structural.subject(_token_span(printed, tokens[0]).end, tokens[:1])
+        and _punctuation_only_tail(printed[:subject_end], _token_span(printed, tokens[-1]).end)
+        and all(
+            _target_list_connector_is_explicit(printed, start=_token_span(printed, left).end, end=right.start)
+            for left, right in zip(tokens, tokens[1:], strict=False)
+        )
     ):
         raise PLDeclaredScopeParseError(
-            source_text=text,
-            reason=(
-                "multiple or non-monotone target components precede the scope colon; "
-                "an exact compound scope carrier is required"
-            ),
+            source_text=clause, reason="the explicit target list needs a compound scope carrier",
         )
-    return _target_ref_from_tokens(tokens)
+    raise _unproved_chapeau(clause, "the whole governing subject could not be bound to the nested amendment")
+
+
+def _unproved_chapeau(text: str, reason: str) -> PLDeclaredScopeParseError:
+    return PLDeclaredScopeParseError(
+        source_text=text, reason=reason, rule_id=POLAND_GOVERNING_CHAPEAU_UNPROVED,
+    )
+
+
+def _target_within_scope(target: PLTargetRef, scope: PLTargetRef) -> bool:
+    target_chain = target.chain()
+    scope_chain = scope.chain()
+    return len(target_chain) >= len(scope_chain) and all(
+        (actual.kind, actual.label) == (expected.kind, expected.label)
+        for actual, expected in zip(target_chain, scope_chain, strict=False)
+    )
 
 
 def _scoped_target(
@@ -688,17 +755,10 @@ def _scoped_target(
 
     if local is None or scope is None:
         return local or scope
+    if _target_within_scope(local, scope):
+        return local
     scope_chain = scope.chain()
     local_chain = local.chain()
-    if len(local_chain) >= len(scope_chain) and all(
-        left.kind is right.kind and left.label == right.label
-        # ``scope_chain`` is a prefix witness.  A local target may legally
-        # continue below it (for example ``§ 1 / pkt 1 / lit. f``), so strict
-        # zip cardinality would turn a valid deeper target into an accidental
-        # runtime exception instead of preserving the typed scope.
-        for left, right in zip(local_chain, scope_chain, strict=False)
-    ):
-        return local
     # An explicitly repeated outer article is authoritative for this clause;
     # a lower-level local target (paragraph/point/letter) inherits the parent.
     if _KIND_RANK[local_chain[0].kind] <= _KIND_RANK[scope_chain[-1].kind]:
@@ -725,7 +785,9 @@ def _after_source_enumerator(text: str, start: int) -> int:
         label, separator, _ = leading[:8].partition(delimiter)
         if separator and (
             label.isdecimal()
+            or delimiter == ")" and label.startswith("(") and label[1:].isdecimal()
             or delimiter == ")" and len(label) == 1 and label.isalpha()
+            or delimiter == "." and len(label) == 1 and "A" <= label <= "Z"
         ):
             return offset + len(label) + 1
     return start
@@ -4247,6 +4309,7 @@ def _parse_poland_clause(
         source_article=source_article,
         source_heading=source_heading,
         action_end=action_end,
+        governing_act=citation.act_span if citation is not None else None,
     )
     structural = _StructuralFrame.from_clause(clause, target_start, citation)
 
@@ -4959,6 +5022,7 @@ def parse_poland_amendment_program(
                 "program target_work_id does not match a clause target_work_id"
             )
         raw = clause.text.strip()
+        scope = clause.scope or declared_scope
         citation = poland_governing_citation(raw, target_metadata or {})
         operand = None
         if (
@@ -4981,12 +5045,20 @@ def parse_poland_amendment_program(
                 source_work_id=source_work_id,
                 target_work_id=target_work_id,
                 source_span=clause.span,
-                scope=clause.scope or declared_scope,
+                scope=scope,
                 source_article=clause.article_label or source_article,
                 source_heading=clause.source_heading,
                 quoted_paragraph_spans=clause.quoted_paragraph_spans,
                 citation=citation,
                 quoted_act=operand,
+            )
+        instruction = result.instruction
+        if instruction is not None and scope is not None and not _instruction_within_scope(instruction, scope):
+            result = _residual(
+                source_work_id=source_work_id, target_work_id=target_work_id, text=raw,
+                span=_span_for_clause(raw, clause.span),
+                rule_id=POLAND_GOVERNING_CHAPEAU_UNPROVED,
+                reason=f"the complete amendment target is outside its governing scope {scope.source_text!r}",
             )
         if result.instruction is not None:
             changes.append(result.instruction if operand is None else replace(result.instruction, source_text=clause.text))
@@ -5014,6 +5086,22 @@ def parse_poland_amendment_program(
             else PLDraftingPolicyId.UNSELECTED
         ),
     )
+
+
+def _instruction_within_scope(instruction: PLAmendmentInstruction, scope: PLTargetRef) -> bool:
+    addresses: list[PLTargetRef | None] = [
+        member.target for member in (*instruction.members, *instruction.target_members)
+    ]
+    for step in (instruction, *instruction.compound_operations):
+        target = step.target
+        if (
+            step.kind is PLInstructionKind.INSERT_UNIT and target is not None
+            and target.parent is None and step.anchor is not None and step.anchor.kind is target.kind
+        ):
+            # Sibling insertion declares its vacant slot relative to the preceding anchor.
+            target = replace(target, parent=step.anchor.parent)
+        addresses.extend((target, step.anchor, step.destination))
+    return all(address is None or _target_within_scope(address, scope) for address in addresses)
 
 
 __all__ = [

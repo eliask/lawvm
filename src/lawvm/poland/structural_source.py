@@ -9,7 +9,7 @@ they are never silently dropped or upgraded into a legal operation.
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Final, cast
 
@@ -23,6 +23,7 @@ from lawvm.substrate.canonical_json import JsonValue
 
 POLAND_STRUCT_SOURCE_SCHEMA: Final[str] = "lawvm.poland.structural_source.v1"
 POLAND_STRUCT_IR_SCHEMA: Final[str] = "lawvm.poland.structural_ir.v1"
+POLAND_FLATTENED_ANNEX_ATTR: Final[str] = "lawvm_poland_flattened_annex"
 _SPACE_RE = re.compile(r"\s+")
 
 
@@ -68,6 +69,15 @@ class PLStructureFinding:
 
 
 @dataclass(frozen=True, slots=True)
+class PLSourceContext:
+    """The parent's own wording on either side of its first child unit."""
+
+    before_children: str
+    after_first_child: str
+    all_children_identified: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PLStructureNode:
     """One ELI structure node with stable source-unit identity."""
 
@@ -80,6 +90,7 @@ class PLStructureNode:
     children: tuple["PLStructureNode", ...]
     raw: Mapping[str, JsonValue]
     quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
+    html_context: PLSourceContext | None = None
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -229,10 +240,46 @@ def _optional_string(row: Mapping[str, JsonValue], key: str) -> str:
 class _HtmlUnitText:
     text: str
     quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
+    element: etree._Element | None = None
 
 
 def _element_text(element: etree._Element) -> str:
     return _SPACE_RE.sub(" ", " ".join(str(value) for value in element.itertext())).strip()
+
+
+def _html_context(source: _HtmlUnitText, children: tuple[PLStructureNode, ...]) -> PLSourceContext | None:
+    """Read the words owned by the parent around its identified child units."""
+    if source.element is None:
+        return None
+    child_ids = {child.element_id for child in children}
+    seen_children: set[str] = set()
+
+    before: list[str] = []
+    after: list[str] = []
+    active = before
+
+    def visit(element: etree._Element) -> None:
+        nonlocal active
+        element_id = element.get("id")
+        if element_id is not None and element_id in child_ids:
+            seen_children.add(element_id)
+            active = after
+            return
+        if not isinstance(element.tag, str) or _has_class(element, "gloss-section"):
+            return
+        if element.text:
+            active.append(element.text)
+        for child in element:
+            visit(child)
+            if child.tail:
+                active.append(child.tail)
+
+    visit(source.element)
+    return PLSourceContext(
+        before_children=_SPACE_RE.sub(" ", " ".join(before)).strip(),
+        after_first_child=_SPACE_RE.sub(" ", " ".join(after)).strip(),
+        all_children_identified=seen_children == child_ids,
+    )
 
 
 def _has_class(element: etree._Element, name: str) -> bool:
@@ -315,7 +362,7 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText]
             values[element_id] = _HtmlUnitText(values[element_id].text)
             continue
         text = _element_text(element)
-        values[element_id] = _HtmlUnitText(text, _quoted_paragraph_spans(element, text))
+        values[element_id] = _HtmlUnitText(text, _quoted_paragraph_spans(element, text), element)
     return values, tuple(findings), len(elements)
 
 
@@ -390,6 +437,7 @@ def parse_poland_structure_bytes(
             children=children,
             raw=row,
             quoted_paragraph_spans=source_html.quoted_paragraph_spans if source_html is not None else (),
+            html_context=_html_context(source_html, children) if source_html is not None and children else None,
         )
 
     nodes = tuple(parse_node(item, path=f"$[{index}]") for index, item in enumerate(payload))
@@ -434,6 +482,15 @@ def build_poland_structural_ir(
     finding and never happens implicitly.
     """
     findings = list(document.findings)
+    annex_parts = tuple(
+        node for node in document.nodes
+        if node.source_type == "part" and node.title.casefold().startswith("załącznik")
+    )
+    sole_unnumbered_annex = (
+        annex_parts[0].element_id
+        if len(annex_parts) == 1 and annex_parts[0].title.casefold().partition(" - ")[0] == "załącznik"
+        else ""
+    )
 
     def build(node: PLStructureNode) -> IRNode:
         kind = _TYPE_TO_KIND.get(node.source_type)
@@ -484,11 +541,17 @@ def build_poland_structural_ir(
                     snippet=node.title or node.html_text,
                 )
             )
-            return tuple(
+            children = tuple(
                 child
                 for source_child in node.children
                 for child in build_children(source_child)
             )
+            if node.element_id == sole_unnumbered_annex:
+                return tuple(
+                    replace(child, attrs={**child.attrs, POLAND_FLATTENED_ANNEX_ATTR: node.source_id})
+                    for child in children
+                )
+            return children
         return (build(node),)
 
     root = IRNode(

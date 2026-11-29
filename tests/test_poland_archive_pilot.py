@@ -3,6 +3,7 @@ import json
 import pytest
 
 from lawvm.core.temporal import TemporalEvent
+from lawvm.poland.amendment_ast import PLTargetKind
 from lawvm.poland.eli_api import official_journal_landing_locator
 from lawvm.poland.identifiers import PLPublicationRef
 from lawvm.poland.archive_pilot import (
@@ -106,7 +107,7 @@ def _archive(*, with_pdf: bool = True, related: bool = True) -> _Archive:
     target_base = f"https://api.sejm.gov.pl/eli/acts/{target}"
     clause = "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. inserted ”;"
     source_html = (
-        "<div id='arti_1'>Art. 1. Ustawa testowa. "
+        "<div id='arti_1'>Art. 1. W ustawie wprowadza się następujące zmiany: "
         "<div id='arti_1-pint_1'>"
         + clause
         + "</div></div>"
@@ -180,7 +181,8 @@ def _position_part_archive() -> _Archive:
         ensure_ascii=False,
     ).encode("utf-8")
     source_html = (
-        "<div id='para_1'>§ 1.<div id='pint_1'>" + clause + "</div></div>"
+        "<div id='para_1'>§ 1. W załączniku wprowadza się następujące zmiany:"
+        "<div id='pint_1'>" + clause + "</div></div>"
     ).encode("utf-8")
     target_html = (
         "<div id='para_1'>§ 1.</div><div id='pass_13'>13. old</div>"
@@ -838,10 +840,29 @@ def test_archive_pinned_binds_position_across_sibling_eli_parts() -> None:
         "13",
         "13a",
     ]
+    assert report.extraction is not None
+    clause, = report.extraction.clauses
+    assert clause.scope is not None and clause.scope.kind is PLTargetKind.ANNEX
     assert any(
         finding.rule_id == "POLAND.TARGET.POSITION_PART_CONTEXT"
         for finding in report.compilation.binding.findings
     )
+
+
+def test_archive_pinned_does_not_use_body_slot_for_annex_position() -> None:
+    archive = _position_part_archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2013/39/struct"
+    structure = json.loads(archive.payloads[locator])
+    structure[1]["title"] = "Treść rozporządzenia"
+    archive.payloads[locator] = json.dumps(structure, ensure_ascii=False).encode()
+
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2013/590", target_work_id="DU/2013/39", strict=True,
+    )
+
+    assert report.compilation is not None
+    assert report.replay_applied_count == 0
+    assert [node.label for node in report.compilation.replay.state.children] == ["1", "13"]
 
 
 def test_archive_pinned_keeps_nonblocking_metadata_candidate_out_of_error_disposition() -> None:
@@ -1092,7 +1113,7 @@ def test_extraction_preserves_ambiguous_context_scope_and_visits_children() -> N
         ensure_ascii=False,
     ).encode("utf-8")
     html = (
-        "<div id='chpt_1'>w art. 5 i art. 6: przepisy grupowe"
+        "<div id='chpt_1'>w art. 5 i art. 6:"
         "<div id='arti_1'>Art. 1."
         "<div id='arti_1-pint_1'>"
         "1) w art. 5 wyrazy „stare” zastępuje się wyrazami „nowe”."
@@ -1118,5 +1139,6 @@ def test_extraction_preserves_ambiguous_context_scope_and_visits_children() -> N
     assert ambiguous.rule_id == "POLAND.AST.DECLARED_SCOPE_AMBIGUOUS"
     assert "art. 5 i art. 6" in ambiguous.reason
     child = next(unit for unit in units if unit.element_id == "arti_1-pint_1")
-    assert child.disposition is PLExtractionUnitDisposition.CLAUSE
+    assert child.disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert child.rule_id == ambiguous.rule_id
     assert child.scope is None

@@ -10,7 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.core import tree_ops
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.poland.amendment_parser import POLAND_GOVERNING_CHAPEAU_UNPROVED
 from lawvm.poland.archive_pilot import (
     PLArchivePilotDisposition,
     PLExtractionUnitDisposition,
@@ -203,7 +205,7 @@ def test_unproved_leaves_stay_residual_when_word_insertion_is_admitted(strict: b
     )
 
 
-def test_archived_unsegmented_list_stays_residual_and_exact_insertion_is_a_clause() -> None:
+def test_archived_leaves_preserve_distinct_unproved_source_relations() -> None:
     if not _ARCHIVE.is_file():
         pytest.skip("Poland archive unavailable")
     from farchive import Farchive
@@ -252,7 +254,9 @@ def test_archived_unsegmented_list_stays_residual_and_exact_insertion_is_a_claus
         and "wstawia się" in unit.text
     ]
     assert len(insert_units) == 1
-    assert insert_units[0].disposition is PLExtractionUnitDisposition.CLAUSE
+    assert insert_units[0].disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert insert_units[0].rule_id == POLAND_GOVERNING_CHAPEAU_UNPROVED
+    assert "zmienionem rozporządzeniem" in insert_units[0].reason
     assert "mogą otrzymać" in insert_units[0].text[:400]
     renumber_units = [
         unit
@@ -261,6 +265,86 @@ def test_archived_unsegmented_list_stays_residual_and_exact_insertion_is_a_claus
     ]
     assert len(renumber_units) == 1
     assert renumber_units[0].disposition is PLExtractionUnitDisposition.CLAUSE
+
+
+@pytest.mark.parametrize(
+    ("prefix", "suffix", "repeals"),
+    [
+        ("2) w art. 2:", "", True),
+        ("2) po uzyskaniu zgody ministra w art. 2:", "", False),
+        ("2) w art. 2:", " po uzyskaniu zgody ministra.", False),
+        ("2) w art. 6:", "", False),
+    ],
+)
+def test_archive_strict_checks_the_governing_chapeau_of_an_explicit_leaf(
+    prefix: str, suffix: str, repeals: bool,
+) -> None:
+    archive = _pilot_archive()
+    source_html = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    markup = archive.payloads[source_html].decode()
+    markup = markup.replace("2) w art. 6:", prefix).replace(
+        f"{_RENUMBER}</div></div>", f"b) art. 2 uchyla się.</div>{suffix}</div>",
+    )
+    archive.payloads[source_html] = markup.encode()
+
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+
+    assert report.compilation is not None
+    replayed = report.compilation.replay.state
+    assert (tree_ops.resolve(replayed, (("section", "2"),)) is None) is repeals
+    assert tree_ops.resolve(replayed, (("section", "2a"),)) is not None
+    if not repeals:
+        assert any(row.rule_id == POLAND_GOVERNING_CHAPEAU_UNPROVED for row in report.residuals) or any(
+            row.rule_id == POLAND_GOVERNING_CHAPEAU_UNPROVED for row in report.compilation.program.residuals
+        )
+
+
+def test_scoped_article_cannot_authorize_a_sibling_article_insertion() -> None:
+    archive = _pilot_archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    archive.payloads[locator] = archive.payloads[locator].decode().replace("2) w art. 6:", "2) w art. 2:").replace(
+        _RENUMBER, "b) po art. 2 dodaje się art. 2b w brzmieniu: „ Art. 2b. Nowe brzmienie. ”;",
+    ).encode()
+
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+
+    assert report.compilation is not None
+    assert tree_ops.resolve(report.compilation.replay.state, (("section", "2a"),)) is not None
+    assert tree_ops.resolve(report.compilation.replay.state, (("section", "2b"),)) is None
+    assert any(row.rule_id == POLAND_GOVERNING_CHAPEAU_UNPROVED for row in report.compilation.program.residuals)
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "address", "source_heading"),
+    [
+        ("DU/1967/220", "DU/1961/164", "chapter:I/section:13", "Art. 212."),
+        ("DU/1974/230", "DU/1960/303", "chapter:II/section:22", "Art. 140."),
+        ("DU/1974/231", "DU/1960/309", "chapter:9/section:22", "Art. 93."),
+        ("DU/1980/6", "DU/1974/230", "division:VII/section:122", "Art. 116."),
+    ],
+)
+def test_archived_governing_act_separates_heading_from_postposed_repeal_target(
+    source: str, target: str, address: str, source_heading: str,
+) -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive, source_work_id=source, target_work_id=target, strict=True,
+        )
+
+    assert report.compilation is not None
+    step, = report.compilation.replay.steps
+    assert step.result.applied and step.operation.action is StructuralAction.REPEAL
+    assert str(step.operation.target) == address
+    assert (step.operation.raw_text or "").startswith(source_heading)
+    assert tree_ops.resolve(report.compilation.replay.state, step.operation.target.path) is None
 
 
 @pytest.mark.parametrize(
