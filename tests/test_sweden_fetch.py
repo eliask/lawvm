@@ -4592,7 +4592,7 @@ def test_sweden_wire_selector_does_not_gain_a_legacy_occurrence() -> None:
     assert op.text_patch is not None
     ordinary = replace(op, text_patch=replace(op.text_patch, selector=TextSelector(match_text="ord", occurrence_mode="Last")))
     archived = se_legal_operation_from_dict(json.loads(json.dumps(se_legal_operation_to_dict(ordinary))))
-    assert se_section_text_map(apply_se_ops(base, (archived,)))["1"] == "Ord först, nytt sist."
+    assert se_section_text_map(apply_se_ops(base, [archived]))["1"] == "Ord först, nytt sist."
 
 
 def test_sweden_operation_rows_preserve_every_typed_address_coordinate() -> None:

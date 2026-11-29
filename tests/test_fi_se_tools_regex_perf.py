@@ -168,7 +168,8 @@ def test_clause_patterns_single_adversarial_long_is_fast() -> None:
 # ---------------------------------------------------------------------------
 
 from lawvm.sweden.grafter import (
-    _extract_inserted_appendix_labels_from_clause,
+    SEOfficialActText,
+    _build_se_official_clause_surface,
     _extract_point_labels_from_clause,
     _extract_inserted_point_labels_from_clause,
     _extract_inserted_section_labels_from_clause,
@@ -230,15 +231,17 @@ def test_se_label_list_skips_sfs_serial_for_insert_and_renumber() -> None:
 
 
 def test_se_appendix_label_skips_sfs_year() -> None:
-    assert _extract_inserted_appendix_labels_from_clause(
-        "det ska införas ny bilaga, bilaga 2015:284"
-    ) == ()
-    assert _extract_inserted_appendix_labels_from_clause(
-        "det ska införas ny bilaga, bilaga 2 till förordningen 2015:284"
-    ) == ("2",)
-    assert _extract_inserted_appendix_labels_from_clause(
-        "det ska införas ny bilaga, bilaga 2"
-    ) == ("2",)
+    for label, expected in (("2015:284", ()), ("2", ("2",))):
+        act = SEOfficialActText(
+            sfs_id="2026:1", act_type="förordning",
+            title="Förordning om ändring i förordningen (2015:284)",
+            amended_act_sfs_id="2015:284", is_amending_act=True,
+            enacting_clause=(
+                "Regeringen föreskriver att det i förordningen (2015:284) ska införas "
+                f"en ny bilaga, bilaga {label} av följande lydelse."
+            ),
+        )
+        assert _build_se_official_clause_surface(act).inserted_appendix_labels == expected
 
 
 def test_se_point_labels_skip_leading_sfs_serial() -> None:
