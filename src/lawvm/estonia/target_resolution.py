@@ -73,6 +73,12 @@ _EE_SECTION_BLOCK_TEXT_CHANGE_RE = compile_classifier_regex(
 _EE_OLD_FORMAT_WRAPPER_SCOPE_INHERITED_RULE = "ee_old_format_wrapper_scope_inherited"
 _EE_OLD_FORMAT_DIRECT_HEADER_TARGET_SECTION_RULE = "ee_old_format_direct_header_target_section"
 _EE_OLD_FORMAT_PREAMBLE_CLAUSE_NON_BODY_RULE = "ee_old_format_preamble_clause_non_body"
+_EE_PREAMBLE_OPERAND_RE = compile_classifier_regex(
+    r"\bpreambul(?:is|ist|it)?\s{1,5}(?:asendatakse|muudetakse|täiendatakse|jäetakse|sõnastatakse)\b",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.preamble_operand",
+    enable_prefilter=False,
+)
 _EE_OLD_FORMAT_CONTAINER_HEADING_TARGET_BLOCKS_SECTION_CARRY_RULE = (
     "ee_old_format_container_heading_target_blocks_section_carry"
 )
@@ -2342,7 +2348,12 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
     if plain_text.startswith("§") and "\x01" in plain_text:
         plain_text = plain_text.split("\x01", 1)[1].strip()
 
-    plain_preamble = _instruction_preamble(plain_text, mask_quoted=True)
+    plain_preamble_end = len(plain_text)
+    for marker in ("\u201e", "\u00ab", "järgmises sõnastuses:", "järgmiselt:"):
+        idx = plain_text.find(marker)
+        if 0 <= idx < plain_preamble_end:
+            plain_preamble_end = idx
+    plain_preamble = plain_text[:plain_preamble_end]
     plain_has_instruction = bool(plain_preamble) and any(
         kw in plain_preamble.lower()
         for kw in (
@@ -2350,7 +2361,6 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
             "täiendatakse",
             "tunnistatakse",
             "asendatakse",
-            "sõnastatakse",
             "jäetakse välja",
             "lisatakse",
         )
@@ -2371,7 +2381,9 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
     )
     if plain_is_quoted_payload and header_has_instruction:
         return [f"{block_header_text} {plain_text}".strip()]
-    if plain_has_instruction:
+    if plain_has_instruction or _EE_PREAMBLE_OPERAND_RE.search(  # lawvm-regex: owning_parser separates a named preamble from its wrapper label.
+        _instruction_preamble(plain_text, mask_quoted=True)
+    ):
         return [plain_text]
     if plain_text and (
         any(
