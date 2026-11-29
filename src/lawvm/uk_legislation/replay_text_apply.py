@@ -2345,17 +2345,18 @@ class UKReplayTextApplyMixin:
                 recovery_rule_ids_out=recovery_rule_ids_out,
             )
         if match.startswith("TEXT_FEE_SUM_"):
+            # Only the old fee the source states is replaced.  A row without a
+            # stated old fee (``ANY``) or whose stated fee is absent here is a
+            # text miss; no other fee-shaped token stands in for it.
             old_fee = match[len("TEXT_FEE_SUM_"):]
-            found_matches = []
-            if old_fee and old_fee != "ANY":
-                pattern = _text_patch_pattern(
-                    old_fee,
-                    allow_punctuation_spacing=allow_punctuation_spacing,
-                    allow_word_punctuation_elision=allow_word_punctuation_elision,
-                )
-                found_matches = list(re.finditer(pattern, text, flags=re.I))
-            if not found_matches:
-                found_matches = list(_UK_FEE_SUM_PATTERN.finditer(text))
+            if not old_fee or old_fee == "ANY":
+                return node, False
+            pattern = _text_patch_pattern(
+                old_fee,
+                allow_punctuation_spacing=allow_punctuation_spacing,
+                allow_word_punctuation_elision=allow_word_punctuation_elision,
+            )
+            found_matches = list(re.finditer(pattern, text, flags=re.I))
             if not found_matches:
                 return node, False
 
@@ -3374,21 +3375,19 @@ class UKReplayTextApplyMixin:
             return rebuilt, True
 
         if match.startswith("TEXT_FEE_SUM_"):
+            # Only the old fee the source states is replaced, per text node;
+            # see the single-node lane above.
             old_fee = match[len("TEXT_FEE_SUM_"):]
+            if not old_fee or old_fee == "ANY":
+                return node, False
+            pattern = _text_patch_pattern(
+                old_fee,
+                allow_punctuation_spacing=allow_punctuation_spacing,
+                allow_word_punctuation_elision=allow_word_punctuation_elision,
+            )
             all_matches = []
             for path, tn in text_nodes:
-                text = tn.text or ""
-                found_matches = []
-                if old_fee and old_fee != "ANY":
-                    pattern = _text_patch_pattern(
-                        old_fee,
-                        allow_punctuation_spacing=allow_punctuation_spacing,
-                        allow_word_punctuation_elision=allow_word_punctuation_elision,
-                    )
-                    found_matches = list(re.finditer(pattern, text, flags=re.I))
-                if not found_matches:
-                    found_matches = list(_UK_FEE_SUM_PATTERN.finditer(text))
-                for m in found_matches:
+                for m in re.finditer(pattern, tn.text or "", flags=re.I):
                     all_matches.append((path, tn, m))
 
             if not all_matches:
