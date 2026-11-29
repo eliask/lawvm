@@ -218,13 +218,16 @@ _CITABLE_INSTRUMENT = (
     r"(?:\((?:EU|EC|EEC|CFSP|EU, Euratom|EEC, Euratom|Euratom)\) )?(?:No )?"
     r"[0-9]{1,4}/[0-9]{1,4}(?:/(?:EU|EC|EEC|JHA))?"
 )
-_ARTICLE_INSTRUMENT = _CITABLE_INSTRUMENT + r"(?: \(ECB/[0-9]{4}/[0-9]{1,4}\)|)"
+# The citation ends before the subject or operative verb. Neither can consume
+# a citation suffix, so matching need not backtrack into a complete citation.
+_ARTICLE_INSTRUMENT = rf"(?>{_CITABLE_INSTRUMENT}(?: \(ECB/[0-9]{{4}}/[0-9]{{1,4}}\)|))"
 _ARTICLE_SUBJECT = (
-    rf"(?:In (?P<in_instrument>{_ARTICLE_INSTRUMENT}),? )?"
+    rf"(?:In (?P<in_instrument>{_ARTICLE_INSTRUMENT}),?+ )?"
     rf"Article (?P<num>\d{{1,4}}[a-z]?)(?: of (?P<of_instrument>{_ARTICLE_INSTRUMENT}))?"
 )
-_RE_ARTICLE_REPLACE = re.compile(
+_RE_ARTICLE_REPLACE = compile_classifier_regex(
     rf"{_ARTICLE_SUBJECT},? (?:is|shall be) replaced by the following:?", re.I,
+    classifier_id="eu.fmx4.article_replace",
 )
 _REPEAL_VERB = r"(?:is|shall be) (?:deleted|repealed)"
 _REPEAL_ARTICLE = r"Article (?P<art>\d{1,4}[a-z]?)"
@@ -504,7 +507,10 @@ _DIVISION_SUBTITLE_WORDS = frozenset({
     "reviews", "the", "to", "transitional", "type", "union",
 })
 _DIVISION_SUBTITLE_INSTRUMENTS = frozenset({"directives", "regulations"})
-_RE_DIVISION_SUBTITLE_SERIAL = re.compile(r"[0-9]{1,4}/[0-9]{1,4}(?:/(?:ec|eec|eu))?")
+_RE_DIVISION_SUBTITLE_SERIAL = compile_classifier_regex(
+    r"[0-9]{1,4}/[0-9]{1,4}(?:/(?:ec|eec|eu))?",
+    classifier_id="eu.fmx4.division_subtitle_serial",
+)
 
 
 def _nominal_division_subtitle(text: str) -> bool:
@@ -747,8 +753,14 @@ def _repeal_sentence(text: str, *, list_continues: bool = False) -> str:
     return text[:-1].rstrip() if text.endswith((".", ";", ";")) else text
 
 
-_RE_INSTRUCTION_NUMBER = re.compile(r"(?:\([0-9a-z]{1,5}\)|[0-9]{1,5}[.)])", re.I)
-_RE_AMENDMENT_HEADING = re.compile(rf"Amendments?(?: (?:to|of) {_ARTICLE_INSTRUMENT})?", re.I)
+_RE_INSTRUCTION_NUMBER = compile_classifier_regex(
+    r"(?:\([0-9a-z]{1,5}\)|[0-9]{1,5}[.)])", re.I,
+    classifier_id="eu.fmx4.instruction_number",
+)
+_RE_AMENDMENT_HEADING = compile_classifier_regex(
+    rf"Amendments?(?: (?:to|of) {_ARTICLE_INSTRUMENT})?", re.I,
+    classifier_id="eu.fmx4.amendment_heading",
+)
 
 
 def _instruction_number(node: ET.Element) -> bool:
