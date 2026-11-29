@@ -37,6 +37,10 @@ from typing import Any, cast, Callable, Dict, NoReturn
 
 import pytest
 from lxml import etree
+from tests.test_fi_provision_scoped_expiry_lowering import (
+    _compile as _compile_scoped_expiry,
+    _process_archived_amendment,
+)
 
 from lawvm.core.compile_result import (
     CompileFailure,
@@ -3495,6 +3499,36 @@ def drill_temporary_scope_unresolved_frontend_compile() -> None:
     assert "TIME.TEMPORARY_SCOPE_UNRESOLVED" in _verdict_barrier_codes_from_findings(
         findings=list(result.findings())
     )
+
+
+def drill_provision_scoped_expiry_unlowered() -> None:
+    """A provision's validity ends without expiring its whole amendment."""
+    johto = "Lain 5 § on voimassa 31 päivään joulukuuta 2025."
+    result = _compile_scoped_expiry(johto, source_ref="2026/2", strict=True)
+    [residual] = [
+        finding for finding in result.findings()
+        if finding.kind == "PARSE.PROVISION_SCOPED_EXPIRY_UNLOWERED"
+    ]
+    assert residual.role == "obligation" and residual.blocking
+    assert residual.detail["reason_code"] == "provision_scoped_expiry_not_law_wide"
+    assert residual.detail["raw_text"] == johto
+    assert result.has_blocking
+    assert result.temporal_events == ()
+
+
+def drill_scoped_commencement_refused() -> None:
+    """A commencement that depends on a decree stays out of strict replay."""
+    ctx, result, operations = _process_archived_amendment("1994/719", "2001/124", strict=True)
+    [refusal] = [
+        finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"
+    ]
+    assert refusal.role == "obligation" and refusal.blocking
+    assert "13 b §:n 1 ja 2 momentti" in refusal.detail["clause_text"]
+    assert "asetuksella säädettävänä ajankohtana" in refusal.detail["clause_text"]
+    assert result.has_blocking
+    assert operations == []
+    assert result.temporal_events == ()
+    assert result.output.ir == ctx.base_ir
 
 
 def drill_commencement_provision_saving_exception_unparsed_replay() -> None:
@@ -11949,6 +11983,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "PARSE.EXTRACTION_FALLBACK": drill_parse_extraction_fallback_normalize_and_compile_ops,
     "PARSE.TARGET_GUESSING": drill_parse_target_guessing_normalize_and_compile_ops,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
+    "PARSE.PROVISION_SCOPED_EXPIRY_UNLOWERED": drill_provision_scoped_expiry_unlowered,
     "PARSE.STRICT_REJECTED_TARGET_GUESSING": (
         drill_strict_rejected_target_guessing_frontend_compile
     ),
@@ -11966,6 +12001,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_operation_group_expiry_representative_unresolved_frontend_compile
     ),
     "TIME.TEMPORARY_SCOPE_UNRESOLVED": drill_temporary_scope_unresolved_frontend_compile,
+    "TIME.SCOPED_COMMENCEMENT_REFUSED": drill_scoped_commencement_refused,
     "FI.COMMENCEMENT_PROVISION_SAVING_EXCEPTION_UNPARSED": (
         drill_commencement_provision_saving_exception_unparsed_replay
     ),
@@ -12771,6 +12807,7 @@ _PRODUCTION_BUILDER_CALLS = (
     "admit_final_timeline_candidates(",
     "project_replay_products(",
     "compile_amendment_ops",
+    "process_muutoslaki(",
     # named_swallow IO boundary: archive locator listing with findings_out sink.
     "list_cached_consolidated_locators(",
     # Paired FI/SV expression contradiction is recorded during acquisition.

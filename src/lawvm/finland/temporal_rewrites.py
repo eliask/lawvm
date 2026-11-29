@@ -330,7 +330,11 @@ def _address_matches_section_scope(
 ) -> bool:
     section = next((label.lower() for kind, label in reversed(address.path) if kind == "section"), "")
     chapter = next((label.lower() for kind, label in reversed(address.path) if kind == "chapter"), None)
-    return section in chapter_section_map.get(None, ()) or section in chapter_section_map.get(chapter, ())
+    unscoped_sections = chapter_section_map.get(None)
+    if unscoped_sections is not None and section in unscoped_sections:
+        return True
+    chapter_sections = chapter_section_map.get(chapter)
+    return chapter_sections is not None and section in chapter_sections
 
 
 def _scoped_commencement_group_id(

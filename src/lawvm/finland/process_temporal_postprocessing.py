@@ -354,7 +354,8 @@ class ProcessTemporalPostprocessContext:
             effective = section_override.effective_date
             chapter_section_map = section_override.chapter_section_map()
             scoped_group_id = _scoped_commencement_group_id(target_mid, index, "section")
-            scoped_addresses = tuple(grouped_addresses.get(scoped_group_id, ()))
+            matched_addresses = grouped_addresses.get(scoped_group_id)
+            scoped_addresses = tuple(matched_addresses) if matched_addresses is not None else ()
             compiled_updated = _rewrite_compiled_op_activation_rule_effective(
                 self.compiled_ops_out,
                 target_mid,
@@ -392,7 +393,8 @@ class ProcessTemporalPostprocessContext:
             address_suffixes = exact_override.addresses
             effective = exact_override.effective_date
             scoped_group_id = _scoped_commencement_group_id(target_mid, index, "subsection")
-            scoped_addresses = tuple(grouped_addresses.get(scoped_group_id, ()))
+            matched_addresses = grouped_addresses.get(scoped_group_id)
+            scoped_addresses = tuple(matched_addresses) if matched_addresses is not None else ()
             compiled_updated = _rewrite_compiled_op_activation_rule_effective_for_address_suffixes(
                 self.compiled_ops_out,
                 target_mid,
