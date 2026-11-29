@@ -1324,7 +1324,11 @@ def test_target_article_nested_in_a_declared_peer_cannot_anchor_an_insertion() -
 @pytest.mark.parametrize(
     ("title", "before", "after", "inserted"),
     [
-        ("Rozdział pierwszy", "", "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”;", True),
+        ("1)", "", " po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”;", True),
+        ("Rozdział pierwszy", "", "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”;", False),
+        ("wyłącznie w tabeli.", "", "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”;", False),
+        ("wyłącznie w tabeli.", "<span>1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”</span>"
+         "<div class='part'>", "</div>;", False),
         ("1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”;", "", "", False),
         ("1) po art. 2 dodaje się art. 2a w brzmieniu:", "", "„ Art. 2a. New. ”;", False),
         ("„ Art. 2a. New. ”", "1) po art. 2 dodaje się art. 2a w brzmieniu:", ";", False),
@@ -1354,10 +1358,13 @@ def test_only_the_body_of_a_numbered_unit_supplies_its_instruction(
 
 
 @pytest.mark.parametrize(
-    ("notes", "applied"),
-    [((), False), (("unrelated",), False), (("wyłącznie w tabeli.",) * 2, False), (("wyłącznie w tabeli.",), True)],
+    ("notes", "foreign", "applied"),
+    [((), False, False), (("unrelated",), False, False), (("wyłącznie w tabeli.",) * 2, False, False),
+     (("wyłącznie w tabeli.",), True, False), (("wyłącznie w tabeli.",), False, True)],
 )
-def test_editorial_link_must_identify_one_matching_printed_note(notes: tuple[str, ...], applied: bool) -> None:
+def test_editorial_link_must_identify_one_matching_printed_note(
+    notes: tuple[str, ...], foreign: bool, applied: bool,
+) -> None:
     archive = _archive()
     base = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
     locator = base + "/text.html"
@@ -1367,8 +1374,9 @@ def test_editorial_link_must_identify_one_matching_printed_note(notes: tuple[str
     )
     entries = "".join(f"<div class='gloss' id='gloss-1'><div>1)</div><div>{item}</div></div>" for item in notes)
     body = archive.payloads[locator].decode().replace(";</div>", link + ";</div>")
+    next_part = "</section><section id='part_2'><div class='part'></div>" if foreign else ""
     archive.payloads[locator] = (
-        f"<div class='parts'><section id='part_1'><div class='part'>{body}</div>"
+        f"<div class='parts'><section id='part_1'><div class='part'>{body}</div>{next_part}"
         f"<div class='gloss-section'>{entries}</div></section></div>"
     ).encode()
     report = compile_poland_archive_pilot(

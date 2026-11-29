@@ -285,10 +285,13 @@ def test_structural_checkpoint_comparison_is_exact_and_one_way() -> None:
         b"<div id='para_1'><template>Actual</template></div>",
         b"<div id='para_1'><select><option>Actual</option></select></div>",
         b"<div id='para_1'><h3>Actual</h3></div>",
+        b"<div id='para_1'><span>Actual</span><div class='part'><h3>Only in the table</h3></div></div>",
     ):
         outside = compare_poland_checkpoint_structural(
             actual, checkpoint_id="DU/2025/7", legal_as_of="2025-06-01", publication_id="DU/2025/6",
-            structure_locator="pl://checkpoint/structure", structure_bytes=structure, html_bytes=wrapped,
+            structure_locator="pl://checkpoint/structure",
+            structure_bytes=structure.replace(b'"name": "1"', b'"name": "1", "title": "Only in the table"'),
+            html_bytes=wrapped,
         )
         assert outside.disposition is PLCheckpointStructuralDisposition.RESIDUAL
         assert outside.comparison is None and outside.residual is not None
