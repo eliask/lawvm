@@ -102,8 +102,17 @@ def test_audit_invariants_uses_replay_findings_and_meta(monkeypatch) -> None:
         assert request.mode == "legal_pit"
         assert request.quiet is True
         replay_meta_out = sinks.replay_meta_out if sinks is not None else {}
+        # Replay publishes tree violations typed alongside their messages.
         replay_meta_out["invariant_violations"] = [
             "body/section:1: duplicate section:5a (2 times)",
+        ]
+        replay_meta_out["typed_invariant_violations"] = [
+            {
+                "kind": "duplicate_label",
+                "path": "body/section:1",
+                "child_kind": "section",
+                "label": "5a",
+            },
         ]
         replay_meta_out["product_invariant_violations"] = [
             "body/section:2: section out of order: 5 > 2",

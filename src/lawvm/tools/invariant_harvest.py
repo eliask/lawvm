@@ -352,43 +352,29 @@ def harvest_replay_invariants(
             replay_profile_id=replay_profile_by_surface.get(surface, ""),
         )
 
-    for source_name, barrier_code, violations_raw in (
-        (
-            "replay_meta_tree",
-            "APPLY.TREE_INVARIANT_VIOLATION",
-            None if typed_replay_violations else replay_meta.get("invariant_violations"),
-        ),
-        (
-            "replay_meta_product",
-            "APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION",
-            replay_meta.get("product_invariant_violations"),
-        ),
-    ):
-        if not isinstance(violations_raw, list):
+    # Replay-fold tree violations are always published typed alongside their
+    # rendered messages, so only product violations outside the typed tree
+    # profiles are read from rendered text.
+    product_violations_raw = replay_meta.get("product_invariant_violations")
+    for raw_violation in product_violations_raw if isinstance(product_violations_raw, list) else ():
+        violation_str = str(raw_violation)
+        if typed_product_violations and (
+            violation_str.startswith("replay_fold_tree:")
+            or violation_str.startswith("materialized_tree:")
+        ):
             continue
-        for raw_violation in violations_raw:
-            violation_str = str(raw_violation)
-            if (
-                source_name == "replay_meta_product"
-                and typed_product_violations
-                and (
-                    violation_str.startswith("replay_fold_tree:")
-                    or violation_str.startswith("materialized_tree:")
-                )
-            ):
-                continue
-            vtype, path, detail = classify_violation(violation_str)
-            _append_record(
-                records,
-                seen,
-                violation_type=vtype,
-                path=path,
-                detail=detail,
-                source=source_name,
-                adj_kind=barrier_code,
-                phase="",
-                severity="violation",
-            )
+        vtype, path, detail = classify_violation(violation_str)
+        _append_record(
+            records,
+            seen,
+            violation_type=vtype,
+            path=path,
+            detail=detail,
+            source="replay_meta_product",
+            adj_kind="APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION",
+            phase="",
+            severity="violation",
+        )
 
     for meta_key, adj_kind in (
         ("flattened_sublist_warnings", "flattened_sublist_family_warning"),
