@@ -8133,6 +8133,7 @@ def _se_chain_act(sfs_id: str, clause: str, provisions: list[dict[str, str]]) ->
     "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
     "repeated_masthead", "conflicting_mastheads", "late_conflicting_masthead",
     "missing_masthead_with_complete_cache", "body_sfs_citation",
+    "missing_banner", "unknown_banner_prefix", "page_mark", "utf8_bom", "conflicting_title",
 ])
 def test_wrapped_replacement_source_controls_older_base_replay(source_defect: str | None) -> None:
     amender = "2016:13"
@@ -8142,6 +8143,7 @@ def test_wrapped_replacement_source_controls_older_base_replay(source_defect: st
         "publication_disagrees", "cached_base_disagrees", "cached_other_formula",
         "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
         "conflicting_mastheads", "late_conflicting_masthead", "missing_masthead_with_complete_cache",
+        "missing_banner", "unknown_banner_prefix", "conflicting_title",
     }
     base = "2015:285" if foreign_receiver or source_defect == "cached_base_disagrees" else "2015:284"
     base_ir = build_se_official_base_statute({
@@ -8175,6 +8177,14 @@ Denna förordning träder i kraft den 1 mars 2016.
         "conflicting_mastheads": ("SFS 2016:13", "SFS 2016:13\nSFS 2016:14"),
         "late_conflicting_masthead": ("Utfärdad den 5 februari 2016", "Utfärdad den 5 februari 2016\nSFS 2016:14"),
         "missing_masthead_with_complete_cache": ("SFS 2016:13\n", ""),
+        "missing_banner": ("Svensk författningssamling\n", ""),
+        "unknown_banner_prefix": ("Svensk författningssamling", "En annan uppgift\nSvensk författningssamling"),
+        "page_mark": ("Svensk författningssamling", "Sida 1\nSvensk författningssamling"),
+        "utf8_bom": ("Svensk författningssamling", "\ufeffSvensk författningssamling"),
+        "conflicting_title": (
+            "Förordning om ändring i förordningen (2015:284)",
+            "Förordning om ändring i förordningen (2015:285)",
+        ),
         "body_sfs_citation": (
             "Ny lydelse i den första paragrafen.", "Första paragrafen hänvisar till SFS 2016:14.",
         ),
@@ -8206,6 +8216,7 @@ Denna förordning träder i kraft den 1 mars 2016.
     if source_defect in {
         "wrong_sfs_with_complete_cache", "conflicting_mastheads", "late_conflicting_masthead",
         "missing_masthead_with_complete_cache",
+        "missing_banner", "unknown_banner_prefix", "conflicting_title",
     }:
         old_act["enacting_clause"] = cached_clause
     if source_defect == "cached_other_formula":
@@ -8247,7 +8258,7 @@ Denna förordning träder i kraft den 1 mars 2016.
     rebuilt = rebuild_se_older_base_from_official_chain(archive, "2017:10", plan=plan)
 
     assert se_section_text_map(rebuilt.statute)["3"] == "Äldre lydelse 3."
-    if source_defect in {None, "repeated_masthead", "body_sfs_citation"}:
+    if source_defect in {None, "repeated_masthead", "body_sfs_citation", "page_mark", "utf8_bom"}:
         assert rebuilt.complete
         first_text = (
             "Första paragrafen hänvisar till SFS 2016:14."
@@ -8277,6 +8288,10 @@ Denna förordning träder i kraft den 1 mars 2016.
             if source_defect == "missing_masthead_with_complete_cache":
                 assert findings[0]["detail"]["printed_masthead"] == ""
                 assert "no printed SFS serial" in findings[0]["message"]
+            if source_defect in {"missing_banner", "unknown_banner_prefix"}:
+                assert "publication banner" in findings[0]["message"]
+            if source_defect == "conflicting_title":
+                assert findings[0]["detail"]["source_amended_act_sfs_id"] == "2015:285"
             writable = _FakeArchive(stored=dict(stored))
             with pytest.raises(SeCapabilityGap) as excinfo:
                 compile_se_official_ops_to_archive(writable, amender)
@@ -8338,9 +8353,11 @@ def _two_page_replacement_pdf(continuation_left: int, section_text_left: int) ->
     return bytes(pdf)
 
 
-@pytest.mark.parametrize(("continuation_left", "section_text_left"), [(57, 71), (530, 71), (57, 530)])
+@pytest.mark.parametrize(("continuation_left", "section_text_left", "retain_text"), [
+    (57, 71, True), (57, 71, False), (530, 71, True), (57, 530, True),
+])
 def test_wrapped_replacement_owns_the_printed_column_across_pages(
-    continuation_left: int, section_text_left: int,
+    continuation_left: int, section_text_left: int, retain_text: bool,
 ) -> None:
     from shutil import which
 
@@ -8362,10 +8379,11 @@ def test_wrapped_replacement_owns_the_printed_column_across_pages(
     }
     archive = _FakeArchive(stored={
         se_official_pdf_locator(amender): pdf,
-        se_pdf_text_locator(amender): original.encode(),
         se_official_act_locator(amender): json.dumps(cached).encode(),
         se_rk_current_json_locator(base): json.dumps(current).encode(),
     }, _readonly=True)
+    if retain_text:
+        archive.stored[se_pdf_text_locator(amender)] = original.encode()
 
     report = check_se_official_replay(archive, amender)
 

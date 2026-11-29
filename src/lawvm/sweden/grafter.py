@@ -2649,28 +2649,26 @@ _SE_NAMED_STATUTE_RE = compile_classifier_regex(
 )
 
 
-def _se_closed_replacement_operands(clause: str, base_title: str) -> str:
+def _se_closed_replacement_operands(clause: str) -> tuple[str, str] | None:
     if len(clause) > _SE_WRAPPED_REPLACEMENT_LIMIT:
-        return ""
+        return None
     folded = clause.casefold()
     issuer = _SE_REPLACEMENT_ISSUER_RE.match(folded)
     terminal = next((ending for ending in _SE_REPLACEMENT_TERMINALS if folded.endswith(ending)), "")
     if issuer is None or not terminal:
-        return ""
+        return None
     label_text, separator, stated_title = folded[issuer.end():-len(terminal)].partition("§")
     stated_title = stated_title.removeprefix("§").removeprefix(" ")
-    if not separator or not stated_title.startswith(base_title):
-        return ""
-    marker = stated_title.removeprefix(base_title)
-    if marker and (len(marker) > 2 or not marker.isascii() or not marker.isdecimal()):
-        return ""
+    name, _, serial = stated_title.partition(" ")
+    if not separator or not _SE_NAMED_STATUTE_RE.fullmatch(name) or not _TITLE_BASE_SFS_RE.match(serial):
+        return None
     leading, conjunction, last_term = label_text.strip().partition(" och ")
     terms = leading.removesuffix(",").split(", ") if conjunction else leading.split(", ")
     if conjunction:
         terms.append(last_term)
     if not all(_SE_CLOSED_REPLACEMENT_TERM_RE.fullmatch(term) for term in terms):
-        return ""
-    return label_text
+        return None
+    return label_text, stated_title
 
 
 def _se_has_plain_commencement(clause: str, act_type: str) -> bool:
@@ -2704,6 +2702,7 @@ def _se_wrapped_replacement_opening(lines: list[str]) -> tuple[int, int] | None:
 def _se_proves_closed_section_wording(
     clause: str,
     label_text: str,
+    stated_title: str,
     body_lines: list[str],
     *,
     act_type: str,
@@ -2714,7 +2713,11 @@ def _se_proves_closed_section_wording(
     if (
         not amended_act_sfs_id
         or _SE_SFS_ID_RE.findall(base_title) != [amended_act_sfs_id]
+        or not stated_title.startswith(base_title)
     ):
+        return None
+    marker = stated_title.removeprefix(base_title)
+    if marker and (len(marker) > 2 or not marker.isascii() or not marker.isdecimal()):
         return None
     name, citation, description = base_title.partition(f" ({amended_act_sfs_id})")
     if (
@@ -2844,17 +2847,18 @@ def parse_se_official_act_text(
     truncated_enacting_clause = ""
     printed_wrapped_replacement_clause = ""
     wrapped_body_needs_layout = False
-    if recover_wrapped and is_amending_act and (boundary := _se_wrapped_replacement_opening(main_lines)):
+    if recover_wrapped and (boundary := _se_wrapped_replacement_opening(main_lines)):
         old_end, clause_end = boundary
         formula = _normalize_space(" ".join(main_lines[:clause_end]))
         category, separator, base_title = title.casefold().removesuffix(";").partition(" om ändring i ")
-        if separator and category in {"lag", "förordning", "kungörelse"} and (
-            label_text := _se_closed_replacement_operands(formula, base_title)
-        ):
+        if operands := _se_closed_replacement_operands(formula):
+            label_text, stated_title = operands
             printed_wrapped_replacement_clause = formula
-            if not any(_APPENDIX_RE.match(line) for line in trailing_lines):
+            if separator and category in {"lag", "förordning", "kungörelse"} and not any(
+                _APPENDIX_RE.match(line) for line in trailing_lines
+            ):
                 needs_layout = _se_proves_closed_section_wording(
-                    formula, label_text, main_lines[clause_end:], act_type=category,
+                    formula, label_text, stated_title, main_lines[clause_end:], act_type=category,
                     base_title=base_title, amended_act_sfs_id=amended_act_sfs_id,
                 )
                 if needs_layout is not None:

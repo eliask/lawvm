@@ -791,7 +791,7 @@ def clean_se_pdf_text(pdf_text: str) -> str:
     The goal is not perfect reconstruction. It is to remove obvious page
     furniture while preserving legal wording and paragraph boundaries.
     """
-    normalized = pdf_text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n")
+    normalized = pdf_text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n")
     out_lines: list[str] = []
     previous_blank = True
     for raw_line in normalized.split("\n"):
@@ -1932,26 +1932,24 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         return archived
     old_clause = " ".join(str(act.get("enacting_clause") or "").split())
     raw_pdf_text = _load_se_official_pdf_text(archive, sfs_id)
-    if raw_pdf_text is None:
-        return archived
-    heading = raw_pdf_text.lstrip().partition("\f")[0].splitlines()
-    if not heading or heading[0].strip().casefold() != "svensk författningssamling":
-        return archived
-    mastheads: dict[str, None] = {}
-    printed_issuer = False
-    for line in heading:
-        line = " ".join(line.split())
-        if _SE_REPLACEMENT_ISSUER_RE.match(line):
-            printed_issuer = True
-            break
-        if _SFS_HEADER_RE.fullmatch(line):
-            mastheads[line.upper()] = None
-    if not printed_issuer and not _SE_REPLACEMENT_ISSUER_RE.match(old_clause):
-        return archived
+    pdf = None
+    if not raw_pdf_text:
+        pdf = archive.get(se_official_pdf_locator(sfs_id))
+        if pdf is None or (raw_pdf_text := se_pdf_bytes_to_text(pdf)) is None:
+            return archived
     cleaned_pdf_text = clean_se_pdf_text(raw_pdf_text)
     parsed = parse_se_official_act_text(cleaned_pdf_text, sfs_id, recover_wrapped=True)
     if not parsed.printed_wrapped_replacement_clause:
         return archived
+
+    heading = raw_pdf_text.removeprefix("\ufeff").lstrip().partition("\f")[0].splitlines()
+    mastheads: dict[str, None] = {}
+    for line in heading:
+        line = " ".join(line.split())
+        if _SE_REPLACEMENT_ISSUER_RE.match(line):
+            break
+        if _SFS_HEADER_RE.fullmatch(line):
+            mastheads[line.upper()] = None
     archived_title = " ".join(str(act.get("title") or "").split()).removeprefix(f"SFS {sfs_id} ")
     archived_title = archived_title.partition(" Utkom från trycket ")[0]
     archived_publication = act.get("published_date")
@@ -1959,7 +1957,9 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     # A printed day may fill that gap, but must agree with any recorded day.
     mismatch = ""
     known_mastheads = ", ".join(mastheads)
-    if not mastheads:
+    if cleaned_pdf_text.partition("\n")[0].casefold() != "svensk författningssamling":
+        mismatch = "The recognized amendment lacks the official Swedish publication banner."
+    elif not mastheads:
         mismatch = "The archived PDF header has no printed SFS serial before the enacting clause."
     elif tuple(mastheads) != (f"SFS {sfs_id}",):
         mismatch = f"The archived PDF header identifies {known_mastheads}. The requested amendment is SFS {sfs_id}."
@@ -1973,15 +1973,17 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         and parsed.published_date and (not archived_publication or archived_publication == parsed.published_date)
         and _parse_swedish_date_text(str(act.get("effective_clause") or "")) == _parse_swedish_date_text(parsed.effective_clause)
     ):
-        pdf = archive.get(se_official_pdf_locator(sfs_id))
-        if pdf is not None:
-            reproduced = se_pdf_bytes_to_text(pdf)
-            if reproduced is None or clean_se_pdf_text(reproduced) != cleaned_pdf_text:
-                mismatch = "The extracted replacement does not match the archived PDF."
-            elif parsed.wrapped_body_needs_layout:
-                mismatch = _se_printed_body_disagreement(pdf, parsed)
-        elif parsed.wrapped_body_needs_layout:
-            mismatch = "The wrapped section wording requires the original PDF layout."
+        if pdf is None:
+            pdf = archive.get(se_official_pdf_locator(sfs_id))
+            if pdf is not None:
+                reproduced = se_pdf_bytes_to_text(pdf)
+                if reproduced is None or clean_se_pdf_text(reproduced) != cleaned_pdf_text:
+                    mismatch = "The extracted replacement does not match the archived PDF."
+        if not mismatch and parsed.wrapped_body_needs_layout:
+            mismatch = (
+                _se_printed_body_disagreement(pdf, parsed) if pdf is not None
+                else "The wrapped section wording requires the original PDF layout."
+            )
         if not mismatch:
             return _SEArchivedOfficialAct(se_official_act_text_to_dict(parsed))
     kind = "se_official_wrapped_replacement_source_conflict"
