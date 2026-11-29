@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from io import BytesIO
+from re import Match
 from typing import Any
 
 import pdfplumber
@@ -34,6 +35,16 @@ _SFS_BODY_TYPES = (
     _BodyType("Times-Roman", "Times-Italic", "Times-Bold", 9.6, 11.8, 294.5),
     _BodyType("TimesNewRomanPSMT", "TimesNewRomanPS-ItalicMT", "TimesNewRomanPS-BoldMT", 11.5, 13.6, 347.1),
 )
+
+
+@dataclass(frozen=True)
+class _PrintedLine:
+    text: str
+    chars: list[dict[str, Any]]
+    marker: Match[str] | None
+    marker_type: _BodyType | None
+    marker_width: int
+    masthead_present: bool
 
 
 def _font(char: dict[str, Any]) -> str:
@@ -71,6 +82,31 @@ def _starts_printed_footnote(line: str, chars: list[dict[str, Any]]) -> bool:
     )
 
 
+def _read_printed_line(row: dict[str, Any], masthead: str) -> _PrintedLine:
+    line = _normalize_space(row["text"])
+    chars = [char for char in row["chars"] if char["text"].strip()]
+    length = len(_without_spaces(masthead))
+    masthead_present = True
+    if line == masthead:
+        line, chars = "", []
+    elif line.startswith(masthead + " "):
+        line, chars = line.removeprefix(masthead + " "), chars[length:]
+    elif line.endswith(" " + masthead):
+        line, chars = line.removesuffix(" " + masthead), chars[:-length]
+    else:
+        masthead_present = False
+    marker = _SECTION_RE.match(line)
+    marker_width = len(_without_spaces(marker["label"])) + 1 if marker is not None else 0
+    marker_type = next(
+        (style for style in _SFS_BODY_TYPES if 0 < marker_width < len(chars) and all(
+            _font(char) == style.bold and abs(char["size"] - style.size) < 0.15
+            for char in chars[:marker_width]
+        )),
+        None,
+    )
+    return _PrintedLine(line, chars, marker, marker_type, marker_width, masthead_present)
+
+
 def _se_printed_body_disagreement(pdf_bytes: bytes, act: SEOfficialActText) -> str:
     """Return the first unproved part of the layout, or an empty string."""
     labels = tuple(provision.label for provision in act.provisions)
@@ -84,45 +120,41 @@ def _se_printed_body_disagreement(pdf_bytes: bytes, act: SEOfficialActText) -> s
     paragraphs: list[list[str]] = []
     body_type: _BodyType | None = None
     masthead = f"SFS {act.sfs_id}"
+    commencement = _normalize_space(act.effective_clause)
     first_page_id = False
     ended = False
+    column_by_page_side: dict[int, float] = {}
     with pdf:
         if len(pdf.pages) > 16:
             return "The PDF is outside the supported single-column layout."
         for page_index, page in enumerate(pdf.pages, 1):
-            margin: float | None = None
+            lines = [_read_printed_line(row, masthead) for row in page.extract_text_lines()]
+            if page_index == 1:
+                first_page_id = any(line.masthead_present for line in lines)
+            side = page_index % 2
+            anchors = [line.chars[0]["x0"] for line in lines if line.marker_type is not None]
+            margin = anchors[0] if anchors else column_by_page_side.get(side)
+            if anchors:
+                if any(abs(anchor - anchors[0]) > 0.8 for anchor in anchors[1:]):
+                    return "The PDF section anchors do not share one body column."
+                earlier_margin = column_by_page_side.setdefault(side, anchors[0])
+                if abs(earlier_margin - anchors[0]) > 0.8:
+                    return "The PDF changes the body column on the same side of the printed sheet."
             previous_top: float | None = None
             footnotes_started = False
-            for row in page.extract_text_lines():
-                line = _normalize_space(row["text"])
-                chars = [char for char in row["chars"] if char["text"].strip()]
-                if line == masthead or line.startswith(masthead + " ") or line.endswith(" " + masthead):
-                    first_page_id |= page_index == 1
-                    if line == masthead:
-                        continue
-                    length = len(_without_spaces(masthead))
-                    chars = chars[length:] if line.startswith(masthead) else chars[:-length]
-                    line = line.removeprefix(masthead + " ").removesuffix(" " + masthead)
-
-                marker = _SECTION_RE.match(line)
-                marker_width = len(_without_spaces(marker["label"])) + 1 if marker is not None else 0
-                marker_type = next(
-                    (style for style in _SFS_BODY_TYPES if 0 < marker_width < len(chars) and all(
-                        _font(char) == style.bold and abs(char["size"] - style.size) < 0.15
-                        for char in chars[:marker_width]
-                    )),
-                    None,
-                )
+            for printed_line in lines:
+                line, chars = printed_line.text, printed_line.chars
+                if not line:
+                    continue
+                marker, marker_type = printed_line.marker, printed_line.marker_type
                 if marker is not None and marker_type is not None:
                     if len(paragraphs) >= len(labels) or _label_norm(marker["label"]) != labels[len(paragraphs)]:
                         return "The PDF section anchors do not match the replacement list."
                     if body_type is not None and (marker_type != body_type or ended or footnotes_started):
                         return "An additional section boundary occurs outside the replacement body."
                     body_type = marker_type
-                    current_margin = chars[0]["x0"]
-                    if margin is not None and abs(current_margin - margin) > 0.8:
-                        return "The PDF section anchors do not share one body column."
-                    body_chars = chars[marker_width:]
+                    assert margin is not None
+                    body_chars = chars[printed_line.marker_width:]
                     while (
                         body_chars and body_chars[0]["text"].isdecimal()
                         and body_chars[0]["size"] < body_type.size - 0.5
@@ -130,21 +162,30 @@ def _se_printed_body_disagreement(pdf_bytes: bytes, act: SEOfficialActText) -> s
                         body_chars = body_chars[1:]
                     if not body_chars or not all(_ordinary_body_glyph(char, body_type) for char in body_chars):
                         return f"The PDF does not establish the body following section {labels[len(paragraphs)]}."
-                    margin = current_margin
+                    marker_right = chars[printed_line.marker_width - 1]["x1"]
+                    if (
+                        not marker_right - 0.8 <= body_chars[0]["x0"] <= marker_right + body_type.size * 2
+                        or body_chars[-1]["x1"] > margin + body_type.column_width + 1.5
+                    ):
+                        return f"The first line of section {labels[len(paragraphs)]} leaves its printed section column."
                     paragraphs.append([_clean_official_section_tail(line, marker["tail"])])
                     previous_top = chars[0]["top"]
                     continue
                 if body_type is None or ended:
                     continue
-                if line == _normalize_space(act.effective_clause):
+                if line == commencement:
                     if footnotes_started:
                         return "The PDF commencement follows a printed page-footnote boundary."
                     ended = True
                     continue
-                if line == str(page_index):
+                if margin is None:
+                    return "No numbered section establishes this page's body column."
+                numeral = str(page_index)
+                if line == numeral and (
+                    chars[-1]["x1"] < margin - 3 or chars[0]["x0"] > margin + body_type.column_width + 3
+                ):
                     continue
-                if margin is not None:
-                    line, chars = _outside_column_numeral(line, chars, str(page_index), margin, body_type.column_width)
+                line, chars = _outside_column_numeral(line, chars, numeral, margin, body_type.column_width)
 
                 regular = [char for char in chars if _ordinary_body_glyph(char, body_type)]
                 if not regular and chars and all(char["size"] < body_type.size - 0.5 for char in chars):
@@ -160,7 +201,7 @@ def _se_printed_body_disagreement(pdf_bytes: bytes, act: SEOfficialActText) -> s
                     return f"The PDF body contains an unproved layout line: {line[:140]}"
                 if not regular:
                     return "The PDF body contains an unreadable line."
-                if margin is not None and (
+                if (
                     not margin - 0.8 <= regular[0]["x0"] <= margin + body_type.size + 0.8
                     or regular[-1]["x1"] > margin + body_type.column_width + 1.5
                 ):

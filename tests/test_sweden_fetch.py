@@ -8131,6 +8131,7 @@ def _se_chain_act(sfs_id: str, clause: str, provisions: list[dict[str, str]]) ->
     "chapter_body", "appendix_body", "two_instruments", "two_instruments_one_citation",
     "publication_disagrees", "cached_base_disagrees", "cached_other_formula",
     "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
+    "repeated_masthead", "conflicting_mastheads",
 ])
 def test_wrapped_replacement_source_controls_older_base_replay(source_defect: str | None) -> None:
     amender = "2016:13"
@@ -8139,6 +8140,7 @@ def test_wrapped_replacement_source_controls_older_base_replay(source_defect: st
         "chapter_body", "appendix_body", "two_instruments", "two_instruments_one_citation",
         "publication_disagrees", "cached_base_disagrees", "cached_other_formula",
         "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
+        "conflicting_mastheads",
     }
     base = "2015:285" if foreign_receiver or source_defect == "cached_base_disagrees" else "2015:284"
     base_ir = build_se_official_base_statute({
@@ -8168,6 +8170,8 @@ Denna förordning träder i kraft den 1 mars 2016.
     edits = {
         "wrong_sfs": ("SFS 2016:13", "SFS 2016:14"),
         "wrong_sfs_with_complete_cache": ("SFS 2016:13", "SFS 2016:14"),
+        "repeated_masthead": ("SFS 2016:13", "SFS 2016:13\nSFS 2016:13"),
+        "conflicting_mastheads": ("SFS 2016:13", "SFS 2016:13\nSFS 2016:14"),
         "wrong_instrument": ("2 §§ förordningen (2015:284)", "2 §§ förordningen (2014:284)"),
         "different_split": ("att 1 och\n2 §§", "att 1, 2 och\n3 §§"),
         "chapter": ("att 1 och", "att 4 kap. 1 och"),
@@ -8193,7 +8197,7 @@ Denna förordning träder i kraft den 1 mars 2016.
     cached_clause = f"{old_clause} 2 §§ förordningen (2015:284) om något ska ha följande lydelse."
     if source_defect == "cached_base_disagrees":
         old_act.update(amended_act_sfs_id=base, enacting_clause=cached_clause)
-    if source_defect == "wrong_sfs_with_complete_cache":
+    if source_defect in {"wrong_sfs_with_complete_cache", "conflicting_mastheads"}:
         old_act["enacting_clause"] = cached_clause
     if source_defect == "cached_other_formula":
         old_act["enacting_clause"] = cached_clause.replace("Regeringen föreskriver att", "Härigenom föreskrivs dels att")
@@ -8234,7 +8238,7 @@ Denna förordning träder i kraft den 1 mars 2016.
     rebuilt = rebuild_se_older_base_from_official_chain(archive, "2017:10", plan=plan)
 
     assert se_section_text_map(rebuilt.statute)["3"] == "Äldre lydelse 3."
-    if source_defect is None:
+    if source_defect in {None, "repeated_masthead"}:
         assert rebuilt.complete
         assert se_section_text_map(rebuilt.statute)["1"] == "Ny lydelse i den första paragrafen."
         assert se_section_text_map(rebuilt.statute)["2"] == "Ny lydelse i den andra paragrafen."
@@ -8255,6 +8259,8 @@ Denna förordning träder i kraft den 1 mars 2016.
             assert "ska ha följande lydelse." in findings[0]["detail"]["source_excerpt"]
             if source_defect == "wrong_sfs_with_complete_cache":
                 assert findings[0]["detail"]["printed_masthead"] == "SFS 2016:14"
+            if source_defect == "conflicting_mastheads":
+                assert findings[0]["detail"]["printed_masthead"] == "SFS 2016:13, SFS 2016:14"
             writable = _FakeArchive(stored=dict(stored))
             with pytest.raises(SeCapabilityGap) as excinfo:
                 compile_se_official_ops_to_archive(writable, amender)
@@ -8263,6 +8269,102 @@ Denna förordning träder i kraft den 1 mars 2016.
             assert writable.get(se_official_ops_locator(amender)) == stored[se_official_ops_locator(amender)]
         assert se_section_text_map(rebuilt.statute)["1"] == "Äldre lydelse 1."
         assert se_section_text_map(rebuilt.statute)["2"] == "Äldre lydelse 2."
+
+
+def _two_page_replacement_pdf(continuation_left: int, section_text_left: int) -> bytes:
+    first = [
+        (57, 710, False, "Svensk författningssamling"),
+        (57, 700, False, "SFS 2016:13"),
+        (57, 682, False, "Förordning om ändring i förordningen (2015:284) om något"),
+        (57, 660, False, "Publicerad"),
+        (57, 650, False, "den 10 februari 2016"),
+        (57, 630, False, "Utfärdad den 5 februari 2016"),
+        (57, 600, False, "Regeringen föreskriver att 1 och"),
+        (57, 588.2, False, "2 §§ förordningen (2015:284) om något ska ha följande lydelse."),
+        (57, 200, True, "1 § "),
+        (section_text_left, 200, False, "Första paragrafens nya lydelse."),
+    ]
+    second = [
+        (57, 715, False, "SFS 2016:13"),
+        (continuation_left, 680, False, "Detta är en ytterligare mening."),
+        (57, 655, True, "2 § "),
+        (71, 655, False, "Andra paragrafens nya lydelse."),
+        (57, 610, False, "Denna förordning träder i kraft den 1 mars 2016."),
+    ]
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>",
+    ]
+    for rows in (first, second):
+        stream = bytearray()
+        for left, top, bold, wording in rows:
+            escaped = wording.encode("cp1252").replace(b"(", b"\\(").replace(b")", b"\\)")
+            font = 2 if bold else 1
+            stream.extend(f"BT /F{font} 9.64 Tf {left} {top} Td (".encode() + escaped + b") Tj ET\n")
+        objects.append((
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 760] "
+            "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> "
+            f"/Contents {len(objects) + 2} 0 R >>"
+        ).encode())
+        objects.append(f"<< /Length {len(stream)} >>\nstream\n".encode() + bytes(stream) + b"endstream")
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode())
+    pdf.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(pdf)
+
+
+@pytest.mark.parametrize(("continuation_left", "section_text_left"), [(57, 71), (530, 71), (57, 530)])
+def test_wrapped_replacement_owns_the_printed_column_across_pages(
+    continuation_left: int, section_text_left: int,
+) -> None:
+    from shutil import which
+
+    from lawvm.sweden.grafter import se_pdf_bytes_to_text
+
+    if which("pdftotext") is None:
+        pytest.skip("the production PDF text extractor is unavailable")
+    amender, base = "2016:13", "2015:284"
+    pdf = _two_page_replacement_pdf(continuation_left, section_text_left)
+    original = se_pdf_bytes_to_text(pdf)
+    assert original is not None
+    cached = _se_chain_act(amender, "Regeringen föreskriver att 1 och", [
+        {"label": "1", "text": "Äldre lydelse."}, {"label": "2", "text": "Äldre lydelse."},
+    ])
+    current = {
+        "beteckning": base, "rubrik": "Förordning om något", "forfattningstypNamn": "Förordning",
+        "ikraftDateTime": "2015-05-01T00:00:00",
+        "fulltext": {"forfattningstext": "1 § Äldre lydelse.\n\n2 § Äldre lydelse."},
+    }
+    archive = _FakeArchive(stored={
+        se_official_pdf_locator(amender): pdf,
+        se_pdf_text_locator(amender): original.encode(),
+        se_official_act_locator(amender): json.dumps(cached).encode(),
+        se_rk_current_json_locator(base): json.dumps(current).encode(),
+    }, _readonly=True)
+
+    report = check_se_official_replay(archive, amender)
+
+    if (continuation_left, section_text_left) == (57, 71):
+        assert report["outcome"] == "replay_feasible"
+        assert [row["replay_text"] for row in report["rows"]] == [
+            "Första paragrafens nya lydelse. Detta är en ytterligare mening.",
+            "Andra paragrafens nya lydelse.",
+        ]
+    else:
+        assert report["outcome"] == "precondition_issues_blocking"
+        assert not report["rows"]
+        (finding,) = report["adjudications"]
+        assert finding["blocking"]
+        assert "section column" in finding["message"]
 
 
 def test_older_base_empty_compiled_step_is_not_a_complete_reconstruction() -> None:

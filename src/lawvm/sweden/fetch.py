@@ -1937,14 +1937,14 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     heading = raw_pdf_text.lstrip().split("\n", 24)[:24]
     if not heading or heading[0].strip().casefold() != "svensk författningssamling":
         return archived
-    masthead = next(
-        (
-            " ".join(line.split()) for line in heading
-            if _SFS_HEADER_RE.fullmatch(" ".join(line.split()))
-        ),
-        "",
-    )
-    if not masthead:
+    mastheads: dict[str, None] = {}
+    for line in heading:
+        line = " ".join(line.split())
+        if line.casefold().startswith("utfärdad den ") or _SE_REPLACEMENT_ISSUER_RE.match(line):
+            break
+        if _SFS_HEADER_RE.fullmatch(line):
+            mastheads[line.upper()] = None
+    if not mastheads:
         return archived
     if not _SE_REPLACEMENT_ISSUER_RE.match(old_clause) and not any(
         _SE_REPLACEMENT_ISSUER_RE.match(" ".join(line.split())) for line in heading
@@ -1960,8 +1960,9 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     # The older "Utkom från trycket" layout left the structured date blank.
     # A printed day may fill that gap, but must agree with any recorded day.
     mismatch = ""
-    if masthead.casefold() != f"sfs {sfs_id}":
-        mismatch = f"The archived PDF names {masthead}, while the requested amendment is SFS {sfs_id}."
+    known_mastheads = ", ".join(mastheads)
+    if tuple(mastheads) != (f"SFS {sfs_id}",):
+        mismatch = f"The archived PDF header identifies {known_mastheads}. The requested amendment is SFS {sfs_id}."
     elif (
         parsed.truncated_enacting_clause and act.get("is_amending_act")
         and old_clause in {
@@ -1998,7 +1999,7 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
             source_locator=se_pdf_text_locator(sfs_id),
             pdf_locator=se_official_pdf_locator(sfs_id),
             source_excerpt=parsed.printed_wrapped_replacement_clause[:400],
-            printed_masthead=masthead,
+            printed_masthead=known_mastheads,
             source_amended_act_sfs_id=parsed.amended_act_sfs_id,
             archived_amended_act_sfs_id=act.get("amended_act_sfs_id"),
             source_published_date=parsed.published_date,
