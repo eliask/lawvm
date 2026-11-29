@@ -2878,7 +2878,8 @@ def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> N
             assert current_address_with_prefix_migrations_from_events(origin, wave) == destination
             trace = lineage_segments(origin, wave, address_prefix_matches=_address_prefix_matches)
             assert trace[-1].to_address == destination
-            assert trace[-1].migration_events == events
+            assert trace[-1].event == events[0]
+            assert trace[-1].enclosing_events == events[1:]
         elif outer_frame in {"occupied", "two_arrivals"}:
             assert sections == {independent: "independent occupant"}
             assert reader.ambiguous_addresses == (destination,)
