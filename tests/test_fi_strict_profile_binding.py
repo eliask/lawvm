@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from lawvm.core.compile_result import StrictProfile
+from lawvm.core.compile_facade import CompileDossier
+from lawvm.core.compile_result import CanonicalBundle, StrictProfile
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland._compile import (
@@ -369,7 +370,7 @@ def test_diff_facade_consumer_matches_replay_profile_mode(
     def capture_facade(**kwargs):
         captured["compile_mode"] = kwargs["compile_mode"]
         captured["strict_profile"] = kwargs["strict_profile"]
-        return SimpleNamespace()
+        return CompileDossier(bundle=CanonicalBundle(), finding_ledger=(), replay_mode=kwargs["replay_mode"])
 
     monkeypatch.setattr(diff_tool, "call_replay_xml", capture_replay)
     monkeypatch.setattr(
@@ -383,7 +384,6 @@ def test_diff_facade_consumer_matches_replay_profile_mode(
         lambda: SimpleNamespace(read_locator=lambda _locator: b"<act><body/></act>"),
     )
     monkeypatch.setattr(diff_tool, "_diff_sections_ir_vs_xml", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(diff_tool, "report_record_from_facade", lambda **_kwargs: {})
     monkeypatch.setattr("lawvm.finland.compile.compile_fi_facade_from_replay", capture_facade)
 
     diff_tool._diff_sync(

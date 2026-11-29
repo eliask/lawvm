@@ -23,7 +23,9 @@ from lawvm.core.chain_completeness import (
     SOURCE_INCOMPLETE_BLOCKER,
     compute_chain_completeness,
 )
-from lawvm.core.compile_result import SectionStrictVerdict
+from lawvm.core.compile_facade import CompileDossier
+from lawvm.core.compile_result import CanonicalBundle, CompileVerdict, SectionStrictVerdict
+from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.core.section_evidence_context import SectionEvidenceContext
 from lawvm.finland.op_provenance import serialized_provenance_from_bags
 from lawvm.tools.evidence_claim_algebra import (
@@ -1109,14 +1111,8 @@ class TestChainCompletenessBundleWiring:
         )
         monkeypatch.setattr(
             "lawvm.tools.evidence.compile_fi_facade_from_replay",
-            lambda **_kw: SimpleNamespace(
-                projection_rows=lambda: (),
-                summary_projection=lambda: SimpleNamespace(
-                    strict_fail_reasons=(),
-                ),
-                bundle=SimpleNamespace(structural_ops=()),
-                source_pathology_rows=lambda: (),
-                strict_profile_name="",
+            lambda **_kw: CompileDossier(
+                bundle=CanonicalBundle(), replay_mode="legal_pit",
                 finding_ledger=(),
             ),
         )
@@ -1204,15 +1200,14 @@ class TestChainCompletenessBundleWiring:
         )
         monkeypatch.setattr(
             "lawvm.tools.evidence.compile_fi_facade_from_replay",
-            lambda **_kw: SimpleNamespace(
-                projection_rows=lambda: (),
-                summary_projection=lambda: SimpleNamespace(
-                    strict_fail_reasons=("APPLY.SOURCE_INCOMPLETE",),
-                ),
-                bundle=SimpleNamespace(structural_ops=()),
-                source_pathology_rows=lambda: (),
-                strict_profile_name="",
+            lambda **_kw: CompileDossier(
+                bundle=CanonicalBundle(), replay_mode="legal_pit",
                 finding_ledger=(),
+                verdict=CompileVerdict(
+                    mode="strict", profile=FINLAND_INGESTION_V1.name, verdict_status="source_incomplete",
+                    barrier_codes=("APPLY.SOURCE_INCOMPLETE",),
+                ),
+                strict_profile_name=FINLAND_INGESTION_V1.name,
             ),
         )
         monkeypatch.setattr(

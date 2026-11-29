@@ -4,8 +4,8 @@ import pytest
 
 from lxml import etree
 
-from lawvm.core.ir import IRNode
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.diff import _diff_sections_ir_vs_xml, _diff_sync, _print_compile_summary
 
@@ -46,10 +46,15 @@ def test_diff_sections_treats_temporary_oracle_stub_as_editorial(capsys) -> None
     assert "MISSING" not in out
 
 
-def test_diff_compile_summary_accepts_report_record_dict(capsys) -> None:
+def test_diff_compile_summary_displays_the_typed_report(capsys) -> None:
     _print_compile_summary(
         report_record={
-            "canonical_ops": (SimpleNamespace(op_id="replace_1"),),
+            "canonical_ops": (
+                LegalOperation(
+                    op_id="repeal_1", sequence=1, action=StructuralAction.REPEAL,
+                    target=LegalAddress(path=(("section", "1"),)),
+                ),
+            ),
             "failed_ops": (),
             "projection_rows": (
                 {

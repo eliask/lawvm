@@ -17,12 +17,16 @@ from typing import Any, Literal
 import Levenshtein
 from lxml import etree
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.finland.ops import FailedOp
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_element_to_text
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.tools._compile_report_record import report_record_from_facade
+from lawvm.tools._compile_report_record import (
+    CompileSummaryRecord,
+    compile_summary_record_from_facade,
+)
 from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
 from lawvm.tools.section_keys import (
     display_section_key,
@@ -472,44 +476,22 @@ def _print_temporal_status(master: Any) -> None:
 
 def _print_compile_summary(
     *,
-    report_record: Any,
+    report_record: CompileSummaryRecord,
 ) -> None:
-    """Print the short summary from the facade-backed report record."""
-    def _field(name: str, default: Any = None) -> Any:
-        if isinstance(report_record, dict):
-            return report_record.get(name, default)
-        return getattr(report_record, name, default)
-
-    projection_value = _field("projection_rows", ())
-    if callable(projection_value):
-        projection_rows = list(projection_value() or [])
-    else:
-        projection_rows = list(projection_value or [])
-    canonical_ops = list(_field("canonical_ops", []) or [])
-    failed_ops = list(_field("failed_ops", []) or [])
-    source_pathologies = list(_field("source_pathologies", []) or [])
-    n_canonical = len(canonical_ops)
-    n_failed = len(failed_ops)
-    n_projection_rows = len(projection_rows)
-    strict_fail_reasons = list(_field("strict_fail_reasons", []) or [])
-    pass_label = "YES" if not bool(strict_fail_reasons) else "NO"
+    projection_rows = report_record["projection_rows"]
+    fail_reasons = report_record["strict_fail_reasons"]
+    pass_label = "NO" if fail_reasons else "YES"
     print(
-        f"Compile summary: strict={pass_label}  canonical={n_canonical}  "
-        f"failed={n_failed}  projection_rows={n_projection_rows}"
+        f"Compile summary: strict={pass_label}  canonical={len(report_record['canonical_ops'])}  "
+        f"failed={len(report_record['failed_ops'])}  projection_rows={len(projection_rows)}"
     )
-    fail_reasons = strict_fail_reasons
     if fail_reasons:
         print(f"  Fail reasons : {', '.join(fail_reasons)}")
     if projection_rows:
-        kinds = sorted(
-            {
-                str((a.get("kind") if isinstance(a, dict) else getattr(a, "kind", "")) or "")
-                for a in projection_rows
-            }
-        )
+        kinds = sorted({str(row["kind"]) for row in projection_rows})
         print(f"  Projection rows: {', '.join(kinds)}")
-    if source_pathologies:
-        codes = sorted({str(p.get("code") or "") for p in source_pathologies if isinstance(p, dict) and str(p.get("code") or "")})
+    if pathologies := report_record["source_pathologies"]:
+        codes = sorted({str(row["code"]) for row in pathologies if row["code"]})
         print(f"  Pathologies  : {', '.join(codes)}")
     print()
 
@@ -529,8 +511,8 @@ def _diff_sync(
 
         compiled_ops: list[dict[str, object]] = []
         replay_meta: dict[str, object] = {}
-        canonical_ops: list[Any] = []
-        failed_ops: list[Any] = []
+        canonical_ops: list[LegalOperation] = []
+        failed_ops: list[FailedOp] = []
         master = call_replay_xml(
             replay_xml,
             request=ReplayXmlRequest(
@@ -583,13 +565,7 @@ def _diff_sync(
         _print_temporal_status(master)
         print()
         _print_compile_summary(
-            report_record=report_record_from_facade(
-                statute_id=sid,
-                facade=facade,
-                compiled_ops=compiled_ops,
-                failed_ops=failed_ops,
-                source_adjudication=master.source_adjudication,
-            ),
+            report_record=compile_summary_record_from_facade(facade=facade, failed_ops=failed_ops),
         )
         _diff_sections_ir_vs_xml(
             _comparison_ir(master),
