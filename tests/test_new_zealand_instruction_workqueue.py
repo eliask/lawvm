@@ -2536,7 +2536,8 @@ def test_typed_amend_in_splits_multi_instruction_provision_into_keyed_candidates
     assert s12.new_text == "new phrase"
 
 
-def test_typed_amend_in_preferred_over_prose_for_exact_payload() -> None:
+@pytest.mark.parametrize("inline_tag", ["citation", "unclassified"])
+def test_typed_amend_in_preferred_over_prose_for_exact_payload(inline_tag: str) -> None:
     # The flattened prose for this provision would parse a substitution, but
     # the typed ``<amend.in>`` payload is the authoritative exact text. The
     # emitted candidate must come from the typed elements (here the typed new
@@ -2572,9 +2573,18 @@ def test_typed_amend_in_preferred_over_prose_for_exact_payload() -> None:
   </body>
 </act>
 """
+    if inline_tag == "unclassified":
+        amendment_xml = amendment_xml.replace(
+            b'<citation jurisdiction="nz">18A, and 18B</citation>',
+            b"<unclassified>18A, and 18B</unclassified>",
+        )
     report = build_instruction_workqueue(*_typed_amend_in_surfaces(target_xml, amendment_xml))
     row = [r for r in report.rows if r.target_address == "section:11/subsection:4"][0]
 
+    if inline_tag == "unclassified":
+        assert row.instruction_subfamily_status == "blocked_typed_amend_in_payload_incomplete"
+        assert not row.new_text
+        return
     assert "typed_amend_in" in row.instruction_subfamily_rule_id
     assert row.old_text == "section 18"
     # The nested citation text is captured verbatim as part of the new payload.

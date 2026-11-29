@@ -2101,6 +2101,8 @@ def _apply_body_text_matches(
     """Splice the bound matches and translate the original body spans."""
     if not matches:
         raise NZTextBodyUnbound("the text patch has no bound body matches")
+    updated = _replace_at_spans(node.text, matches, new_text)
+    removed: list[NZTextSpan] = []
     spans: list[NZTextSpan] = []
     match_index = 0
     delta = 0
@@ -2126,12 +2128,23 @@ def _apply_body_text_matches(
             # No proved literal can include a display-only separator.
             length_change = len(new_text) - len(old_text)
             spaces = tuple(offset + bisect_left(ends, offset + 1) * length_change for offset in spaces)
-        spans.append(NZTextSpan(start=start, end=body.end + delta, layout_spaces=spaces))
+        end = body.end + delta
+        earlier_removals = len(removed)
+        kept: list[int] = []
+        for offset in spaces:
+            absolute = start + offset
+            if start < absolute < end - 1 and NZTextSpan.is_punctuation_separator(updated, absolute):
+                kept.append(offset - (len(removed) - earlier_removals))
+            else:
+                # A splice can remove the punctuation that justified a display
+                # space. The source never contained that space.
+                removed.append(NZTextSpan(absolute, absolute + 1))
+        spans.append(NZTextSpan(start - earlier_removals, end - len(removed), tuple(kept)))
     if match_index != len(matches):
         raise NZTextBodyUnbound("the bound match is outside the current operative body")
-    return replace(
-        node, text=_replace_at_spans(node.text, matches, new_text), body_text_spans=tuple(spans)
-    )
+    if removed:
+        updated = _replace_at_spans(updated, tuple(removed), "")
+    return replace(node, text=updated, body_text_spans=tuple(spans))
 
 
 def _substitute_node_text(

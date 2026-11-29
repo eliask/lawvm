@@ -18,6 +18,7 @@ from lawvm.new_zealand.corpus_cache import corpus_run_cache
 from lawvm.new_zealand.source_tree import (
     NZInstructionOccurrenceKind,
     NZInstructionOccurrenceOrigin,
+    NZTextSpan,
     _parse_nz_source_document_uncached,
     parse_nz_source_document,
 )
@@ -172,6 +173,20 @@ def test_source_artifact_v1_rejects_mixed_instruction_fields() -> None:
 
     with pytest.raises(NZSourceArtifactDecodeError, match="amend_instructions.*fields mismatch"):
         NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_OCCURRENCE_XML)
+
+
+def test_historical_document_digest_cannot_be_reused_for_an_operative_body_claim() -> None:
+    wire = _v1_wire_bytes(_occurrence_artifact())
+    artifact = NZSourceArtifactV0.from_bytes(wire, source_bytes=_OCCURRENCE_XML)
+    nodes = tuple(
+        dataclasses.replace(node, body_text_spans=(NZTextSpan(0, len(node.text)),))
+        if node.xml_id == "A1" else node
+        for node in artifact.document.nodes
+    )
+    assert any(node.body_text_spans for node in nodes)
+    with pytest.raises(NZSourceArtifactIntegrityError, match="document-v1.*operative body spans"):
+        dataclasses.replace(artifact, document=dataclasses.replace(artifact.document, nodes=nodes))
+    assert artifact.to_bytes() == wire
 
 
 def test_source_artifact_v2_rejects_kind_with_different_governing_words() -> None:

@@ -2890,6 +2890,17 @@ def _amend_instructions(node: etree._Element) -> tuple[NZAmendInstruction, ...]:
     return _amend_instructions_from_text_nodes(text_nodes)
 
 
+def _instruction_operand_text(element: etree._Element) -> str:
+    """Read a quoted operand across inline tags without adding word boundaries."""
+    for child in element.iterdescendants():
+        if not isinstance(child.tag, str):
+            return ""
+        tag = _localname_of_tag(child.tag)
+        if tag not in _BODY_INLINE_TAGS or tag in {"amend.in", "quote.in"}:
+            return ""
+    return _normalize_text("".join(cast(Iterable[str], element.itertext())))
+
+
 def _amend_instructions_from_text_nodes(
     text_nodes: Iterable[etree._Element],
 ) -> tuple[NZAmendInstruction, ...]:
@@ -2914,14 +2925,14 @@ def _amend_instructions_from_text_nodes(
         insert_position = ""
         omit_only = False
         if verb in {"omitting_substituting", "replace_with"} and len(amend_ins) == 2:
-            old_text = _node_text(amend_ins[0])
-            new_text = _node_text(amend_ins[1])
+            old_text = _instruction_operand_text(amend_ins[0])
+            new_text = _instruction_operand_text(amend_ins[1])
         elif verb == "omitting" and len(amend_ins) == 1:
             # "is amended by omitting <amend.in>X</amend.in>." — a pure deletion
             # of a single span (no substitution). Lowered as a text-replace to
             # the empty string. Multi-``<amend.in>`` omit shapes are left as a
             # not-supported typed instruction (no old/new), never guessed.
-            old_text = _node_text(amend_ins[0])
+            old_text = _instruction_operand_text(amend_ins[0])
             omit_only = True
         elif verb == "inserting":
             anchor_text, new_text, insert_position = _insert_after_anchor_payload(
@@ -2981,8 +2992,8 @@ def _insert_after_anchor_payload(
     if len(positions) != 1:
         return "", "", ""
     position = positions.pop()
-    anchor = _node_text(quote_ins[0])
-    new_text = _node_text(amend_ins[0])
+    anchor = _instruction_operand_text(quote_ins[0])
+    new_text = _instruction_operand_text(amend_ins[0])
     if not anchor or not new_text:
         return "", "", ""
     return anchor, new_text, position

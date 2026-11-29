@@ -222,6 +222,8 @@ def _document_v1_json(document: NZSourceDocument) -> dict[str, Any]:
     payload = document.to_jsonable(include_nodes=True)
     nodes = cast(list[dict[str, Any]], payload["nodes"])
     for node, node_payload in zip(document.nodes, nodes, strict=True):
+        if node.body_text_spans:
+            raise NZSourceArtifactIntegrityError("document-v1 encoding cannot bind operative body spans")
         node_payload.pop("body_text_spans")
         instruction_payloads = cast(list[dict[str, Any]], node_payload["amend_instructions"])
         for instruction, instruction_payload in zip(node.amend_instructions, instruction_payloads, strict=True):

@@ -900,8 +900,8 @@ def _classify_typed_amend_in_text_substitution(
             rule_id="nz_instruction_semantics_blocked_multiple_occurrence_text_substitution",
             explicit_target_citation=instruction.target_citation,
             target_citation_status=NZTargetCitationStatus.MATCHED,
-            old_text=" ".join(instruction.old_text.split()),
-            new_text=" ".join(instruction.new_text.split()),
+            old_text=instruction.old_text,
+            new_text=instruction.new_text,
             scope=NZTextSubstitutionScope.INLINE_TEXT_SCOPE_AMBIGUOUS,
         )
     if instruction.verb == "omitting" and instruction.omit_only:
@@ -915,8 +915,8 @@ def _classify_typed_amend_in_text_substitution(
             explicit_target_citation=instruction.target_citation,
             target_citation_status=NZTargetCitationStatus.MATCHED,
         )
-    old_text = " ".join(instruction.old_text.split()).strip(" ,;.")
-    new_text = " ".join(instruction.new_text.split()).strip(" ,;.")
+    old_text = instruction.old_text
+    new_text = instruction.new_text
     if not old_text or not new_text:
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_TYPED_AMEND_IN_PAYLOAD_INCOMPLETE,
@@ -1048,7 +1048,7 @@ def _classify_typed_omit_only(instruction: NZAmendInstruction) -> _TextSubstitut
     + dry-run kernel verify the deletion exactly the same way as a substitution.
     Refuse-don't-guess if the omitted span is empty after normalization.
     """
-    old_text = " ".join(instruction.old_text.split()).strip(" ,;.")
+    old_text = instruction.old_text
     if not old_text:
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_TYPED_AMEND_IN_PAYLOAD_INCOMPLETE,
@@ -1117,8 +1117,8 @@ def _classify_typed_insert_after(instruction: NZAmendInstruction) -> _TextSubsti
     anchor is the matched old text so the existing single-occurrence oracle +
     dry-run kernel verify the insertion exactly.
     """
-    anchor = " ".join(instruction.anchor_text.split()).strip()
-    new = " ".join(instruction.new_text.split()).strip(" ,;.")
+    anchor = instruction.anchor_text
+    new = instruction.new_text
     if not anchor or not new or instruction.insert_position not in {"after", "before"}:
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_TYPED_AMEND_IN_INSERT_ANCHOR_UNPARSED,

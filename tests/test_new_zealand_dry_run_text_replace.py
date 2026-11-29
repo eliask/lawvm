@@ -20,6 +20,7 @@ from lawvm.new_zealand.dry_run import (
     NZ_DRY_RUN_TEXT_RESIDUAL_NEW_TEXT_ABSENT_RULE_ID,
     NZ_DRY_RUN_TEXT_RESIDUAL_OLD_TEXT_REMAINS_RULE_ID,
     NZDryRunRefusal,
+    _substitute_node_text,
     build_dry_run_repeal,
     scope_from_arg,
 )
@@ -33,7 +34,7 @@ from lawvm.new_zealand.effect_readiness import build_effect_readiness_surface
 from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope, build_instruction_workqueue
 from lawvm.new_zealand.operation_surface import build_operation_surface
 from lawvm.new_zealand.payload_surface import build_payload_surface
-from lawvm.new_zealand.source_tree import parse_nz_source_document
+from lawvm.new_zealand.source_tree import NZSourceNode, parse_nz_source_document
 
 _WORK_ID = "act_public_2005_87"
 _BEFORE_VERSION = "act_public_2005_87_en_2017-04-19"
@@ -464,6 +465,26 @@ def test_display_spacing_beside_punctuation_cannot_supply_a_literal_occurrence(
     )
 
 
+@pytest.mark.parametrize(("qualifier", "scope", "before", "after", "operand", "new_operand", "applies"), [
+    ("where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+     "A nothing X. B cat , dog C.", "A nothing X. B beta C.", "cat<emphasis>,</emphasis> dog", "beta", False),
+    ("in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
+     "A cat , dog X. B cat , dog C.", "A beta X. B beta C.", "cat<emphasis>,</emphasis> dog", "beta", False),
+    ("where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+     "A cat X. B cat, C.", "A cat X. B beta C.", "cat,", "beta", True),
+    ("in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
+     "A cat, dog X. B cat, dog C.", "A bird; X. B bird; C.",
+     "cat<emphasis>,</emphasis> dog", "bird<emphasis>;</emphasis>", True),
+])
+def test_source_operands_retain_markup_boundaries_and_authored_punctuation(
+    qualifier: str, scope: NZTextSubstitutionScope, before: str, after: str,
+    operand: str, new_operand: str, applies: bool,
+) -> None:
+    _assert_instruction_replay(
+        qualifier, scope, before, after, applies, operand=operand, new_operand=new_operand,
+    )
+
+
 def test_source_spaces_beside_punctuation_preserve_a_literal_occurrence() -> None:
     _assert_instruction_replay(
         "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
@@ -479,6 +500,22 @@ def test_markup_spaces_outside_the_operand_remain_bound_after_a_text_edit() -> N
         "A beta; B cat, D alpha.", True, rendered_after="A beta; B cat , D alpha.",
         source_after="A beta; B cat, D alpha.",
     )
+
+
+@pytest.mark.parametrize(("qualifier", "scope", "before", "after"), [
+    ("where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+     "A <emphasis>cat?</emphasis>+dog B.", "A beta+dog B."),
+    ("in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
+     "A <emphasis>cat?</emphasis>+dog and <emphasis>cat?</emphasis>+dog.", "A beta+dog and beta+dog."),
+])
+def test_removing_source_punctuation_removes_its_display_separator(
+    qualifier: str, scope: NZTextSubstitutionScope, before: str, after: str,
+) -> None:
+    node = _assert_instruction_replay(qualifier, scope, before, after, True, operand="cat?", source_after=after)
+    assert node is not None
+    following = _substitute_node_text(node, "beta+dog", "gamma", scope, descendants=())
+    assert following.text == "108 " + after.replace("beta+dog", "gamma")
+    assert following.operative_text() == (after.replace("beta+dog", "gamma"),)
 
 
 @pytest.mark.parametrize(("qualifier", "scope", "after", "rendered"), [
@@ -561,10 +598,11 @@ def _assert_instruction_replay(
     oracle_agrees: bool = True,
     body_bound: bool = True,
     rendered_after: str | None = None,
+    new_operand: str = "beta",
     source_after: str | None = None,
     before_body_xml: str | None = None,
     after_body_xml: str | None = None,
-) -> None:
+) -> NZSourceNode | None:
     amendment_work_id = "act_public_2019_5"
     heading_xml = f"<heading>{heading}</heading>" if heading else ""
     verb_object = "the words" if " " in operand else "the word"
@@ -573,7 +611,7 @@ def _assert_instruction_replay(
 <subprov><para><text>
   <citation jurisdiction="nz"><extref href="S108">Section 108</extref></citation>
   is amended by omitting {verb_object} <amend.in>{operand}</amend.in> {qualifier}
-  and substituting <amend.in>beta</amend.in>.
+  and substituting <amend.in>{new_operand}</amend.in>.
 </text></para></subprov>
 <subprov><para><text>
   <citation jurisdiction="nz"><extref href="S109">Section 109</extref></citation>
@@ -681,6 +719,7 @@ def _assert_instruction_replay(
             assert node.operative_text() == (source_after,)
         assert nodes[("prov:109",)] == "109 A delta B."
         assert nodes[("prov:110",)] == "110 A theta B theta C."
+        return next(node for node in transition.materialized_after.nodes if node.path == ("prov:108",))
     else:
         assert "section:108" not in proofs
         (refusal,) = dry_run.refusals
