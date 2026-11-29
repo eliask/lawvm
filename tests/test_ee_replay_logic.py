@@ -4740,6 +4740,56 @@ def test_derive_ee_temporal_expiry_events_from_kehtib_kuni_clause() -> None:
     assert event.source.expires == "2029-04-01"
 
 
+def test_dated_ee_pension_item_20_starts_after_the_formula_payload() -> None:
+    from contextlib import closing
+
+    import lawvm.estonia.acquisition.rt_defaults  # noqa: F401
+    from lawvm.estonia.fetch import _DEFAULT_RT_DB, fetch_rt_xml, open_rt_archive
+
+    if not _DEFAULT_RT_DB.exists():
+        pytest.skip("Riigi Teataja Farchive absent")
+    with closing(open_rt_archive(readonly=True)) as archive:
+        compiled = parse_ee_amendment_ops(
+            fetch_rt_xml("103012019001", archive), "ee/103012019001",
+            target_title="Riikliku pensionikindlustuse seadus",
+        )
+        result = replay_ee_to_pit(
+            "119122020002", "2021-01-01", archive=archive, oracle_id="119122020003",
+        )
+
+    assert result.error is None
+    assert result.replayed is not None
+    assert result.oracle is not None
+    assert "103012019001" in result.amendments_applied
+    ops = [
+        op for op in result.compiled_ops
+        if op.source is not None and op.source.statute_id == "ee/103012019001"
+    ]
+    item_20 = {
+        str(op.target): op.text_patch
+        for op in ops if "old_format_amendment_item:20" in op.provenance_tags
+    }
+    assert item_20.keys() == {"chapter:7/heading", "section:39"}
+    assert all(
+        patch is not None and patch.replacement == "ümberarvutamine, maksmise peatamine"
+        for patch in item_20.values()
+    )
+    assert not any(str(op.target) == "section:9_1/subsection:6" for op in ops)
+    file_items = [
+        tag for op in compiled if op.witness_rule_id == "ee_new_format_html_file_payload_unread"
+        for tag in op.provenance_tags if tag.startswith("old_format_amendment_item:")
+    ]
+    assert file_items == ["old_format_amendment_item:4", "old_format_amendment_item:5"]
+
+    def titled_nodes(node):
+        if (node.kind.value, node.label) in {("chapter", "7"), ("section", "39")}:
+            yield node.text.casefold()
+        for child in node.children:
+            yield from titled_nodes(child)
+
+    assert tuple(titled_nodes(result.replayed.body)) == tuple(titled_nodes(result.oracle.body))
+
+
 def test_replay_ee_to_pit_handles_statute_and_annex_institution_rename_in_veesoidukid() -> None:
     from lawvm.estonia.fetch import open_rt_archive
 
