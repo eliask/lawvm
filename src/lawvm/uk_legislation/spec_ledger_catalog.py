@@ -1737,5 +1737,7 @@ _UK_RULE_SPECS.update(
             "A clause that repeals quoted words inside one named definition deletes those words in that definition entry and does not repeal the entry itself.",
         "structural_substitution_fragment_parse_failed":
             "An empty fragment parse is not a whole-node replacement; when no more specific source-shape rule applies, the row is this blocking residual rather than a generic parse-failed bucket or a replace of the target with the instruction.",
+        "uk_effect_schedule_list_entry_quoted_word_omission_rejected":
+            "A word-omission clause whose quoted operands name words, not a schedule entry, is a blocking residual and does not repeal the schedule entry those words prefix.",
     }
 )

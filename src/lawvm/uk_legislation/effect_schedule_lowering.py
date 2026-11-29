@@ -18,6 +18,7 @@ from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_observation,
     _append_uk_effect_lowering_rejection,
 )
+from lawvm.uk_legislation.nlp_parser import omission_clause_operands
 from lawvm.uk_legislation.payload_identity import _synthesize_payload_descendant_eids
 
 from lawvm.uk_legislation.provenance_notes import (
@@ -80,6 +81,9 @@ _UK_NON_SCHEDULE_TABLE_PAYLOAD_DEFERRED_RULE_ID = (
 )
 _UK_SCHEDULE_LIST_ENTRY_SELECTOR_SHAPE_REJECTED_RULE_ID = (
     "uk_effect_schedule_list_entry_selector_shape_rejected"
+)
+_UK_SCHEDULE_LIST_ENTRY_QUOTED_WORD_OMISSION_REJECTED_RULE_ID = (
+    "uk_effect_schedule_list_entry_quoted_word_omission_rejected"
 )
 _UK_SCHEDULE_WORDS_BEFORE_TABLE_SIBLING_DEFERRED_RULE_ID = (
     "uk_effect_schedule_words_before_table_substitution_sibling_deferred_to_base"
@@ -1318,6 +1322,34 @@ def try_lower_schedule_list_entry_mutation(
         else None
     )
     if schedule_list_entry_repeal_selector is not None:
+        quoted_word_operands = omission_clause_operands(
+            " ".join((extracted_text or "").split())
+        )
+        if quoted_word_operands is not None:
+            # Replay deletes a schedule entry whose text equals or starts with
+            # the anchor. Quoted omission operands are words, not that anchor.
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id=_UK_SCHEDULE_LIST_ENTRY_QUOTED_WORD_OMISSION_REJECTED_RULE_ID,
+                family="source_schedule_list_entry_elaboration",
+                reason_code="quoted_word_omission_is_not_schedule_entry_repeal",
+                reason=(
+                    "The source omits quoted words. Those words are not a "
+                    "schedule-entry anchor; lowering blocks instead of "
+                    "repealing a schedule entry whose text starts with them."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "operands": list(quoted_word_operands.operands),
+                    "selector_anchors": [
+                        str(anchor)
+                        for anchor in schedule_list_entry_repeal_selector.get("anchors") or ()
+                    ],
+                },
+            )
+            return UKScheduleBatchLoweringResult(handled=True, ops=())
         selector_rejection = _validate_repeal_selector(schedule_list_entry_repeal_selector)
         if selector_rejection is not None:
             return selector_rejection
