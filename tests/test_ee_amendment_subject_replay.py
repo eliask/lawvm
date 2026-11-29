@@ -378,6 +378,53 @@ def test_archived_literal_substitution_requires_complete_body_scope(head: str, t
         assert any(finding.blocking for finding in findings)
 
 
+@pytest.mark.parametrize(("wording", "admitted"), [
+    ("Paragrahvi 14 lõike 1 tabelis lisatakse punkt 2 järgmises sõnastuses: „2) uus.”", False),
+    ("Paragrahvi 14 lõiget 1 täiendatakse tabelis punktiga 2 järgmises sõnastuses: „2) uus.”", False),
+    ("Paragrahvi 14 lõige 1 sõnastatakse tabelis järgmiselt: „(1) uus.”", False),
+    ("Paragrahvi 14 lõige 1 sõnastatakse järgmiselt: „(1) uus.” üksnes tabelis.", False),
+    ("Paragrahvi 14 lõike 1 tabelirea 2 lahtris lisatakse punkt 2 järgmises sõnastuses: „2) uus.”", False),
+    ("Paragrahvi 14 lõige 1 sõnastatakse järgmiselt: „(1) uus sõnastus tabelis.”", True),
+    ("Paragrahvi 14 lõiget 1 täiendatakse punktiga 2 järgmises sõnastuses: „2) uus.”", True),
+])
+def test_archived_structural_instruction_cannot_address_body_through_a_table(
+    wording: str, admitted: bool,
+) -> None:
+    title = "Riigisaladuse ja salastatud välisteabe kaitse kord"
+    (operation,) = _archived_clause("114012011006", title, wording, transfer=(
+        "<p><b>54)</b> &bdquo;Riigisaladuse ja salastatud v&auml;listeabe kaitse korra&rdquo; "
+        "lisa&#160;2 lisade loetelu punktis&#160;1\nasendatakse s&otilde;nad "
+        "&bdquo;taotleja ankeedi lisa&rdquo; s&otilde;nadega &bdquo;pikendaja ankeet&rdquo;;</p>",
+        f"<p><b>54)</b> {wording}</p>",
+    ))
+    unchanged = IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="sõltumatu lõige")
+    body = IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="14", children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="vana säte", children=(
+                IRNode(kind=IRNodeKind.ITEM, label="1", text="alles olev punkt;"),
+            )),
+            unchanged,
+        )),
+    ))
+    base = IRStatute(statute_id="ee/proov", title=title, body=body)
+    findings = []
+    result = apply_ee_ops_conserved(base, [operation], adjudications_out=findings)
+    if admitted:
+        assert len(result.applied_ops) == 1
+        changed, sibling = result.statute.body.children[0].children
+        assert sibling == unchanged
+        if operation.action is StructuralAction.INSERT:
+            assert [(child.label, child.text) for child in changed.children] == [
+                ("1", "alles olev punkt;"), ("2", "uus."),
+            ]
+        else:
+            assert changed.text == "uus sõnastus tabelis."
+    else:
+        assert result.statute == base and not result.applied_ops
+        assert operation.witness_rule_id == "ee_unparsed_operation_clause"
+        assert any(finding.blocking for finding in findings)
+
+
 def test_archived_sentence_wording_changes_only_the_named_sentence() -> None:
     title = "Majandustegevuse seadustiku üldosa seadus"
     operation, = _archived_clause("102012025003", title, "§ 22 lõike 6 teises lauses")

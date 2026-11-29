@@ -48,6 +48,7 @@ from lawvm.estonia.peg import (
     _extract_quoted_content,
     _instruction_preamble,
     _normalize_num,
+    _quoted_span_end,
     ee_has_appendix_subject,
     extract_ee_ops,
     parse_html_op_items,
@@ -3075,16 +3076,120 @@ def old_format_collect_section_ops(
     return all_ops, global_seq
 
 
+def ee_published_single_work_title(root: XmlElement, ns_str: str) -> str:
+    """Read the original title of a formally named single-work amendment."""
+    titles = root.findall(f"{_ns(ns_str, 'aktinimi')}/{_ns(ns_str, 'nimi')}/{_ns(ns_str, 'pealkiri')}")
+    if len(titles) != 1:
+        return ""
+    title = " ".join("".join(str(part) for part in titles[0].itertext()).split())
+    if title.endswith("seaduse muutmise seadus"):
+        return title.removesuffix(" muutmise seadus")
+    if not title.endswith(" muutmine"):
+        return ""
+    heading = title.removesuffix(" muutmine")
+    citation = _EE_REGULATION_CITATION_RE.match(heading)
+    if citation is None or citation.end() == len(heading):
+        return ""
+    start = citation.end()
+    opening = heading[start]
+    closers = {"„": '“”"', "“": "”", "«": "»", '"': '"'}.get(opening)
+    if closers and _quoted_span_end(heading, start, opening, closers) == len(heading):
+        return heading[start + 1:-1].strip()
+    return ""
+
+
+def ee_single_work_fragment(text: str) -> str:
+    """Read the work in an operative chapeau, before its provision operand."""
+    if text.lstrip().startswith(("„", "“", "«", '"')):
+        return ""
+    fragment = extract_intro_statute_fragment(text)
+    work = fragment.partition(" §")[0].strip()
+    return work if is_specific_direct_target_fragment(work) else ""
+
+
+def ee_html_work_fragments(text: str) -> tuple[str, ...]:
+    """Read direct published HTML chapeaux, excluding quoted payload passages."""
+    fragments: list[str] = []
+    preceding_paragraphs: list[str] = []
+    for paragraph in re.findall(r"<p\b[^>]*>.*?</p>", text, flags=re.IGNORECASE | re.DOTALL):
+        candidate = plain_html_text(paragraph)
+        if preceding_paragraphs and _has_unclosed_payload_quote_after_formula(" ".join(preceding_paragraphs)):
+            preceding_paragraphs.append(candidate)
+            continue
+        preceding_paragraphs = [candidate]
+        fragment = ee_single_work_fragment(candidate)
+        if fragment:
+            fragments.append(fragment)
+    return tuple(fragments)
+
+
+def _published_work_nominative(work: str) -> str:
+    for suffix, cases in (
+        ("seadus", ("seaduse", "seaduses", "seadust")),
+        ("seadustik", ("seadustiku", "seadustikus", "seadustikku")),
+        ("koodeks", ("koodeksi", "koodeksis", "koodeksit")),
+        ("määrus", ("määruse", "määruses", "määrust")),
+    ):
+        for case in cases:
+            if work.endswith(case):
+                return work.removesuffix(case) + suffix
+    return work
+
+
+def ee_source_work_names_target(
+    fragment: str,
+    target_title: str,
+    *,
+    lookup_act_identity: Callable[..., object | None] = lookup_ee_act_identity,
+) -> bool:
+    """Compare a complete, independently read work name with a requested title."""
+    if not is_specific_direct_target_fragment(fragment):
+        return False
+    actual = " ".join(fragment.casefold().split())
+    expected = " ".join(target_title.casefold().split())
+    if actual == expected or _published_work_nominative(actual) == expected:
+        return True
+    registry_record = lookup_act_identity(title=fragment, alias=target_title)
+    return registry_record is not None and _registry_record_matches_all(registry_record, target_title, fragment)
+
+
 def old_format_collect_fallback_ops(
     *,
     full_html: str,
     source_id: str,
     target_title: str,
     seq_start: int,
+    enclosing_work_heading: str = "",
     adjudications_out: list[CompileAdjudication] | None = None,
 ) -> tuple[list[LegalOperation], int]:
-    """Lower the old-format single-act fallback path with carried section context."""
-    source = OperationSource(statute_id=source_id, title=target_title or "")
+    """Lower source-bound old-format single-act instructions."""
+    source_work = ""
+    if target_title:
+        first_heading = old_format_extract_section_header_text(full_html)
+        source_work = ee_single_work_fragment(first_heading) or enclosing_work_heading
+        if not source_work:
+            return [], seq_start
+        fragments = [source_work, *ee_html_work_fragments(full_html)]
+        if enclosing_work_heading and enclosing_work_heading != source_work:
+            fragments.append(enclosing_work_heading)
+        rejected_fragment = next((
+            fragment for fragment in fragments
+            if not ee_source_work_names_target(fragment, target_title)
+        ), None)
+        if rejected_fragment is not None:
+            _record_ee_parse_rejection(
+                adjudications_out,
+                kind="ee_parse_preambul_single_target_rejected",
+                message="The Estonian single-work source does not bind the requested work.",
+                source_id=source_id,
+                rule_id="ee_parse_preambul_single_target_title_mismatch",
+                reason="target_title_mismatch",
+                family="target_resolution_recovery",
+                target_title=target_title,
+                statute_fragment=rejected_fragment,
+            )
+            return [], seq_start
+    source = OperationSource(statute_id=source_id, title=source_work)
     blocks = split_old_format_wrapper_blocks(full_html)
     headings = [old_format_extract_section_header_text(block) for block in blocks]
     if not any(_old_format_explicit_section_block(heading) for heading in headings):
@@ -3286,6 +3391,7 @@ def old_format_collect_all_ops(
     full_html: str,
     source_id: str,
     target_title: str,
+    enclosing_work_heading: str = "",
     lookup_act_identity: Callable[..., object | None] = lookup_ee_act_identity,
     split_wrapper_blocks: Callable[[str], list[str]],
     adjudications_out: list[CompileAdjudication] | None = None,
@@ -3323,9 +3429,25 @@ def old_format_collect_all_ops(
             source_id=source_id,
             target_title=target_title,
             seq_start=global_seq,
+            enclosing_work_heading=enclosing_work_heading,
             adjudications_out=adjudications_out,
         )
         all_ops.extend(ops)
+
+    if not all_ops and target_title and len(sections) > 1:
+        _record_ee_parse_rejection(
+            adjudications_out,
+            kind="ee_parse_preambul_single_target_rejected",
+            message="No printed Estonian amendment section binds the requested work.",
+            source_id=source_id,
+            rule_id="ee_parse_preambul_single_target_title_mismatch",
+            reason="target_title_mismatch",
+            family="target_resolution_recovery",
+            target_title=target_title,
+            statute_fragment=old_format_extract_section_header_text(next(
+                (section for section in sections if section.strip()), "",
+            ))[:400],
+        )
 
     return all_ops
 
@@ -3775,7 +3897,6 @@ def parse_preambul_single_target_ops(
     target_title: str,
     *,
     lookup_act_identity: Callable[..., object | None] = lookup_ee_act_identity,
-    title_matcher: Callable[[str, str], bool] = title_matches_para,
     tavatekst_text: Callable[[XmlElement, str], str],
     parse_muutmisseadus_ops: Callable[[XmlElement, str, str, str], list[LegalOperation]],
     adjudications_out: list[CompileAdjudication] | None = None,
@@ -3803,90 +3924,90 @@ def parse_preambul_single_target_ops(
             target_title=target_title,
         )
         return []
-    stat_fragment = extract_intro_statute_fragment(pre_tava)
-    direct_sisu_blocks = [child for child in list(sisu) if child.tag == _ns(ns_str, "sisuTekst")]
-    intro_tava = pre_tava
-    intro_from_direct_tavatekst_body = False
-    if not stat_fragment:
-        for child in direct_sisu_blocks:
-            for text_el in child.findall(_ns(ns_str, "tavatekst")):
-                candidate = tavatekst_text(text_el, ns_str)
-                candidate_intro = re.sub(r"^§\s*\d+\.\s*", "", candidate).strip()
-                target_intro_match = re.match(
-                    r"(.{0,500}?\btehakse\s+järgmised\s+muudatused:)",
-                    candidate_intro,
-                    re.IGNORECASE,
-                )
-                if target_intro_match is not None:
-                    candidate_intro = target_intro_match.group(1).strip()
-                candidate_fragment = extract_intro_statute_fragment(candidate_intro)
-                if candidate_fragment:
-                    stat_fragment = candidate_fragment
-                    intro_tava = candidate_intro
-                    intro_from_direct_tavatekst_body = True
-                    break
-            if stat_fragment:
-                break
-            for html_el in child.findall(_ns(ns_str, "HTMLKonteiner")):
-                html_text = "".join(str(part) for part in html_el.itertext())
-                for para_html in re.findall(r"<p\b[^>]*>.*?</p>", html_text, flags=re.IGNORECASE | re.DOTALL):
-                    candidate = plain_html_text(para_html)
-                    candidate_fragment = extract_intro_statute_fragment(candidate)
-                    if candidate_fragment:
-                        stat_fragment = candidate_fragment
-                        intro_tava = candidate
-                        break
-                if stat_fragment:
-                    break
-            if stat_fragment:
-                break
-    registry_record = lookup_act_identity(akt_viide=source_id, title=stat_fragment, alias=target_title)
-    if registry_record is None:
-        if not (stat_fragment and title_matcher(target_title, stat_fragment)):
-            _record_ee_parse_rejection(
-                adjudications_out,
-                kind="ee_parse_preambul_single_target_rejected",
-                message="Estonia preambul single-target source was not parsed because the statute fragment did not match the target title.",
-                source_id=source_id,
-                rule_id="ee_parse_preambul_single_target_title_mismatch",
-                reason="target_title_mismatch",
-                family="target_resolution_recovery",
-                target_title=target_title,
-                statute_fragment=stat_fragment,
+    preambul_work = ee_single_work_fragment(pre_tava)
+    stat_fragment = preambul_work
+    direct_sisu_blocks = sisu.findall(_ns(ns_str, "sisuTekst"))
+    body_fragments: list[str] = []
+    for child in direct_sisu_blocks:
+        for text_el in child.findall(_ns(ns_str, "tavatekst")):
+            candidate = tavatekst_text(text_el, ns_str)
+            candidate_intro = re.sub(r"^§\s*\d+\.\s*", "", candidate).strip()
+            target_intro_match = re.match(
+                r"(.{0,500}?\btehakse\s+järgmised\s+muudatused:)",
+                candidate_intro,
+                re.IGNORECASE,
             )
-            return []
-    else:
-        if not _registry_record_matches_all(registry_record, target_title, stat_fragment):
-            if not (stat_fragment and title_matcher(target_title, stat_fragment)):
-                _record_ee_parse_rejection(
-                    adjudications_out,
-                    kind="ee_parse_preambul_single_target_rejected",
-                    message="Estonia preambul single-target source was not parsed because registry and title matching rejected the target.",
-                    source_id=source_id,
-                    rule_id="ee_parse_preambul_single_target_registry_mismatch",
-                    reason="registry_mismatch",
-                    family="target_resolution_recovery",
-                    target_title=target_title,
-                    statute_fragment=stat_fragment,
-                )
+            if target_intro_match is not None:
+                candidate_intro = target_intro_match.group(1).strip()
+            candidate_fragment = ee_single_work_fragment(candidate_intro)
+            if candidate_fragment:
+                body_fragments.append(candidate_fragment)
+                if not stat_fragment:
+                    stat_fragment = candidate_fragment
+        for html_el in child.findall(_ns(ns_str, "HTMLKonteiner")):
+            html_text = "".join(str(part) for part in html_el.itertext())
+            sections = old_format_split_sections(html_text)
+            section_headers = [
+                old_format_extract_section_header_text(section)
+                for section in sections if section.strip()
+            ]
+            operative_headers = [
+                header for header in section_headers
+                if not re.fullmatch(r"§\s*\d+\.\s+(?:määruse |seaduse )?jõustumine\.?", header, re.IGNORECASE)
+            ]
+            if len(operative_headers) > 1:
+                # They have separate published owners, so the old-format
+                # section reader must bind and lower each on its own.
                 return []
+            html_fragments = ee_html_work_fragments(html_text)
+            body_fragments.extend(html_fragments)
+            if not stat_fragment and html_fragments:
+                stat_fragment = html_fragments[0]
+
+    published_work = ee_published_single_work_title(root, ns_str)
+    if not stat_fragment and published_work and ee_source_work_names_target(
+        published_work, target_title, lookup_act_identity=lookup_act_identity,
+    ):
+        # Only the old-format body reader may use the published title alone.
+        return []
+    if published_work and published_work != stat_fragment:
+        body_fragments.append(published_work)
+    rejected_fragment = next((
+        fragment for fragment in (stat_fragment, *body_fragments)
+        if not ee_source_work_names_target(fragment, target_title, lookup_act_identity=lookup_act_identity)
+    ), None)
+    if rejected_fragment is not None:
+        _record_ee_parse_rejection(
+            adjudications_out,
+            kind="ee_parse_preambul_single_target_rejected",
+            message="The Estonian preamble and its direct content do not bind the requested work.",
+            source_id=source_id,
+            rule_id="ee_parse_preambul_single_target_title_mismatch",
+            reason="target_title_mismatch",
+            family="target_resolution_recovery",
+            target_title=target_title,
+            statute_fragment=rejected_fragment,
+        )
+        return []
 
     if not direct_sisu_blocks:
+        if not preambul_work:
+            return []
         return extract_ee_ops(
-            intro_tava,
-            OperationSource(statute_id=source_id, title=target_title, raw_text=intro_tava),
+            pre_tava,
+            OperationSource(statute_id=source_id, title=stat_fragment, raw_text=pre_tava),
         )
 
     synthetic_root = ET.Element(root.tag)
     synthetic_sisu = ET.SubElement(synthetic_root, _ns(ns_str, "sisu"))
     synthetic_para = ET.SubElement(synthetic_sisu, _ns(ns_str, "paragrahv"))
     para_title = ET.SubElement(synthetic_para, _ns(ns_str, "paragrahvPealkiri"))
-    para_title.text = f"{target_title} muutmine"
+    para_title.text = _published_work_nominative(stat_fragment)
 
-    if not intro_from_direct_tavatekst_body:
+    if preambul_work:
         first_st = ET.SubElement(synthetic_para, _ns(ns_str, "sisuTekst"))
         first_t = ET.SubElement(first_st, _ns(ns_str, "tavatekst"))
-        first_t.text = intro_tava
+        first_t.text = pre_tava
     for child in direct_sisu_blocks:
         # ``copy.deepcopy`` preserves tag / text / tail / attrib / children /
         # nsmap exactly while producing a fully independent subtree (a true

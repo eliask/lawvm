@@ -4937,6 +4937,8 @@ def extract_ee_ops(
     per_op_clause_text = _ee_per_op_clause_text(op_text)
     clause = _ee_enacting_clause(per_op_clause_text)
     ops = _extract_ee_ops_inner(clause, source, seq_start)
+    if any(op.action in {StructuralAction.INSERT, StructuralAction.REPLACE} for op in ops):
+        ops = _check_ee_structural_table_scope(clause, source, seq_start, ops)
     has_structural_repeal = any(
         op.action is StructuralAction.REPEAL and op.witness_rule_id not in {
             _EE_UNPARSED_OPERATION_CLAUSE_RULE, _EE_PLURAL_ITEM_REPLACE_MISSING_LABEL_REPEAL_RULE,
@@ -4989,6 +4991,50 @@ def extract_ee_ops(
                 )]
     return _fill_ee_op_provenance(ops, source=source, clause_text=per_op_clause_text)
 
+
+
+_EE_STRUCTURAL_TABLE_COORDINATE_RE = compile_classifier_regex(
+    r"\b(?:tabeli[a-zõäöü]{0,10}"
+    r"|veerus|veerust|veergu|real|reast|ridades|lahtris|lahtrist|lahtrisse)\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.structural_table_coordinate",
+    enable_prefilter=False,
+)
+
+
+def _ee_structural_table_coordinate(text: str) -> bool:
+    instruction = _ee_mask_quoted_spans(text)
+    payload_intro = _EE_PAYLOAD_INTRO_RE.search(instruction)
+    if payload_intro is None:
+        return _EE_STRUCTURAL_TABLE_COORDINATE_RE.search(instruction) is not None
+    if _EE_STRUCTURAL_TABLE_COORDINATE_RE.search(instruction[:payload_intro.start()]):
+        return True
+    payload = text[payload_intro.end():].lstrip(" :")
+    if not payload:
+        return False
+    opening = payload[0]
+    closers = {"„": '“”"', "“": "”", "«": "»", '"': '"'}.get(opening)
+    end = _quoted_span_end(payload, 0, opening, closers) if closers else None
+    return end is not None and _EE_STRUCTURAL_TABLE_COORDINATE_RE.search(payload[end:]) is not None
+
+
+def _check_ee_structural_table_scope(
+    clause: _EEEnactingClause, source: OperationSource, seq_start: int, ops: list[LegalOperation],
+) -> list[LegalOperation]:
+    from lawvm.estonia.ee_instruction_waist import read_payload_rewrite_meta
+
+    # The whole-table construction uses nominative tabel and has its own
+    # receiver. A location within a table requires appendix/table coordinates.
+    if not _ee_structural_table_coordinate(clause.text):
+        return ops
+    if len(ops) == 1:
+        witness = read_payload_rewrite_meta(ops[0].payload).rewrite_witness
+        if witness is not None and witness.rewrite.appendix_table_update:
+            return ops
+    return [_ee_parse_residual_op(
+        clause.text, source, seq_start, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+        parser_action=_classify_verb(clause.text), unconsumed=clause.text,
+    )]
 
 
 def _ee_proposed_repeal_members(ops: list[LegalOperation]) -> frozenset[_EERepealMember] | None:
@@ -5306,8 +5352,6 @@ def _extract_ee_ops_inner(
             parser_action=action, unconsumed=clean,
         )]
     if action in {"text_replace", "repeal"}:
-        # A body address has no table, row or column coordinate. Examine only
-        # instruction words, including restrictions after the quoted operands.
         words = {word.strip(".,;:") for word in _ee_instruction_surface(clean).casefold().split()}
         if words.intersection({"tabel", "tabelis", "tabeli", "tabelist", "tabelisse", "tabelites",
                                "veerus", "veerust", "veergu", "real", "reast", "ridades"}):

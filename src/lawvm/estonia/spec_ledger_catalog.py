@@ -63,7 +63,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_unlabeled_loige_continuation_attached_to_previous_subsection": "An unlabeled trailing lõige continuation is the tail of the preceding subsection, not a new subsection.",
 
     # --- Flat / sectionless singleton regulation scope --------------------------------
-    "ee_inline_directive_punkt_supplement": "An amendment whose directive(s) live in <sisuTekst> (no <paragrahv> wrapper) and whose preambul target-fragment extraction failed is recovered via a synthetic <paragrahv> wrapper delegated to the muutmiseadus parser (living spec §55 family closure 2026-06-27).",
     "ee_singleton_empty_section_label_to_1": "A regulation's sole top-level paragrahv with an empty label is the same unit later consolidated as § 1 (living spec §54).",
 
     # --- Payload / quote-marker extraction --------------------------------------------
@@ -307,7 +306,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     # --- Preambul single-target parse rejections --------------------------------------
     "ee_parse_preambul_single_target_rejected": "A preambul single-target recovery failing its preconditions is rejected with a recorded reason.",
     "ee_parse_preambul_single_target_empty_intro": "A preambul single-target recovery is rejected when its intro is empty.",
-    "ee_parse_preambul_single_target_registry_mismatch": "A preambul single-target recovery is rejected on registry-identity mismatch.",
     "ee_parse_preambul_single_target_title_mismatch": "A preambul single-target recovery is rejected on target-title mismatch.",
 
     # --- Other parse rejections / meta --------------------------------------------------

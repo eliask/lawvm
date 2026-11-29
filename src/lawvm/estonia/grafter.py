@@ -138,6 +138,10 @@ from lawvm.estonia.target_resolution import (
     _EE_REGULATION_CITATION_RE,
     collect_embedded_target_sections as _tr_collect_embedded_target_sections,
     direct_target_clause_matches_registry as _tr_direct_target_clause_matches_registry,
+    ee_html_work_fragments,
+    ee_published_single_work_title,
+    ee_single_work_fragment,
+    ee_source_work_names_target,
     extract_intro_statute_fragment as _tr_extract_intro_statute_fragment,
     filter_direct_target_clause_op_texts as _tr_filter_direct_target_clause_op_texts,
     is_omnibus_amendment as _tr_is_omnibus_amendment,
@@ -146,6 +150,7 @@ from lawvm.estonia.target_resolution import (
     old_format_collect_all_ops as _tr_old_format_collect_all_ops,
     old_format_collect_nested_direct_target_ops as _tr_old_format_collect_nested_direct_target_ops,
     old_format_section_matches_target as _tr_old_format_section_matches_target,
+    old_format_split_sections as _tr_old_format_split_sections,
     old_format_has_section_ref as _tr_old_format_has_section_ref,
     old_format_lower_op_texts as _tr_old_format_lower_op_texts,
     old_format_section_from_header_text as _tr_old_format_section_from_header_text,
@@ -1676,22 +1681,6 @@ def _parse_ee_amendment_ops_body(
         )
         if plain_paragraph_ops and any(op.action is not StructuralAction.META for op in plain_paragraph_ops):
             parsed_ops = plain_paragraph_ops
-    if (
-        not has_paragrahv
-        and target_title
-        and (not parsed_ops or all(op.action is StructuralAction.META for op in parsed_ops))
-    ):
-        inline_directive_ops = _parse_ee_inline_directive_via_synthetic_paragrahv(
-            root,
-            source_id,
-            root_ns,
-            target_title,
-            adjudications_out=adjudications_out,
-        )
-        if inline_directive_ops and any(
-            op.action is not StructuralAction.META for op in inline_directive_ops
-        ):
-            parsed_ops = inline_directive_ops
     if not parsed_ops and has_paragrahv and target_title:
         html_blocks: list[str] = []
         for el in root.iter():
@@ -2073,89 +2062,6 @@ def _parse_constitutional_review_ops(
     )
 
 
-_EE_INLINE_DIRECTIVE_PUNKT_SUPPLEMENT_RULE = "ee_inline_directive_punkt_supplement"
-
-
-def _parse_ee_inline_directive_via_synthetic_paragrahv(
-    root: XmlElement,
-    source_id: str,
-    ns_str: str,
-    target_title: str,
-    *,
-    adjudications_out: list[CompileAdjudication] | None = None,
-) -> list[LegalOperation]:
-    """Last-resort fallback for amendment acts whose directive text lives in
-    ``<sisuTekst>`` blocks directly under ``<sisu>`` without a ``<paragrahv>``
-    structural wrapper.
-
-    The existing handler chain (``_parse_old_format_amendment_ops`` +
-    ``_parse_preambul_single_target_ops`` + flat HTML) covers amendments
-    whose directives are recognizable by prose-based target-fragment
-    extraction (``extract_intro_statute_fragment``). When that extraction
-    fails (nested quotes, unrecognized directive verbs, or ``täiendatakse
-    punktiga N järgmises sõnastuses:`` patterns), the preambul handler's
-    target-validation gate returns ``[]`` — preventing the ``<sisuTekst>``
-    content from reaching the muutmisseadus parser.
-
-    This handler builds a synthetic ``<paragrahv>`` wrapping the
-    ``<sisuTekst>`` blocks (same pattern as the tail of
-    ``_tr_parse_preambul_single_target_ops`` at target_resolution.py:3529)
-    and delegates to ``_parse_muutmisseadus_ops``, which correctly lowers
-    ``täiendatakse punktiga N`` directives into ``INSERT item N`` ops.
-
-    Called ONLY when all existing handlers returned empty — see
-    ``parse_ee_amendment_ops`` call site. Per AGENTS §2.3: the handler is
-    a frontend-local drafting idiom (inline-directive supplement), not a
-    core change.
-
-    Family: ``ee_inline_directive_punkt_supplement`` (per the 2026-06-27
-    un-lowered-ops sweep journal). Source witnesses:
-    ``101092011002`` (curriculum) + ~30-60 silent-drop amendments.
-    """
-    if not target_title or not ns_str:
-        return []
-    sisu = root.find(_ns(ns_str, "sisu"))
-    if sisu is None:
-        return []
-    direct_sisu_blocks = [
-        child for child in list(sisu)
-        if child.tag == _ns(ns_str, "sisuTekst")
-    ]
-    if not direct_sisu_blocks:
-        return []
-    synthetic_root = ET.Element(root.tag)
-    if root.tag.startswith("{"):
-        synthetic_root.set("xmlns", root.tag.split("}")[0].lstrip("{"))
-    synthetic_sisu = ET.SubElement(synthetic_root, _ns(ns_str, "sisu"))
-    synthetic_para = ET.SubElement(synthetic_sisu, _ns(ns_str, "paragrahv"))
-    para_title = ET.SubElement(synthetic_para, _ns(ns_str, "paragrahvPealkiri"))
-    para_title.text = f"{target_title} muutmine"
-    for child in direct_sisu_blocks:
-        cloned_child = ET.fromstring(ET.tostring(child, encoding="utf-8"))
-        for text_el in cloned_child.iter(_ns(ns_str, "tavatekst")):
-            extracted_text = _element_text_with_bold_section_boundaries(text_el)
-            text_el.clear()
-            text_el.text = extracted_text
-        synthetic_para.append(cloned_child)
-    ops = _parse_muutmisseadus_ops(
-        synthetic_root,
-        source_id,
-        ns_str,
-        target_title=target_title,
-        adjudications_out=adjudications_out,
-    )
-    if ops and any(op.action is not StructuralAction.META for op in ops):
-        return [
-            replace(
-                op,
-                provenance_tags=(*op.provenance_tags, _EE_INLINE_DIRECTIVE_PUNKT_SUPPLEMENT_RULE),
-                witness_rule_id=op.witness_rule_id or _EE_INLINE_DIRECTIVE_PUNKT_SUPPLEMENT_RULE,
-            )
-            for op in ops
-        ]
-    return []
-
-
 def _parse_preambul_single_target_ops(
     root: XmlElement,
     source_id: str,
@@ -2193,7 +2099,6 @@ def _parse_preambul_single_target_ops(
         ns_str,
         target_title,
         lookup_act_identity=lookup_ee_act_identity,
-        title_matcher=_title_matches_para,
         tavatekst_text=lambda element, _ns_str: _element_text_with_bold_section_boundaries(element),
         parse_muutmisseadus_ops=_parse_synthetic_preambul_target,
         adjudications_out=adjudications_out,
@@ -2791,7 +2696,12 @@ def _parse_flat_html_plain_paragraph_item_ops(
         return []
     first_para_text = re.sub(r"<[^>]+>", " ", first_para_match.group(1))
     first_para_text = _html.unescape(re.sub(r"\s+", " ", first_para_text)).strip()
-    if not _title_matches_para(target_title, first_para_text):
+    source_work = ee_single_work_fragment(first_para_text)
+    if not all(ee_source_work_names_target(fragment, target_title)
+               for fragment in (source_work, *ee_html_work_fragments(full_html))):
+        return []
+
+    if sum(bool(section.strip()) for section in _tr_old_format_split_sections(full_html)) != 1:
         return []
 
     op_texts = parse_html_op_items(full_html, allow_plain_paragraph_items=True)
@@ -2803,7 +2713,7 @@ def _parse_flat_html_plain_paragraph_item_ops(
             return []
         source = OperationSource(
             statute_id=source_id,
-            title=target_title,
+            title=source_work,
             raw_text=direct_text[:200],
         )
         direct_ops = extract_ee_ops(direct_text, source, seq_start=1)
@@ -2820,7 +2730,7 @@ def _parse_flat_html_plain_paragraph_item_ops(
             for op in direct_ops
             if op.action is not StructuralAction.META
         ]
-    source = OperationSource(statute_id=source_id, title=target_title)
+    source = OperationSource(statute_id=source_id, title=source_work)
     ops, _global_seq, _last_section = _tr_old_format_lower_op_texts(
         op_texts,
         source,
@@ -3383,6 +3293,7 @@ def _parse_old_format_amendment_ops(
                 full_html="\n".join(html_parts),
                 source_id=source_id,
                 target_title=target_title,
+                enclosing_work_heading=candidate_title,
                 lookup_act_identity=lookup_ee_act_identity,
                 split_wrapper_blocks=_tr_split_old_format_wrapper_blocks,
                 adjudications_out=adjudications_out,
@@ -3475,6 +3386,7 @@ def _parse_old_format_amendment_ops(
         full_html=full_html,
         source_id=source_id,
         target_title=target_title,
+        enclosing_work_heading=ee_published_single_work_title(root, _detect_ns(root)),
         lookup_act_identity=lookup_ee_act_identity,
         split_wrapper_blocks=_tr_split_old_format_wrapper_blocks,
         adjudications_out=adjudications_out,
@@ -4688,8 +4600,7 @@ def _emit_unrecognized_source_shape_if_zero_ops(
     Strict disposition: ``record`` — the parser cannot lower the shape
     but does NOT block the replay (over-retention is the safe wrong per
     AGENTS §0). The residual is purely informational: it surfaces the gap
-    so a future ``ee_inline_directive_*`` parser family can be promoted
-    to lower these amendments into real ops.
+    so the unsupported shape and its source remain visible.
     """
     if adjudications_out is None:
         return
