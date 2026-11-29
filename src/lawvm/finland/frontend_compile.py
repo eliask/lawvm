@@ -11838,6 +11838,7 @@ def normalize_and_compile_ops(
                 description=op.description(),
                 action_type=op.op_type,
                 reason=f"{source} rejected by strict profile (allows_target_guessing=False)",
+                reason_code="PARSE.STRICT_REJECTED_TARGET_GUESSING",
                 target_section=_frontend_target_view(op.target_selector).target_section or "",
                 target_unit_kind=_frontend_target_view(op.target_selector).target_unit_kind,
                 target_chapter=_frontend_target_view(op.target_selector).target_chapter,
@@ -12382,6 +12383,7 @@ def normalize_and_compile_ops(
             amendment_id=amendment_id,
             description=clause_description,
             action_type=None,
+            reason_code=residual.reason_code,
             reason=(
                 "canonical item-shift clause did not authorize exactly one REPEAL op; "
                 "resolve the parser decline or ambiguous/unbound lowering candidates"
@@ -12403,7 +12405,6 @@ def normalize_and_compile_ops(
             **failed.as_detail(),
             "message": failed.reason,
             "rule_id": residual.rule_id,
-            "reason_code": residual.reason_code,
             "source_clause": residual.source_clause,
             "source_span": list(residual.source_span),
             "source_items": list(clause.source_items) if clause is not None else [],

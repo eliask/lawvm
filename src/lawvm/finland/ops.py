@@ -3278,7 +3278,7 @@ class FailedOp:
         amendment_id: str,
         description: str,
         reason: str,
-        reason_code: str = "",
+        reason_code: str,
         target_section: str,
         target_unit_kind: TargetUnitKind,
         action_type: OpType | None,
@@ -3288,6 +3288,8 @@ class FailedOp:
         target_item: str | None = None,
     ) -> FailedOp:
         """Build a failed-op record from neutral structural scope."""
+        if not reason_code.strip():
+            raise ValueError("A failed operation requires a reason code")
         return cls(
             amendment_id=amendment_id,
             description=description,

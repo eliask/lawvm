@@ -146,22 +146,6 @@ def _label_clause_pattern(label_pat: str, suffix: str, flags: int) -> "re.Patter
     """
     return re.compile(rf"(?<!\d){label_pat}{suffix}", flags=flags)
 
-_CONSTRAINT_REASON_CODES: dict[str, str] = {
-    "_c_payload_language_scope": "ELAB.REJECTED_PAYLOAD_LANGUAGE_SCOPE",
-    "_c_language_variant": "ELAB.REJECTED_LANGUAGE_VARIANT_ONLY",
-    "_c_false_positive_reference": "ELAB.REJECTED_FALSE_POSITIVE_REFERENCE",
-    "_c_no_source_payload": "ELAB.REJECTED_NO_SOURCE_PAYLOAD",
-    "_c_no_heading_payload": "ELAB.REJECTED_NO_HEADING_PAYLOAD",
-    "_c_whole_section_subsumes_children": "ELAB.REJECTED_WHOLE_SECTION_SUBSUMES_CHILDREN",
-    "_c_replace_when_insert_same_paragraph": "ELAB.REJECTED_REPLACE_SHADOWED_BY_INSERT",
-    "_c_language_variant_replace_shadowed_by_sparse_insert": "ELAB.REJECTED_LANGUAGE_VARIANT_REPLACE_SHADOWED_BY_SPARSE_INSERT",
-    "_c_language_variant_plain_replace_shadowed_by_sparse_item_payload": "ELAB.REJECTED_LANGUAGE_VARIANT_PLAIN_REPLACE_SHADOWED_BY_SPARSE_ITEM_PAYLOAD",
-    "_c_fragmentary_parent_insert_shadowed_by_item_insert_payload": "ELAB.REJECTED_FRAGMENTARY_PARENT_INSERT_SHADOWED_BY_ITEM_INSERT",
-    "_c_child_item_insert_covered_by_parent_snapshot": "ELAB.REJECTED_CHILD_ITEM_INSERT_COVERED_BY_PARENT_SNAPSHOT",
-    "_c_internal_list_update_not_whole_section_replace": "ELAB.REJECTED_INTERNAL_LIST_UPDATE",
-    "_c_phantom_subsection": "ELAB.REJECTED_PHANTOM_SUBSECTION",
-}
-
 
 @dataclass(slots=True)
 class _MuutosNodeLookupCache:
@@ -1354,22 +1338,22 @@ def _c_phantom_subsection(op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _Fil
     return True, ""
 
 
-# The constraint list — order doesn't matter (all are evaluated independently)
-_OP_CONSTRAINTS = [
-    _c_payload_language_scope,
-    _c_language_variant,
-    _c_false_positive_reference,
-    _c_no_source_payload,
-    _c_no_heading_payload,
-    _c_whole_section_subsumes_children,
-    _c_replace_when_insert_same_paragraph,
-    _c_language_variant_replace_shadowed_by_sparse_insert,
-    _c_language_variant_plain_replace_shadowed_by_sparse_item_payload,
-    _c_fragmentary_parent_insert_shadowed_by_item_insert_payload,
-    _c_child_item_insert_covered_by_parent_snapshot,
-    _c_internal_list_update_not_whole_section_replace,
-    _c_phantom_subsection,
-]
+# The first violated constraint supplies the reason for withholding the operation.
+_OP_CONSTRAINTS = {
+    _c_payload_language_scope: "ELAB.REJECTED_PAYLOAD_LANGUAGE_SCOPE",
+    _c_language_variant: "ELAB.REJECTED_LANGUAGE_VARIANT_ONLY",
+    _c_false_positive_reference: "ELAB.REJECTED_FALSE_POSITIVE_REFERENCE",
+    _c_no_source_payload: "ELAB.REJECTED_NO_SOURCE_PAYLOAD",
+    _c_no_heading_payload: "ELAB.REJECTED_NO_HEADING_PAYLOAD",
+    _c_whole_section_subsumes_children: "ELAB.REJECTED_WHOLE_SECTION_SUBSUMES_CHILDREN",
+    _c_replace_when_insert_same_paragraph: "ELAB.REJECTED_REPLACE_SHADOWED_BY_INSERT",
+    _c_language_variant_replace_shadowed_by_sparse_insert: "ELAB.REJECTED_LANGUAGE_VARIANT_REPLACE_SHADOWED_BY_SPARSE_INSERT",
+    _c_language_variant_plain_replace_shadowed_by_sparse_item_payload: "ELAB.REJECTED_LANGUAGE_VARIANT_PLAIN_REPLACE_SHADOWED_BY_SPARSE_ITEM_PAYLOAD",
+    _c_fragmentary_parent_insert_shadowed_by_item_insert_payload: "ELAB.REJECTED_FRAGMENTARY_PARENT_INSERT_SHADOWED_BY_ITEM_INSERT",
+    _c_child_item_insert_covered_by_parent_snapshot: "ELAB.REJECTED_CHILD_ITEM_INSERT_COVERED_BY_PARENT_SNAPSHOT",
+    _c_internal_list_update_not_whole_section_replace: "ELAB.REJECTED_INTERNAL_LIST_UPDATE",
+    _c_phantom_subsection: "ELAB.REJECTED_PHANTOM_SUBSECTION",
+}
 
 
 def _filter_ops_by_constraints(
@@ -1381,7 +1365,7 @@ def _filter_ops_by_constraints(
     filtered: list[AmendmentOp] = []
     for op in group_ops:
         keep = True
-        for constraint in _OP_CONSTRAINTS:
+        for constraint, reason_code in _OP_CONSTRAINTS.items():
             ok, reason = constraint(op, group_ops, ctx)
             if not ok:
                 if DEBUG:
@@ -1392,7 +1376,7 @@ def _filter_ops_by_constraints(
                         description=op.description(),
                         action_type=op.op_type,
                         reason=f"{constraint.__name__}: {reason}",
-                        reason_code=_CONSTRAINT_REASON_CODES.get(constraint.__name__, ""),
+                        reason_code=reason_code,
                         target_section=_constraint_target_view(op.target_selector).target_section or "",
                         target_unit_kind=_constraint_target_view(op.target_selector).target_unit_kind,
                         target_chapter=_constraint_target_view(op.target_selector).target_chapter,
