@@ -27,7 +27,7 @@
     "src/lawvm/finland/legal_surface/union_ownership_census.py": 1,
     "src/lawvm/finland/merge.py": 1,
     "src/lawvm/finland/metadata.py": 32,
-    "src/lawvm/finland/normalize.py": 12,
+    "src/lawvm/finland/normalize.py": 2,
     "src/lawvm/finland/oracle_classify_impl.py": 1,
     "src/lawvm/finland/oracle_projection.py": 3,
     "src/lawvm/finland/pool_mention_extractor.py": 2,
@@ -101,5 +101,5 @@
     "src/lawvm/us_federal/table3.py": 6,
     "src/lawvm/us_federal/usc_witness.py": 1
   },
-  "total_raw_re_compile": 535
+  "total_raw_re_compile": 525
 }

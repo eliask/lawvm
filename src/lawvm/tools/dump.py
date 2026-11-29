@@ -24,14 +24,12 @@ from lxml import etree
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import canonical_structural_label
 from lawvm.finland.metadata import _normalize_johtolause_verbs, get_johtolause
-from lawvm.finland.normalize import parse_ops_fallback_heuristic
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.scope import assign_chapter_scope_from_johtolause as _assign_chapter_scope_from_johtolause
 from lawvm.finland.xml_statute import XMLStatute
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
 from lawvm.finland.citation_routing import OP_KEYWORDS
-from lawvm.finland.fallback_op_ids import stamp_fallback_op_ids
 from lawvm.finland.johtolause import extract_legal_ops as extract_johtolause_legal_ops
 from lawvm.finland.johtolause.diagnostics import extract_ops_diagnostic
 from lawvm.finland.ops import classify_legal_operation_conversion_skip
@@ -441,13 +439,6 @@ def dump_extract(sid: str, source_mid: str, after_normalize: bool = False,
     else:
         ops = []
         skipped_los = []
-
-    if not ops:
-        fallback = parse_ops_fallback_heuristic(johto)
-        if fallback:
-            ops = stamp_fallback_op_ids(fallback, sid)
-            print("(PEG returned empty — fallback heuristic used)")
-            print()
 
     print(f"Compiled AmendmentOps ({len(ops)}):")
     for op in ops:

@@ -35,10 +35,9 @@ from lxml import etree
 from lawvm.finland.amendment_selection import resolve_applicable_amendment_records as _resolve_applicable_amendment_records
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.metadata import _normalize_johtolause_verbs, get_johtolause
-from lawvm.finland.normalize import parse_ops_fallback_heuristic
+from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.citation_routing import OP_KEYWORDS
-from lawvm.finland.fallback_op_ids import stamp_fallback_op_ids
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import StatuteContext, ReplayState
@@ -363,8 +362,12 @@ def verify_extract(sid: str, source_amendment_id: str) -> list[Issue]:
     if not any(kw in johto.lower() for kw in OP_KEYWORDS):
         return []
 
-    ops = stamp_fallback_op_ids(parse_ops_fallback_heuristic(johto), source_amendment_id)
-    return check_extract(ops or [], context=source_amendment_id)
+    result = parse_clause(johto, statute_id=source_amendment_id)
+    if result.grammar_decline_evidence is not None:
+        decline = result.grammar_decline_evidence
+        return [_issue("extract", "warning", "fi.johtolause.grammar_decline.v1",
+                       f"{decline.reason}: {decline.source_snippet}", source_amendment_id)]
+    return check_extract(result.parsed_ops, context=source_amendment_id)
 
 
 # ---------------------------------------------------------------------------

@@ -3155,7 +3155,6 @@ def drill_strict_rejected_target_guessing_frontend_compile() -> None:
     a non-empty fallback candidate so the registered PARSE barrier fires from
     the live compile path.
     """
-    from types import SimpleNamespace
     from unittest.mock import patch as _patch
 
     from lxml import etree
@@ -3198,11 +3197,8 @@ def drill_strict_rejected_target_guessing_frontend_compile() -> None:
         ),
         _patch.object(
             frontend_compile_module,
-            "parse_ops_fallback_heuristic_with_coverage",
-            lambda _johto, source_artifact_id="": SimpleNamespace(
-                ops=[fallback_op],
-                regex_recognition_coverage=(),
-            ),
+            "parse_ops_title_fallback",
+            lambda _title: [fallback_op],
         ),
     ):
         result = normalize_and_compile_ops(
@@ -3263,14 +3259,6 @@ def drill_unowned_body_section_normalize_and_compile_ops() -> None:
             frontend_compile_module,
             "extract_johtolause_legal_ops_from_parse_result",
             lambda _result, diagnostics_out=None: [],
-        ),
-        _patch.object(
-            frontend_compile_module,
-            "parse_ops_fallback_heuristic_with_coverage",
-            lambda _johto, source_artifact_id="": SimpleNamespace(
-                ops=[],
-                regex_recognition_coverage=(),
-            ),
         ),
         _patch.object(
             frontend_compile_module,
@@ -9982,11 +9970,10 @@ def drill_parse_extraction_fallback_normalize_and_compile_ops() -> None:
     """PARSE.EXTRACTION_FALLBACK reaches the strict verdict barrier from compile.
 
     Production lane: ``normalize_and_compile_ops`` admits a fallback-heuristic op
-    tagged with ``extraction_fallback_heuristic`` when the typed parse is empty;
+    tagged with ``extraction_title_fallback`` when the typed parse is empty;
     the production ``strict_fail_reasons_from_finding_ledger`` surfaces
     ``PARSE.EXTRACTION_FALLBACK`` in consumer-visible ``CompileVerdict.barrier_codes``.
     """
-    from types import SimpleNamespace
     from unittest.mock import patch as _patch
 
     import lawvm.finland.frontend_compile as frontend_compile_module
@@ -10022,11 +10009,8 @@ def drill_parse_extraction_fallback_normalize_and_compile_ops() -> None:
         ),
         _patch.object(
             frontend_compile_module,
-            "parse_ops_fallback_heuristic_with_coverage",
-            lambda _johto, source_artifact_id="": SimpleNamespace(
-                ops=[fallback_op],
-                regex_recognition_coverage=(),
-            ),
+            "parse_ops_title_fallback",
+            lambda _title: [fallback_op],
         ),
     ):
         result = normalize_and_compile_ops(
@@ -10041,7 +10025,7 @@ def drill_parse_extraction_fallback_normalize_and_compile_ops() -> None:
         )
     ops = result.output or []
     assert ops, "fallback compile path did not admit any ops"
-    assert "extraction_fallback_heuristic" in ops[0].extraction_provenance_tags
+    assert "extraction_title_fallback" in ops[0].extraction_provenance_tags
     reasons = strict_fail_reasons_from_finding_ledger(
         _DRILL_STRICT_PROFILE,
         compiled_ops=[
@@ -10057,7 +10041,7 @@ def drill_parse_extraction_fallback_normalize_and_compile_ops() -> None:
     )
     verdict = compute_verdict_from_registry(_DRILL_STRICT_PROFILE, reasons)
     assert "PARSE.EXTRACTION_FALLBACK" in verdict.barrier_codes, (
-        "extraction_fallback_heuristic provenance did not surface "
+        "extraction_title_fallback provenance did not surface "
         "PARSE.EXTRACTION_FALLBACK on the strict verdict barrier"
     )
 
@@ -10107,11 +10091,8 @@ def drill_parse_target_guessing_normalize_and_compile_ops() -> None:
         ),
         _patch.object(
             frontend_compile_module,
-            "parse_ops_fallback_heuristic_with_coverage",
-            lambda _johto, source_artifact_id="": SimpleNamespace(
-                ops=[fallback_op],
-                regex_recognition_coverage=(),
-            ),
+            "parse_ops_title_fallback",
+            lambda _title: [fallback_op],
         ),
     ):
         result = normalize_and_compile_ops(

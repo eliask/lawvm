@@ -19,7 +19,6 @@ from lawvm.core.compile_views import (
     projection_rows_from_findings,
     source_pathology_rows_from_findings,
 )
-from lawvm.core.clause_ast import ClauseAST
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -5196,14 +5195,6 @@ def test_act_wide_body_section_replace_formula_uses_body_section_witness(
     )
 
     monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", lambda _result, diagnostics_out=None: [])
-    monkeypatch.setattr(
-        frontend_compile,
-        "parse_ops_fallback_heuristic_with_coverage",
-        lambda _johto, source_artifact_id="": SimpleNamespace(
-            ops=[],
-            regex_recognition_coverage=(),
-        ),
-    )
     monkeypatch.setattr(frontend_compile, "_extract_root_replace_ops_from_body_fallback", lambda _johto, _tree: [])
     monkeypatch.setattr(frontend_compile, "parse_ops_title_fallback", lambda _title: [])
 
@@ -5503,14 +5494,6 @@ def test_normalize_and_compile_ops_strictly_rejects_late_fallback_chains(
     monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", lambda _result, diagnostics_out=None: [])
     monkeypatch.setattr(
         frontend_compile,
-        "parse_ops_fallback_heuristic_with_coverage",
-        lambda _johto, source_artifact_id="": SimpleNamespace(
-            ops=[],
-            regex_recognition_coverage=(),
-        ),
-    )
-    monkeypatch.setattr(
-        frontend_compile,
         "_extract_root_replace_ops_from_body_fallback",
         lambda _johto, _tree: [op] if body_ops else [],
     )
@@ -5555,44 +5538,19 @@ def test_normalize_and_compile_ops_strictly_rejects_late_fallback_chains(
     assert rejected_obs[0].blocking is False
 
 
-def test_normalize_and_compile_ops_forwards_fallback_regex_coverage(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import lawvm.finland.frontend_compile as frontend_compile
-
-    monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", lambda _result, diagnostics_out=None: [])
-    muutos_tree = etree.fromstring("<root/>")
-    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
-    coverage_rows: list[Any] = []
-
-    phase2 = frontend_compile.normalize_and_compile_ops(
+def test_unread_connector_withholds_guessed_subsection_insert() -> None:
+    result = normalize_and_compile_ops(
         johto="lisätään 5 §:ään kuitenkin uusi 2 momentti",
-        muutos_tree=muutos_tree,
-        master=master,
+        muutos_tree=etree.fromstring("<root/>"),
+        master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
         amendment_id="2020/1",
-        source_title="Test title",
+        source_title="",
         used_preamble_body_fallback=False,
         parent_id="2019/1",
-        strict_profile=None,
-        parse_result=ClauseParseResult(
-            clause_ast=ClauseAST(
-                source_text="lisätään 5 §:ään kuitenkin uusi 2 momentti",
-                verb_groups=(),
-            ),
-            parse_totality_policy=frontend_compile.PARSE_TOTALITY_SAMPLED,
-        ),
-        regex_recognition_coverage_out=coverage_rows,
     )
+    assert not result.output
+    assert any(f.detail.get("rule_id") == "fi.johtolause.grammar_decline.v1" for f in result.findings())
 
-    assert [
-        (op.op_type, _target_section(op), _target_paragraph(op))
-        for op in phase2.output
-    ] == [("INSERT", "5", 2)]
-    assert len(coverage_rows) == 1
-    coverage = coverage_rows[0].to_dict()
-    assert coverage["recognizer_id"] == "fi_insert_subsection_fallback"
-    assert coverage["coverage_status"] == "unclassified_gap"
-    assert coverage["source_artifact_id"] == "2020/1"
 
 
 def test_strip_impossible_chapter_scope_for_bare_body_section_op_clears_no_chapter_parent_leak() -> None:
@@ -5758,8 +5716,6 @@ def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
     def resolve() -> tuple[
         set[str],
         set[str],
-        tuple[str | None, ...] | None,
-        tuple[str | None, ...] | None,
         bool,
         bool,
         int,
@@ -5771,14 +5727,6 @@ def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
         repeated_labels = frontend_compile._parenthesized_payload_labels_for_section(
             source_tree,
             section_label="2",
-        )
-        duplicate = frontend_compile._single_body_section_subsection_labels(
-            source_tree,
-            "2",
-        )
-        unique = frontend_compile._single_body_section_subsection_labels(
-            source_tree,
-            "3",
         )
         flat_root = frontend_compile._source_body_has_flat_whole_section(
             muutos_tree=source_tree,
@@ -5793,15 +5741,13 @@ def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
         cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
         assert cache is not None
         assert len(cache.source_body_label_indexes) == 1
-        return labels, repeated_labels, duplicate, unique, flat_root, flat_nested, len(
+        return labels, repeated_labels, flat_root, flat_nested, len(
             cache.source_body_label_indexes
         )
 
-    labels, repeated_labels, duplicate, unique, flat_root, flat_nested, count = resolve()
+    labels, repeated_labels, flat_root, flat_nested, count = resolve()
     assert labels == {"1", "2", "3"}
     assert repeated_labels == labels
-    assert duplicate is None
-    assert unique == ("4",)
     assert flat_root is True
     assert flat_nested is False
     assert count == 1
@@ -6201,9 +6147,7 @@ def test_normalize_and_compile_ops_1734_3_1973_390_declined_clause_reaches_no_pa
     Source reading: ``muutetaan kauppakaaren 12 luvun nimike ja 12 § ja
     lisätään 9 lukuun ... kumotun 12 §:n sijaan uusi 12 § sekä uusi 13 §`` —
     replace chapter 12's title and 12 §, insert 9:12 and 9:13. No parser op is
-    emitted for it. Without a strict profile the keyword-map extraction
-    recovery may still fire; every op it emits carries its recovery tag, and the
-    strict profile rejects them all.
+    emitted for it. The decline is retained through ordinary and strict compilation.
     """
     from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 
@@ -6234,14 +6178,10 @@ def test_normalize_and_compile_ops_1734_3_1973_390_declined_clause_reaches_no_pa
         strict_profile=FINLAND_INGESTION_V1 if strict else None,
     )
 
-    if strict:
-        assert phase2.output == []
-    else:
-        assert phase2.output
-        assert all(
-            "extraction_fallback_heuristic" in op.extraction_provenance_tags
-            for op in phase2.output
-        )
+    assert phase2.output == []
+    [decline] = [row for row in phase2.findings() if row.detail.get("rule_id") == "fi.johtolause.grammar_decline.v1"]
+    assert "uusi 13 §" in str(decline.detail["message"])
+    assert decline.detail["strict_disposition"] == "block"
 
 
 def test_normalize_and_compile_ops_2011_516_2011_582_keeps_short_operative_preamble() -> None:
@@ -6297,14 +6237,6 @@ def test_normalize_and_compile_ops_records_empty_extraction_observation(
     master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
 
     monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", lambda _result, diagnostics_out=None: [])
-    monkeypatch.setattr(
-        frontend_compile,
-        "parse_ops_fallback_heuristic_with_coverage",
-        lambda _johto, source_artifact_id="": SimpleNamespace(
-            ops=[],
-            regex_recognition_coverage=(),
-        ),
-    )
     monkeypatch.setattr(frontend_compile, "_extract_root_replace_ops_from_body_fallback", lambda _johto, _tree: [])
     monkeypatch.setattr(frontend_compile, "parse_ops_title_fallback", lambda _title: [])
     monkeypatch.setattr(
@@ -6357,14 +6289,6 @@ def test_normalize_and_compile_ops_records_unowned_enacting_formula_body_section
     )
 
     monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", lambda _result, diagnostics_out=None: [])
-    monkeypatch.setattr(
-        frontend_compile,
-        "parse_ops_fallback_heuristic_with_coverage",
-        lambda _johto, source_artifact_id="": SimpleNamespace(
-            ops=[],
-            regex_recognition_coverage=(),
-        ),
-    )
     monkeypatch.setattr(frontend_compile, "_extract_root_replace_ops_from_body_fallback", lambda _johto, _tree: [])
     monkeypatch.setattr(frontend_compile, "parse_ops_title_fallback", lambda _title: [])
 
@@ -6417,14 +6341,6 @@ def test_normalize_and_compile_ops_does_not_record_unowned_body_section_for_full
     master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
 
     monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", lambda _result, diagnostics_out=None: [])
-    monkeypatch.setattr(
-        frontend_compile,
-        "parse_ops_fallback_heuristic_with_coverage",
-        lambda _johto, source_artifact_id="": SimpleNamespace(
-            ops=[],
-            regex_recognition_coverage=(),
-        ),
-    )
     monkeypatch.setattr(frontend_compile, "_extract_root_replace_ops_from_body_fallback", lambda _johto, _tree: [])
     monkeypatch.setattr(frontend_compile, "parse_ops_title_fallback", lambda _title: [])
 
@@ -6456,14 +6372,6 @@ def test_normalize_and_compile_ops_records_sec1_peg_skip_observation(
     master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
 
     monkeypatch.setattr(frontend_compile, "_sec1_fallback_peg_skip_required", lambda _johto, _parent_id, **_kwargs: True)
-    monkeypatch.setattr(
-        frontend_compile,
-        "parse_ops_fallback_heuristic_with_coverage",
-        lambda _johto, source_artifact_id="": SimpleNamespace(
-            ops=[],
-            regex_recognition_coverage=(),
-        ),
-    )
     monkeypatch.setattr(frontend_compile, "_extract_root_replace_ops_from_body_fallback", lambda _johto, _tree: [])
     monkeypatch.setattr(frontend_compile, "parse_ops_title_fallback", lambda _title: [])
     monkeypatch.setattr(

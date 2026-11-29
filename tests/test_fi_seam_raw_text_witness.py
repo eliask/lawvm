@@ -439,13 +439,7 @@ _JOHTO_ONLY_TREE = etree.fromstring(
 )
 
 
-def test_fallback_minted_op_emits_witnessed_finding_on_production_lane() -> None:
-    """Drive the real frontend lane: a heuristic-minted op carries a finding.
-
-    ``kumoaa 6 §`` uses a non-canonical verb the structured parser does not
-    model, so the op is minted by ``parse_ops_fallback_heuristic`` from raw text.
-    The mint must surface a witnessed finding on the PhaseResult ledger.
-    """
+def test_unrecognized_repeal_verb_withholds_the_section() -> None:
     master = _twelve_section_master()
     phase = normalize_and_compile_ops(
         johto="kumoaa 6 §",
@@ -459,20 +453,9 @@ def test_fallback_minted_op_emits_witnessed_finding_on_production_lane() -> None
         strict_profile=None,
     )
 
-    op = phase.output[0]
-    assert isinstance(op.provenance, Recovered) and op.provenance.from_fallback_provenance
-    assert op.witness_rule_id == FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
-
-    fallback_findings = [
-        f for f in phase.findings() if f.kind == "PARSE.FALLBACK_OP_FROM_RAW_TEXT"
-    ]
-    assert len(fallback_findings) == 1
-    finding = fallback_findings[0]
-    assert finding.role == "observation"
-    assert finding.blocking is False
-    assert finding.detail["fallback_source"] == "parse_ops_fallback_heuristic"
-    assert finding.detail["rule_id"] == FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
-    assert finding.detail["op_type"] == "REPEAL"
+    assert not phase.output
+    [decline] = [f for f in phase.findings() if f.detail.get("rule_id") == "fi.johtolause.grammar_decline.v1"]
+    assert "kumoaa 6 §" in str(decline.detail["message"])
 
 
 def test_scoped_fallback_claim_composes_canonical_operation_without_payload() -> None:

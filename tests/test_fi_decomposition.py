@@ -18,7 +18,6 @@ from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction, TextPa
 
 import datetime as dt
 import sys
-from types import SimpleNamespace
 from typing import Any, Iterable, List, Optional, cast
 from unittest.mock import patch
 
@@ -890,14 +889,6 @@ class TestNormalizeAndCompileOps:
         )
         monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", lambda _result, diagnostics_out=None: [lo])
         monkeypatch.setattr(frontend_compile, "parse_johtolause_clause", lambda _johto, statute_id="", totality_policy=None: None)
-        monkeypatch.setattr(
-            frontend_compile,
-            "parse_ops_fallback_heuristic_with_coverage",
-            lambda _johto, source_artifact_id="": SimpleNamespace(
-                ops=[],
-                regex_recognition_coverage=(),
-            ),
-        )
         monkeypatch.setattr(frontend_compile, "_extract_root_replace_ops_from_body_fallback", lambda _johto, _tree: [])
         monkeypatch.setattr(
             frontend_compile,
@@ -1351,11 +1342,8 @@ class TestNormalizeAndCompileOps:
         )
         monkeypatch.setattr(
             frontend_compile,
-            "parse_ops_fallback_heuristic_with_coverage",
-            lambda _johto, source_artifact_id="": SimpleNamespace(
-                ops=[op],
-                regex_recognition_coverage=(),
-            ),
+            "parse_ops_title_fallback",
+            lambda _title: [op],
         )
 
         result = normalize_and_compile_ops(

@@ -1,43 +1,8 @@
-"""Whole-corpus load-bearing census for the rank-3 normalize fallback heuristics.
+"""Count final Finnish operations carrying title recovery or historical clause-guessing provenance.
 
-Three regex op-heuristics in :mod:`lawvm.finland.normalize` recover amendment
-ops from the johtolause / amendment title when the typed grammar + LO
-normalization chain produce NO ops:
-
-  * :func:`~lawvm.finland.normalize.parse_ops_fallback_heuristic` — whole
-    section / momentti repeal/replace/insert ops parsed from the johtolause text;
-  * :func:`~lawvm.finland.normalize.parse_ops_fallback_heuristic_with_coverage`
-    — the production shadow that wraps the bare heuristic and additionally
-    surfaces passive regex span-coverage diagnostics (it delegates op production
-    to the bare heuristic, so the two share one firing population);
-  * :func:`~lawvm.finland.normalize.parse_ops_title_fallback` — title-only
-    chapter/part/section repeal ops, recovered when the body yields no ops.
-
-All three are gated behind ``allows_target_guessing`` in
-:func:`lawvm.finland.frontend_compile.normalize_and_compile_ops` and fire ONLY
-on the ``if not ops:`` (and one additive-subsection) branch — i.e. exactly when
-the deterministic typed parse declined to produce ops. A full-corpus census
-(every statute, including the ~tens-of-thousands of zero-amendment enactments)
-measured at base ``f5843e95`` shows:
-
-  * the johtolause heuristic CALL fires (returns >= 1 op) on ~5.3k statutes, but
-    its ops reach FINAL compiled output (the load-bearing witness) on only a
-    small set — the rest are discarded because the typed parse already produced
-    ops (the additive/`if not ops` gate);
-  * the title heuristic CALL fires on ~20 statutes, load-bearing on ~13.
-
-This module is the COMMITTED, REGENERABLE proof that each heuristic is still
-load-bearing: it runs the REAL production replay (``replay_xml`` via the same
-entrypoint ``replay-all`` uses), captures ``compiled_ops_out``, and counts the
-final compiled ops carrying each heuristic's extraction-provenance tag. A final
-compiled op carrying the tag is, by construction, an op the heuristic produced
-that the typed grammar did not — i.e. genuinely load-bearing output. The guard
-test (:mod:`tests.test_fi_normalize_fallback_heuristic_census`) pins the
-load-bearing op counts so the heuristics cannot silently grow OR silently fall to
-zero (a fall to zero means the grammar absorbed them and they are now deletable).
-
-This is a pure measurement addition: it imports the corpus + replay lazily and
-changes no replay behaviour.
+The census reads the operations actually emitted by production replay, including
+partial output before a replay failure. A missing tag describes that observed
+output only. The title recovery still runs when the body supplies no operations.
 """
 
 import json
@@ -52,12 +17,6 @@ from lawvm.finland.op_provenance import (
     serialized_provenance_bag,
 )
 
-# ---------------------------------------------------------------------------
-# The extraction-provenance tag each heuristic stamps onto a load-bearing op.
-# (frontend_compile sets these at the two heuristic call sites; they are the
-# load-bearing witness — a final compiled op carrying the tag IS an op the
-# heuristic produced and the typed grammar declined.)
-# ---------------------------------------------------------------------------
 JOHTO_FALLBACK_TAG = "extraction_fallback_heuristic"
 TITLE_FALLBACK_TAG = "extraction_title_fallback"
 
@@ -135,7 +94,7 @@ def census_heuristic_load_bearing(
     workers: int = 16,
     sample_cap: int = 25,
 ) -> HeuristicCensusResult:
-    """Census the load-bearing output of the three normalize fallback heuristics.
+    """Census the load-bearing output of title recovery and retired clause extraction.
 
     Runs the production replay over every statute (or the first ``limit`` ids)
     and counts the FINAL compiled ops carrying each heuristic's

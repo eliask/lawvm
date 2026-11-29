@@ -317,10 +317,7 @@ class ConfidenceTier(Enum):
 class RecognitionCoverage:
     """Recognizer span coverage, intrinsic to a ``Recovered`` provenance.
 
-    Folds in the diagnostics that
-    ``normalize.parse_ops_fallback_heuristic_with_coverage`` returns separately
-    today: which input spans the bounded recognizers covered, and which they
-    skipped (still-unowned source text).
+    Covered and skipped spans retain the recognizer’s source evidence.
     """
 
     recognized_spans: tuple[tuple[int, int], ...] = ()

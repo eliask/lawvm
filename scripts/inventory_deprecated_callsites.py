@@ -38,9 +38,7 @@ DEPRECATED_SYMBOLS: dict[str, str] = {
     # All FI legacy-fallback symbols have left this @deprecated cohort after
     # whole-corpus censuses adjudicated each as DELETED (dead) or RETAINED-
     # load-bearing (de-deprecated + guarded). The cohort is now EMPTY:
-    # - parse_ops_fallback_heuristic / _with_coverage / parse_ops_title_fallback:
-    #   DE-DEPRECATED — load-bearing required residuals the typed grammar cannot own
-    #   (pinned by tests/test_fi_normalize_fallback_heuristic_census.py).
+    # - Title-only repeal recovery remains in normalize.parse_ops_title_fallback.
     # - extract_plain_text_statute_mentions: production residue lane DELETED (it
     #   contributed only mis-pivoted duplicate citations); function de-deprecated to a
     #   non-authoritative measurement recognizer

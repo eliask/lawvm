@@ -38,7 +38,7 @@ def _capture_one(statute_id: str) -> list:
     from lawvm.finland.frontend_compile import _tree_title
     from lawvm.finland.helpers import _fi_label_postprocessor, _is_omission_ir
     from lawvm.finland.metadata import get_johtolause, _normalize_johtolause_verbs
-    from lawvm.finland.normalize import parse_ops_fallback_heuristic, parse_ops_title_fallback
+    from lawvm.finland.normalize import parse_ops_title_fallback
     from lawvm.finland.johtolause import extract_legal_ops
     from lawvm.finland.ops import AmendmentOp
     from lawvm.xml_ingest import xml_to_ir_node
@@ -102,18 +102,13 @@ def _capture_one(statute_id: str) -> list:
         if not cap.peg_ops and cap.preamble_normalized:
             # Check fallback paths
             tree = etree.fromstring(xml)
-            fallback = parse_ops_fallback_heuristic(cap.preamble_normalized)
-            if fallback:
-                cap.peg_ops = [{"action": op.op_type, "section": _target_section(op)} for op in fallback]
-                cap.extraction_path = "fallback_heuristic"
+            title = _tree_title(tree)
+            title_ops = parse_ops_title_fallback(title)
+            if title_ops:
+                cap.peg_ops = [{"action": op.op_type, "section": _target_section(op)} for op in title_ops]
+                cap.extraction_path = "title_fallback"
             else:
-                title = _tree_title(tree)
-                title_ops = parse_ops_title_fallback(title)
-                if title_ops:
-                    cap.peg_ops = [{"action": op.op_type, "section": _target_section(op)} for op in title_ops]
-                    cap.extraction_path = "title_fallback"
-                else:
-                    cap.extraction_path = "none"
+                cap.extraction_path = "none"
 
         # Step 3: citation routing (check what the grafter would do)
         if statute_id and amendment_id:

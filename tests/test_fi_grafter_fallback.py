@@ -156,12 +156,7 @@ from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.normalize import (
     _dedupe_fallback_ops_ir,
-    _extract_insert_subsection_ops_fallback,
-    _extract_replace_ops_from_muutetaan_tail,
     _extract_root_replace_ops_from_body_fallback,
-    _prune_shadowed_parent_subsection_insert_fallbacks,
-    parse_ops_fallback_heuristic,
-    parse_ops_fallback_heuristic_with_coverage,
 )
 from lawvm.finland.ops import (
     AmendmentOp,
@@ -247,15 +242,12 @@ from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.frontend_compile import (
     _CITED_VERSION_PART_ROOT_SCOPE_TAG,
-    FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON,
     FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
     FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID,
     FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
     _build_target_version_binding_product,
     _cited_scope_proves_part_root,
-    _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
-    _ambiguous_unscoped_additive_fallback_insert_observation,
     _reject_overbroad_section_repeals_for_deep_targets,
     _restore_heading_facet_for_mixed_scope_section_replaces,
     _enrich_ops_from_amendment_tree,
@@ -8177,16 +8169,10 @@ def test_fallback_recovers_complex_lakiin_uusi_section_inserts() -> None:
     assert "10b" in got
 
 
-def test_parse_ops_fallback_heuristic_keeps_explicit_targets_in_mixed_container_clause() -> None:
-    # The container-insert regex fallback was retired (the PEG owns ``lakiin uusi
-    # N luku`` inserts when they follow a verb); this fallback path now only
-    # recovers the explicit REPLACE targets from the ``muutetaan`` tail.
+def test_grammar_mixed_container_clause_keeps_explicit_sections() -> None:
     johto = "lakiin uusi 25 a luku, muutetaan 3 §:n 1 momentti ja 4 §:n 2 momentti, sekä 5 § seuraavasti:"
-
-    ops = parse_ops_fallback_heuristic(johto)
-
-    assert any(op.op_type == "REPLACE" and _target(op).target_section == "3" and _target(op).target_paragraph == 1 for op in ops)
-    assert any(op.op_type == "REPLACE" and _target(op).target_section == "4" and _target(op).target_paragraph == 2 for op in ops)
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['M P 3 1', 'M P 4 2', 'M P 5']
 
 
 def test_extract_kumotaan_section_refs_keeps_trailing_history_citation() -> None:
@@ -9138,19 +9124,15 @@ def test_uncovered_kumotaan_requires_exact_scope_and_mints_unique_ids() -> None:
     ) == 2
 
 
-def test_fallback_recovers_shifted_subsection_insert_and_retargeted_replace() -> None:
+def test_grammar_shifted_subsection_stays_a_move() -> None:
     johto = (
         "muutetaan 31 päivänä heinäkuuta 1947 annetun lahjanlupauslain (625/47) "
         "3§:n 2 momentti ja 4§ sekä lisätään 3§:ään uusi 2 momentti, jolloin "
         "muutettu 2 momentti siirtyy 3 momentiksi, seuraavasti:"
     )
-
-    ops = parse_ops_fallback_heuristic(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("INSERT", "3", 2) in got
-    assert ("REPLACE", "3", 3) in got
-    assert ("REPLACE", "4", None) in got
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['S P 3 2', 'M P 3 2', 'M P 4', 'L P 3 2']
+    assert next(op for op in result.parsed_ops if op.verb == "S").renumber_dest == "3"
 
 
 def test_stabilize_insert_order_prefers_insert_first_when_replace_target_only_exists_after_shift() -> None:
@@ -9317,7 +9299,7 @@ def test_stabilize_insert_order_uses_typed_selector_without_legacy_projection(mo
     assert [op.op_id for op in got] == ["insert", "replace"]
 
 
-def test_subsection_insert_fallback_recovers_large_johtolause_moment_inserts() -> None:
+def test_grammar_compound_clause_subsection_insertions() -> None:
     johto = (
         "kumotaan kilpailunrajoituksista 27 päivänä toukokuuta 1992 annetun lain "
         "(480/1992) 11 b §:n 5 momentti, 12 §:n 3 ja 4 momentti, 16, 19, 19 a ja "
@@ -9329,188 +9311,85 @@ def test_subsection_insert_fallback_recovers_large_johtolause_moment_inserts() -
         "laissa 1529/2001, uusi 4 momentti, lakiin uusi 20 a ja 20 b § sekä "
         "29 §:ään uusi 2 momentti seuraavasti:"
     )
-
-    ops = _extract_insert_subsection_ops_fallback(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("INSERT", "15", 4) in got
-    assert ("INSERT", "29", 2) in got
+    result = parse_clause(johto)
+    codes = {op.code() for op in result.parsed_ops}
+    assert {'L P 29 2', 'L P 15 4'} <= codes
 
 
-def test_subsection_insert_fallback_keeps_same_section_scope_for_trailing_insert_continuation() -> None:
+def test_grammar_trailing_insert_continuation() -> None:
     johto = (
         "muutetaan työntekijän eläkelain voimaanpanolain (396/2006) 26 §:n 3 momentti, "
         "sellaisena kuin se on laissa 1428/2011, sekä lisätään 26 §:ään, sellaisena "
         "kuin se on osaksi laissa 1428/2011, uusi 3 momentti, jolloin muutettu 3 "
         "momentti siirtyy 4 momentiksi, ja uusi 5 momentti seuraavasti:"
     )
-
-    ops = _extract_insert_subsection_ops_fallback(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("INSERT", "26", 3) in got
-    assert ("INSERT", "26", 5) in got
+    result = parse_clause(johto)
+    codes = {op.code() for op in result.parsed_ops}
+    assert {'L P 26 5', 'L P 26 3'} <= codes
 
 
-def test_subsection_insert_fallback_expands_plural_momentti_insert_after_provenance() -> None:
+def test_grammar_plural_subsection_insert_after_provenance() -> None:
     johto = (
         "muutetaan 22 §:n 1 momentti sekä lisätään 22 §:ään, sellaisena kuin se on "
         "osaksi mainitussa asetuksessa 693/2003, uusi 5 ja 6 momentti seuraavasti:"
     )
-
-    ops = _extract_insert_subsection_ops_fallback(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("INSERT", "22", 5) in got
-    assert ("INSERT", "22", 6) in got
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['M P 22 1', 'L P 22 5', 'L P 22 6']
 
 
-def test_subsection_insert_fallback_expands_mom_abbreviation_before_section_insert() -> None:
+def test_grammar_unsupported_abbreviation_yields_grammar_decline() -> None:
     johto = (
         "muutetaan 2 §:n 1 mom. sekä lisätään 2 §:ään uusi 9 ja 10 mom. "
         "ja asetukseen uusi 27 § seuraavasti:"
     )
-
-    ops = _extract_insert_subsection_ops_fallback(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("INSERT", "2", 9) in got
-    assert ("INSERT", "2", 10) in got
-    assert not any(_target(op).target_section == "27" for op in ops)
+    result = parse_clause(johto)
+    assert result.grammar_declined
+    assert not result.parsed_ops
+    assert result.grammar_decline_evidence is not None
 
 
-def test_subsection_insert_fallback_stops_at_next_chapter_scoped_section_ref() -> None:
+def test_grammar_chapter_scoped_continuation() -> None:
     johto = (
         "lisätään 6 luvun 1 §:ään, sellaisena kuin se on osaksi laeissa 821/2017, "
         "868/2018 ja 406/2019, uusi 11 momentti, 6 luvun 3 §:n 1 momenttiin uusi "
         "4 kohta ja pykälään, sellaisena kuin se on osaksi laissa 821/2017, uusi "
         "3 momentti sekä lukuun uusi 7 § seuraavasti:"
     )
-
-    ops = _extract_insert_subsection_ops_fallback(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("INSERT", "1", 11) in got
-    assert ("INSERT", "1", 3) not in got
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['L P L:6 1 11', 'L P L:6 3 1 4', 'L P L:6 3 3', 'L P L:6 7']
 
 
-def test_subsection_insert_fallback_coverage_surfaces_unclassified_bounded_gap() -> None:
+def test_grammar_unowned_connector_yields_grammar_decline() -> None:
     johto = "lisätään 5 §:ään kuitenkin uusi 2 momentti"
-
-    result = parse_ops_fallback_heuristic_with_coverage(
-        johto,
-        source_artifact_id="2020/1",
-    )
-
-    assert [(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in result.ops] == [
-        ("INSERT", "5", 2),
-    ]
-    assert len(result.regex_recognition_coverage) == 1
-    coverage = result.regex_recognition_coverage[0].to_dict()
-    assert coverage["recognizer_id"] == "fi_insert_subsection_fallback"
-    assert coverage["coverage_status"] == "unclassified_gap"
-    assert coverage["semantic_slots"] == {
-        "action": "INSERT",
-        "target_unit_kind": "subsection",
-        "target_section": "5",
-        "target_subsections": [2],
-    }
-    assert coverage["ignored_spans"] == [
-        {
-            "span": [17, 27],
-            "classification": "unclassified",
-            "text_preview": "kuitenkin ",
-            "could_alter_meaning": True,
-        }
-    ]
-    assert coverage["required_proofs"] == ["regex_skipped_span_classification"]
-    assert "bounded_wildcard_as_semantic_proof" in coverage["forbidden_shortcuts"]
+    result = parse_clause(johto)
+    assert result.grammar_declined
+    assert not result.parsed_ops
+    assert result.grammar_decline_evidence is not None
 
 
-def test_subsection_insert_fallback_coverage_marks_plain_connector_classified() -> None:
+def test_grammar_plain_subsection_insert() -> None:
     johto = "lisätään 5 §:ään uusi 2 momentti"
-
-    result = parse_ops_fallback_heuristic_with_coverage(johto)
-
-    assert [(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in result.ops] == [
-        ("INSERT", "5", 2),
-    ]
-    assert len(result.regex_recognition_coverage) == 1
-    coverage = result.regex_recognition_coverage[0].to_dict()
-    assert coverage["coverage_status"] == "fully_classified"
-    assert coverage["ignored_spans"] == []
-    assert coverage["required_proofs"] == []
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['L P 5 2']
 
 
-def test_item_insert_fallback_coverage_surfaces_unclassified_bounded_gap() -> None:
-    johto = "lisätään 5 §:n 2 momenttiin kuitenkin uusi 4 kohta"
-
-    result = parse_ops_fallback_heuristic_with_coverage(
-        johto,
-        source_artifact_id="2020/2",
-    )
-
-    got = {
-        (op.op_type, _target(op).target_section, _target(op).target_paragraph, _target(op).target_item)
-        for op in result.ops
-    }
-    assert ("INSERT", "5", 2, "4") in got
-    assert len(result.regex_recognition_coverage) == 1
-    coverage = result.regex_recognition_coverage[0].to_dict()
-    assert coverage["recognizer_id"] == "fi_insert_item_fallback"
-    assert coverage["coverage_status"] == "unclassified_gap"
-    assert coverage["semantic_slots"] == {
-        "action": "INSERT",
-        "target_unit_kind": "item",
-        "target_section": "5",
-        "target_subsection": 2,
-        "target_items": ["4"],
-    }
-    assert coverage["ignored_spans"] == [
-        {
-            "span": [28, 38],
-            "classification": "unclassified",
-            "text_preview": "kuitenkin ",
-            "could_alter_meaning": True,
-        }
-    ]
-    assert coverage["required_proofs"] == ["regex_skipped_span_classification"]
-    assert "bounded_wildcard_as_semantic_proof" in coverage["forbidden_shortcuts"]
-
-
-def test_item_insert_fallback_coverage_marks_plain_connector_classified() -> None:
+def test_grammar_plain_item_insert() -> None:
     johto = "lisätään 5 §:n 2 momenttiin uusi 4 kohta"
-
-    result = parse_ops_fallback_heuristic_with_coverage(johto)
-
-    got = {
-        (op.op_type, _target(op).target_section, _target(op).target_paragraph, _target(op).target_item)
-        for op in result.ops
-    }
-    assert ("INSERT", "5", 2, "4") in got
-    assert len(result.regex_recognition_coverage) == 1
-    coverage = result.regex_recognition_coverage[0].to_dict()
-    assert coverage["recognizer_id"] == "fi_insert_item_fallback"
-    assert coverage["coverage_status"] == "fully_classified"
-    assert coverage["ignored_spans"] == []
-    assert coverage["required_proofs"] == []
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['L P 5 2 4']
 
 
-def test_item_insert_fallback_recovers_historical_item_before_kohta_wording() -> None:
+def test_grammar_unsupported_historical_item_wording_declines() -> None:
     johto = (
         "lisätään 30 päivänä maaliskuuta 1973 annetun vuosilomalain (272/73) "
         "3 §:n 5 momenttiin, sellaisena kuin se on osittain muutettuna "
         "24 päivänä helmikuuta ja 30 päivänä maaliskuuta 1978 annetuilla laeilla "
         "(153 ja 233/78), uusi näin kuuluva 11 a kohta:"
     )
-
-    result = parse_ops_fallback_heuristic_with_coverage(johto)
-
-    got = {
-        (op.op_type, _target(op).target_section, _target(op).target_paragraph, _target(op).target_item)
-        for op in result.ops
-    }
-    assert got == {("INSERT", "3", 5, "11a")}
+    result = parse_clause(johto)
+    assert result.grammar_declined
+    assert not result.parsed_ops
+    assert result.grammar_decline_evidence is not None
 
 
 def test_normalize_compile_ops_converts_historical_item_insert_wording() -> None:
@@ -9616,22 +9495,16 @@ def test_get_johtolause_keeps_insertions_originals_blocks() -> None:
     assert "uusi 4 momentti" in johto
 
 
-def test_fallback_expands_repealed_subsection_range() -> None:
+def test_grammar_subsection_repeal_range() -> None:
     johto = (
         "Tällä asetuksella kumotaan 17 päivänä heinäkuuta 1959 annetun "
         "liikennevakuutusasetuksen (324/1959) 9 §:n 2―5 momentti."
     )
-
-    ops = parse_ops_fallback_heuristic(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("REPEAL", "9", 2) in got
-    assert ("REPEAL", "9", 3) in got
-    assert ("REPEAL", "9", 4) in got
-    assert ("REPEAL", "9", 5) in got
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['K P 9 2', 'K P 9 3', 'K P 9 4', 'K P 9 5']
 
 
-def test_fallback_splits_mixed_repeal_and_replace_clause() -> None:
+def test_grammar_mixed_repeal_and_replacement() -> None:
     johto = (
         "kumotaan täydentävien ehtojen hyvän maatalouden ja ympäristön vaatimusten "
         "sekä ympäristöön liittyvien lakisääteisten hoitovaatimusten valvonnasta "
@@ -9639,28 +9512,13 @@ def test_fallback_splits_mixed_repeal_and_replace_clause() -> None:
         "14 §:n 1 momentti, sellaisena kuin se on asetuksessa 359/2009, sekä "
         "muutetaan 1 §:n 2 momentti sekä 5―7 ja 13 §,"
     )
-
-    ops = parse_ops_fallback_heuristic(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert ("REPEAL", "14", 1) in got
-    assert ("REPLACE", "1", 2) in got
-    assert ("REPLACE", "5", None) in got
-    assert ("REPLACE", "6", None) in got
-    assert ("REPLACE", "7", None) in got
-    assert ("REPLACE", "13", None) in got
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['K P 14 1', 'M P 1 2', 'M P 5', 'M P 6', 'M P 7', 'M P 13']
 
 
-def test_extract_replace_ops_from_muutetaan_tail_recovers_mixed_section_and_moment_targets() -> None:
-    johto = "kumotaan vapaakuntakokeilusta annetun lain 5 §, muutetaan 2 §:n 2 momentti ja 15 § seuraavasti:"
-
-    ops = _extract_replace_ops_from_muutetaan_tail(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph) for op in ops}
-
-    assert got == {
-        ("REPLACE", "2", 2),
-        ("REPLACE", "15", None),
-    }
+def test_grammar_separates_repeal_and_muutetaan_targets() -> None:
+    clause = "kumotaan vapaakuntakokeilusta annetun lain 5 §, muutetaan 2 §:n 2 momentti ja 15 § seuraavasti:"
+    assert [op.code() for op in parse_clause(clause).parsed_ops] == ["K P 5", "M P 2 2", "M P 15"]
 
 
 def test_parser_recovers_chapter_and_chapter_scoped_inserts() -> None:
@@ -9682,47 +9540,13 @@ def test_parser_recovers_chapter_and_chapter_scoped_inserts() -> None:
     assert ("L", "P", "26", "14a") in got
 
 
-def test_fallback_recovers_explicit_item_insert_and_prunes_shadowed_parent_subsection() -> None:
+def test_grammar_item_insertion_keeps_child_scope() -> None:
     johto = (
         "muutetaan 49 a §:n 1 momentin 9 kohta, lisätään 49 a §:n 1 momenttiin, "
         "sellaisena kuin se on laissa 108/2019, uusi 10 kohta, seuraavasti:"
     )
-
-    ops = parse_ops_fallback_heuristic(johto)
-    got = {(op.op_type, _target(op).target_section, _target(op).target_paragraph, _target(op).target_item) for op in ops}
-
-    assert ("INSERT", "49a", 1, "10") in got
-    assert ("INSERT", "49a", 1, None) not in got
-
-
-def test_prune_shadowed_parent_subsection_insert_uses_typed_selector_without_legacy_projection(
-    monkeypatch,
-) -> None:
-    ops = [
-        AmendmentOp(
-            op_type=OpType.INSERT,
-            target_unit_kind="section",
-            target_section="49a",
-            target_paragraph=1,
-        ),
-        AmendmentOp(
-            op_type=OpType.INSERT,
-            target_unit_kind="section",
-            target_section="49a",
-            target_paragraph=1,
-            target_item="10",
-        ),
-    ]
-
-    def _forbidden_legacy_projection(_selector):
-        raise AssertionError("fallback pruning must not read target_cols")
-
-    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
-
-    kept = _prune_shadowed_parent_subsection_insert_fallbacks(ops)
-
-    assert len(kept) == 1
-    assert kept[0].target_selector.relative_path[-1].kind == "item"
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['M P 49a 1 9', 'L P 49a 1 10']
 
 
 def test_fallback_preserves_explicit_subsection_and_section_inserts_in_mixed_clause() -> None:
@@ -10003,13 +9827,11 @@ def test_derive_features_reports_renumber_backref_features() -> None:
     assert "part_ctx" in features
 
 
-def test_fallback_move_clause_ops_preserves_move_target() -> None:
+def test_grammar_chapter_relocation_preserves_move() -> None:
     johto = "muutetaan 31–34 §, joista 33 ja 34 § samalla siirretään 5 lukuun"
-
-    ops = parse_ops_fallback_heuristic(johto)
-
-    assert ops
-    assert len(ops) > 0
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['M P 31', 'M P 32', 'M P 33', 'M P 34', 'S P 33', 'S P 34']
+    assert all(op.renumber_dest_chapter == "5" for op in result.parsed_ops if op.verb == "S")
 
 
 def test_enrich_ops_mints_deterministic_ids_for_blank_fallback_ops() -> None:
@@ -10222,13 +10044,10 @@ def test_extract_johtolause_legal_ops_keeps_post_range_renumber_continuation() -
     assert got[-1].action is StructuralAction.REPLACE
 
 
-def test_fallback_renumber_clause_returns_replace_ops() -> None:
+def test_grammar_section_relocations_are_not_replacements() -> None:
     johto = "siirretään 2 § ja 3 § seuraavasti:"
-
-    got = parse_ops_fallback_heuristic(johto)
-
-    assert got
-    assert all(op.op_type == "REPLACE" for op in got)
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['S P 2', 'S P 3']
 
 
 def test_extract_johtolause_legal_ops_salvages_malformed_chapter_insert_surface() -> None:
@@ -12113,7 +11932,7 @@ def test_process_muutoslaki_2017_320_2019_371_recodification_regressions() -> No
 
 @pytest.mark.slow
 def test_process_muutoslaki_2017_320_2018_579_rejects_duplicate_part_fallback() -> None:
-    """2018/579 keeps one II A part and accounts for the subordinate proposal."""
+    """2018/579 inserts the named II A part exactly once."""
     from lawvm.core import tree_ops as _tops
 
     corpus = get_corpus()
@@ -12150,17 +11969,6 @@ def test_process_muutoslaki_2017_320_2018_579_rejects_duplicate_part_fallback() 
 
     assert len(matching_parts) == 1
     assert not _tops.has_dedup_label_duplicates(phase.output.ir)
-    rejection_findings = [
-        finding
-        for finding in phase.findings()
-        if finding.kind == "ELAB.REJECTED_OPERATION"
-        and finding.detail.get("reason_code")
-        == FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON
-    ]
-    assert len(rejection_findings) == 1
-    assert rejection_findings[0].detail["retained_op_id"] == "op_1"
-    assert rejection_findings[0].detail["candidate_op_id"].startswith("fi:2018/579:")
-    assert "uusi II A osa" in str(rejection_findings[0].detail["source_clause"])
     assert not [
         finding
         for finding in phase.findings()
@@ -15186,15 +14994,15 @@ def test_pre_scan_repeal_targets_records_vts_extraction_exception(monkeypatch) -
     assert diagnostics[0].exception_message == "synthetic vts failure"
 
 
-def test_fallback_does_not_repeal_parent_for_amendment_act_titles() -> None:
+def test_grammar_amendment_title_does_not_repeal_parent() -> None:
     johto = (
         "Tällä lailla kumotaan Harmaan talouden selvitysyksiköstä annetun lain "
         "6 §:n muuttamisesta annettu laki (923/2017)."
     )
-
-    ops = parse_ops_fallback_heuristic(johto)
-
-    assert ops == []
+    result = parse_clause(johto)
+    assert result.grammar_declined
+    assert not result.parsed_ops
+    assert result.grammar_decline_evidence is not None
 
 
 def test_restrict_sec1_fallback_strips_duplicate_lead_in() -> None:
@@ -16952,25 +16760,14 @@ def test_supplement_mixed_explicit_clause_ops_does_not_convert_chapter_heading_p
     assert got == ops
 
 
-def test_parse_ops_fallback_recovers_colonless_moment_target_list() -> None:
+def test_grammar_colonless_moment_targets() -> None:
     johto = (
         "muutetaan vähemmistövaltuutetusta 26 päivänä heinäkuuta 2001 annetun "
         "valtioneuvoston asetuksen (687/2001) 2 § 2 momentti, "
         "4 § 2 ja 3 momentti, 5 § 1 momentti ja 6 § seuraavasti:"
     )
-
-    got = parse_ops_fallback_heuristic(johto)
-
-    assert [
-        (op.op_type, _target(op).target_section, _target(op).target_paragraph)
-        for op in got
-    ] == [
-        ("REPLACE", "2", 2),
-        ("REPLACE", "4", 2),
-        ("REPLACE", "4", 3),
-        ("REPLACE", "5", 1),
-        ("REPLACE", "6", None),
-    ]
+    result = parse_clause(johto)
+    assert [op.code() for op in result.parsed_ops] == ['M P 2 2', 'M P 4 2', 'M P 4 3', 'M P 5 1', 'M P 6']
 
 
 def test_numbered_table_proxy_splits_from_child_targets_before_group_compile(monkeypatch) -> None:
@@ -16999,21 +16796,14 @@ def test_numbered_table_proxy_splits_from_child_targets_before_group_compile(mon
     assert got == ([table_proxy], [moment_replace])
 
 
-def test_parse_ops_fallback_recovers_citation_prose_root_part_insert() -> None:
+def test_grammar_cited_statute_part_insert() -> None:
     text = (
         "lisätään liikenteen palvelusta annetun lain (320/2017) I osan 1 luvun "
         "2 §:ään, sellaisena kuin se on laissa 301/2018, uusi 10 kohta sekä "
         "lakiin uusi II A osa seuraavasti:"
     )
-
-    got = parse_ops_fallback_heuristic(text)
-
-    assert any(
-        op.op_type == "INSERT"
-        and _target(op).target_unit_kind == "part"
-        and _target(op).target_section == "2a"
-        for op in got
-    )
+    result = parse_clause(text)
+    assert [op.code() for op in result.parsed_ops] == ['L P O:I L:1 2 1 10', 'L O IIa']
 
 
 def test_supplement_sparse_osalta_row_omission_repeals_owns_action_recovery() -> None:
@@ -21140,225 +20930,6 @@ def test_build_chapter_part_move_timeline_ops_stamps_stable_witness_rule_id() ->
     assert ops.insert.target == LegalAddress(path=(("part", "II"), ("chapter", "2")))
     assert ops.insert.payload is chapter
     assert ops.insert.witness_rule_id == FI_RESTRUCTURE_CHAPTER_PART_MOVE_TIMELINE_RULE_ID
-
-
-def test_ambiguous_unscoped_additive_fallback_insert_observation() -> None:
-    existing_ops = [
-        AmendmentOp(
-            op_id="c1",
-            op_type=OpType.REPLACE,
-            target_kind=TargetKind.SECTION,
-            target_section="4",
-            target_paragraph=1,
-            target_chapter="1",
-        ),
-        AmendmentOp(
-            op_id="c2",
-            op_type=OpType.INSERT,
-            target_kind=TargetKind.SECTION,
-            target_section="4",
-            target_paragraph=1,
-            target_chapter="2",
-        ),
-    ]
-    fallback_insert = AmendmentOp(
-        op_id="fb",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.SECTION,
-        target_section="4",
-        target_paragraph=1,
-        target_item="7",
-        extraction_provenance_tags=("extraction_fallback_heuristic",),
-    )
-
-    finding = _ambiguous_unscoped_additive_fallback_insert_observation(
-        existing_ops,
-        fallback_insert,
-        amendment_id="2015/1752",
-    )
-
-    assert finding is not None
-    assert finding.detail["reason_code"] == "ELAB.AMBIGUOUS_UNSCOPED_FALLBACK_INSERT_MULTI_SCOPE"
-    assert finding.detail["candidate_chapters"] == ("1", "2")
-
-
-def test_ambiguous_unscoped_additive_fallback_insert_observation_keeps_unique_scope() -> None:
-    existing_ops = [
-        AmendmentOp(
-            op_id="c1",
-            op_type=OpType.REPLACE,
-            target_kind=TargetKind.SECTION,
-            target_section="4",
-            target_paragraph=1,
-            target_chapter="1",
-        ),
-    ]
-    fallback_insert = AmendmentOp(
-        op_id="fb",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.SECTION,
-        target_section="4",
-        target_paragraph=1,
-        target_item="7",
-        extraction_provenance_tags=("extraction_fallback_heuristic",),
-    )
-
-    finding = _ambiguous_unscoped_additive_fallback_insert_observation(
-        existing_ops,
-        fallback_insert,
-        amendment_id="2015/1752",
-    )
-
-    assert finding is None
-
-
-def test_additive_fallback_admission_rejects_canonical_part_alias_with_receipt() -> None:
-    """A typed part owner excludes its canonically identical fallback proposal."""
-    typed = AmendmentOp(
-        op_id="typed-part-iia",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.PART,
-        target_section="IIa",
-        target_part="IIa",
-    )
-    fallback = AmendmentOp(
-        op_id="fallback-part-2a",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.PART,
-        target_section="2a",
-        extraction_provenance_tags=("extraction_fallback_heuristic",),
-    )
-
-    admission = _admit_additive_fallback_candidates(
-        [typed],
-        [fallback],
-        amendment_id="2018/579",
-        johto="lisätään lakiin uusi II a osa",
-        muutos_tree=etree.Element("akomaNtoso"),
-    )
-
-    assert admission.partition.accepted_items == ()
-    assert len(admission.partition.rejected_items) == 1
-    rejection = admission.partition.rejected_items[0]
-    assert rejection.item is fallback
-    assert rejection.reason_code == FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON
-    assert not rejection.blocking
-    assert len(admission.findings) == 1
-    finding = admission.findings[0]
-    assert finding.kind == "ELAB.REJECTED_OPERATION"
-    assert finding.source_statute == "2018/579"
-    assert finding.detail["candidate_op_id"] == "fallback-part-2a"
-    assert finding.detail["retained_op_id"] == "typed-part-iia"
-    assert finding.detail["canonical_target_path"] == (("part", "2a"),)
-    assert finding.detail["source_clause"] == "lisätään lakiin uusi II a osa"
-
-
-def test_additive_fallback_admission_preserves_distinct_part_target() -> None:
-    """Canonical admission must not widen one part owner onto another part."""
-    typed = AmendmentOp(
-        op_id="typed-part-iii",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.PART,
-        target_section="III",
-        target_part="III",
-    )
-    fallback = AmendmentOp(
-        op_id="fallback-part-2a",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.PART,
-        target_section="2a",
-        extraction_provenance_tags=("extraction_fallback_heuristic",),
-    )
-
-    admission = _admit_additive_fallback_candidates(
-        [typed],
-        [fallback],
-        amendment_id="test/negative",
-        johto="lisätään erillinen osa",
-        muutos_tree=etree.Element("akomaNtoso"),
-    )
-
-    assert admission.partition.accepted_items == (fallback,)
-    assert admission.partition.rejected_items == ()
-    assert admission.findings == ()
-
-
-def test_additive_fallback_admission_reports_all_canonical_owners_without_winner() -> None:
-    """Multiple existing owners remain visible; input order selects none of them."""
-    owners = [
-        AmendmentOp(
-            op_id=op_id,
-            op_type=OpType.INSERT,
-            target_kind=TargetKind.PART,
-            target_section=label,
-            target_part=label,
-        )
-        for op_id, label in (
-            ("typed-part-iia", "IIa"),
-            ("typed-part-2a", "2a"),
-        )
-    ]
-    fallback = AmendmentOp(
-        op_id="fallback-part-2a",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.PART,
-        target_section="2a",
-        extraction_provenance_tags=("extraction_fallback_heuristic",),
-    )
-
-    admission = _admit_additive_fallback_candidates(
-        owners,
-        [fallback],
-        amendment_id="test/multiple-owners",
-        johto="lisätään uusi II a osa",
-        muutos_tree=etree.Element("akomaNtoso"),
-    )
-
-    assert admission.partition.accepted_items == ()
-    assert admission.findings[0].detail["retained_op_id"] == ""
-    assert admission.findings[0].detail["owner_op_ids"] == (
-        "typed-part-iia",
-        "typed-part-2a",
-    )
-
-
-def test_additive_fallback_admission_rejects_weaker_unscoped_duplicate_claim() -> None:
-    """An unscoped fallback cannot duplicate an already scoped leaf claim."""
-    typed = AmendmentOp(
-        op_id="typed-scoped-subsection",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.SECTION,
-        target_section="60",
-        target_part="3",
-        target_chapter="9",
-        target_paragraph=3,
-    )
-    fallback = AmendmentOp(
-        op_id="fallback-unscoped-subsection",
-        op_type=OpType.INSERT,
-        target_kind=TargetKind.SECTION,
-        target_section="60",
-        target_paragraph=3,
-        extraction_provenance_tags=("extraction_fallback_heuristic",),
-    )
-
-    admission = _admit_additive_fallback_candidates(
-        [typed],
-        [fallback],
-        amendment_id="2020/1207",
-        johto="lisätään 9 luvun 60 §:ään uusi 3 momentti",
-        muutos_tree=etree.Element("akomaNtoso"),
-    )
-
-    assert admission.partition.accepted_items == ()
-    assert len(admission.partition.rejected_items) == 1
-    assert (
-        admission.partition.rejected_items[0].reason_code
-        == "ELAB.ADDITIVE_FALLBACK_WEAKER_SCOPE_ALREADY_OWNED"
-    )
-    assert admission.findings[0].detail["owner_op_ids"] == (
-        "typed-scoped-subsection",
-    )
 
 
 def test_attach_target_version_selectors_binds_matching_section_ops_only() -> None:

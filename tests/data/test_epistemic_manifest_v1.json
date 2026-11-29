@@ -193,16 +193,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_grafter_fallback.py::test_prune_shadowed_parent_subsection_insert_uses_typed_selector_without_legacy_projection",
-      "phase": "normalization",
-      "categories": ["production_path_liveness"],
-      "basis": "the fallback subsection-pruning helper is driven while the legacy TargetSelector codec projection is forbidden",
-      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
-      "proposition": "shadowed parent-subsection inserts are classified from typed focus, subsection, item, and facet selector segments without reading target_cols",
-      "independence": "the pruning result follows stored typed selector structure and the neighboring fallback corpus witness, not replay output or oracle text",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_grafter_fallback.py::test_drop_payloadless_source_replace_shadowed_by_same_group_relabel",
       "phase": "elaboration",
       "categories": ["production_path_liveness"],
@@ -6975,6 +6965,30 @@
       "reviewed_on": "2026-08-14"
     },
     {
+      "test_id": "tests/test_fi_parse_clause.py::test_grammar_declined_clause_is_a_typed_residual_without_operations",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "The public parser receives clauses with unsupported target constructions.",
+      "source_or_reviewer": "Finnish grammar retirement and archive comparison, 2026-11-29",
+      "proposition": "A declined clause retains its reason and snippet and supplies zero parsed operations.",
+      "independence": "The expected decline and target text are fixed independently of the returned parser object.",
+      "reviewed_on": "2026-11-29"
+    },
+    {
+      "test_id": "tests/test_fi_compile.py::test_normalize_and_compile_ops_1734_3_1973_390_declined_clause_reaches_no_parser_op",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "Archived 1973/390 calls for a new section 13 in chapter 9.",
+      "source_or_reviewer": "Finnish grammar retirement and archive comparison, 2026-11-29",
+      "proposition": "Ordinary and strict compilation preserve the decline and emit zero guessed replacements.",
+      "independence": "The archive supplies the wording and the test inspects the default compile output and finding.",
+      "reviewed_on": "2026-11-29"
+    },
+    {
       "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_returns_clause_parse_result",
       "phase": "lowering",
       "categories": [
@@ -7107,18 +7121,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_chapter_backref_targets_continue_across_verb_groups",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves parse clause chapter backref targets continue across verb groups and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_reinsert_target_survives_after_jolloin_renumber",
       "phase": "lowering",
       "categories": [
@@ -7163,18 +7165,6 @@
       "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
       "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
       "proposition": "the canonical ClauseAST parser preserves parse clause multi section reinsert mid list keeps neighbours and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_chapter_reinsert_with_descriptive_provenance_keeps_sections",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves parse clause chapter reinsert with descriptive provenance keeps sections and keeps typed parse evidence visible",
       "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
       "reviewed_on": "2026-08-14"
     },
@@ -7719,18 +7709,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_parse_clause.py::test_surface_clause_chapter_scope_propagates_across_verb_groups",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves surface clause chapter scope propagates across verb groups and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_importable_from_api",
       "phase": "lowering",
       "categories": [
@@ -7743,18 +7721,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_parse_clause.py::test_lukuun_ottamatta_exception_places_section_in_muuttaa_group",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves lukuun ottamatta exception places section in muuttaa group and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_parse_clause.py::test_lukuun_ottamatta_without_kuitenkaan",
       "phase": "lowering",
       "categories": [
@@ -7763,18 +7729,6 @@
       "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
       "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
       "proposition": "the canonical ClauseAST parser preserves lukuun ottamatta without kuitenkaan and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_parse_clause.py::test_lukuun_ottamatta_relabel_recovers_source_and_dest",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves lukuun ottamatta relabel recovers source and dest and keeps typed parse evidence visible",
       "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
       "reviewed_on": "2026-08-14"
     },
@@ -7947,18 +7901,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_parse_clause.py::test_cross_verb_anaphoric_after_scope_block",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves cross verb anaphoric after scope block and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_parse_clause.py::test_cross_verb_anaphoric_after_descendant_coordination",
       "phase": "lowering",
       "categories": [
@@ -7967,30 +7909,6 @@
       "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
       "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
       "proposition": "the canonical ClauseAST parser preserves cross verb anaphoric after descendant coordination and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_parse_clause.py::test_chapter_propagation_from_scope_block_to_next_verb_group",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves chapter propagation from scope block to next verb group and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_parse_clause.py::test_section_context_extraction_from_scope_block",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves section context extraction from scope block and keeps typed parse evidence visible",
       "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
       "reviewed_on": "2026-08-14"
     },
@@ -8487,18 +8405,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_skips_nojalla_authority_chain_before_real_uusi_insert_target",
-      "phase": "lowering",
-      "categories": [
-        "historical_corpus_witness"
-      ],
-      "basis": "named FI corpus or curated clause witness is checked against its explicit expected operation structure",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves parse clause skips nojalla authority chain before real uusi insert target and keeps typed parse evidence visible",
-      "independence": "source-derived witness is pinned directly; no oracle consolidation or rival parser supplies the expected value",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_recovers_bare_name_targets_behind_leading_nojalla",
       "phase": "lowering",
       "categories": [
@@ -8691,18 +8597,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_chapter_heading_insert_can_continue_to_section_range",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves parse clause chapter heading insert can continue to section range and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_parse_clause.py::test_double_hyphen_section_range_does_not_truncate_the_list",
       "phase": "lowering",
       "categories": [
@@ -8711,18 +8605,6 @@
       "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
       "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
       "proposition": "the canonical ClauseAST parser preserves double hyphen section range does not truncate the list and keeps typed parse evidence visible",
-      "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_parse_clause.py::test_parse_clause_multi_target_heading_arm_does_not_truncate_enumeration",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic FI parse_clause input checks the typed ClauseAST and operation contract",
-      "source_or_reviewer": "E1 FI parse_clause parser-family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the canonical ClauseAST parser preserves parse clause multi target heading arm does not truncate enumeration and keeps typed parse evidence visible",
       "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
       "reviewed_on": "2026-08-14"
     },
@@ -25265,66 +25147,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_insert_subsection_fallback_re_bounded_is_fast",
-      "phase": "lowering",
-      "categories": [
-        "performance_budget"
-      ],
-      "basis": "adversarial near-miss input drives the production classifier timing witness",
-      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
-      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
-      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_insert_item_fallback_re_bounded_is_fast",
-      "phase": "lowering",
-      "categories": [
-        "performance_budget"
-      ],
-      "basis": "adversarial near-miss input drives the production classifier timing witness",
-      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
-      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
-      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_insert_subsection_fallback_re_many_restart_positions_is_fast",
-      "phase": "lowering",
-      "categories": [
-        "performance_budget"
-      ],
-      "basis": "adversarial near-miss input drives the production classifier timing witness",
-      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
-      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
-      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_muutetaan_tail_recognizer_bounded_is_fast",
-      "phase": "lowering",
-      "categories": [
-        "performance_budget"
-      ],
-      "basis": "adversarial near-miss input drives the production classifier timing witness",
-      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
-      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
-      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_sellaisena_kuin_predicate_bounded_is_fast",
-      "phase": "lowering",
-      "categories": [
-        "performance_budget"
-      ],
-      "basis": "adversarial near-miss input drives the production classifier timing witness",
-      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
-      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
-      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIItemShift::test_section_label_whitespace_near_miss_is_fast",
       "phase": "lowering",
       "categories": [
@@ -27566,17 +27388,17 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_johto_fallback_per_statute_load_bearing",
+      "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_no_compiled_johto_guesses_in_historical_replay_population",
       "phase": "source_pathology_authorization",
       "categories": [
         "historical_corpus_witness",
         "production_path_liveness"
       ],
-      "basis": "archive-gated per-statute census witness replays pinned Finnish statutes and counts typed fallback provenance",
+      "basis": "The archive-gated replay census inspects emitted operations from each pinned Finnish statute.",
       "source_or_reviewer": "Python-audit source-pathology review inspected by complexity-reduction/test-evidence",
-      "proposition": "each pinned johtolause fallback statute continues to emit its recorded load-bearing tagged operations when the canonical archive is available",
-      "independence": "the production replay/census result is observation-only; an unavailable archive remains an explicit skip and does not authorize the heuristic",
-      "reviewed_on": "2026-08-14"
+      "proposition": "Operations observed during those replay attempts carry no retired clause-guessing provenance.",
+      "independence": "Historical statute identifiers are fixed independently of the candidate. Replay failures can limit observed output.",
+      "reviewed_on": "2026-11-29"
     },
     {
       "test_id": "tests/test_fi_normalize_fallback_heuristic_census.py::test_title_fallback_per_statute_load_bearing",
