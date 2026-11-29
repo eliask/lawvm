@@ -8,7 +8,6 @@ from lawvm.finland.metadata import (
     TemporarySectionExpiryOverride,
     _amendment_effective_date_with_step,
     _amendment_expiry_date,
-    _chapter_commencement_effective_overrides,
     _commencement_expiry_override,
     _expiry_date_precedes_effective_date,
     _infer_expiry_date_from_temporary_payload_text,
@@ -40,9 +39,10 @@ def _tree(text: str) -> etree._Element:
 
 
 def _scoped_commencement(text: str, statute: str):
-    return _scoped_commencement_effective_overrides(
-        _tree(f'<hcontainer name="entryIntoForce">{text}</hcontainer>'), statute,
-    )
+    return _scoped_commencement_effective_overrides(etree.fromstring(
+        f'<act><body><hcontainer name="entryIntoForce"><content><p>{text}</p></content>'
+        '</hcontainer></body></act>'.encode(),
+    ), statute)
 
 
 def test_scoped_commencement_accounts_for_two_dated_sentences() -> None:
@@ -1045,17 +1045,79 @@ def test_section_commencement_effective_override_single_section_unchanged() -> N
 
 
 def test_chapter_commencement_effective_overrides_parse_staged_chapter_clauses() -> None:
-    tree = _tree(
+    reading = _scoped_commencement(
         "Tämän lain 1, 6 ja 6 a luku tulevat voimaan 19 päivänä kesäkuuta 2026. "
-        "Lain 7 ja 7 a luku tulevat kuitenkin voimaan vasta 20 päivänä marraskuuta 2026."
+        "Lain 7 ja 7 a luku tulevat kuitenkin voimaan vasta 20 päivänä marraskuuta 2026.",
+        "2026/31",
     )
 
-    overrides = _chapter_commencement_effective_overrides(tree, "2026/31")
-
-    assert overrides == (
+    assert not reading.refusals
+    assert [(row.target_statute, row.chapter_labels, row.effective_date) for row in reading.chapters] == [
         ("2026/31", frozenset({"1", "6", "6a"}), dt.date(2026, 6, 19)),
         ("2026/31", frozenset({"7", "7a"}), dt.date(2026, 11, 20)),
+    ]
+    assert all(row.source_locator.endswith("body/hcontainer") for row in reading.chapters)
+
+
+@pytest.mark.parametrize("unowned", [
+    '<preface><p>{clause}</p></preface><body/>',
+    '<body><quotedStructure><p>{clause}</p></quotedStructure></body>',
+    '<body><quotedStructure><hcontainer name="entryIntoForce"><content><p>{clause}</p></content>'
+    '</hcontainer></quotedStructure></body>',
+])
+def test_chapter_commencement_ignores_unowned_clause(unowned: str) -> None:
+    clause = "Lain 2 luku tulee voimaan 1 päivänä tammikuuta 2025."
+    tree = etree.fromstring(f"<act>{unowned.format(clause=clause)}</act>".encode())
+    reading = _scoped_commencement_effective_overrides(tree, "2026/31")
+    assert reading.chapters == ()
+
+
+@pytest.mark.parametrize("clause", [
+    "<quotedText>Lain 2 luku tulee voimaan 1 päivänä tammikuuta 2025.</quotedText>",
+    "Laki esimerkkilaista (123/2020) tulee voimaan 1 päivänä heinäkuuta 2024. "
+    "Sen 2 luku tulee voimaan 1 päivänä tammikuuta 2025.",
+])
+def test_chapter_commencement_withholds_a_quoted_or_unbound_subject(clause: str) -> None:
+    reading = _scoped_commencement(clause, "2026/31")
+    assert reading.chapters == ()
+    assert reading.refusals[0].reason_code == "scoped_commencement_source_boundary_unproved"
+    assert "2 luku tulee voimaan" in reading.refusals[0].clause_text
+
+
+@pytest.mark.parametrize(("section", "year", "overlap"), [
+    ("2 luvun 3 §", 2026, True),
+    ("2 luvun 3 §", 2025, True),
+    ("3 §", 2026, True),
+    ("3 luvun 3 §", 2026, False),
+])
+def test_chapter_and_section_commencement_share_ownership_check(
+    section: str, year: int, overlap: bool,
+) -> None:
+    reading = _scoped_commencement(
+        "Lain 2 luku tulee voimaan 1 päivänä tammikuuta 2025.</p>"
+        f"<p>Lain {section} tulee voimaan 1 päivänä tammikuuta {year}.",
+        "2026/31",
     )
+    if overlap:
+        assert not reading.chapters
+        assert not reading.sections
+        assert [row.reason_code for row in reading.refusals] == [
+            "chapter_section_commencement_overlap_unresolved",
+            "chapter_section_commencement_overlap_unresolved",
+        ]
+    else:
+        assert not reading.refusals
+        assert len(reading.chapters) == len(reading.sections) == 1
+
+
+def test_repeated_same_day_chapter_scope_has_one_event_owner() -> None:
+    reading = _scoped_commencement(
+        "Lain 2 luku tulee voimaan 1 päivänä tammikuuta 2025. "
+        "Lain 2 ja 3 luku tulevat voimaan 1 päivänä tammikuuta 2025.",
+        "2026/31",
+    )
+    assert not reading.refusals
+    assert [row.chapter_labels for row in reading.chapters] == [frozenset({"2"}), frozenset({"3"})]
 
 
 def test_subsection_commencement_effective_override_mixed_enumeration() -> None:

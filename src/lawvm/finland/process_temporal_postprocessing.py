@@ -294,8 +294,12 @@ class ProcessTemporalPostprocessContext:
                 )
 
     def apply_chapter_commencement_overrides(self) -> None:
-        overrides = self.source_model.chapter_commencement_effective_overrides(self.amendment_id)
-        for index, (target_mid, chapter_labels, effective) in enumerate(overrides, start=1):
+        if self.scoped_commencement.refusals:
+            return
+        for index, override in enumerate(self.scoped_commencement.chapters, start=1):
+            target_mid = override.target_statute
+            chapter_labels = override.chapter_labels
+            effective = override.effective_date
             scoped_group_id = (
                 f"finland-johto:{self.amendment_id}:chapter_commencement:{index}"
             )

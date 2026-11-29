@@ -294,6 +294,35 @@ def test_archived_2026_31_preserves_both_chapter_commencement_populations() -> N
     }
 
 
+@pytest.mark.parametrize("strict", [False, True])
+def test_chapter_and_section_overlap_withholds_before_rewriting_either_scope(monkeypatch, strict: bool) -> None:
+    store = get_corpus_store(readonly=True)
+    raw = store.read_source("2026/31")
+    assert raw is not None
+    root = etree.fromstring(raw)
+    content = root.find('./{*}act/{*}body/{*}hcontainer[@name="entryIntoForce"]/{*}content')
+    assert content is not None
+    etree.SubElement(content, f"{{{etree.QName(content).namespace}}}p").text = (
+        "Lain 7 luvun 16 b § tulee voimaan 1 päivänä tammikuuta 2027."
+    )
+    replacement = etree.tostring(root)
+    original_read = type(store)._read_source_bytes
+
+    def read_varying_source(self, sid: str):
+        return replacement if sid == "2026/31" else original_read(self, sid)
+
+    monkeypatch.setattr(type(store), "_read_source_bytes", read_varying_source)
+    ctx, result, operations = _process_archived_amendment("1978/38", "2026/31", strict=strict)
+    assert operations == []
+    assert result.temporal_events == ()
+    assert result.output.ir == ctx.base_ir
+    refusals = [f for f in result.findings() if f.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"]
+    assert len(refusals) == 2
+    assert all(f.blocking and f.detail["reason"] == "chapter_section_commencement_overlap_unresolved" for f in refusals)
+    assert any("7 ja 7 a luku" in f.detail["clause_text"] for f in refusals)
+    assert any("7 luvun 16 b §" in f.detail["clause_text"] for f in refusals)
+
+
 def test_archived_2009_116_retains_all_dates_in_the_unbound_annex_clause() -> None:
     ctx, result, operations = _process_archived_amendment("2007/680", "2009/116", strict=True)
     assert result.output.ir == ctx.base_ir

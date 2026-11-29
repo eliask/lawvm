@@ -194,7 +194,7 @@ _LEGACY_RECEIVING_MODULE_AST_PINS: dict[str, str] = {
         "0ab54a51066bf8aceccd9aecac914e85b58cb53014c429af80a8fd88192d6680"
     ),
     "process_temporal_postprocessing.py": (
-        "ed55738e2751b7a8cf2541b97de86f0656340707595e2a53bf9e9e30e5a9e4d2"
+        "729aa1258791b232a0323d769483baa364a78b165fcbddd3e5ac2937a131fffb"
     ),
     "temporal_rewrites.py": (
         "089d8ddcc5779593fbed74a4a5dd89ea08cc1d3f6e05953cf1005829593be054"
@@ -238,7 +238,7 @@ _LEGACY_RECEIVING_CHAIN_BODY_PINS: dict[str, str] = {
         "4b91f3a2f306fbdff85863069ebcb9235b76dd43f7e8dc4684b80c3d6eb16328"
     ),
     "apply_chapter_commencement_overrides": (
-        "75e196780a8eec252faff86f95f3fa2d4ecf424b5388557c42e664d12173a33a"
+        "dc699146fa8e4dc01ce5aca2e4a270d82a803931dae12abb13ae0fb36707eb8c"
     ),
     "apply_section_commencement_overrides": (
         "130cff826063037bbac135da96b3c69c3adb51fb4d5732507522a3090e53b639"
@@ -6299,14 +6299,13 @@ def test_legacy_synthetic_chapter_override_deliberate_tree_read_trips(
         installed,
     )
     ctx = SimpleNamespace(
-        source_model=SimpleNamespace(
-            chapter_commencement_effective_overrides=lambda _: (
-                (
-                    "2025/212",
-                    frozenset({"7"}),
-                    dt.date(2026, 11, 20),
-                ),
-            )
+        scoped_commencement=SimpleNamespace(
+            refusals=(),
+            chapters=(SimpleNamespace(
+                target_statute="2025/212",
+                chapter_labels=frozenset({"7"}),
+                effective_date=dt.date(2026, 11, 20),
+            ),),
         ),
         amendment_id="synthetic-deliberate-chapter-forward",
         lo_ops_out=_legacy_synthetic_chapter_ops(),

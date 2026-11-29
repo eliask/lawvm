@@ -14,9 +14,10 @@ from collections import OrderedDict
 from lawvm.core.regex_safety import compile_classifier_regex
 import datetime as dt
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache, wraps
+from itertools import combinations, product
 from typing import TYPE_CHECKING, Literal, NamedTuple, ParamSpec, Protocol, TypeVar, cast, runtime_checkable
 from collections.abc import Callable, Generator, Iterable, Iterator
 
@@ -3803,6 +3804,7 @@ ScopedCommencementRefusalReason = Literal[
     "section_range_lettered_members_unenumerated",
     "section_commencement_dates_conflict",
     "chapter_commencement_dates_conflict",
+    "chapter_section_commencement_overlap_unresolved",
 ]
 
 
@@ -3819,6 +3821,17 @@ class SectionCommencementOverride:
 
 
 @dataclass(frozen=True, slots=True)
+class ChapterCommencementOverride:
+    """Fixed commencement of the chapters named by one owned source clause."""
+
+    target_statute: str
+    chapter_labels: frozenset[str]
+    effective_date: dt.date
+    source_clause: str
+    source_locator: str
+
+
+@dataclass(frozen=True, slots=True)
 class ScopedCommencementRefusal:
     """A scoped-commencement sentence whose scope is not honoured."""
 
@@ -3831,11 +3844,11 @@ class ScopedCommencementRefusal:
 class ScopedCommencementOverrides:
     """Every scoped-commencement sentence of one act, honoured or refused.
 
-    ``sections`` carries whole-section targets, ``exact_addresses`` the
-    subsection/item/heading targets of the same sentences; a refused sentence
-    contributes to neither.
+    Each honoured sentence carries its chapter, section or exact-address
+    scope. A refused sentence contributes no override.
     """
 
+    chapters: tuple[ChapterCommencementOverride, ...] = ()
     sections: tuple[SectionCommencementOverride, ...] = ()
     exact_addresses: tuple[ExactAddressCommencementOverride, ...] = ()
     refusals: tuple[ScopedCommencementRefusal, ...] = ()
@@ -3844,11 +3857,12 @@ class ScopedCommencementOverrides:
 
 @dataclass(frozen=True, slots=True)
 class EnactedScopedCommencementUnit:
-    """Source-owned untagged commencement outside the operative payload."""
+    """An enacted XML unit that owns the commencement text."""
 
     text: str
     source_locator: str
     payload_section: str | None = None
+    has_quoted_content: bool = False
     rule_id: str = "fi.metadata.enacted_scoped_commencement_source.v1"
 
 
@@ -3856,8 +3870,6 @@ def _untagged_enacted_scoped_commencement_unit(
     tree: "etree._Element",
 ) -> EnactedScopedCommencementUnit | None:
     """Select a bounded trailer separated from the numbered payload."""
-    if tree.find('.//{*}hcontainer[@name="entryIntoForce"]') is not None:
-        return None
     namespace = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
     if tree.tag != f"{{{namespace}}}akomaNtoso":
         return None
@@ -3951,11 +3963,43 @@ def _starts_with_own_fixed_commencement(text: str) -> bool:
     )
 
 
-def _tagged_commencement_texts(tree: "etree._Element") -> tuple[str, ...]:
-    return tuple(
-        _normalize_fi_parse_text(etree.tostring(unit, method="text", encoding="unicode", with_tail=False))
-        for unit in tree.iterfind('.//{*}hcontainer[@name="entryIntoForce"]')
-    )
+def _tagged_commencement_units(tree: "etree._Element") -> tuple[EnactedScopedCommencementUnit, ...]:
+    """Read entry-into-force units directly owned by the act body."""
+    namespace = etree.QName(tree).namespace
+    prefix = f"{{{namespace}}}" if namespace else ""
+    if tree.tag == f"{prefix}akomaNtoso":
+        owners = tree.findall(f'./{prefix}act[@name="main"]')
+        if len(owners) != 1:
+            return ()
+        owner = owners[0]
+    elif tree.tag == f"{prefix}act":
+        owner = tree
+    else:
+        return ()
+    paragraph_tag = f"{prefix}p"
+    quote_tags = {f"{prefix}quotedStructure", f"{prefix}quotedText"}
+    units: list[EnactedScopedCommencementUnit] = []
+    for unit in owner.iterfind(f'./{prefix}body/{prefix}hcontainer[@name="entryIntoForce"]'):
+        text: list[str] = []
+        has_quoted_content = False
+        # Preserve inline wording and tails. Space between adjacent paragraphs
+        # marks their boundary without closing a predicate followed by a list.
+        for event, node in etree.iterwalk(unit, events=("start", "end", "comment", "pi")):
+            if event == "start":
+                if node.tag == paragraph_tag:
+                    text.append(" ")
+                has_quoted_content |= node.tag in quote_tags
+                text.append(node.text or "")
+            elif node is not unit:
+                if node.tag == paragraph_tag:
+                    text.append(" ")
+                text.append(node.tail or "")
+        units.append(EnactedScopedCommencementUnit(
+            text=_normalize_fi_parse_text("".join(text)),
+            source_locator=tree.getroottree().getelementpath(unit),
+            has_quoted_content=has_quoted_content,
+        ))
+    return tuple(units)
 
 
 def _scoped_commencement_effective_overrides(
@@ -3970,9 +4014,9 @@ def _scoped_commencement_effective_overrides(
     An unsupported date, incomplete subject or conflicting date is retained
     with its clause and withholds the source attempt at preflight.
     """
-    texts = _tagged_commencement_texts(tree)
+    units = _tagged_commencement_units(tree)
     source_unit = None
-    if not texts:
+    if not units:
         source_unit = _untagged_enacted_scoped_commencement_unit(tree)
         if source_unit is None:
             text = _normalized_tree_text(tree)
@@ -3982,20 +4026,36 @@ def _scoped_commencement_effective_overrides(
                 ScopedCommencementRefusal("scoped_commencement_source_boundary_unproved", sentence[:400])
                 for sentence in _scoped_commencement_sentence_candidates(text, marked_only=True)
             ))
-        texts = (source_unit.text,)
+        units = (source_unit,)
+    clauses = (
+        (unit, sentence)
+        for unit in units
+        for sentence in _scoped_commencement_sentence_candidates(unit.text)
+    )
     honoured: list[_HonouredScopedCommencement] = []
     refusals: list[ScopedCommencementRefusal] = []
-    chapter_date_claims: dict[str, dict[dt.date, str]] = {}
-    for sentence in (sentence for text in texts for sentence in _scoped_commencement_sentence_candidates(text)):
+    for unit, sentence in clauses:
         clause_text = sentence.removesuffix(".")[:400]
         if "§" not in sentence:
             chapter_claim = _read_chapter_commencement_sentence(sentence)
             if chapter_claim is None:
                 refusals.append(ScopedCommencementRefusal("scoped_commencement_clause_unparsed", clause_text))
+            elif unit.has_quoted_content or sentence.casefold().startswith("sen "):
+                refusals.append(ScopedCommencementRefusal(
+                    "scoped_commencement_source_boundary_unproved", clause_text,
+                ))
             else:
                 chapters, effective = chapter_claim
-                for chapter in sorted(chapters):
-                    chapter_date_claims.setdefault(chapter, {})[effective] = clause_text
+                honoured.append(_HonouredScopedCommencement(
+                    clause_text=clause_text,
+                    chapter=ChapterCommencementOverride(
+                        target_statute=source_statute_id,
+                        chapter_labels=chapters,
+                        effective_date=effective,
+                        source_clause=clause_text,
+                        source_locator=unit.source_locator,
+                    ),
+                ))
             continue
         # lawvm-regex: owning_parser — anchor at the complete sentence’s subject.
         match = _SCOPED_COMMENCEMENT_RE.match(sentence)
@@ -4061,35 +4121,28 @@ def _scoped_commencement_effective_overrides(
             )
         )
 
-    for clause in dict.fromkeys(
-        clause for dates in chapter_date_claims.values() if len(dates) > 1 for clause in dates.values()
-    ):
-        refusals.append(ScopedCommencementRefusal("chapter_commencement_dates_conflict", clause))
-
-    dates_by_address: dict[LegalAddress, set[dt.date]] = {}
-    for sentence in honoured:
-        for address in sentence.addresses:
-            dates_by_address.setdefault(address, set()).add(sentence.effective_date)
-    conflicting: set[LegalAddress] = set()
-    for address, dates in dates_by_address.items():
-        if len(dates) > 1:
-            conflicting.add(address)
-        for other, other_dates in dates_by_address.items():
-            if dates != other_dates and _commencement_addresses_overlap(address, other):
-                conflicting.update((address, other))
-    kept: list[_HonouredScopedCommencement] = []
-    for sentence in honoured:
-        if any(address in conflicting for address in sentence.addresses):
-            refusals.append(
-                ScopedCommencementRefusal(
-                    reason_code="section_commencement_dates_conflict",
-                    clause_text=sentence.clause_text,
-                )
-            )
-        else:
-            kept.append(sentence)
+    conflicts: dict[int, ScopedCommencementRefusalReason] = {}
+    for (i, left), (j, right) in combinations(enumerate(honoured), 2):
+        reason = _scoped_commencement_conflict(left, right)
+        if reason is not None:
+            conflicts.setdefault(i, reason)
+            conflicts.setdefault(j, reason)
+    refusals.extend(
+        ScopedCommencementRefusal(conflicts[index], sentence.clause_text)
+        for index, sentence in enumerate(honoured) if index in conflicts
+    )
+    kept = tuple(sentence for index, sentence in enumerate(honoured) if index not in conflicts)
+    chapter_overrides: list[ChapterCommencementOverride] = []
+    seen_chapters: set[str] = set()
+    for sentence in kept:
+        if (chapter := sentence.chapter) is None:
+            continue
+        new_labels = chapter.chapter_labels - seen_chapters
+        if new_labels:
+            chapter_overrides.append(replace(chapter, chapter_labels=new_labels))
+            seen_chapters.update(new_labels)
     if source_unit is not None and source_unit.payload_section is not None and (
-        not kept or any(
+        not kept or chapter_overrides or any(
             label == source_unit.payload_section
             for sentence in kept for address in sentence.addresses
             for kind, label in address.path if kind == "section"
@@ -4099,6 +4152,7 @@ def _scoped_commencement_effective_overrides(
             "scoped_commencement_payload_boundary_unproved", source_unit.text[:400],
         ))
     return ScopedCommencementOverrides(
+        chapters=tuple(chapter_overrides),
         sections=tuple(s.sections for s in kept if s.sections is not None),
         exact_addresses=tuple(
             s.exact_addresses for s in kept if s.exact_addresses is not None
@@ -4110,28 +4164,59 @@ def _scoped_commencement_effective_overrides(
 
 @dataclass(frozen=True, slots=True)
 class _HonouredScopedCommencement:
-    """One accepted sentence: its whole-section and exact-address overrides."""
+    """One accepted sentence and the structural scopes it names."""
 
     clause_text: str
-    sections: SectionCommencementOverride | None
-    exact_addresses: ExactAddressCommencementOverride | None
+    sections: SectionCommencementOverride | None = None
+    exact_addresses: ExactAddressCommencementOverride | None = None
+    chapter: ChapterCommencementOverride | None = None
 
     @property
     def addresses(self) -> tuple[LegalAddress, ...]:
+        if self.chapter is not None:
+            return tuple(
+                LegalAddress(path=(("chapter", label),))
+                for label in sorted(self.chapter.chapter_labels)
+            )
         sections = self.sections.chapter_section_map() if self.sections is not None else {}
         exact = self.exact_addresses.addresses if self.exact_addresses is not None else ()
         return (*_whole_commencement_addresses(sections), *exact)
 
     @property
     def effective_date(self) -> dt.date:
+        if self.chapter is not None:
+            return self.chapter.effective_date
         if self.sections is not None:
             return self.sections.effective_date
         assert self.exact_addresses is not None
         return self.exact_addresses.effective_date
 
 
+def _scoped_commencement_conflict(
+    left: _HonouredScopedCommencement, right: _HonouredScopedCommencement,
+) -> ScopedCommencementRefusalReason | None:
+    same_date = left.effective_date == right.effective_date
+    different_levels = (left.chapter is None) != (right.chapter is None)
+    if (same_date and not different_levels) or not any(
+        _commencement_addresses_overlap(a, b) for a, b in product(left.addresses, right.addresses)
+    ):
+        return None
+    if different_levels:
+        # Whole-chapter and narrower rewrites must not assign the same
+        # operation to two temporal groups, even when the dates coincide.
+        return "chapter_section_commencement_overlap_unresolved"
+    if left.chapter is not None:
+        return "chapter_commencement_dates_conflict"
+    return "section_commencement_dates_conflict"
+
+
 def _commencement_addresses_overlap(left: LegalAddress, right: LegalAddress) -> bool:
     left_path, right_path = left.path, right.path
+    if len(left_path) == 1 and left_path[0][0] == "chapter":
+        # A section without a chapter coordinate cannot prove disjointness.
+        return right_path[0][0] != "chapter" or left_path[0] == right_path[0]
+    if len(right_path) == 1 and right_path[0][0] == "chapter":
+        return left_path[0][0] != "chapter" or right_path[0] == left_path[0]
     if left_path[0][0] == "chapter" and right_path[0][0] != "chapter":
         left_path = left_path[1:]
     elif right_path[0][0] == "chapter" and left_path[0][0] != "chapter":
@@ -4347,30 +4432,6 @@ def _expanded_commencement_section_range(
                 ):
                     return frozenset(), "section_range_lettered_members_unenumerated"
     return labels, None
-
-
-def _chapter_commencement_effective_overrides(
-    tree: "etree._Element",
-    source_statute_id: str,
-) -> tuple[tuple[str, frozenset[str], dt.date], ...]:
-    """Return chapter-scoped commencement overrides from voimaantulo text.
-
-    Finland sometimes phases entire chapters rather than individual sections,
-    for example ``Tämän lain 1, 6 ja 6 a luku tulevat voimaan ...`` followed by
-    ``Lain 7 ja 7 a luku tulevat kuitenkin voimaan vasta ...``.  A chapter
-    scope is not a section label, so it is kept as its own typed lane and later
-    matched against chapter-prefixed operation targets.
-    """
-    texts = _tagged_commencement_texts(tree) or (_normalized_tree_text(tree),)
-    rows: list[tuple[str, frozenset[str], dt.date]] = []
-    for text in texts:
-        if "voimaan" not in text.casefold():
-            continue
-        for sentence in _scoped_commencement_sentence_candidates(text):
-            if "§" not in sentence and (row := _read_chapter_commencement_sentence(sentence)) is not None:
-                chapters, effective = row
-                rows.append((source_statute_id, chapters, effective))
-    return tuple(rows)
 
 
 def _read_chapter_commencement_sentence(sentence: str) -> tuple[frozenset[str], dt.date] | None:
