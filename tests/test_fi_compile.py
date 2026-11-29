@@ -5509,7 +5509,7 @@ def test_normalize_and_compile_ops_strictly_rejects_late_fallback_chains(
     )
 
     phase2 = frontend_compile.normalize_and_compile_ops(
-        johto="muutetaan 1 §",
+        johto="" if title_ops else "muutetaan 1 §",
         muutos_tree=muutos_tree,
         master=master,
         amendment_id="2020/1",
