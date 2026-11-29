@@ -293,13 +293,15 @@ def test_temporal_postprocessing_expiry_override_uses_source_model() -> None:
     assert "source_model.commencement_expiry_override(" in source
 
 
-def test_temporal_postprocessing_commencement_overrides_use_source_model() -> None:
+def test_temporal_postprocessing_receives_the_preflight_source_model_result() -> None:
     source = _source("src/lawvm/finland/process_temporal_postprocessing.py")
+    process = _source("src/lawvm/finland/process_pipeline.py")
 
     assert "_section_commencement_effective_override" not in source
     assert "_section_subsection_commencement_effective_override" not in source
-    assert "source_model.section_commencement_effective_override(" in source
-    assert "source_model.section_subsection_commencement_effective_override(" in source
+    assert "self.scoped_commencement" in source
+    assert "source_model.scoped_commencement_effective_overrides(" in process
+    assert "scoped_commencement=scoped_commencement" in process
 
 
 def test_body_repeal_candidate_is_owned_before_temporal_postprocessing() -> None:

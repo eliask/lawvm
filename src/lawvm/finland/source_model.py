@@ -273,6 +273,7 @@ if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
     from lawvm.finland.metadata import (
         CommencementExpiryOverride,
+        ScopedCommencementOverrides,
         SeparateCommencementLawWitness,
         TemporarySectionExpiryOverride,
     )
@@ -9072,14 +9073,14 @@ class AmendmentSourceModel:
             section_expiry_overrides=section_expiry_overrides,
         )
 
-    def section_commencement_effective_override(
+    def scoped_commencement_effective_overrides(
         self,
         source_statute_id: str,
-    ) -> tuple[str, dict[str | None, set[str]], dt.date] | None:
-        """Return section-scoped commencement effective override metadata."""
-        from lawvm.finland.metadata import _section_commencement_effective_override
+    ) -> "ScopedCommencementOverrides":
+        """Return every scoped-commencement sentence, honoured or refused."""
+        from lawvm.finland.metadata import _scoped_commencement_effective_overrides
 
-        return _section_commencement_effective_override(self.muutos_tree, source_statute_id)
+        return _scoped_commencement_effective_overrides(self.muutos_tree, source_statute_id)
 
     def chapter_commencement_effective_overrides(
         self,
@@ -9089,18 +9090,6 @@ class AmendmentSourceModel:
         from lawvm.finland.metadata import _chapter_commencement_effective_overrides
 
         return _chapter_commencement_effective_overrides(self.muutos_tree, source_statute_id)
-
-    def section_subsection_commencement_effective_override(
-        self,
-        source_statute_id: str,
-    ) -> tuple[str, tuple[LegalAddress, ...], dt.date] | None:
-        """Return subsection-scoped commencement effective override metadata."""
-        from lawvm.finland.metadata import _section_subsection_commencement_effective_override
-
-        return _section_subsection_commencement_effective_override(
-            self.muutos_tree,
-            source_statute_id,
-        )
 
     def section_subsection_application_commencement_effective_override(
         self,

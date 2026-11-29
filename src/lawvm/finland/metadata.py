@@ -1866,24 +1866,9 @@ def _amendment_expiry_date(
 ) -> dt.date | None:
     """Return explicit expiry date for a temporary amendment when present.
 
-    Matches three forms:
-    1. Whole-act day-month-year:   ``Tämä [qualifier] laki/asetus/päätös ... on voimassa N päivään MONTH YEAR``
-       (qualifier allows "eduskunnan", "valtioneuvoston" etc. before the document type word)
-    2. Section-scoped day-month-year: ``Lain X § ovat/on voimassa N päivään MONTH YEAR``
-       (section range may use en-dash or em-dash; thin space before §)
-    3. Whole-act year-end shorthand: ``Tämä [qualifier] laki/asetus/päätös ... on voimassa vuoden YEAR loppuun``
-       (means December 31 of YEAR)
-
-    Section-scoped year-end shorthand (``Lain X § on voimassa vuoden YEAR loppuun``)
-    is intentionally NOT handled here.  When the expiry is section-scoped, only the
-    matching sections should get an expiry stamp — not all ops from the amendment.
-    Returning a date here would cause ``_enrich_ops_from_amendment_tree`` to stamp
-    all ops with that expiry when ``_temporary_section_expiry_override`` also doesn't
-    match (it currently handles only the day-month-year format).  Section-scoped
-    "vuoden YYYY loppuun" is handled via ``_temporary_section_expiry_override`` once
-    that function is extended to cover the year-end shorthand.
-
-    Returns the expiry date if any whole-act form is found, otherwise None.
+    Whole-act validity supports an explicit day or a year-end shorthand.
+    Provision-specific validity belongs to the typed section and provision
+    expiry overrides, which retain the provision alongside its date.
 
     Date convention: the returned date is the prose-INCLUSIVE last in-force day
     ("on voimassa 30 päivään kesäkuuta 2023" = in force THROUGH June 30). Stamp
@@ -1908,42 +1893,7 @@ def _amendment_expiry_date(
     # full_text so old-format statutes without the AKN element still work.
     eit_text = _normalized_entry_into_force_text(tree, full_text)
 
-    # Patterns 1+3 (whole-act day-month-year and year-end shorthand) are
-    # delegated to whole_law_expiry_date_from_text so the statute-level
-    # fixed-term extractor reuses the identical proven regexes.
-    whole_law = whole_law_expiry_date_from_text(eit_text)
-    if whole_law is not None:
-        return whole_law
-
-    # Pattern 2: section-scoped expiry
-    # After _normalize_fi_parse_text: em-dash → en-dash, spacing variants → space.
-    # The character class only needs en-dash (U+2013) and ordinary space now.
-    # lawvm-regex: owning_parser V-expiry section-scoped expiry clause LOCATOR over own commencement element; the date itself is lexed by the shared fi_dates.match_fi_date recognizer below, this only anchors the clause
-    m2 = SECTION_SCOPED_EXPIRY_RE.search(eit_text)
-    if m2:
-        # DATE: the allative ``NN päivään Kkkuuta YYYY`` tail isolated by the
-        # anchor is lexed by the shared recognizer (the anchor owns the
-        # section-scope discrimination; the recognizer owns the date token).
-        scoped_date = match_fi_date(m2.group("datetail"), forms={FiDateForm.ALLATIVE})
-        if scoped_date is not None:
-            return scoped_date.value
-        return None
-
-    # Pattern 4 (section-scoped "vuoden YYYY loppuun") is intentionally NOT implemented
-    # here.  See docstring for the rationale.  When added, it belongs in
-    # _temporary_section_expiry_override so the per-section override machinery fires
-    # instead of stamping all ops globally.
-
-    # NOT IMPLEMENTED: phased entry-into-force with conditional section expiry
-    # ("lain X § lakkaa olemasta voimassa, kun tämä laki tulee muilta osin voimaan").
-    # This pattern names SPECIFIC sections that expire, not the whole act.
-    # _amendment_expiry_date returns one date for the entire amendment, so it cannot
-    # express section-selective expiry.  Returning the main entry date here would
-    # incorrectly mark all ops (including permanent inserts) as temporary.
-    # Section-selective temporary handling requires per-op expiry in the scan/compile
-    # layer, not in this metadata function.
-
-    return None
+    return whole_law_expiry_date_from_text(eit_text)
 
 
 def _normalize_textual_statute_id(raw: str) -> str | None:
@@ -3823,44 +3773,277 @@ def _temporary_section_expiry_override(
     return overrides[0] if overrides else None
 
 
-def _section_commencement_effective_override(
+FI_SCOPED_COMMENCEMENT_SCOPE_RULE_ID = "fi.metadata.scoped_commencement_scope.v1"
+"""Rule id carried by every refused scoped-commencement sentence."""
+
+ScopedCommencementRefusalReason = Literal[
+    "scoped_commencement_source_boundary_unproved",
+    "scoped_commencement_date_unparsed",
+    "scoped_commencement_subject_unparsed",
+    "scoped_commencement_tail_unparsed",
+    "section_range_not_fully_parsed",
+    "section_range_lettered_members_unenumerated",
+    "section_commencement_dates_conflict",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SectionCommencementOverride:
+    """Whole-section targets that one scoped-commencement sentence defers."""
+
+    target_statute: str
+    chapter_sections: tuple[tuple[str | None, frozenset[str]], ...]
+    effective_date: dt.date
+
+    def chapter_section_map(self) -> dict[str | None, set[str]]:
+        return {chapter: set(sections) for chapter, sections in self.chapter_sections}
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedCommencementRefusal:
+    """A scoped-commencement sentence whose scope is not honoured."""
+
+    reason_code: ScopedCommencementRefusalReason
+    clause_text: str
+    rule_id: str = FI_SCOPED_COMMENCEMENT_SCOPE_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedCommencementOverrides:
+    """Every scoped-commencement sentence of one act, honoured or refused.
+
+    ``sections`` carries whole-section targets, ``exact_addresses`` the
+    subsection/item/heading targets of the same sentences; a refused sentence
+    contributes to neither.
+    """
+
+    sections: tuple[SectionCommencementOverride, ...] = ()
+    exact_addresses: tuple[ExactAddressCommencementOverride, ...] = ()
+    refusals: tuple[ScopedCommencementRefusal, ...] = ()
+
+
+def _scoped_commencement_effective_overrides(
     tree: "etree._Element",
     source_statute_id: str,
-) -> tuple[str, dict[str | None, set[str]], dt.date] | None:
-    """Return whole-section commencement overrides from voimaantulo text.
+) -> ScopedCommencementOverrides:
+    """Return the scoped commencement overrides of one act's voimaantulo text.
 
-    This is a narrow counterpart to ``_temporary_section_expiry_override`` for
-    phased entry-into-force clauses. It only captures whole-section targets and
-    intentionally ignores subsection/item-scoped references such as
-    ``2 §:n 1 momentti``.
+    Every ``... tulee/tulevat kuitenkin voimaan <date>`` sentence is read and
+    each yields its own dated override: whole sections through the
+    §-terminated chain parser below, subsection/item/heading targets through
+    the shared body provision-reference parser.  A sentence is refused, never
+    partly honoured, when its date does not parse, when a section range in it
+    does not expand completely, when provision text follows the date in the
+    same sentence (``... vasta 1 päivänä tammikuuta 2022 sekä 9 b § vasta
+    ...``), or when two sentences give one section different dates.
     """
-    full_text = _normalized_tree_text(tree)
-    eit_text = _normalized_entry_into_force_text(tree, full_text)
+    eit_text = _normalized_entry_into_force_text(tree, fallback_full_text="")
+    if not eit_text:
+        text = _normalized_tree_text(tree)
+        if not _scoped_commencement_guard(text):
+            return ScopedCommencementOverrides()
+        return ScopedCommencementOverrides(refusals=tuple(
+            ScopedCommencementRefusal("scoped_commencement_source_boundary_unproved", sentence[:400])
+            for sentence in _scoped_commencement_sentence_candidates(text)
+        ))
 
     if not _scoped_commencement_guard(eit_text):
-        return None
+        return ScopedCommencementOverrides()
+    honoured: list[_HonouredScopedCommencement] = []
+    refusals: list[ScopedCommencementRefusal] = []
     # lawvm-regex: owning_parser C-commence scoped-commencement clause LOCATOR (guarded by _scoped_commencement_guard); date lexed by parse_fi_day_month_year below — anchor only
-    match = _SCOPED_COMMENCEMENT_RE.search(eit_text)
-    if match is None:
-        return None
+    for match in _SCOPED_COMMENCEMENT_RE.finditer(eit_text):
+        subject = _WHITESPACE_RE.sub(" ", match.group(1)).strip()
+        if "§" not in subject:
+            continue
+        tail = _scoped_commencement_sentence_tail(eit_text, match.end())
+        clause_text = _WHITESPACE_RE.sub(
+            " ", eit_text[match.start() : match.end() + len(tail)]
+        ).strip()[:400]
+        chapter_section_map, refusal_reason = _scoped_commencement_whole_sections(
+            subject, tree
+        )
+        exact_row = _section_subsection_commencement_effective_override_from_match(
+            match,
+            source_statute_id,
+        )
+        effective = parse_fi_day_month_year(
+            match.group(2), match.group(3), match.group(4)
+        )
+        if refusal_reason is None and tail.strip():
+            refusal_reason = "scoped_commencement_tail_unparsed"
+        if refusal_reason is None and effective is None:
+            refusal_reason = "scoped_commencement_date_unparsed"
+        if refusal_reason is None and not _scoped_commencement_subject_covered(
+            subject, chapter_section_map, exact_row,
+        ):
+            refusal_reason = "scoped_commencement_subject_unparsed"
+        if refusal_reason is not None:
+            refusals.append(
+                ScopedCommencementRefusal(
+                    reason_code=refusal_reason,
+                    clause_text=clause_text,
+                )
+            )
+            continue
+        if effective is None or (not chapter_section_map and exact_row is None):
+            continue
+        honoured.append(
+            _HonouredScopedCommencement(
+                clause_text=clause_text,
+                sections=(
+                    SectionCommencementOverride(
+                        target_statute=source_statute_id,
+                        chapter_sections=tuple(
+                            (chapter, frozenset(labels))
+                            for chapter, labels in chapter_section_map.items()
+                        ),
+                        effective_date=effective,
+                    )
+                    if chapter_section_map
+                    else None
+                ),
+                exact_addresses=exact_row,
+            )
+        )
 
-    effective = parse_fi_day_month_year(match.group(2), match.group(3), match.group(4))
-    if effective is None:
-        return None
+    for sentence in _scoped_commencement_sentence_candidates(eit_text):
+        # lawvm-regex: owning_parser — date-shaped matches are accounted by the main parser above.
+        if _SCOPED_COMMENCEMENT_RE.search(sentence) is None:
+            refusals.append(ScopedCommencementRefusal("scoped_commencement_date_unparsed", sentence[:400]))
 
-    refs_text = match.group(1)
+    dates_by_address: dict[LegalAddress, set[dt.date]] = {}
+    for sentence in honoured:
+        for address in sentence.addresses:
+            dates_by_address.setdefault(address, set()).add(sentence.effective_date)
+    conflicting: set[LegalAddress] = set()
+    for address, dates in dates_by_address.items():
+        if len(dates) > 1:
+            conflicting.add(address)
+        for other, other_dates in dates_by_address.items():
+            if dates != other_dates and _commencement_addresses_overlap(address, other):
+                conflicting.update((address, other))
+    kept: list[_HonouredScopedCommencement] = []
+    for sentence in honoured:
+        if any(address in conflicting for address in sentence.addresses):
+            refusals.append(
+                ScopedCommencementRefusal(
+                    reason_code="section_commencement_dates_conflict",
+                    clause_text=sentence.clause_text,
+                )
+            )
+        else:
+            kept.append(sentence)
+    return ScopedCommencementOverrides(
+        sections=tuple(s.sections for s in kept if s.sections is not None),
+        exact_addresses=tuple(
+            s.exact_addresses for s in kept if s.exact_addresses is not None
+        ),
+        refusals=tuple(refusals),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _HonouredScopedCommencement:
+    """One accepted sentence: its whole-section and exact-address overrides."""
+
+    clause_text: str
+    sections: SectionCommencementOverride | None
+    exact_addresses: ExactAddressCommencementOverride | None
+
+    @property
+    def addresses(self) -> tuple[LegalAddress, ...]:
+        sections = self.sections.chapter_section_map() if self.sections is not None else {}
+        exact = self.exact_addresses.addresses if self.exact_addresses is not None else ()
+        return (*_whole_commencement_addresses(sections), *exact)
+
+    @property
+    def effective_date(self) -> dt.date:
+        if self.sections is not None:
+            return self.sections.effective_date
+        assert self.exact_addresses is not None
+        return self.exact_addresses.effective_date
+
+
+def _commencement_addresses_overlap(left: LegalAddress, right: LegalAddress) -> bool:
+    left_path, right_path = left.path, right.path
+    if left_path[0][0] == "chapter" and right_path[0][0] != "chapter":
+        left_path = left_path[1:]
+    elif right_path[0][0] == "chapter" and left_path[0][0] != "chapter":
+        right_path = right_path[1:]
+    shared = min(len(left_path), len(right_path))
+    return (
+        left_path[:shared] == right_path[:shared]
+        and (left.special is right.special or left.special is None or right.special is None)
+    )
+
+
+def _scoped_commencement_sentence_tail(text: str, start: int) -> str:
+    """Text from ``start`` to the end of its sentence (a full stop before space)."""
+    for index in range(start, len(text)):
+        if text[index] == "." and (index + 1 == len(text) or text[index + 1].isspace()):
+            return text[start:index]
+    return text[start:]
+
+
+def _scoped_commencement_subject_covered(
+    subject: str,
+    whole_sections: dict[str | None, set[str]],
+    exact: ExactAddressCommencementOverride | None,
+) -> bool:
+    parsed = parse_body_provision_tail_spanned(subject)
+    if subject[len(parsed.consumed_text):].strip() not in {"", "kumoaminen"}:
+        return False
+    source_paths = {_commencement_address_from_body_target(target) for target in parsed.targets}
+    covered = set(exact.addresses) if exact is not None else set()
+    covered.update(_whole_commencement_addresses(whole_sections))
+    return bool(covered) and source_paths == covered
+
+
+def _whole_commencement_addresses(whole_sections: dict[str | None, set[str]]) -> tuple[LegalAddress, ...]:
+    addresses: list[LegalAddress] = []
+    for chapter, sections in whole_sections.items():
+        prefix = (("chapter", chapter),) if chapter is not None else ()
+        addresses.extend(LegalAddress(path=(*prefix, ("section", section))) for section in sorted(sections))
+    return tuple(addresses)
+
+
+def _scoped_commencement_sentence_candidates(text: str) -> tuple[str, ...]:
+    """Retain section clauses that carry the scoped commencement formula."""
+    # lawvm-regex: owning_parser — split the own commencement element into sentence candidates.
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    candidates: list[str] = []
+    for sentence in sentences:
+        normalized = _WHITESPACE_RE.sub(" ", sentence).strip()
+        folded = normalized.casefold()
+        if "§" not in normalized or not any(
+            verb in folded for verb in ("tulee kuitenkin voimaan", "tulevat kuitenkin voimaan")
+        ):
+            continue
+        candidates.append(normalized)
+    return tuple(candidates)
+
+
+def _scoped_commencement_whole_sections(
+    refs_text: str,
+    tree: "etree._Element",
+) -> tuple[dict[str | None, set[str]], ScopedCommencementRefusalReason | None]:
+    """Whole-section labels named by one scoped-commencement subject.
+
+    A Finnish whole-section enumeration shares one terminal § sign:
+    "51 a ja 51 b §" defers BOTH 51 a and 51 b, not just the label adjacent
+    to the sign.  Subsection-scoped refs ("2 §:n 1 momentti") stay excluded
+    via the §-colon lookahead.  A chain with a range ("27 a–27 c §",
+    "15–18 §") is expanded by the shared provision-reference parser; it is
+    refused when that parser does not consume the whole chain, or when the
+    act's own body has a lettered section inside a numeric range that the
+    expansion does not list (``9–13 §`` with a ``10 a §`` in the body).
+    """
     chapter_section_map: dict[str | None, set[str]] = {}
-    # A Finnish whole-section enumeration shares one terminal § sign:
-    # "51 a ja 51 b §" defers BOTH 51 a and 51 b, not just the label
-    # adjacent to the sign. Match the §-terminated label chain first, then
-    # split out every label inside it. Subsection-scoped refs ("2 §:n
-    # 1 momentti") stay excluded via the §-colon lookahead; range chains
-    # ("27 a–27 c §") do not parse as enumerations and keep the previous
-    # last-label behavior.
     # lawvm-regex: owning_parser C-commence §-terminated section-chain recognizer over the located refs text; structural label extraction, no op
     for ref in re.finditer(
         r'(?:(?P<chapter>\d+\s*[a-z]?)\s+luvun\s+)?'
-        r'(?P<sections>\d+\s*[a-z]?(?:\s*(?:,|ja|sekä)\s+\d+\s*[a-z]?)*)\s*§'
+        r'(?P<sections>\d+\s*[a-z]?(?:(?:\s*(?:,|ja|sekä)\s+|\s{0,3}[–—-]\s{0,3})\d+\s*[a-z]?)*)\s*§'
         r'(?!\s*:)',
         refs_text,
         flags=re.IGNORECASE,
@@ -3870,6 +4053,14 @@ def _section_commencement_effective_override(
         if not sections_raw:
             continue
         chapter = re.sub(r'\s+', '', chapter_raw).lower() if chapter_raw else None
+        if any(dash in sections_raw for dash in "–—-"):
+            labels, refusal_reason = _expanded_commencement_section_range(
+                sections_raw, tree
+            )
+            if refusal_reason is not None:
+                return {}, refusal_reason
+            chapter_section_map.setdefault(chapter, set()).update(labels)
+            continue
         # lawvm-regex: owning_parser section-label tokenizer inside the matched section-chain; lexer-shaped
         for label_match in re.finditer(
             r'\d+(?:\s*[a-z](?![a-zåäö]))?', sections_raw, flags=re.IGNORECASE
@@ -3878,10 +4069,44 @@ def _section_commencement_effective_override(
             if not section:
                 continue
             chapter_section_map.setdefault(chapter, set()).add(section)
+    return chapter_section_map, None
 
-    if not chapter_section_map:
-        return None
-    return source_statute_id, chapter_section_map, effective
+
+def _expanded_commencement_section_range(
+    sections_raw: str,
+    tree: "etree._Element",
+) -> tuple[frozenset[str], ScopedCommencementRefusalReason | None]:
+    """Expand one §-terminated chain that contains a range, or refuse it."""
+    chain_text = f"{_WHITESPACE_RE.sub(' ', sections_raw).strip()} §"
+    parsed = parse_body_provision_tail_spanned(chain_text)
+    if (
+        _WHITESPACE_RE.sub(" ", parsed.consumed_text).strip() != chain_text
+        or not parsed.targets
+        or any(
+            not target.section_label
+            or target.subsection_num is not None
+            or target.item_label is not None
+            or target.subitem_label is not None
+            for target in parsed.targets
+        )
+    ):
+        return frozenset(), "section_range_not_fully_parsed"
+    labels = frozenset(target.section_label.lower() for target in parsed.targets)
+    if parsed.numeric_section_intervals:
+        body_labels = {
+            _WHITESPACE_RE.sub("", _section_label_for_source_ref(section)).lower()
+            for section in tree.iterfind(".//{*}body//{*}section")
+        }
+        for interval in parsed.numeric_section_intervals:
+            for label in body_labels - labels:
+                number = label.rstrip("abcdefghijklmnopqrstuvwxyzåäö")
+                if (
+                    number != label
+                    and number.isdigit()
+                    and interval.start_number <= int(number) < interval.end_number
+                ):
+                    return frozenset(), "section_range_lettered_members_unenumerated"
+    return labels, None
 
 
 def _chapter_commencement_effective_overrides(
@@ -3932,57 +4157,6 @@ def _chapter_labels_from_commencement_subject(subject_text: str) -> tuple[str, .
         if label:
             labels.append(label)
     return tuple(labels)
-
-
-def _section_subsection_commencement_effective_override(
-    tree: "etree._Element",
-    source_statute_id: str,
-) -> tuple[str, tuple[LegalAddress, ...], dt.date] | None:
-    """Return exact child-address commencement overrides from voimaantulo text.
-
-    Historically this surfaced only subsection-granular ``N §:n M momentti``
-    clauses.  Finnish delayed-commencement clauses also name heading facets and
-    sparse item targets in the same subject run, for example ``5 §:n otsikko
-    sekä 1 ja 2 momentti`` and ``4 §:n 2, 3 ja 5 kohta``.  The extraction below
-    uses the shared body provision-reference parser for the provision targets
-    and carries the resulting typed address suffixes through to the temporal
-    rewriter; it does not infer live-state targets here.
-    """
-
-    full_text = _normalized_tree_text(tree)
-    eit_text = _normalized_entry_into_force_text(tree, full_text)
-    return _section_subsection_commencement_effective_override_from_text(
-        eit_text,
-        source_statute_id,
-    )
-
-
-def _section_subsection_commencement_effective_override_from_text(
-    commencement_text: str,
-    source_statute_id: str,
-) -> tuple[str, tuple[LegalAddress, ...], dt.date] | None:
-    """Parse one already-owned commencement source unit.
-
-    The tree entry point above remains the public frontend seam.  Exact
-    structural owners (notably a cross-act flat wrapper) use this text entry
-    point so the same canonical construction parser handles the bounded unit
-    instead of rescanning unrelated source text.
-    """
-
-    eit_text = _normalize_fi_parse_text(commencement_text)
-    if not _scoped_commencement_guard(eit_text):
-        return None
-    # lawvm-regex: owning_parser C-commence scoped-commencement clause LOCATOR (subsection-exact consumer); date/provision structure delegated downstream — anchor only
-    match = _SCOPED_COMMENCEMENT_RE.search(eit_text)
-    if match is None:
-        return None
-    row = _section_subsection_commencement_effective_override_from_match(
-        match,
-        source_statute_id,
-    )
-    if row is None:
-        return None
-    return row.target_statute, row.addresses, row.effective_date
 
 
 def _section_subsection_commencement_effective_overrides_from_text(

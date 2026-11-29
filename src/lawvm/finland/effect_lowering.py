@@ -35,6 +35,7 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseTemporalShape,
     SurfaceMetaClause,
 )
+from lawvm.finland.references.sections import parse_body_provision_tail_spanned
 
 UNSUPPORTED_META_CLAUSE_RULE_ID = "PARSE.META_CLAUSE_UNSUPPORTED"
 
@@ -44,9 +45,11 @@ UnsupportedMetaClauseReason = Literal[
     "commencement_shape_no_effect_intent",
     "expiry_shape_no_effect_intent",
     "target_state_commencement_not_amendment_effect",
+    "provision_scoped_expiry_not_law_wide",
 ]
 
 COMMENCEMENT_SHAPE_NO_EFFECT_RULE_ID = "PARSE.COMMENCEMENT_SHAPE_NO_EFFECT"
+PROVISION_SCOPED_EXPIRY_RULE_ID = "PARSE.PROVISION_SCOPED_EXPIRY_UNLOWERED"
 TARGET_STATE_COMMENCEMENT_EXCLUDED_RULE_ID = (
     "PARSE.TARGET_STATE_COMMENCEMENT_EXCLUDED"
 )
@@ -101,13 +104,45 @@ _CONTINGENT_PATTERNS = compile_classifier_regex(r"asetuksella\s+säädettävän�
     r"|erikseen\s+säädettävän[aä]", re.IGNORECASE, classifier_id="fi.effect_lowering.contingent_patterns")
 
 
-def _lower_voimaantulo(raw: str) -> EffectIntent | None:
+def _names_provision(raw: str) -> bool:
+    """Whether the shared provision-reference parser finds a provision in ``raw``.
+
+    An ``Expiry`` carries no provision scope: it ends the whole amendment.  A
+    validity clause that names a section, chapter, subsection or item (``Lain
+    5 § on voimassa ...``, ``... 10 a §:n nojalla ..., jonka voimassaoloaikaa
+    on jatkettu``) is therefore not lowered to one.
+    """
+    for index, char in enumerate(raw):
+        if not char.isdigit() or (index and raw[index - 1].isalnum()):
+            continue
+        if parse_body_provision_tail_spanned(raw[index:]).targets:
+            return True
+    return False
+
+
+def _commencement_expiry_tail(raw: str) -> re.Match[str] | None:
     # lawvm-regex: owning_parser expiry-tail recognizer inside a COMMENCEMENT-classified MetaClause; produces a typed Expiry, no silent drop
-    expiry_match = re.search(
+    return re.search(
         r"on\s+voimassa\s+.{0,60}?(\d{1,2})\s+päivään\s+([a-zäöå]+)\s+(\d{4})",
         raw,
         flags=re.IGNORECASE | re.DOTALL,
     )
+
+
+def _is_provision_scoped_expiry(clause: MetaClause) -> bool:
+    """Whether ``clause`` states a validity end that names a provision."""
+    if clause.kind == MetaClauseKind.EXPIRY:
+        return _names_provision(clause.raw_text)
+    if clause.kind == MetaClauseKind.COMMENCEMENT:
+        return (
+            _commencement_expiry_tail(clause.raw_text) is not None
+            and _names_provision(clause.raw_text)
+        )
+    return False
+
+
+def _lower_voimaantulo(raw: str) -> EffectIntent | None:
+    expiry_match = _commencement_expiry_tail(raw)
     if expiry_match:
         expiry_date = _parse_fi_date(
             expiry_match.group(1),
@@ -133,6 +168,8 @@ def _lower_voimaantulo(raw: str) -> EffectIntent | None:
 
 
 def lower_meta_clause(clause: MetaClause) -> EffectIntent | None:
+    if _is_provision_scoped_expiry(clause):
+        return None
     raw = clause.raw_text
     if clause.kind == MetaClauseKind.COMMENCEMENT:
         return _lower_voimaantulo(raw)
@@ -160,6 +197,12 @@ def _unsupported_meta_clause_record(clause: MetaClause) -> UnsupportedMetaClause
         reason_code: UnsupportedMetaClauseReason = (
             "delegation_clause_not_executable_effect"
         )
+    elif clause.kind in (
+        MetaClauseKind.COMMENCEMENT,
+        MetaClauseKind.EXPIRY,
+    ) and _is_provision_scoped_expiry(clause):
+        reason_code = "provision_scoped_expiry_not_law_wide"
+        rule_id = PROVISION_SCOPED_EXPIRY_RULE_ID
     elif clause.kind == MetaClauseKind.COMMENCEMENT:
         reason_code = "commencement_shape_no_effect_intent"
         rule_id = COMMENCEMENT_SHAPE_NO_EFFECT_RULE_ID

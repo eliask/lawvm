@@ -1,0 +1,241 @@
+"""A validity clause that names a provision does not lower to an unscoped Expiry.
+
+``Expiry`` has no provision scope: through ``compile_amendment_ops`` it becomes
+an ``expire`` temporal event for the whole amendment group.  A clause such as
+``Lain 5 § on voimassa ...`` therefore must not produce one; it is kept as a
+typed ``PARSE.PROVISION_SCOPED_EXPIRY_UNLOWERED`` residual.
+"""
+
+import lxml.etree as etree
+import pytest
+
+from lawvm.core.clause_ast import MetaClause
+from lawvm.core.effect_intent import Expiry
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.semantic_types import IRNodeKind, MetaClauseKind
+from lawvm.core.timeline import compile_timelines, select_active_version
+from lawvm.corpus_store import get_corpus_store
+from lawvm.finland.compile_amendment import compile_amendment_ops
+from lawvm.finland.effect_lowering import (
+    PROVISION_SCOPED_EXPIRY_RULE_ID,
+    lower_meta_clause,
+)
+from lawvm.finland.helpers import _fi_label_postprocessor, _norm_num_token
+from lawvm.finland.metadata import _amendment_expiry_date, _normalize_fi_parse_text, get_johtolause_from_tree
+from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
+_EMPTY_AMENDMENT = b"""<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+  <act name="amendment"><body/></act>
+</akomaNtoso>"""
+
+
+def _compile(johto: str, *, source_ref: str, muutos_tree: "etree._Element | None" = None, strict: bool = False):
+    tree = muutos_tree if muutos_tree is not None else etree.fromstring(_EMPTY_AMENDMENT)
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Perusteksti."),),
+        )
+    )
+    return compile_amendment_ops(
+        state,
+        [],
+        source_model=AmendmentSourceModel.from_tree(tree, source_ref=source_ref),
+        johto=johto,
+        replay_mode="official_consolidation",
+        source_ref=source_ref,
+        strict_profile=FINLAND_INGESTION_V1 if strict else None,
+    )
+
+
+def _provision_scoped_residuals(result) -> list:
+    return [
+        finding
+        for finding in result.findings()
+        if finding.kind == PROVISION_SCOPED_EXPIRY_RULE_ID
+        and finding.detail["reason_code"] == "provision_scoped_expiry_not_law_wide"
+    ]
+
+
+def test_law_wide_expiry_still_lowers_to_an_expire_event() -> None:
+    result = _compile("Tämä laki on voimassa 31 päivään joulukuuta 2026.", source_ref="2026/1", strict=True)
+
+    assert [(event.kind, event.expires) for event in result.temporal_events] == [
+        ("expire", "2027-01-01")
+    ]
+    assert _provision_scoped_residuals(result) == []
+    assert not result.has_blocking
+
+
+@pytest.mark.parametrize(
+    "johto",
+    [
+        "Lain 5 § on voimassa 31 päivään joulukuuta 2025.",
+        "Lain 3 luku on voimassa 31 päivään joulukuuta 2025.",
+        "Sen 2 §:n 3 momentti on voimassa vuoden 2025 loppuun.",
+    ],
+)
+def test_provision_scoped_expiry_is_a_residual_not_an_amendment_expiry(johto: str) -> None:
+    result = _compile(johto, source_ref="2026/2")
+
+    assert [event.kind for event in result.temporal_events] == []
+    residuals = _provision_scoped_residuals(result)
+    assert len(residuals) == 1
+    assert residuals[0].role == "obligation"
+    assert not result.has_blocking
+    assert residuals[0].source_statute == "2026/2"
+    assert residuals[0].detail["raw_text"] == johto
+    assert residuals[0].detail["clause_kind"] == MetaClauseKind.EXPIRY.value
+    strict = _compile(johto, source_ref="2026/2", strict=True)
+    assert strict.has_blocking
+    assert strict.temporal_events == ()
+    [residual] = _provision_scoped_residuals(strict)
+    assert residual.blocking
+
+
+def test_commencement_clause_with_scoped_expiry_tail_does_not_lower_to_expiry() -> None:
+    scoped = MetaClause(
+        kind=MetaClauseKind.COMMENCEMENT,
+        raw_text=(
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2025 ja sen 5 § "
+            "on voimassa 31 päivään joulukuuta 2025."
+        ),
+    )
+    law_wide = MetaClause(
+        kind=MetaClauseKind.COMMENCEMENT,
+        raw_text=(
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2025 "
+            "ja on voimassa 31 päivään joulukuuta 2025."
+        ),
+    )
+
+    assert lower_meta_clause(scoped) is None
+    lowered = lower_meta_clause(law_wide)
+    assert isinstance(lowered, Expiry)
+    assert lowered.expiry_date is not None
+    assert lowered.expiry_date.isoformat() == "2025-12-31"
+
+
+@pytest.mark.parametrize(
+    ("statute_id", "named_provision"),
+    [
+        # "... sanotussa laissa muutetut pykälät ja 7 luvun otsake tulevat
+        # jälleen voimaan ..." — the validity end belongs to another act and
+        # the clause names chapter 7.  Base lowered it to an amendment-wide
+        # Expiry dated 1932-02-12 (the cited act's issue date).
+        ("1934/432", "7 luvun otsake"),
+        # "... opintotukilakiin ... väliaikaisesti lisätty 10 a§, jonka
+        # voimassaoloaikaa on jatkettu ..." — a repeal johtolause.  Base
+        # lowered it to an amendment-wide Expiry dated 1972-01-14.
+        ("1990/684", "10 a§"),
+    ],
+)
+def test_real_johtolause_naming_a_provision_emits_no_expire_event(
+    statute_id: str, named_provision: str
+) -> None:
+    source = get_corpus_store(readonly=True).read_source(statute_id)
+    assert source is not None, f"{statute_id} missing from the Finlex archive"
+    tree = etree.fromstring(source)
+    johto = _normalize_fi_parse_text(get_johtolause_from_tree(tree))
+    assert named_provision in johto
+
+    result = _compile(johto, source_ref=statute_id, muutos_tree=tree)
+
+    assert [event.kind for event in result.temporal_events if event.kind == "expire"] == []
+    residuals = _provision_scoped_residuals(result)
+    assert len(residuals) == 1
+    assert named_provision in str(residuals[0].detail["raw_text"])
+
+
+def _process_archived_amendment(parent: str, amendment: str, *, strict: bool = False):
+    store = get_corpus_store(readonly=True)
+    raw = store.read_source(parent)
+    assert raw is not None
+    ctx = StatuteContext.from_xml(raw, _fi_label_postprocessor)
+    state = ReplayState(ir=ctx.base_ir)
+    operations = []
+    result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=amendment,
+            parent_id=parent,
+            state=state,
+            ctx=ctx,
+            replay_mode="legal_pit",
+            corpus=store,
+            explicit_outside_selected_family_compatibility=True,
+            strict_profile=FINLAND_INGESTION_V1 if strict else None,
+        ),
+        ProcessAmendmentSinks(lo_ops_out=operations),
+    )
+    return ctx, result, operations
+
+
+def test_archived_2021_632_defers_each_member_of_the_section_range() -> None:
+    ctx, result, operations = _process_archived_amendment("2016/66", "2021/632")
+    expected = {"chapter:4/section:19", "chapter:4/section:19a", "chapter:4/section:19b", "chapter:4/section:19c"}
+    assert {str(op.target) for op in operations if op.source and op.source.effective == "2023-01-01"} == expected
+    assert {op.source.effective for op in operations if op.source and str(op.target) not in expected} == {"2021-07-01"}
+    [scoped] = [event for event in result.temporal_events if event.effective == "2023-01-01"]
+    assert {str(address) for address in scoped.scope.exact_addresses} == expected
+    timelines = compile_timelines(
+        IRStatute(statute_id="2016/66", title=ctx.title, body=ctx.base_ir),
+        operations,
+        base_date="2016-03-31",
+        label_norm=_norm_num_token,
+        temporal_events=result.temporal_events,
+    )
+    for address in scoped.scope.exact_addresses:
+        before = select_active_version(timelines[address], "2022-12-31", query_type="in_force")
+        after = select_active_version(timelines[address], "2023-01-01", query_type="in_force")
+        if str(address) == "chapter:4/section:19":
+            assert before is not None and before.content is not None
+            assert "Jäsenyhteisöjen maksuosuudet" in irnode_to_text(before.content)
+            assert after is not None and after.content is not None
+            assert "Jäsenyhteisöjen maksut Kevan" in irnode_to_text(after.content)
+        else:
+            assert before is None
+        assert after is not None and after.source is not None
+        assert after.effective == "2023-01-01"
+        assert after.source.statute_id == "2021/632"
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_archived_2014_163_is_withheld_when_a_sibling_scope_is_unread(strict: bool) -> None:
+    ctx, result, operations = _process_archived_amendment("1999/48", "2014/163", strict=strict)
+    assert result.output.ir == ctx.base_ir
+    assert operations == []
+    assert result.temporal_events == ()
+    [refusal] = [finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"]
+    assert refusal.blocking
+    assert "18 k–18 o, 129 ja 130 §:n" in refusal.detail["clause_text"]
+
+
+@pytest.mark.parametrize(
+    ("parent", "amendment"),
+    [
+        ("2008/946", "2010/1415"),
+        ("2008/946", "2011/1517"),
+        ("2020/697", "2020/1273"),
+        ("2020/697", "2021/582"),
+        ("2021/1380", "2022/289"),
+    ],
+)
+def test_archived_embedded_provision_validity_does_not_expire_the_amendment(parent, amendment) -> None:
+    raw = get_corpus_store(readonly=True).read_source(amendment)
+    assert raw is not None
+    assert _amendment_expiry_date(etree.fromstring(raw)) is None
+
+    ctx, result, operations = _process_archived_amendment(parent, amendment)
+    assert result.output.ir == ctx.base_ir
+    assert operations == []
+    assert result.temporal_events == ()
+    assert any(
+        finding.kind == "TIME.TEMPORARY_SCOPE_UNRESOLVED" and finding.blocking
+        for finding in result.findings()
+    )

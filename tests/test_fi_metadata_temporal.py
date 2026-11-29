@@ -3,7 +3,6 @@ import datetime as dt
 import lxml.etree as etree
 
 from lawvm.core.ir import LegalAddress
-from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.metadata import (
     TemporarySectionExpiryOverride,
     _amendment_effective_date_with_step,
@@ -13,9 +12,8 @@ from lawvm.finland.metadata import (
     _expiry_date_precedes_effective_date,
     _infer_expiry_date_from_temporary_payload_text,
     _normalize_fi_parse_text,
-    _section_commencement_effective_override,
+    _scoped_commencement_effective_overrides,
     _section_subsection_application_commencement_effective_override,
-    _section_subsection_commencement_effective_override,
     _temporary_provision_expiry_overrides,
     _temporary_section_applicability_windows,
     _temporary_section_expiry_overrides,
@@ -38,6 +36,39 @@ def _assert_section_expiry_override(
 
 def _tree(text: str) -> etree._Element:
     return etree.fromstring(f"<doc>{text}</doc>".encode())
+
+
+def _scoped_commencement(text: str, statute: str):
+    return _scoped_commencement_effective_overrides(
+        _tree(f'<hcontainer name="entryIntoForce">{text}</hcontainer>'), statute,
+    )
+
+
+def test_scoped_commencement_accounts_for_two_dated_sentences() -> None:
+    reading = _scoped_commencement(
+        "Lain 19 ja 19 a–19 c § tulevat kuitenkin voimaan 1 päivänä tammikuuta 2025. "
+        "Sen 20 § tulee kuitenkin voimaan 1 päivänä helmikuuta 2025.",
+        "2024/1",
+    )
+    assert reading.refusals == ()
+    assert [
+        (row.effective_date.isoformat(), row.chapter_section_map()) for row in reading.sections
+    ] == [
+        ("2025-01-01", {None: {"19", "19a", "19b", "19c"}}),
+        ("2025-02-01", {None: {"20"}}),
+    ]
+
+
+def test_scoped_commencement_locates_a_sibling_without_a_fixed_date() -> None:
+    reading = _scoped_commencement(
+        "Lain 19 § tulee kuitenkin voimaan 1 päivänä tammikuuta 2025. "
+        "Sen 20 § tulee kuitenkin voimaan asetuksella säädettävänä ajankohtana.",
+        "2024/1",
+    )
+    assert len(reading.sections) == 1
+    [refusal] = reading.refusals
+    assert refusal.reason_code == "scoped_commencement_date_unparsed"
+    assert "asetuksella säädettävänä ajankohtana" in refusal.clause_text
 
 
 def test_normalize_fi_parse_text_em_dash_and_spaces() -> None:
@@ -75,31 +106,26 @@ def test_relative_one_year_from_commencement_resolves_to_last_valid_day() -> Non
 
 
 def test_amendment_expiry_date_section_scoped_en_dash() -> None:
-    """_amendment_expiry_date returns the expiry date for section-scoped patterns.
+    """A section-specific expiry leaves the whole-amendment expiry unset.
 
     Regression: 2012/991 amending 1996/931 contains
     "Lain 43 a\u2014 43 c\u2009\u00a7 ovat voimassa 31 päivään joulukuuta 2016."
-    This has no whole-act "Tämä laki on voimassa" clause, so the old regex
-    returned None and the sections never expired.
+    The matching sections retain their own dated validity end.
     """
     tree = _tree(
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2013. "
         "Lain 43 a\u201443 c\u2009\xa7 ovat voimassa 31 päivään joulukuuta 2016."
     )
-    expiry = _amendment_expiry_date(tree)
-    assert expiry is not None
-    assert expiry.isoformat() == "2016-12-31"
+    assert _amendment_expiry_date(tree) is None
 
 
 def test_amendment_expiry_date_section_scoped_ja_connector() -> None:
-    """_amendment_expiry_date handles 'ja' connective in section-scoped expiry."""
+    """Several named sections do not give the whole amendment an expiry."""
     tree = _tree(
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2020. "
         "Lain 2 ja 5 \xa7 ovat voimassa 31 päivään joulukuuta 2022."
     )
-    expiry = _amendment_expiry_date(tree)
-    assert expiry is not None
-    assert expiry.isoformat() == "2022-12-31"
+    assert _amendment_expiry_date(tree) is None
 
 
 def test_amendment_expiry_date_whole_act_still_works() -> None:
@@ -660,19 +686,16 @@ def test_temporary_section_expiry_override_real_2021_984_clause_only_expires_21b
 
 
 def test_section_commencement_effective_override_ignores_subsection_targets_and_keeps_whole_section() -> None:
-    tree = _tree(
+    readings = _scoped_commencement(
         "Tämä laki tulee voimaan 10 päivänä kesäkuuta 2019. "
         "Sen 15 luvun 2 §:n 1 ja 5 momentti sekä 16 luvun 1 § tulevat kuitenkin voimaan "
-        "vasta 22 päivänä heinäkuuta 2019."
+        "vasta 22 päivänä heinäkuuta 2019.", "2019/511",
     )
-
-    override = _section_commencement_effective_override(tree, "2019/511")
-
-    assert override is not None
-    target_mid, chapter_section_map, effective = override
-    assert target_mid == "2019/511"
-    assert chapter_section_map == {"16": {"1"}}
-    assert effective.isoformat() == "2019-07-22"
+    assert not readings.refusals
+    [override] = readings.sections
+    assert override.target_statute == "2019/511"
+    assert override.chapter_section_map() == {"16": {"1"}}
+    assert override.effective_date.isoformat() == "2019-07-22"
 
 
 def test_amendment_expiry_date_whole_act_vuoden_loppuun() -> None:
@@ -920,48 +943,39 @@ def test_section_commencement_effective_override_enumerated_sections_share_termi
     temporary twin 2023/117's gap-filler INSERT look like an occupancy
     violation against a same-day substantive occupant.
     """
-    tree = _tree(
+    readings = _scoped_commencement(
         "Tämä laki tulee voimaan 1 päivänä syyskuuta 2023. "
-        "Lain 51 a ja 51 b § tulevat kuitenkin voimaan 1 päivänä marraskuuta 2024."
+        "Lain 51 a ja 51 b § tulevat kuitenkin voimaan 1 päivänä marraskuuta 2024.", "2023/116",
     )
-
-    override = _section_commencement_effective_override(tree, "2023/116")
-
-    assert override is not None
-    target_mid, chapter_section_map, effective = override
-    assert target_mid == "2023/116"
-    assert chapter_section_map == {None: {"51a", "51b"}}
-    assert effective.isoformat() == "2024-11-01"
+    assert not readings.refusals
+    [override] = readings.sections
+    assert override.target_statute == "2023/116"
+    assert override.chapter_section_map() == {None: {"51a", "51b"}}
+    assert override.effective_date.isoformat() == "2024-11-01"
 
 
 def test_section_commencement_effective_override_comma_enumeration() -> None:
     """Comma+ja enumerations defer every listed whole-section label."""
-    tree = _tree(
+    readings = _scoped_commencement(
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2025. "
-        "Lain 5, 7 ja 9 § tulevat kuitenkin voimaan vasta 1 päivänä maaliskuuta 2025."
+        "Lain 5, 7 ja 9 § tulevat kuitenkin voimaan vasta 1 päivänä maaliskuuta 2025.", "2025/1",
     )
-
-    override = _section_commencement_effective_override(tree, "2025/1")
-
-    assert override is not None
-    _target_mid, chapter_section_map, effective = override
-    assert chapter_section_map == {None: {"5", "7", "9"}}
-    assert effective.isoformat() == "2025-03-01"
+    assert not readings.refusals
+    [override] = readings.sections
+    assert override.chapter_section_map() == {None: {"5", "7", "9"}}
+    assert override.effective_date.isoformat() == "2025-03-01"
 
 
 def test_section_commencement_effective_override_single_section_unchanged() -> None:
     """The single-section form (2022/1281: 'Sen 78 c §') keeps working."""
-    tree = _tree(
+    readings = _scoped_commencement(
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023. "
-        "Sen 78 c § tulee kuitenkin voimaan vasta 1 päivänä heinäkuuta 2023."
+        "Sen 78 c § tulee kuitenkin voimaan vasta 1 päivänä heinäkuuta 2023.", "2022/1281",
     )
-
-    override = _section_commencement_effective_override(tree, "2022/1281")
-
-    assert override is not None
-    _target_mid, chapter_section_map, effective = override
-    assert chapter_section_map == {None: {"78c"}}
-    assert effective.isoformat() == "2023-07-01"
+    assert not readings.refusals
+    [override] = readings.sections
+    assert override.chapter_section_map() == {None: {"78c"}}
+    assert override.effective_date.isoformat() == "2023-07-01"
 
 
 def test_chapter_commencement_effective_overrides_parse_staged_chapter_clauses() -> None:
@@ -979,66 +993,47 @@ def test_chapter_commencement_effective_overrides_parse_staged_chapter_clauses()
 
 
 def test_subsection_commencement_effective_override_mixed_enumeration() -> None:
-    tree = _tree(
+    readings = _scoped_commencement(
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023. "
         "Lain 3 a §:n 1 momentti, 14 §:n 1 momentti sekä 14 a ja 15 b § "
-        "tulevat kuitenkin voimaan vasta 1 päivänä tammikuuta 2028."
+        "tulevat kuitenkin voimaan vasta 1 päivänä tammikuuta 2028.", "2022/876",
     )
-
-    override = _section_subsection_commencement_effective_override(tree, "2022/876")
-
-    assert override is not None
-    target_mid, addresses, effective = override
-    assert target_mid == "2022/876"
-    assert {str(address) for address in addresses} == {
+    assert not readings.refusals
+    [override] = readings.exact_addresses
+    assert override.target_statute == "2022/876"
+    assert {str(address) for address in override.addresses} == {
         "section:3a/subsection:1",
         "section:14/subsection:1",
     }
-    assert effective.isoformat() == "2028-01-01"
+    assert override.effective_date.isoformat() == "2028-01-01"
 
 
 def test_subsection_commencement_effective_override_chapter_range() -> None:
-    tree = _tree(
+    readings = _scoped_commencement(
         "Tämä laki tulee voimaan 10 päivänä kesäkuuta 2019. "
         "Sen 15 luvun 2 §:n 1 ja 5 momentti sekä 16 luvun 1 § tulevat kuitenkin "
-        "voimaan vasta 22 päivänä heinäkuuta 2019."
+        "voimaan vasta 22 päivänä heinäkuuta 2019.", "2019/511",
     )
-
-    override = _section_subsection_commencement_effective_override(tree, "2019/511")
-
-    assert override is not None
-    _target_mid, addresses, effective = override
-    assert {str(address) for address in addresses} == {
+    assert not readings.refusals
+    [override] = readings.exact_addresses
+    assert {str(address) for address in override.addresses} == {
         "chapter:15/section:2/subsection:1",
         "chapter:15/section:2/subsection:5",
     }
-    assert effective.isoformat() == "2019-07-22"
+    assert override.effective_date.isoformat() == "2019-07-22"
 
 
-def test_subsection_commencement_effective_override_parses_mixed_child_and_repeal_scopes() -> None:
-    tree = _tree(
+def test_subsection_commencement_refuses_a_partially_read_mixed_child_and_repeal_scope() -> None:
+    readings = _scoped_commencement(
         "Tämä laki tulee voimaan 1 päivänä heinäkuuta 2025. "
         "Sen 5 a §:n kumoaminen sekä 4 §:n 2, 3 ja 5 kohta, "
         "5 §:n otsikko sekä 1 ja 2 momentti, 6 ja 8 § sekä 12 §:n 1 momentti "
-        "tulevat kuitenkin voimaan vasta 1 päivänä tammikuuta 2026."
+        "tulevat kuitenkin voimaan vasta 1 päivänä tammikuuta 2026.", "2025/212",
     )
-
-    override = _section_subsection_commencement_effective_override(tree, "2025/212")
-
-    assert override is not None
-    target_mid, addresses, effective = override
-    assert target_mid == "2025/212"
-    assert set(addresses) == {
-        LegalAddress(path=(("section", "5a"),)),
-        LegalAddress(path=(("section", "4"), ("item", "2"))),
-        LegalAddress(path=(("section", "4"), ("item", "3"))),
-        LegalAddress(path=(("section", "4"), ("item", "5"))),
-        LegalAddress(path=(("section", "5"),), special=FacetKind.HEADING),
-        LegalAddress(path=(("section", "5"), ("subsection", "1"))),
-        LegalAddress(path=(("section", "5"), ("subsection", "2"))),
-        LegalAddress(path=(("section", "12"), ("subsection", "1"))),
-    }
-    assert effective.isoformat() == "2026-01-01"
+    assert readings.sections == readings.exact_addresses == ()
+    [refusal] = readings.refusals
+    assert refusal.reason_code == "scoped_commencement_subject_unparsed"
+    assert "5 a §:n kumoaminen" in refusal.clause_text
 
 
 def test_subsection_application_commencement_effective_override_parses_scoped_application_date() -> None:

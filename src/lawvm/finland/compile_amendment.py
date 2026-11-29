@@ -28,7 +28,7 @@ from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryResult,
     resolve_compile_group_scope_recovery,
 )
-from lawvm.finland.effect_lowering import UnsupportedMetaClause, lower_johto_effects
+from lawvm.finland.effect_lowering import PROVISION_SCOPED_EXPIRY_RULE_ID, UnsupportedMetaClause, lower_johto_effects
 from lawvm.finland.group_plan import (
     GroupTargetKey,
     coalesce_same_target_mixed_scope_section_groups,
@@ -642,17 +642,18 @@ def compile_amendment_ops(
                 unsupported_out=unsupported_meta_clauses,
             )
         )
-        all_findings.extend(
-            Finding(
-                kind=record.rule_id,
-                role="observation",
-                stage=record.phase,
-                detail=cast(Any, record.as_detail()),
-                source_statute=source_ref,
-                blocking=record.blocking,
+        for record in unsupported_meta_clauses:
+            blocking = record.rule_id == PROVISION_SCOPED_EXPIRY_RULE_ID and strict_profile is not None
+            all_findings.append(
+                Finding(
+                    kind=record.rule_id,
+                    role="obligation" if record.rule_id == PROVISION_SCOPED_EXPIRY_RULE_ID else "observation",
+                    stage=record.phase,
+                    detail=cast(Any, {**record.as_detail(), "blocking": blocking}),
+                    source_statute=source_ref,
+                    blocking=blocking,
+                )
             )
-            for record in unsupported_meta_clauses
-        )
         lowered_temporal_events = tuple(
             lower_effect_intents_to_temporal_events(
                 lowered_effect_intents,

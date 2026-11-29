@@ -58,7 +58,7 @@ from lawvm.finland.metadata import (
     CommencementTemporalQualifier,
     ExactAddressCommencementOverride,
     _amendment_expiry_date,
-    _section_commencement_effective_override,
+    _scoped_commencement_effective_overrides,
     parse_whole_law_validity,
 )
 from lawvm.finland.johtolause.meta_parse import (
@@ -4398,10 +4398,13 @@ def test_2019_505_attaches_the_provision_companion_beside_2020() -> None:
     authority = qualification.authority
     assert authority is not None
     _assert_vesilaki_companion(authority)
-    override = _section_commencement_effective_override(tree, "2019/505")
-    assert override is not None
-    assert override == ("2019/505", {"18": {"19"}}, dt.date(2019, 5, 1))
-    assert authority.provision_scoped_commencements[0].target_statute_id != override[0]
+    readings = _scoped_commencement_effective_overrides(tree, "2019/505")
+    assert not readings.refusals
+    [override] = readings.sections
+    assert override.target_statute == "2019/505"
+    assert override.chapter_section_map() == {"18": {"19"}}
+    assert override.effective_date == dt.date(2019, 5, 1)
+    assert authority.provision_scoped_commencements[0].target_statute_id != override.target_statute
     model = AmendmentSourceModel.from_tree(
         tree,
         source_ref="2019/505",

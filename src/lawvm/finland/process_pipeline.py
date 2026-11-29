@@ -4564,6 +4564,28 @@ def _process_muutoslaki_resolved_body(
 
     should_apply = acquisition.decision.should_apply
     route_reason = acquisition.decision.route_reason
+    scoped_commencement = source_model.scoped_commencement_effective_overrides(amendment_id)
+    if should_apply and scoped_commencement.refusals:
+        message = "Scoped commencement could not be fully established. The amendment was withheld."
+        for refusal in scoped_commencement.refusals:
+            record_process_finding(
+                kind="TIME.SCOPED_COMMENCEMENT_REFUSED",
+                message=message,
+                source_statute=amendment_id,
+                detail={"rule_id": refusal.rule_id, "reason": refusal.reason_code, "clause_text": refusal.clause_text},
+                role="obligation",
+                blocking=True,
+            )
+        append_ordinary_candidate_rejection("FI_SCOPED_COMMENCEMENT_REFUSED", message, (amendment_id, parent_id))
+        append_draft_candidate_rejection(
+            "fi_scoped_commencement_refused", message,
+            source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}", source_snippet=johto,
+        )
+        append_draft_execution_terminal_if_unowned(message)
+        from lawvm.finland.compiler_source_selection.selected_compilation_account import SelectedSourceCompilationOutcome
+
+        _stage_open_selected_terminal(outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE, detail=message)
+        return _finish_and_publish_selected(state)
     ops: list[AmendmentOp] = []
     vts_ops_enrich_done = False
     if not should_apply:
@@ -7877,6 +7899,7 @@ def _process_muutoslaki_resolved_body(
             source_title=source_title,
             johto=johto,
             source_model=source_model,
+            scoped_commencement=scoped_commencement,
             state=state,
             replay_mode=replay_mode,
             amendment_issue_date=amendment_issue_date,

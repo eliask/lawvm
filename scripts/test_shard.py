@@ -2492,6 +2492,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_core_locator.py",
         "test_core_unit_registry_contracts.py",
         "test_fi_effect_lowering.py",
+        "test_fi_provision_scoped_expiry_lowering.py",
         "test_fi_dates_recognizer.py",
         "test_filter_result.py",
         "test_filter_result_pending_cell.py",

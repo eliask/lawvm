@@ -53,6 +53,7 @@ from lawvm.finland.compiler_source_selection.selected_compilation_failure import
 from lawvm.finland.corpus import get_corpus, get_corpus_store
 from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.metadata import ScopedCommencementOverrides, SectionCommencementOverride
 from lawvm.finland.ops import OpType
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
@@ -4411,7 +4412,7 @@ def _legacy_mutate_forwarder_alias_source(tip: str) -> str:
         if isinstance(n, ast.FunctionDef)
         and n.name == "apply_section_commencement_overrides"
     )
-    branch = next(n for n in method.body if isinstance(n, ast.If))
+    branch = next(n for n in method.body if isinstance(n, ast.For))
     branch.body[0:0] = ast.parse(
         "receiver = self\n_ = receiver.base_ir.kind"
     ).body
@@ -4538,13 +4539,7 @@ def test_legacy_hostile_forwarder_alias_fails_receiving_chain(
     # Mutated forwarder consults receiver.base_ir; drive it with a namespace
     # rather than restoring a dummy field on the honest slotted context.
     ctx = SimpleNamespace(
-        source_model=SimpleNamespace(
-            section_commencement_effective_override=lambda _: (
-                "1995/454",
-                {None: {"4a"}},
-                dt.date(1995, 5, 1),
-            )
-        ),
+        scoped_commencement=_legacy_synthetic_section_commencement(),
         amendment_id="synthetic-review-control",
         base_ir=Unreadable(),
         lo_ops_out=[],
@@ -6038,6 +6033,18 @@ def test_legacy_hostile_pipeline_local_constructor_shadow_fails_receiving_chain(
         replacement(ctx)
 
 
+def _legacy_synthetic_section_commencement() -> ScopedCommencementOverrides:
+    return ScopedCommencementOverrides(
+        sections=(
+            SectionCommencementOverride(
+                target_statute="1995/454",
+                chapter_sections=((None, frozenset({"4a"})),),
+                effective_date=dt.date(1995, 5, 1),
+            ),
+        ),
+    )
+
+
 def _legacy_synthetic_section_ops() -> list[LegalOperation]:
     return [
         LegalOperation(
@@ -6224,13 +6231,7 @@ def test_legacy_synthetic_section_override_deliberate_tree_read_trips(
         installed,
     )
     ctx = SimpleNamespace(
-        source_model=SimpleNamespace(
-            section_commencement_effective_override=lambda _: (
-                "1995/454",
-                {None: {"4a"}},
-                dt.date(1995, 5, 1),
-            )
-        ),
+        scoped_commencement=_legacy_synthetic_section_commencement(),
         amendment_id="synthetic-deliberate-section-forward",
         lo_ops_out=_legacy_synthetic_section_ops(),
     )

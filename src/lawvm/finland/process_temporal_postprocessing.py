@@ -67,7 +67,7 @@ from lawvm.finland.temporal_rewrites import (
 )
 
 if TYPE_CHECKING:
-    from lawvm.finland.metadata import TemporarySectionExpiryOverride
+    from lawvm.finland.metadata import ScopedCommencementOverrides, TemporarySectionExpiryOverride
     from lawvm.finland.statute import ReplayState
 
 RecordProcessFinding = Callable[..., Finding]
@@ -86,6 +86,7 @@ class ProcessTemporalPostprocessContext:
     source_title: str
     johto: str
     source_model: AmendmentSourceModel
+    scoped_commencement: "ScopedCommencementOverrides"
     state: "ReplayState"
     replay_mode: str
     amendment_issue_date: dt.date | None
@@ -335,9 +336,11 @@ class ProcessTemporalPostprocessContext:
                 )
 
     def apply_section_commencement_overrides(self) -> None:
-        override = self.source_model.section_commencement_effective_override(self.amendment_id)
-        if override is not None:
-            target_mid, chapter_section_map, effective = override
+        readings = self.scoped_commencement
+        for index, section_override in enumerate(readings.sections, start=1):
+            target_mid = section_override.target_statute
+            effective = section_override.effective_date
+            chapter_section_map = section_override.chapter_section_map()
             lo_updated = _rewrite_lo_op_source_effective(
                 self.lo_ops_out,
                 target_mid,
@@ -345,6 +348,8 @@ class ProcessTemporalPostprocessContext:
                 chapter_section_map=chapter_section_map,
             )
             scoped_group_id = f"finland-johto:{self.amendment_id}:section_commencement"
+            if index > 1:
+                scoped_group_id = f"{scoped_group_id}:{index}"
             scoped_addresses = _rewrite_lo_op_group_id(
                 self.lo_ops_out,
                 target_mid,
@@ -383,12 +388,13 @@ class ProcessTemporalPostprocessContext:
                     )
                 )
 
-        subsection_override = self.source_model.section_subsection_commencement_effective_override(
-            self.amendment_id
-        )
-        if subsection_override is not None:
-            target_mid, address_suffixes, effective = subsection_override
+        for index, exact_override in enumerate(readings.exact_addresses, start=1):
+            target_mid = exact_override.target_statute
+            address_suffixes = exact_override.addresses
+            effective = exact_override.effective_date
             scoped_group_id = f"finland-johto:{self.amendment_id}:subsection_commencement"
+            if index > 1:
+                scoped_group_id = f"{scoped_group_id}:{index}"
             scoped_addresses = _rewrite_lo_op_source_effective_for_address_suffixes(
                 self.lo_ops_out,
                 target_mid,
