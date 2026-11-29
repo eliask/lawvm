@@ -1271,6 +1271,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_us_temporal_overlays.py",
         "test_us_codification_ledger.py",
         "test_us_structured_state.py",
+        "test_us_nonpositive_unquoted_citation.py",
         "test_us_source_account.py",
         "test_us_source_anchor.py",
         "test_us_table3_import.py",

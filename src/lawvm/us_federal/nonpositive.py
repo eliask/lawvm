@@ -553,6 +553,22 @@ def _named_act_suffix_end(text: str, start: int) -> int | None:
     return start
 
 
+def _quoted_operand_start(text: str, start: int = 0) -> int:
+    """Index of the first quote mark at or after ``start``; ``len(text)`` if none.
+
+    Text before it is the instruction's own prose.  A citation after it may sit
+    inside a struck or inserted operand and is never target authority.
+    """
+    return min(
+        (
+            position
+            for marker in ('"', "“", "‘")
+            if (position := text.find(marker, start)) >= 0
+        ),
+        default=len(text),
+    )
+
+
 def parse_named_act_citation(text: str) -> NamedActCitation | None:
     """Parse the first ``Section <sec> of the <Act Name>`` citation in ``text``.
 
@@ -579,13 +595,7 @@ def parse_named_act_citation(text: str) -> NamedActCitation | None:
     # explicit end bound also protects direct callers that pass the full clause
     # from letting a Public Law mention inside a quoted replacement become target
     # authority.
-    quote_ends = [
-        position
-        for marker in ('"', "“", "‘")
-        for position in (source.find(marker, suffix_end),)
-        if position >= 0
-    ]
-    source_end = min(quote_ends, default=len(source))
+    source_end = _quoted_operand_start(source, suffix_end)
     public_law = _PUBLIC_LAW_CITE_RE.search(source, suffix_end, source_end)
     origin_act_key = ""
     if public_law is not None:
@@ -793,7 +803,9 @@ def resolve_nonpositive_target(
     Inputs are the same the amendatory lowering already extracts: the target
     ``target_phrase`` ("Section 5 of the Securities Act of 1933 (15 U.S.C. 77e)"),
     the USLM ``target_href`` of the target ref, and the unit ``raw_text`` (used
-    only as a fallback parenthetical source).
+    only as a fallback parenthetical source).  ``raw_text`` and
+    ``act_name_source`` are read only up to their first quote mark, so a
+    citation inside a struck or inserted operand cannot route the target.
 
     Resolution order (Prime Directive: no guessed mappings):
 
@@ -835,6 +847,8 @@ def resolve_nonpositive_target(
     USC address, or ``None`` with a typed finding rule id when no reachable channel
     yields a codified section.
     """
+    raw_text = raw_text[: _quoted_operand_start(raw_text)]
+    act_name_source = act_name_source[: _quoted_operand_start(act_name_source)]
     paren_addr = parse_usc_paren_cite(target_phrase) or parse_usc_paren_cite(raw_text)
     paren_cite = ""
     pm = _PAREN_CITE_RE.search(target_phrase) or _PAREN_CITE_RE.search(raw_text)
