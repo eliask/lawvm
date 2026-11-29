@@ -16,8 +16,8 @@ from functools import cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, cast
+from unicodedata import category
 
-from lawvm.core.comparison_normalization import normalize_inline_comparison_text
 from lawvm.core.regex_safety import compile_classifier_regex
 
 from lxml import etree
@@ -232,6 +232,28 @@ class NZTextSpan:
 
     start: int
     end: int
+    # Relative offsets of display separators introduced at XML markup.
+    layout_spaces: tuple[int, ...] = ()
+
+    def source_wording(self, text: str) -> str:
+        region = text[self.start:self.end]
+        if not self.layout_spaces:
+            return region
+        parts = []
+        cursor = 0
+        for offset in self.layout_spaces:
+            parts.append(region[cursor:offset])
+            cursor = offset + 1
+        return "".join((*parts, region[cursor:]))
+
+    def to_jsonable(self) -> dict[str, int | list[int]]:
+        return {"start": self.start, "end": self.end, "layout_spaces": list(self.layout_spaces)}
+
+    @staticmethod
+    def is_punctuation_separator(text: str, offset: int) -> bool:
+        return 0 < offset < len(text) - 1 and text[offset] == " " and (
+            category(text[offset - 1]).startswith("P") or category(text[offset + 1]).startswith("P")
+        )
 
 
 @dataclass(frozen=True)
@@ -255,7 +277,7 @@ class NZSourceNode:
 
     def operative_text(self) -> tuple[str, ...]:
         """Return the source-owned text regions kept apart by operative boundaries."""
-        return tuple(self.text[span.start:span.end] for span in self.body_text_spans)
+        return tuple(span.source_wording(self.text) for span in self.body_text_spans)
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -268,9 +290,7 @@ class NZSourceNode:
             "heading": self.heading,
             "deletion_status": self.deletion_status,
             "text": self.text,
-            "body_text_spans": [
-                {"start": span.start, "end": span.end} for span in self.body_text_spans
-            ],
+            "body_text_spans": [span.to_jsonable() for span in self.body_text_spans],
             "history": [row.to_jsonable() for row in self.history],
             "amend_instructions": [row.to_jsonable() for row in self.amend_instructions],
         }
@@ -1260,14 +1280,26 @@ def _owned_body_text_spans(
             complete = False
             return
         span = spans[first_span]
-        source_body = _normalize_text("".join(raw))
-        projected_body = text[span.start:span.end]
-        # Comparison may fold spaces beside punctuation. A new lexical
-        # boundary, as in cat<emphasis>alogue</emphasis>, must withhold the body.
-        if source_body != projected_body and (
-            normalize_inline_comparison_text(source_body) != normalize_inline_comparison_text(projected_body)
-        ):
+        source = _normalize_text("".join(raw))
+        display = text[span.start:span.end]
+        if source == display:
+            return
+        # Keep only separators explained by inline markup beside punctuation.
+        # A split within one lexical word cannot establish a writable body.
+        offset = 0
+        spaces = []
+        for index, char in enumerate(display):
+            if offset < len(source) and char == source[offset]:
+                offset += 1
+            elif span.is_punctuation_separator(display, index):
+                spaces.append(index)
+            else:
+                complete = False
+                return
+        if offset != len(source):
             complete = False
+            return
+        spans[first_span] = NZTextSpan(span.start, span.end, tuple(spaces))
 
     walk(_defpara_owned_children(node) if kind == "def-para" else node)
     return tuple(spans) if complete and end == len(text) else ()

@@ -169,6 +169,13 @@ def _validate_document(document: NZSourceDocument, *, error_type: type[Exception
                 type(span) is not NZTextSpan
                 or type(span.start) is not int or type(span.end) is not int
                 or not (0 <= span.start <= span.end <= len(node.text) and previous_end <= span.start)
+                or type(span.layout_spaces) is not tuple
+                or any(
+                    type(offset) is not int or not 0 < offset < span.end - span.start - 1
+                    or not span.is_punctuation_separator(node.text, span.start + offset)
+                    for offset in span.layout_spaces
+                )
+                or tuple(sorted(set(span.layout_spaces))) != span.layout_spaces
             ):
                 raise error_type(f"source artifact node[{index}].body_text_spans has an invalid body span")
             previous_end = span.end
@@ -675,11 +682,14 @@ def _decode_node(value: object, *, path: str, schema: str) -> NZSourceNode:
 
 def _decode_text_span(value: object, *, path: str) -> NZTextSpan:
     row = _mapping(value, path=path)
-    _exact_keys(row, frozenset({"start", "end"}), path=path)
+    _exact_keys(row, frozenset({"start", "end", "layout_spaces"}), path=path)
     start, end = row["start"], row["end"]
     if type(start) is not int or type(end) is not int:
         raise NZSourceArtifactDecodeError(f"{path} must carry integer offsets")
-    return NZTextSpan(start=start, end=end)
+    spaces = _list(row["layout_spaces"], path=f"{path}.layout_spaces")
+    if not all(type(offset) is int for offset in spaces):
+        raise NZSourceArtifactDecodeError(f"{path}.layout_spaces must carry integer offsets")
+    return NZTextSpan(start=start, end=end, layout_spaces=tuple(cast(list[int], spaces)))
 
 
 def _decode_document(value: object, *, schema: str) -> NZSourceDocument:

@@ -443,6 +443,44 @@ def test_inline_markup_cannot_supply_a_missing_word_boundary(
     )
 
 
+@pytest.mark.parametrize(("qualifier", "scope", "after"), [
+    (
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "A ( cat, dog ) known X. B beta C.",
+    ),
+    (
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "A beta X. B ( cat , dog ) known C.",
+    ),
+    ("in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES, "A beta X. B beta C."),
+])
+def test_display_spacing_beside_punctuation_cannot_supply_a_literal_occurrence(
+    qualifier: str, scope: NZTextSubstitutionScope, after: str,
+) -> None:
+    _assert_instruction_replay(
+        qualifier, scope,
+        "A ( cat<emphasis>,</emphasis> dog ) known X. B ( cat , dog ) known C.",
+        after, False, operand="( cat , dog ) known", body_bound=False,
+    )
+
+
+def test_source_spaces_beside_punctuation_preserve_a_literal_occurrence() -> None:
+    _assert_instruction_replay(
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "A ( cat <emphasis>,</emphasis> dog ) known X. B ( cat , dog ) known C.",
+        "A beta X. B ( cat , dog ) known C.", True, operand="( cat , dog ) known",
+    )
+
+
+def test_markup_spaces_outside_the_operand_remain_bound_after_a_text_edit() -> None:
+    _assert_instruction_replay(
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "A alpha; B cat<emphasis>,</emphasis> D alpha.",
+        "A beta; B cat, D alpha.", True, rendered_after="A beta; B cat , D alpha.",
+        source_after="A beta; B cat, D alpha.",
+    )
+
+
 @pytest.mark.parametrize(("qualifier", "scope", "after", "rendered"), [
     (
         "where it first appears",
@@ -523,6 +561,7 @@ def _assert_instruction_replay(
     oracle_agrees: bool = True,
     body_bound: bool = True,
     rendered_after: str | None = None,
+    source_after: str | None = None,
     before_body_xml: str | None = None,
     after_body_xml: str | None = None,
 ) -> None:
@@ -637,6 +676,9 @@ def _assert_instruction_replay(
         (transition,) = actual.transitions
         nodes = {node.path: node.text for node in transition.materialized_after.nodes}
         assert nodes[("prov:108",)] == f"{prefix}{after if rendered_after is None else rendered_after}"
+        if source_after is not None:
+            node = next(n for n in transition.materialized_after.nodes if n.path == ("prov:108",))
+            assert node.operative_text() == (source_after,)
         assert nodes[("prov:109",)] == "109 A delta B."
         assert nodes[("prov:110",)] == "110 A theta B theta C."
     else:

@@ -207,6 +207,22 @@ def test_source_artifact_v2_rejects_body_spans_outside_node_text() -> None:
         NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_XML)
 
 
+def test_artifact_distinguishes_publisher_spaces_from_display_spaces() -> None:
+    xml = _XML.replace(b"Original text.", b"Original text<emphasis>,</emphasis> continued.")
+    document = parse_nz_source_document(xml, xml_locator="loc/1.xml", version_id="v1")
+    artifact = NZSourceArtifactV0.from_document(xml, document)
+    decoded = NZSourceArtifactV0.from_bytes(artifact.to_bytes(), source_bytes=xml)
+    node = next(row for row in decoded.document.nodes if row.xml_id == "S1-1")
+    assert node.text == "1 Original text , continued."
+    assert node.operative_text() == ("Original text, continued.",)
+    wire = json.loads(artifact.to_bytes())
+    row = next(node for node in wire["document"]["nodes"] if node["xml_id"] == "S1-1")
+    row["body_text_spans"][0]["layout_spaces"] = [8]  # publisher's space between words
+    wire["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(wire['document'])).hexdigest()}"
+    with pytest.raises(NZSourceArtifactDecodeError, match="invalid body span"):
+        NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=xml)
+
+
 def test_source_artifact_rejects_source_mismatch() -> None:
     artifact = _artifact()
 

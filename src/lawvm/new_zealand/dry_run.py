@@ -22,6 +22,7 @@ window is missing, or when any other precondition from preflight is unmet.
 
 import hashlib
 import re
+from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -679,7 +680,7 @@ class NZMutationBoundaryProof:
             "text_oracle_old_occurrences": self.text_oracle_old_occurrences,
             "text_oracle_contains_new_text": self.text_oracle_contains_new_text,
             "text_substitution_scope": self.text_substitution_scope,
-            "text_body_spans_before": [{"start": span.start, "end": span.end} for span in self.text_body_spans_before],
+            "text_body_spans_before": [span.to_jsonable() for span in self.text_body_spans_before],
             "text_match_spans": [{"start": span.start, "end": span.end} for span in self.text_match_spans],
             "text_each_place": self.text_each_place,
             "text_selection": self.text_selection,
@@ -2063,12 +2064,24 @@ def _bind_body_text_matches(
     if not node.body_text_spans:
         raise NZTextBodyUnbound("the target has no source-owned operative body")
     _require_no_subordinate_text_match(descendants, old_text)
-    matches = tuple(
-        match
-        for span in node.body_text_spans
-        for match in nz_literal_text_matches(node.text, old_text, start=span.start, end=span.end)
-    )
-    return _select_text_matches(matches, scope, expected_count=expected_count)
+    matches = []
+    for body in node.body_text_spans:
+        rendered = nz_literal_text_matches(node.text, old_text, start=body.start, end=body.end)
+        if body.layout_spaces:
+            # Each displayed hit must correspond to the same literal in source
+            # order, including any earlier match the renderer might have lost.
+            source = nz_literal_text_matches(body.source_wording(node.text), old_text)
+            projected = tuple(
+                NZTextSpan(
+                    offset.start - body.start - bisect_left(body.layout_spaces, offset.start - body.start),
+                    offset.end - body.start - bisect_left(body.layout_spaces, offset.end - body.start),
+                )
+                for offset in rendered
+            )
+            if projected != source:
+                raise NZTextBodyUnbound("display spacing changes the source occurrences of the quoted wording")
+        matches.extend(rendered)
+    return _select_text_matches(tuple(matches), scope, expected_count=expected_count)
 
 
 def _require_no_subordinate_text_match(descendants: tuple[NZSourceNode, ...], old_text: str) -> None:
@@ -2094,17 +2107,26 @@ def _apply_body_text_matches(
     previous_end = 0
     for body in node.body_text_spans:
         start = body.start + delta
+        first_match = match_index
         while match_index < len(matches) and matches[match_index].end <= body.end:
             match = matches[match_index]
             if (
                 not (max(body.start, previous_end) <= match.start < match.end)
                 or node.text[match.start:match.end] != old_text
+                or bisect_left(body.layout_spaces, match.start - body.start)
+                != bisect_left(body.layout_spaces, match.end - body.start)
             ):
                 raise NZTextBodyUnbound("the bound match is outside the current operative body")
             delta += len(new_text) - len(old_text)
             previous_end = match.end
             match_index += 1
-        spans.append(NZTextSpan(start=start, end=body.end + delta))
+        spaces = body.layout_spaces
+        if spaces and first_match < match_index:
+            ends = [match.end - body.start for match in matches[first_match:match_index]]
+            # No proved literal can include a display-only separator.
+            length_change = len(new_text) - len(old_text)
+            spaces = tuple(offset + bisect_left(ends, offset + 1) * length_change for offset in spaces)
+        spans.append(NZTextSpan(start=start, end=body.end + delta, layout_spaces=spaces))
     if match_index != len(matches):
         raise NZTextBodyUnbound("the bound match is outside the current operative body")
     return replace(
