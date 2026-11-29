@@ -1174,6 +1174,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     # complete corpus replay frontend in the broader ``frontends`` group.
     "poland": (
         "test_poland_*.py",
+        "test_poland_amendment_leaf_admission.py",
     ),
     "sweden_fetch": (
         "test_sweden_fetch.py",

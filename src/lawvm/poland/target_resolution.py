@@ -6,13 +6,16 @@ from collections.abc import Iterable
 
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.poland.amendment_ast import PLTargetKind, PLTargetRef
-from lawvm.core.semantic_types import StructuralAction
 
 POLAND_TARGET_RESOLUTION_SCHEMA = "lawvm.poland.target_resolution.v1"
 _POSITION_INSERT_RULE_ID = "POLAND.AST.INSERT_POSITION"
-_POSITION_PART_CONTEXT_RULE_ID = "POLAND.TARGET.POSITION_PART_CONTEXT"
-_POSITION_PART_CONTEXT_AMBIGUOUS_RULE_ID = "POLAND.TARGET.POSITION_PART_CONTEXT_AMBIGUOUS"
+_APPENDIX_PATH_STEP = ("appendix", "załącznik")
+_APPENDIX_AMBIGUOUS_RULE_ID = "POLAND.TARGET.APPENDIX_PATH_AMBIGUOUS"
+_APPENDIX_AMBIGUOUS_REASON = "the named appendix path has more than one physical occurrence"
+_UNSERVED_ADDRESS_RULE_ID = "POLAND.TARGET.ADDRESS_SCOPE_UNSERVED"
+_UNSERVED_ADDRESS_REASON = "the Polish reader cannot serve the stated root, ordinal, facet or appendix operation"
 
 
 class PLTargetDisposition(StrEnum):
@@ -198,7 +201,20 @@ def resolve_poland_target(
     if not isinstance(state, IRNode):
         raise TypeError("resolve_poland_target state must be IRNode")
     address = poland_target_address(target, root=root)
-    node = tree_ops.resolve(state, address.path)
+    if not _body_address(address):
+        return PLTargetResolution(
+            target=target, address=address, disposition=PLTargetDisposition.INVALID, node=None,
+            rule_id=_UNSERVED_ADDRESS_RULE_ID, reason=_UNSERVED_ADDRESS_REASON,
+        )
+    try:
+        node = _resolve_poland_address(state, address)
+    except tree_ops.AmbiguousLookupError:
+        if not _appendix_path(address):
+            raise
+        return PLTargetResolution(
+            target=target, address=address, disposition=PLTargetDisposition.AMBIGUOUS, node=None,
+            rule_id=_APPENDIX_AMBIGUOUS_RULE_ID, reason=_APPENDIX_AMBIGUOUS_REASON,
+        )
     if node is None:
         return PLTargetResolution(
             target=target,
@@ -224,6 +240,57 @@ def _address_step_matches(actual: tuple[str, str], requested: tuple[str, str]) -
     return actual[0] == requested[0] and tree_ops.normalized_label_key(actual[1]) == tree_ops.normalized_label_key(requested[1])
 
 
+def _body_address(address: LegalAddress | None) -> bool:
+    return address is None or (address.root is None and not address.ordinals and address.special is None)
+
+
+def _appendix_path(address: LegalAddress) -> bool:
+    return bool(address.path and address.path[0][0] == "appendix")
+
+
+def _resolve_poland_address(state: IRNode, address: LegalAddress) -> IRNode | None:
+    if not _appendix_path(address):
+        return tree_ops.resolve(state, address.path)
+    try:
+        appendix = tree_ops.resolve_unique_raw_occurrence(state, address.path[:1])
+        return tree_ops.resolve_unique_raw_occurrence(appendix, address.path[1:])
+    except tree_ops.MissingPathError:
+        return None
+
+
+def _unserved_operation_addresses(
+    operation: LegalOperation,
+) -> tuple[tuple[PLTargetBindingComponent, LegalAddress], ...]:
+    components = (
+        (PLTargetBindingComponent.TARGET, operation.target),
+        (PLTargetBindingComponent.ANCHOR, operation.anchor),
+        (PLTargetBindingComponent.DESTINATION, operation.destination),
+    )
+    anchor = operation.anchor
+    supported_appendix_insert = (
+        operation.action is StructuralAction.INSERT
+        and operation.witness_rule_id == _POSITION_INSERT_RULE_ID
+        and anchor is not None and len(anchor.path) == 2
+        and anchor.path[0] == _APPENDIX_PATH_STEP and anchor.path[1][0] == "subsection"
+        and bool(operation.target.path) and operation.target.path[-1][0] == "subsection"
+        and operation.target.path[:-1] in {(), (_APPENDIX_PATH_STEP,)}
+        and operation.payload is not None and operation.payload.kind is IRNodeKind.SUBSECTION
+    )
+
+    def supported(address: LegalAddress) -> bool:
+        if not _body_address(address):
+            return False
+        if all(kind != "appendix" for kind, _ in address.path):
+            return True
+        return (
+            supported_appendix_insert and len(address.path) == 2
+            and address.path[0] == _APPENDIX_PATH_STEP and address.path[1][0] == "subsection"
+        )
+
+    return tuple((component, address) for component, address in components
+                 if address is not None and not supported(address))
+
+
 def _walk_address_paths(
     state: IRNode,
 ) -> Iterable[tuple[tuple[tuple[str, str], ...], IRNode]]:
@@ -234,6 +301,8 @@ def _walk_address_paths(
         prefix: tuple[tuple[str, str], ...],
     ) -> Iterable[tuple[tuple[tuple[str, str], ...], IRNode]]:
         for child in node.children:
+            if child.kind is IRNodeKind.APPENDIX:
+                continue
             child_path = prefix + ((str(child.kind), child.label or ""),)
             yield child_path, child
             yield from visit(child, child_path)
@@ -243,7 +312,13 @@ def _walk_address_paths(
 
 def _suffix_candidates(state: IRNode, address: LegalAddress) -> tuple[LegalAddress, ...]:
     requested = address.path
-    if not requested:
+    if not requested or requested[0][0] == "appendix":
+        return ()
+    if len(requested) > 1 and any(
+        _address_step_matches((str(child.kind), child.label or ""), requested[0])
+        for child in state.children
+    ):
+        # An existing body-relative frame still governs an absent descendant.
         return ()
     candidates: list[LegalAddress] = []
     for full_path, _node in _walk_address_paths(state):
@@ -254,52 +329,7 @@ def _suffix_candidates(state: IRNode, address: LegalAddress) -> tuple[LegalAddre
             _address_step_matches(actual, wanted)
             for actual, wanted in zip(suffix, requested, strict=True)
         ):
-            candidates.append(
-                LegalAddress(
-                    path=full_path,
-                    special=address.special,
-                    root=address.root,
-                )
-            )
-    return tuple(candidates)
-
-
-def _position_part_candidates(
-    state: IRNode,
-    operation: LegalOperation,
-    address: LegalAddress,
-) -> tuple[LegalAddress, ...]:
-    """Find a typed position anchor in a flattened ELI annex part.
-
-    ELI can publish a ``§`` context in one ``part`` wrapper and the numbered
-    ``poz.`` list in a sibling ``part`` wrapper.  The named parser rule proves
-    that this operation is a position insertion; the structural IR then
-    supplies the only admissible recovery shape: one root-level subsection
-    with the exact anchor label.  No raw text, label-only fallback, or
-    non-position operation reaches this lane.
-    """
-
-    if (
-        operation.action is not StructuralAction.INSERT
-        or operation.witness_rule_id != _POSITION_INSERT_RULE_ID
-        or len(address.path) < 2
-        or address.path[-1][0] != "subsection"
-    ):
-        return ()
-    requested_leaf = address.path[-1]
-    candidates: list[LegalAddress] = []
-    for full_path, _node in _walk_address_paths(state):
-        if len(full_path) != 1:
-            continue
-        if not _address_step_matches(full_path[0], requested_leaf):
-            continue
-        candidates.append(
-            LegalAddress(
-                path=full_path,
-                special=address.special,
-                root=address.root,
-            )
-        )
+            candidates.append(LegalAddress(path=full_path))
     return tuple(candidates)
 
 
@@ -342,7 +372,17 @@ def _bind_existing_address(
     is accepted only for one full-path candidate.
     """
 
-    exact = tree_ops.resolve(state, address.path)
+    try:
+        exact = _resolve_poland_address(state, address)
+    except tree_ops.AmbiguousLookupError:
+        if not _appendix_path(address):
+            raise
+        finding = _binding_finding(
+            operation, component=component, disposition=PLTargetBindingDisposition.AMBIGUOUS,
+            rule_id=_APPENDIX_AMBIGUOUS_RULE_ID, original=address, selected=None,
+            reason=_APPENDIX_AMBIGUOUS_REASON, blocking=True,
+        )
+        return address, finding, True
     if exact is not None:
         return (
             address,
@@ -393,42 +433,6 @@ def _bind_existing_address(
             blocking=True,
         )
         return address, finding, True
-    position_candidates = _position_part_candidates(state, operation, address)
-    if len(position_candidates) == 1:
-        selected = position_candidates[0]
-        return (
-            selected,
-            _binding_finding(
-                operation,
-                component=component,
-                disposition=PLTargetBindingDisposition.RECOVERED,
-                rule_id=_POSITION_PART_CONTEXT_RULE_ID,
-                original=address,
-                selected=selected,
-                candidates=position_candidates,
-                reason=(
-                    "typed position insertion anchor matched one root-level "
-                    "subsection emitted from a sibling ELI part wrapper"
-                ),
-            ),
-            False,
-        )
-    if len(position_candidates) > 1:
-        finding = _binding_finding(
-            operation,
-            component=component,
-            disposition=PLTargetBindingDisposition.AMBIGUOUS,
-            rule_id=_POSITION_PART_CONTEXT_AMBIGUOUS_RULE_ID,
-            original=address,
-            selected=None,
-            candidates=position_candidates,
-            reason=(
-                "typed position insertion anchor matches multiple root-level "
-                "subsections in the flattened ELI projection"
-            ),
-            blocking=True,
-        )
-        return address, finding, True
     finding = _binding_finding(
         operation,
         component=component,
@@ -469,7 +473,7 @@ def _bind_insert_slot(
             anchor_context_available = True
 
     # An occupied exact slot must remain occupied; replay owns that rejection.
-    if tree_ops.resolve(state, target.path) is not None:
+    if (target.parent() is not None or anchor is None) and tree_ops.resolve(state, target.path) is not None:
         finding = _binding_finding(
             operation,
             component=PLTargetBindingComponent.TARGET,
@@ -680,6 +684,18 @@ def bind_poland_operation_targets(
     for operation in operations:
         if not isinstance(operation, LegalOperation):
             raise TypeError("bind_poland_operation_targets requires LegalOperation values")
+        unserved = _unserved_operation_addresses(operation)
+        if unserved:
+            for component, address in unserved:
+                finding = _binding_finding(
+                    operation, component=component, disposition=PLTargetBindingDisposition.ABSENT,
+                    rule_id=_UNSERVED_ADDRESS_RULE_ID, original=address, selected=None,
+                    reason=_UNSERVED_ADDRESS_REASON, blocking=True,
+                )
+                findings.append(finding)
+                residuals.append(finding)
+            bound_operations.append(operation)
+            continue
         target = operation.target
         anchor = operation.anchor
         destination = operation.destination

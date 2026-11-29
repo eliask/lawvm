@@ -49,7 +49,7 @@ def test_replace_unit_accepts_witnessed_semicolon_quoted_payload() -> None:
         "1",
     ]
     assert result.instruction.payload is not None
-    assert result.instruction.payload.text.startswith("„ 1. Paszporty zwyczajne")
+    assert result.instruction.payload.text == " 1. Paszporty zwyczajne podlegają opłacie skarbowej. "
 
 
 def test_replace_unit_semicolon_without_quoted_payload_stays_residual() -> None:
@@ -1103,7 +1103,7 @@ def test_parenthesized_abbreviation_insertion_is_typed() -> None:
     assert result.instruction.target.kind is PLTargetKind.PARAGRAPH
     assert result.instruction.target.label == "2"
     assert result.instruction.payload is not None
-    assert result.instruction.payload.text.startswith("„(2)")
+    assert result.instruction.payload.text == "(2) Władza nadzorcza nie może zawieszać decyzji."
 
 
 def test_full_form_plural_insertion_is_not_narrowed_to_first_target() -> None:

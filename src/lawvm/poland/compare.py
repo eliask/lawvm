@@ -188,6 +188,8 @@ def _structural_residual(
     rule_id: str,
     reason: str,
     snippet: str = "",
+    source_digest: str = "",
+    findings: tuple[PLStructureFinding, ...] = (),
 ) -> PLCheckpointStructuralComparison:
     residual = PLCheckpointStructuralResidual(
         checkpoint_id=checkpoint_id,
@@ -200,7 +202,8 @@ def _structural_residual(
         checkpoint_id=checkpoint_id,
         legal_as_of=legal_as_of,
         structure_locator=structure_locator,
-        source_digest="",
+        source_digest=source_digest,
+        findings=findings,
         disposition=PLCheckpointStructuralDisposition.RESIDUAL,
         residual=residual,
     )
@@ -257,6 +260,12 @@ def compare_poland_checkpoint_structural(
             rule_id=exc.rule_id,
             reason=exc.reason,
             snippet=exc.snippet,
+        )
+    if unbound := document.unbound_html_units:
+        return _structural_residual(
+            checkpoint_id=checkpoint_id, legal_as_of=legal_as_of, structure_locator=structure_locator,
+            rule_id=unbound[0].rule_id, reason=unbound[0].reason, snippet=unbound[0].snippet,
+            source_digest=expected.source_digest, findings=expected.findings,
         )
     comparison = compare_poland_checkpoint(
         actual,

@@ -28,9 +28,20 @@ from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAutho
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.poland.target_resolution import (
+    _APPENDIX_AMBIGUOUS_REASON,
+    _APPENDIX_AMBIGUOUS_RULE_ID,
+    _POSITION_INSERT_RULE_ID,
+    _UNSERVED_ADDRESS_REASON,
+    _UNSERVED_ADDRESS_RULE_ID,
+    _appendix_path,
+    _resolve_poland_address,
+    _unserved_operation_addresses,
+)
 
 POLAND_REPLAY_SCHEMA = "lawvm.poland.replay.v1"
 _INSERT_AFTER_REPEALED_ANCHOR_RULE_ID = "POLAND.REPLAY.INSERT_AFTER_REPEALED_ANCHOR"
+_APPLY_RECEIPT_PATH_AMBIGUOUS_RULE_ID = "POLAND.REPLAY.APPLY_RECEIPT_PATH_AMBIGUOUS"
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +178,19 @@ def _replace_text_once(node: IRNode, op: LegalOperation) -> tuple[IRNode, PLRepl
 def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
     """Apply exactly one canonical op using only tree_ops."""
 
+    unserved = _unserved_operation_addresses(op)
+    if unserved:
+        return MaterializeResult[IRNode](
+            new_state=before,
+            applied=False,
+            findings=cast(tuple[Finding, ...], tuple(
+                _finding(
+                    op, rule_id=_UNSERVED_ADDRESS_RULE_ID, blocking=True,
+                    reason=f"{component.value} {address!s}: {_UNSERVED_ADDRESS_REASON} {address.ordinals!r}",
+                )
+                for component, address in unserved
+            )),
+        )
     if not op.target.path:
         return MaterializeResult[IRNode](
             new_state=before,
@@ -254,7 +278,18 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                     ),
                 )),
             )
-        if op.anchor is not None and tree_ops.resolve(before, op.anchor.path) is None:
+        try:
+            anchor_node = _resolve_poland_address(before, op.anchor) if op.anchor is not None else None
+        except tree_ops.AmbiguousLookupError:
+            if op.anchor is None or not _appendix_path(op.anchor):
+                raise
+            return MaterializeResult[IRNode](
+                new_state=before, applied=False,
+                findings=cast(tuple[Finding, ...], (_finding(
+                    op, rule_id=_APPENDIX_AMBIGUOUS_RULE_ID, reason=_APPENDIX_AMBIGUOUS_REASON, blocking=True,
+                ),)),
+            )
+        if op.anchor is not None and anchor_node is None:
             return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
@@ -291,6 +326,18 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
             parent_path = preceding_parent.path if preceding_parent is not None else ()
         else:
             parent_path = ()
+        if (
+            op.witness_rule_id == _POSITION_INSERT_RULE_ID and op.anchor is not None
+            and target_parent is not None and target_parent not in {op.anchor, op.anchor.parent()}
+        ):
+            return MaterializeResult[IRNode](
+                new_state=before,
+                applied=False,
+                findings=cast(tuple[Finding, ...], (_finding(
+                    op, rule_id="POLAND.REPLAY.POSITION_PARENT_CONTRADICTION", blocking=True,
+                    reason="the position anchor and declared target parent name different frames",
+                ),)),
+            )
         if tree_ops.resolve(before, parent_path) is None and parent_path:
             return MaterializeResult[IRNode](
                 new_state=before,
@@ -317,9 +364,7 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                     ),
                 )),
             )
-        return MaterializeResult[IRNode](
-            new_state=tree_ops.insert_sorted_required(before, parent_path, op.payload),
-        )
+        return MaterializeResult[IRNode](new_state=tree_ops.insert_sorted_required(before, parent_path, op.payload))
 
     if op.action is StructuralAction.RENUMBER:
         if target_node is None:
@@ -550,7 +595,10 @@ def replay_poland_operations(
     for operation in operations:
         recovery_finding: PLReplayFinding | None = None
         replay_operation = operation
-        if operation.action is StructuralAction.INSERT and operation.anchor is not None:
+        if (
+            operation.action is StructuralAction.INSERT and operation.anchor is not None
+            and not _unserved_operation_addresses(operation)
+        ):
             target_parent = operation.target.parent()
             anchor_parent = operation.anchor.parent()
             same_parent = (
@@ -601,17 +649,38 @@ def replay_poland_operations(
                     target=str(operation.target),
                     blocking=False,
                 )
-        applied = apply_op(
-            current,
-            replay_operation,
-            provenance=replay_operation.source,
-            profile=profile,
-            source_statute=(
-                replay_operation.source.statute_id
-                if replay_operation.source is not None
-                else ""
-            ),
-        )
+        try:
+            applied = apply_op(
+                current,
+                replay_operation,
+                provenance=replay_operation.source,
+                profile=profile,
+                source_statute=(
+                    replay_operation.source.statute_id
+                    if replay_operation.source is not None
+                    else ""
+                ),
+            )
+        except tree_ops.AmbiguousLookupError as exc:
+            if not str(exc).startswith(
+                "receipt diff path is not a unique raw occurrence:"
+            ):
+                raise
+            source_clause = operation.raw_text
+            if not source_clause and operation.source is not None:
+                source_clause = operation.source.raw_text
+            residual = _finding(
+                operation,
+                rule_id=_APPLY_RECEIPT_PATH_AMBIGUOUS_RULE_ID,
+                reason=(
+                    "shared apply could not produce a unique raw-path write receipt; "
+                    f"{exc}; source clause: {source_clause[:300]}"
+                ),
+                blocking=True,
+            )
+            findings.append(residual)
+            residuals.append(residual)
+            continue
         if recovery_finding is not None:
             applied = replace(
                 applied,

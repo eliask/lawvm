@@ -20,9 +20,20 @@ from pathlib import Path
 from typing import Protocol
 
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.poland.amendment_ast import PLSourceClause, PLTargetKind, PLTargetRef
+from lawvm.poland.amendment_ast import PLSourceClause, PLSourceSpan, PLTargetKind, PLTargetRef
 from lawvm.poland.amendment_parser import (
     PLDeclaredScopeParseError,
+    POLAND_DECLARED_SCOPE_AMBIGUOUS,
+    POLAND_GOVERNING_CHAPEAU_UNPROVED,
+    POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE,
+    POLAND_TEXT_INSERT_AFTER_WORDS_RULE,
+    _scoped_target,
+    _target_within_scope,
+    _unproved_chapeau,
+    poland_amendment_marker_start,
+    poland_governing_citation,
+    parse_poland_amendment_clause,
+    parse_poland_amendment_program,
     parse_poland_declared_scope,
 )
 from lawvm.poland.amendatory import PLLoweringContext
@@ -32,13 +43,14 @@ from lawvm.poland.eli_api import (
     is_official_publication_pdf_link,
     official_journal_landing_locator,
 )
-from lawvm.poland.pipeline import PLCompilationResult, compile_poland_program
+from lawvm.poland.pipeline import PLCompilationResult, _compile_parsed_poland_program
 from lawvm.poland.sources import (
     PolandActMetadata,
     PolandMetadataParseError,
     parse_poland_act_metadata_bytes,
 )
 from lawvm.poland.structural_source import (
+    POLAND_HTML_UNIT_REFUSALS,
     PLStructureDocument,
     PLStructureParseError,
     PLStructureNode,
@@ -49,26 +61,39 @@ from lawvm.poland.structural_source import (
 from lawvm.substrate.canonical_json import JsonValue
 
 POLAND_ARCHIVE_PILOT_SCHEMA = "lawvm.poland.archive_pilot.v1"
+# A marked leaf outside the admitted constructions stays on the extraction account.
+POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED = (
+    "POLAND.EXTRACTION.AMENDMENT_LEAF_UNADMITTED"
+)
+_AMENDMENT_LEAF_RESIDUALS = frozenset({
+    *POLAND_HTML_UNIT_REFUSALS,
+    POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
+    POLAND_GOVERNING_CHAPEAU_UNPROVED,
+    POLAND_DECLARED_SCOPE_AMBIGUOUS,
+})
 _DETAIL_BASE = "https://api.sejm.gov.pl/eli/acts/"
+# Leaves this lexicon already routes stay on that route.  The exported family
+# prefilter names the wider set; additional leaves need a typed reading.
 _AMENDMENT_MARKER_RE = compile_classifier_regex(
     r"(?:otrzymuje\s+brzmienie|dodaje\s+si[eę]|uchyla\s+si[eę]|"
     r"skre[sś]la\s+si[eę]|zast[eę]puje\s+si[eę])",
     classifier_id="pl.archive_pilot.amendment_marker",
 )
-_TITLE_COMPARE_RE = re.compile(r"[^0-9a-ząćęłńóśźż]+", re.IGNORECASE)
-_YEAR_RE = re.compile(r"\b(?:19|20)[0-9]{2}\b")
-_PUBLICATION_POSITION_RE = compile_classifier_regex(
-    r"\bpoz\.?\s{0,8}(?P<position>[0-9]{1,6})\b",
-    classifier_id="pl.archive_pilot.publication_position",
+_RENUMBER_ENUM_RE = compile_classifier_regex(
+    r"^(?:[0-9]{1,3}|[a-z])\) ",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.renumber_enumerator",
 )
-_SCOPE_ACTION_MARKER_RE = compile_classifier_regex(
-    r"(?:otrzym(?:uje|ują)\s+brzmienie|dodaje\s+si[eę]|"
-    r"uchyla\s+si[eę]|skre[sś]la\s+si[eę]|zast[eę]puje\s+si[eę]|"
-    r"wprowadza\s+si[eę]\s+zmiany|wprowadza\s+si[eę])",
-    classifier_id="pl.archive_pilot.scope_action_marker",
+_RENUMBER_VERB_RE = compile_classifier_regex(
+    r" oznacza się jako ",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.renumber_verb",
 )
-
-
+_RENUMBER_UNIT_RE = compile_classifier_regex(
+    r"(ust|pkt|§)\.? ([0-9.]{1,12})",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.renumber_unit",
+)
 class PLArchivePilotDisposition(StrEnum):
     COMPILED = "compiled"
     PARTIAL = "partial"
@@ -84,21 +109,6 @@ class PLExtractionUnitDisposition(StrEnum):
 
 class PLArchivePilotArchive(Protocol):
     def get(self, locator: str) -> bytes | None: ...
-
-
-@dataclass(frozen=True, slots=True)
-class _PLTargetCitationMatch:
-    """One typed source witness linking a clause to a related act."""
-
-    target_work_id: str
-    start: int
-    rule_id: str
-    source_text: str
-
-    def __post_init__(self) -> None:
-        if not self.target_work_id or self.start < 0 or not self.rule_id:
-            raise ValueError("Polish target-citation match identity is required")
-        object.__setattr__(self, "source_text", self.source_text[:400])
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +172,7 @@ class PLAmendmentExtractionUnit:
     reason: str = ""
     scope: PLTargetRef | None = None
     source_heading: PLTargetRef | None = None
+    quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -383,144 +394,6 @@ def _normalise_text(value: str) -> str:
     return " ".join(value.split())
 
 
-def _normalise_title_for_match(value: str) -> str:
-    return " ".join(_TITLE_COMPARE_RE.sub(" ", value.casefold()).split())
-
-
-def _title_citation_signature(value: str) -> str:
-    """Use the stable date/title tail, not the inflected ``ustawa`` noun."""
-
-    normalised = _normalise_title_for_match(value)
-    marker = normalised.find("z dnia ")
-    return normalised[marker:] if marker >= 0 else normalised
-
-
-def _publication_citation_matches(
-    text: str,
-    *,
-    target_work_id: str,
-) -> tuple[_PLTargetCitationMatch, ...]:
-    """Recognize an exact ``Dz. U. ... poz. N`` witness for one target.
-
-    Historical Polish acts often cite a related act by journal position rather
-    than repeating its title.  This is deliberately a source-link recognizer,
-    not an amendment parser: it emits a typed candidate and the caller still
-    has to resolve one target per leaf or retain an ambiguity.  The year must
-    occur in the bounded publication context, which prevents a bare ``poz.``
-    in an operative payload from becoming target authority.
-    """
-
-    parts = target_work_id.split("/")
-    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
-        return ()
-    target_year = int(parts[1])
-    target_position = int(parts[2])
-    normalised = _normalise_title_for_match(text)
-    matches: list[_PLTargetCitationMatch] = []
-    for position_match in _PUBLICATION_POSITION_RE.finditer(normalised):
-        raw_position = position_match.group("position")
-        if raw_position is None or int(raw_position) != target_position:
-            continue
-        window_start = max(0, position_match.start() - 240)
-        left = normalised[window_start : position_match.start()]
-        if not re.search(r"\bdz\b", left):
-            continue
-        if target_year not in (int(value) for value in _YEAR_RE.findall(left)):
-            continue
-        matches.append(
-            _PLTargetCitationMatch(
-                target_work_id=target_work_id,
-                start=position_match.start(),
-                rule_id="POLAND.EXTRACTION.PUBLICATION_CITATION_TARGET",
-                source_text=normalised[window_start : position_match.end()],
-            )
-        )
-    return tuple(matches)
-
-
-def _target_citation_matches(
-    text: str,
-    *,
-    target_work_id: str,
-    target_metadata: PolandActMetadata,
-) -> tuple[_PLTargetCitationMatch, ...]:
-    """Return title and publication witnesses for one related act."""
-
-    normalised = _normalise_title_for_match(text)
-    matches: list[_PLTargetCitationMatch] = []
-    title_signature = _title_citation_signature(target_metadata.title)
-    if title_signature:
-        start = normalised.find(title_signature)
-        if start >= 0:
-            matches.append(
-                _PLTargetCitationMatch(
-                    target_work_id=target_work_id,
-                    start=start,
-                    rule_id="POLAND.EXTRACTION.TITLE_CITATION_TARGET",
-                    source_text=normalised[start : start + len(title_signature)],
-                )
-            )
-    matches.extend(
-        _publication_citation_matches(
-            text,
-            target_work_id=target_work_id,
-        )
-    )
-    # A title citation and its journal citation can describe the same source;
-    # retain the earliest witness only so one source unit cannot look
-    # ambiguous merely because it carries both forms.
-    earliest: _PLTargetCitationMatch | None = None
-    for match in matches:
-        if earliest is None or match.start < earliest.start:
-            earliest = match
-    return () if earliest is None else (earliest,)
-
-
-def _article_target_citation_matches(
-    text: str,
-    *,
-    target_metadata_by_id: dict[str, PolandActMetadata],
-) -> tuple[_PLTargetCitationMatch, ...]:
-    matches: list[_PLTargetCitationMatch] = []
-    for target_work_id, target_metadata in target_metadata_by_id.items():
-        matches.extend(
-            _target_citation_matches(
-                text,
-                target_work_id=target_work_id,
-                target_metadata=target_metadata,
-            )
-        )
-    return tuple(sorted(matches, key=lambda item: (item.start, item.target_work_id)))
-
-
-def _select_unique_scope_witness(
-    text: str,
-    candidates: tuple[_PLTargetCitationMatch, ...],
-) -> _PLTargetCitationMatch | None:
-    """Select only an exact one-target witness, retaining real ambiguity.
-
-    When a leaf names more than one related act, a candidate before the first
-    operative marker owns the drafting chapeau while later citations are
-    contextual.  This is a named, source-drafting precedence rule; ties and
-    all-post-marker candidates remain unresolved rather than becoming
-    ``last one wins``.
-    """
-
-    if len(candidates) == 1:
-        return candidates[0]
-    if not candidates:
-        return None
-    normalised = _normalise_title_for_match(text)
-    action_starts = tuple(
-        match.start() for match in _SCOPE_ACTION_MARKER_RE.finditer(normalised)
-    )
-    action_boundary = min(action_starts, default=len(normalised))
-    before_action = tuple(
-        candidate for candidate in candidates if candidate.start < action_boundary
-    )
-    return before_action[0] if len(before_action) == 1 else None
-
-
 def _relation_targets(metadata: PolandActMetadata) -> tuple[str, ...]:
     return tuple(
         sorted(
@@ -735,18 +608,138 @@ def _official_pdf_evidence(
     )
 
 
-def _article_nodes(document: PLStructureDocument) -> tuple[PLStructureNode, ...]:
-    nodes: list[PLStructureNode] = []
+def _document_introduction(node: PLStructureNode, prefix: str) -> bool:
+    """Recognize the publication envelope and its introductory enactment formula."""
+    title = node.title.casefold()
+    if title not in {"treść ustawy", "treść rozporządzenia", "treść dekretu"}:
+        return False
+    printed = prefix.casefold()
+    if not printed or printed == title:
+        return True
+    if not printed.startswith(title + " "):
+        return False
+    formula = printed[len(title):].strip()
+    if title == "treść ustawy" and formula.startswith("na mocy art. "):
+        article, _, proclamation = formula.removeprefix("na mocy art. ").partition(" ")
+        return article.isdecimal() and proclamation == "konstytucji ogłaszam ustawę następującej treści:"
+    return (
+        title == "treść rozporządzenia"
+        and formula.startswith("na podstawie ")
+        and formula.endswith("zarządza się, co następuje:")
+        or title != "treść rozporządzenia" and formula.endswith("stanowi się, co następuje:")
+    )
 
-    def visit(node: PLStructureNode) -> None:
-        if node.source_type == "arti":
-            nodes.append(node)
+
+def _chapeau_prefix(node: PLStructureNode, *, root: bool) -> str:
+    context = node.html_context
+    prefix = context.before_children if context is not None else ""
+    if root and node.source_type == "part" and _document_introduction(node, prefix):
+        return ""
+    if node.label is not None:
+        label = node.label.casefold()
+        container = {"bran": "dział", "chpt": "rozdział", "schp": "oddział", "titl": "tytuł"}.get(node.source_type)
+        printed_kind_label = " ".join(prefix.casefold().split()[:2])
+        # The ELI caption separates its numbering and title with a dash.
+        if (
+            container is not None and printed_kind_label == f"{container} {label}"
+            and prefix == _normalise_text(node.title.replace(" - ", " "))
+        ):
+            return ""
+        heading = {"arti": f"art. {label}.", "para": f"§ {label}."}.get(node.source_type)
+        if prefix.casefold() == heading or prefix.casefold() in {f"{label}.", f"{label})"}:
+            return ""
+    return prefix
+
+
+def _leaf_related_targets(
+    document: PLStructureDocument,
+    targets: dict[str, PolandActMetadata],
+    eligible_leaves: set[str],
+) -> dict[str, frozenset[str] | None]:
+    """Bind each leaf to its governing citation or its structural parent's chapeau."""
+    by_leaf: dict[str, frozenset[str] | None] = {}
+
+    def visit(node: PLStructureNode, inherited: frozenset[str] | None, *, root: bool = False) -> None:
+        if not node.children and node.element_id not in eligible_leaves:
+            return
+        prefix = _chapeau_prefix(node, root=root) if node.children else node.html_text
+        citation = poland_governing_citation(prefix, targets) if prefix else None
+        related = inherited
+        if citation is not None:
+            related = citation.target_ids if inherited is None else inherited & citation.target_ids
+        if not node.children:
+            by_leaf[node.element_id] = related
+            return
         for child in node.children:
-            visit(child)
+            visit(child, related)
 
     for node in document.nodes:
-        visit(node)
-    return tuple(nodes)
+        visit(node, None, root=True)
+    return by_leaf
+
+
+def _exact_existing_unit_renumber(
+    text: str, *, source_work_id: str, scope: PLTargetRef | None, source_heading: PLTargetRef | None
+) -> bool:
+    """Admit a single unit renumber under a separately declared target parent.
+
+    The destination label must be the source token, not a trailing period the
+    parser would otherwise keep.  Any other ``oznacza się`` leaf stays residual.
+    """
+
+    if scope is None or (
+        source_heading is not None and scope.parent is None
+        and (scope.kind, scope.label) == (source_heading.kind, source_heading.label)
+    ):
+        return False
+    body = _RENUMBER_ENUM_RE.sub("", text, count=1)
+    if body[-1:] in {";", ",", "."}:
+        body = body[:-1]
+    if body[:len("dotychczasowy ")].casefold() != "dotychczasowy ":
+        return False
+    # Match the complete verb between the source and destination. A title is
+    # optional, but the same quoted wording must remain on the renumbered unit.
+    halves = _RENUMBER_VERB_RE.split(body[len("dotychczasowy "):], maxsplit=1)
+    if len(halves) != 2:
+        return False
+    left, left_quote, left_title = halves[0].partition(" „")
+    right, right_quote, right_title = halves[1].partition(" „")
+    if (left_quote, left_title) != (right_quote, right_title):
+        return False
+    if left_quote and (
+        not 2 <= len(left_title) <= 81
+        or not left_title.endswith("”")
+        or "”" in left_title[:-1]
+        or "„" in left_title
+    ):
+        return False
+    source = _RENUMBER_UNIT_RE.fullmatch(left)
+    destination = _RENUMBER_UNIT_RE.fullmatch(right)
+    if source is None or destination is None or source[1].casefold() != destination[1].casefold():
+        return False
+    # A dotted annex designation needs the annex/part address and can be one
+    # side of a joint permutation. A parent article alone cannot qualify it.
+    if any("." in label or len(label) > 4 for label in (source[2], destination[2])):
+        return False
+    parsed = parse_poland_amendment_clause(
+        text,
+        source_work_id=source_work_id,
+        target_work_id=source_work_id,
+        scope=scope,
+        source_heading=source_heading,
+    )
+    instruction = parsed.instruction
+    if (
+        instruction is None
+        or instruction.rule_id != "POLAND.AST.RENUMBER_EXISTING_UNIT"
+        or instruction.target is None
+        or instruction.destination is None
+    ):
+        return False
+    return (
+        instruction.target.label == source[2]
+        and instruction.destination.label == destination[2]
+    )
 
 
 def extract_poland_amendment_clauses(
@@ -765,41 +758,133 @@ def extract_poland_amendment_clauses(
     if not source_work_id.strip() or not target_work_id.strip():
         raise ValueError("source and target work ids are required")
     units: list[PLAmendmentExtractionUnit] = []
+    unbound = {row.source_id: row for row in document.unbound_html_units}
 
     def visit(
         node: PLStructureNode,
         article_label: str,
         inherited_scope: PLTargetRef | None = None,
         inherited_source_heading: PLTargetRef | None = None,
+        governing_residual: PLDeclaredScopeParseError | None = None,
+        *, root: bool = False,
     ) -> None:
         current_article = node.label if node.source_type == "arti" and node.label else article_label
-        source_heading = inherited_source_heading
+        own_heading: PLTargetRef | None = None
         if node.label and node.source_type == "arti":
-            source_heading = PLTargetRef(
+            own_heading = PLTargetRef(
                 kind=PLTargetKind.ARTICLE,
                 label=node.label,
                 source_text=f"Art. {node.label}",
             )
         elif node.label and node.source_type == "para":
-            source_heading = PLTargetRef(
+            own_heading = PLTargetRef(
                 kind=PLTargetKind.SECTION,
                 label=node.label,
                 source_text=f"§ {node.label}",
             )
+        source_heading = own_heading or inherited_source_heading
         text = _normalise_text(node.html_text)
         current_scope = inherited_scope
-        scope_residual: PLDeclaredScopeParseError | None = None
-        if node.children and node.source_type not in {"arti", "part"} and text:
+        context = node.html_context
+        if node.element_id in unbound:
+            witness = unbound[node.element_id]
+            governing_residual = PLDeclaredScopeParseError(
+                source_text=witness.snippet, rule_id=witness.rule_id, reason=witness.reason,
+            )
+        if node.children and governing_residual is None:
             try:
-                current_scope = parse_poland_declared_scope(text) or inherited_scope
+                document_wrapper = root and node.source_type == "part" and not text and _document_introduction(node, "")
+                missing_boundary = (
+                    not document_wrapper if context is None else not context.all_children_identified
+                )
+                if missing_boundary:
+                    raise _unproved_chapeau(
+                        text or node.title or node.element_id, "the owning HTML parent and child boundaries are unproved",
+                    )
+                if context is not None and context.after_first_child.strip(" \t\r\n.;,"):
+                    raise _unproved_chapeau(
+                        context.after_first_child, "governing wording after a child is outside the supported chapeau",
+                    )
+                prefix = _chapeau_prefix(node, root=root)
+                if prefix:
+                    local = parse_poland_declared_scope(prefix, source_heading=own_heading, complete_chapeau=True)
+                    joined = _scoped_target(local, inherited_scope)
+                    if inherited_scope is not None and joined is not None and not _target_within_scope(joined, inherited_scope):
+                        raise _unproved_chapeau(prefix, "the nested scope contradicts the enclosing chapeau")
+                    current_scope = joined
             except PLDeclaredScopeParseError as exc:
-                # A structural context node can contain several nested
-                # clauses.  Its surface text is not authority for choosing a
-                # single scope; retain the exact ambiguity and let children
-                # proceed with only their independently proved/inherited scope.
-                current_scope = inherited_scope
-                scope_residual = exc
+                governing_residual = exc
         if node.children:
+            units.append(
+                PLAmendmentExtractionUnit(
+                    source_id=node.source_id,
+                    element_id=node.element_id,
+                    source_type=node.source_type,
+                    article_label=current_article,
+                    text=(
+                        _normalise_text(f"{context.before_children} {context.after_first_child}")
+                        if context is not None else text
+                    ),
+                    disposition=(
+                        PLExtractionUnitDisposition.RESIDUAL
+                        if governing_residual is not None
+                        else PLExtractionUnitDisposition.CONTEXT
+                    ),
+                    rule_id=(
+                        governing_residual.rule_id
+                        if governing_residual is not None
+                        else "POLAND.EXTRACTION.STRUCTURAL_CONTEXT"
+                    ),
+                    reason=(
+                        f"{governing_residual.reason}; source={governing_residual.source_text!r}"
+                        if governing_residual is not None
+                        else "internal structural node is retained as context; leaf units own clauses"
+                    ),
+                    scope=current_scope,
+                    source_heading=source_heading,
+                )
+            )
+            for child in node.children:
+                visit(child, current_article, current_scope, source_heading, governing_residual)
+            return
+        if not text:
+            missing_binding = governing_residual if (
+                governing_residual is not None and governing_residual.rule_id in POLAND_HTML_UNIT_REFUSALS
+            ) else None
+            units.append(
+                PLAmendmentExtractionUnit(
+                    source_id=node.source_id,
+                    element_id=node.element_id,
+                    source_type=node.source_type,
+                    article_label=current_article,
+                    text=missing_binding.source_text if missing_binding else "",
+                    disposition=PLExtractionUnitDisposition.RESIDUAL,
+                    rule_id=missing_binding.rule_id if missing_binding else "POLAND.EXTRACTION.LEAF_TEXT_MISSING",
+                    reason=missing_binding.reason if missing_binding else "leaf structure unit has no corroborating HTML text",
+                    scope=current_scope,
+                    source_heading=source_heading,
+                )
+            )
+            return
+        marked = poland_amendment_marker_start(text) is not None
+        admitted = _AMENDMENT_MARKER_RE.search(text) is not None or _exact_existing_unit_renumber(
+            text, source_work_id=source_work_id, scope=current_scope, source_heading=source_heading
+        )
+        if marked and not admitted:
+            parsed = parse_poland_amendment_clause(
+                text,
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                scope=current_scope,
+                source_article=current_article,
+                source_heading=source_heading,
+                quoted_paragraph_spans=node.quoted_paragraph_spans,
+            )
+            admitted = parsed.instruction is not None and parsed.instruction.rule_id in {
+                POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE,
+                POLAND_TEXT_INSERT_AFTER_WORDS_RULE,
+            }
+        if admitted:
             units.append(
                 PLAmendmentExtractionUnit(
                     source_id=node.source_id,
@@ -809,43 +894,23 @@ def extract_poland_amendment_clauses(
                     text=text,
                     disposition=(
                         PLExtractionUnitDisposition.RESIDUAL
-                        if scope_residual is not None
-                        else PLExtractionUnitDisposition.CONTEXT
+                        if governing_residual is not None else PLExtractionUnitDisposition.CLAUSE
                     ),
                     rule_id=(
-                        scope_residual.rule_id
-                        if scope_residual is not None
-                        else "POLAND.EXTRACTION.STRUCTURAL_CONTEXT"
+                        governing_residual.rule_id
+                        if governing_residual is not None else "POLAND.EXTRACTION.AMENDMENT_LEAF"
                     ),
                     reason=(
-                        f"{scope_residual.reason}; source={scope_residual.source_text!r}"
-                        if scope_residual is not None
-                        else "internal structural node is retained as context; leaf units own clauses"
+                        f"{governing_residual.reason}; source={governing_residual.source_text!r}"
+                        if governing_residual is not None else "the amendment leaf is admitted to typed parsing"
                     ),
                     scope=current_scope,
                     source_heading=source_heading,
-                )
-            )
-            for child in node.children:
-                visit(child, current_article, current_scope, source_heading)
-            return
-        if not text:
-            units.append(
-                PLAmendmentExtractionUnit(
-                    source_id=node.source_id,
-                    element_id=node.element_id,
-                    source_type=node.source_type,
-                    article_label=current_article,
-                    text="",
-                    disposition=PLExtractionUnitDisposition.RESIDUAL,
-                    rule_id="POLAND.EXTRACTION.LEAF_TEXT_MISSING",
-                    reason="leaf structure unit has no corroborating HTML text",
-                    scope=current_scope,
-                    source_heading=source_heading,
+                    quoted_paragraph_spans=node.quoted_paragraph_spans,
                 )
             )
             return
-        if _AMENDMENT_MARKER_RE.search(text) is None:
+        if marked:
             units.append(
                 PLAmendmentExtractionUnit(
                     source_id=node.source_id,
@@ -853,9 +918,11 @@ def extract_poland_amendment_clauses(
                     source_type=node.source_type,
                     article_label=current_article,
                     text=text,
-                    disposition=PLExtractionUnitDisposition.BENIGN,
-                    rule_id="POLAND.EXTRACTION.NON_AMENDMENT_UNIT",
-                    reason="leaf source unit has no admitted amendment-family marker",
+                    disposition=PLExtractionUnitDisposition.RESIDUAL,
+                    rule_id=POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
+                    reason=(
+                        "the amendment marker remains outside the admitted source constructions"
+                    ),
                     scope=current_scope,
                     source_heading=source_heading,
                 )
@@ -868,16 +935,16 @@ def extract_poland_amendment_clauses(
                 source_type=node.source_type,
                 article_label=current_article,
                 text=text,
-                disposition=PLExtractionUnitDisposition.CLAUSE,
-                rule_id="POLAND.EXTRACTION.AMENDMENT_LEAF",
-                reason="bounded family prefilter routed the unit to the typed parser",
+                disposition=PLExtractionUnitDisposition.BENIGN,
+                rule_id="POLAND.EXTRACTION.NON_AMENDMENT_UNIT",
+                reason="leaf source unit has no admitted amendment-family marker",
                 scope=current_scope,
                 source_heading=source_heading,
             )
         )
 
     for node in document.nodes:
-        visit(node, "")
+        visit(node, "", root=True)
     return tuple(units)
 
 
@@ -894,23 +961,13 @@ def _build_extraction_report(
     official_pdf_sha256: str = "",
     pdf_correspondence_status: str = "",
     official_pdf_residuals: tuple[PLArchivePilotResidual, ...] = (),
-    article_label: str | None = None,
-    selected_element_ids: tuple[str, ...] = (),
-    article_target_map: tuple[tuple[str, str], ...] = (),
-    scope_residuals: tuple[PLArchivePilotResidual, ...] = (),
-    extraction_units: tuple[PLAmendmentExtractionUnit, ...] | None = None,
+    selected_element_ids: tuple[str, ...],
+    article_target_map: tuple[tuple[str, str], ...],
+    scope_residuals: tuple[PLArchivePilotResidual, ...],
+    units: tuple[PLAmendmentExtractionUnit, ...],
 ) -> PLAmendmentExtractionReport:
     relation_targets = _relation_targets(metadata)
     relation_confirmed = target_work_id in relation_targets
-    units = (
-        extraction_units
-        if extraction_units is not None
-        else extract_poland_amendment_clauses(
-            document,
-            source_work_id=source_work_id,
-            target_work_id=target_work_id,
-        )
-    )
     selected_ids = frozenset(selected_element_ids)
     clauses = tuple(
         PLSourceClause(
@@ -920,23 +977,31 @@ def _build_extraction_report(
             article_label=unit.article_label,
             scope=unit.scope,
             source_heading=unit.source_heading,
+            quoted_paragraph_spans=unit.quoted_paragraph_spans,
         )
         for unit in units
         if (
             unit.disposition is PLExtractionUnitDisposition.CLAUSE
-            and (
-                (
-                    bool(selected_ids)
-                    and unit.element_id in selected_ids
-                )
-                or (
-                    not selected_ids
-                    and (article_label is None or unit.article_label == article_label)
-                )
-            )
+            and unit.element_id in selected_ids
         )
     )
     residuals: list[PLArchivePilotResidual] = [*scope_residuals, *official_pdf_residuals]
+    for unit in units:
+        if unit.rule_id not in _AMENDMENT_LEAF_RESIDUALS:
+            continue
+        if unit.element_id not in selected_ids:
+            continue
+        residuals.append(
+            PLArchivePilotResidual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                locator=html_locator if unit.rule_id in POLAND_HTML_UNIT_REFUSALS else document.structure_locator,
+                rule_id=unit.rule_id,
+                reason=unit.reason,
+                blocking=True,
+                snippet=unit.text,
+            )
+        )
     if not relation_confirmed:
         residuals.append(
             PLArchivePilotResidual(
@@ -992,20 +1057,7 @@ def _build_extraction_report(
         relation_target_ids=relation_targets,
         relation_target_confirmed=relation_confirmed,
         article_target_map=article_target_map,
-        target_scope_resolved=(
-            relation_confirmed
-            and (
-                (
-                    len(relation_targets) == 1
-                    and relation_targets[0] == target_work_id
-                )
-                or bool(selected_element_ids)
-                or any(
-                    label == article_label and target == target_work_id
-                    for label, target in article_target_map
-                )
-            )
-        ),
+        target_scope_resolved=relation_confirmed and bool(selected_ids),
         units=units,
         clauses=clauses,
         residuals=tuple(residuals),
@@ -1014,7 +1066,10 @@ def _build_extraction_report(
         official_pdf_locator=official_pdf_locator,
         official_pdf_sha256=official_pdf_sha256,
         pdf_correspondence_status=pdf_correspondence_status,
-        target_element_ids=tuple(sorted(selected_element_ids)),
+        target_element_ids=tuple(sorted(
+            unit.element_id for unit in units
+            if unit.disposition is PLExtractionUnitDisposition.CLAUSE and unit.element_id in selected_ids
+        )),
     )
 
 
@@ -1025,6 +1080,18 @@ def extract_poland_amendment_clauses_from_archive(
     target_work_id: str,
 ) -> PLAmendmentExtractionReport:
     """Load one source work from Farchive and produce a typed extraction account."""
+    extraction, _ = _extract_poland_amendment_clauses_from_archive(
+        archive, source_work_id=source_work_id, target_work_id=target_work_id,
+    )
+    return extraction
+
+
+def _extract_poland_amendment_clauses_from_archive(
+    archive: PLArchivePilotArchive,
+    *,
+    source_work_id: str,
+    target_work_id: str,
+) -> tuple[PLAmendmentExtractionReport, PolandActMetadata | None]:
 
     detail_locator = _detail_locator(source_work_id)
     detail_bytes = archive.get(detail_locator)
@@ -1051,9 +1118,7 @@ def extract_poland_amendment_clauses_from_archive(
     relation_targets = _relation_targets(metadata)
     scope_residuals: list[PLArchivePilotResidual] = []
     article_target_pairs: set[tuple[str, str]] = set()
-    selected_article_label: str | None = None
     selected_element_ids: set[str] = set()
-    ambiguous_unit_target = False
     target_detail_by_id: dict[str, PolandActMetadata] = {}
     for relation_target in relation_targets:
         target_detail_locator = _detail_locator(relation_target)
@@ -1091,79 +1156,39 @@ def extract_poland_amendment_clauses_from_archive(
         target_work_id=target_work_id,
     )
 
-    # A structural leaf is the smallest source-owned unit that can carry a
-    # target citation.  Prefer it over an article-wide filter so a compound
-    # article can amend two related acts without replaying both operations
-    # against each target.
-    for unit in extraction_units:
-        if unit.disposition is not PLExtractionUnitDisposition.CLAUSE:
-            continue
-        candidates = _article_target_citation_matches(
-            unit.text,
-            target_metadata_by_id=target_detail_by_id,
-        )
-        witness = _select_unique_scope_witness(unit.text, candidates)
-        if witness is not None:
-            article_target_pairs.add((unit.article_label, witness.target_work_id))
-            if witness.target_work_id == target_work_id:
-                selected_element_ids.add(unit.element_id)
-        elif any(
-            candidate.target_work_id == target_work_id for candidate in candidates
-        ):
-            ambiguous_unit_target = True
-
-    for article in _article_nodes(document):
-        # The target chapeau is at the front of the article; later footnotes
-        # can cite unrelated Acts and must not widen the article's target.
-        article_text = _normalise_title_for_match(article.html_text[:600])
-        candidates = tuple(
-            _PLTargetCitationMatch(
-                target_work_id=relation_target,
-                start=article_text.find(_title_citation_signature(target_metadata.title)),
-                rule_id="POLAND.EXTRACTION.TITLE_CITATION_TARGET",
-                source_text=_title_citation_signature(target_metadata.title),
-            )
-            for relation_target, target_metadata in target_detail_by_id.items()
-            if _title_citation_signature(target_metadata.title) in article_text
-        )
-        witness = _select_unique_scope_witness(article_text, candidates)
-        if witness is not None:
-            article_target_pairs.add((article.label or article.element_id, witness.target_work_id))
-    selected_labels = tuple(
-        label
-        for label, mapped_target in sorted(article_target_pairs)
-        if mapped_target == target_work_id
+    candidate_units = tuple(
+        unit for unit in extraction_units
+        if unit.disposition is PLExtractionUnitDisposition.CLAUSE
+        or unit.rule_id in _AMENDMENT_LEAF_RESIDUALS
     )
-    if selected_element_ids:
-        selected_article_label = None
-    elif len(selected_labels) == 1:
-        selected_article_label = selected_labels[0]
-    elif len(relation_targets) > 1:
-        scope_residuals.append(
-            PLArchivePilotResidual(
-                source_work_id=source_work_id,
-                target_work_id=target_work_id,
-                locator=structure_locator,
-                rule_id=(
-                    "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
-                    if ambiguous_unit_target
-                    else "POLAND.EXTRACTION.ARTICLE_TARGET_SCOPE_UNRESOLVED"
-                ),
-                reason=(
-                    "source work has multiple Akty zmienione targets and no unique "
-                    "leaf target witness was found"
-                    if ambiguous_unit_target
-                    else "source work has multiple Akty zmienione targets and no unique "
-                    "article-to-target title witness was found"
-                ),
-                blocking=True,
-                snippet=source_work_id,
+    by_leaf = _leaf_related_targets(
+        document, target_detail_by_id, {unit.element_id for unit in candidate_units},
+    )
+    single_related = frozenset(relation_targets) if len(relation_targets) == 1 else frozenset()
+    for unit in candidate_units:
+        if unit.element_id not in by_leaf:
+            continue
+        cited = by_leaf[unit.element_id]
+        possible = single_related if cited is None else cited
+        if len(possible) == 1:
+            owner = next(iter(possible))
+            if len(relation_targets) > 1:
+                article_target_pairs.add((unit.article_label, owner))
+            if owner == target_work_id:
+                selected_element_ids.add(unit.element_id)
+        elif relation_targets and (not possible or target_work_id in possible):
+            scope_residuals.append(
+                PLArchivePilotResidual(
+                    source_work_id=source_work_id, target_work_id=target_work_id,
+                    locator=structure_locator, rule_id="POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED",
+                    reason=(
+                        "the governing date, title and original journal did not establish one related act"
+                        if cited is not None else
+                        "amendment leaf has no governing related-act citation among competing relations"
+                    ),
+                    blocking=True, snippet=unit.text,
+                )
             )
-        )
-    # A single exact ``Akty zmienione`` relation is already a unique target
-    # witness.  Article-title matching is required only when several relation
-    # targets compete; otherwise demanding a redundant title citation turns a
-    # source-complete single-target act into a false blocking residual.
     official_pdf = _official_pdf_evidence(
         archive,
         metadata=metadata,
@@ -1171,7 +1196,7 @@ def extract_poland_amendment_clauses_from_archive(
         target_work_id=target_work_id,
         api_pdf_locator=pdf_locator,
     )
-    return _build_extraction_report(
+    extraction = _build_extraction_report(
         document=document,
         metadata=metadata,
         source_work_id=source_work_id,
@@ -1183,12 +1208,12 @@ def extract_poland_amendment_clauses_from_archive(
         official_pdf_sha256=official_pdf.sha256,
         pdf_correspondence_status=official_pdf.correspondence_status,
         official_pdf_residuals=official_pdf.residuals,
-        article_label=selected_article_label,
         selected_element_ids=tuple(sorted(selected_element_ids)),
         article_target_map=tuple(sorted(article_target_pairs)),
         scope_residuals=tuple(scope_residuals),
-        extraction_units=extraction_units,
+        units=extraction_units,
     )
+    return extraction, target_detail_by_id.get(target_work_id)
 
 
 def _commencement_candidate_clauses(
@@ -1231,7 +1256,7 @@ def compile_poland_archive_pilot(
     """
 
     try:
-        extraction = extract_poland_amendment_clauses_from_archive(
+        extraction, target_metadata = _extract_poland_amendment_clauses_from_archive(
             archive,
             source_work_id=source_work_id,
             target_work_id=target_work_id,
@@ -1340,11 +1365,20 @@ def compile_poland_archive_pilot(
         flatten_presentation_wrappers=True,
     )
     target_findings = tuple(finding.rule_id for finding in target_ir.findings)
-    if (
+    unbound_targets = target_document.unbound_html_units
+    residuals.extend(
+        PLArchivePilotResidual(
+            source_work_id=source_work_id, target_work_id=target_work_id, locator=target_html_locator,
+            rule_id=row.rule_id, reason=row.reason, blocking=True, snippet=row.snippet,
+        )
+        for row in unbound_targets
+    )
+    source_admission_blocked = (
         not extraction.relation_target_confirmed
         or not extraction.target_scope_resolved
         or not extraction.clauses
-    ):
+    )
+    if source_admission_blocked:
         residuals.append(
             PLArchivePilotResidual(
                 source_work_id=source_work_id,
@@ -1356,6 +1390,7 @@ def compile_poland_archive_pilot(
                 snippet=source_work_id,
             )
         )
+    if source_admission_blocked or unbound_targets:
         return PLArchiveReplayPilotReport(
             source_work_id=source_work_id,
             target_work_id=target_work_id,
@@ -1364,7 +1399,7 @@ def compile_poland_archive_pilot(
             target_findings=target_findings,
             compilation=None,
             residuals=tuple(residuals),
-            disposition=PLArchivePilotDisposition.PARTIAL,
+            disposition=PLArchivePilotDisposition.BLOCKED if unbound_targets else PLArchivePilotDisposition.PARTIAL,
         )
     if not extraction.official_pdf_present:
         residuals.append(
@@ -1414,13 +1449,17 @@ def compile_poland_archive_pilot(
         source_bytes=source_html or b"",
         title=extraction.source_title,
     )
-    compilation = compile_poland_program(
-        target_ir.root,
+    program = parse_poland_amendment_program(
         extraction.clauses,
         source_work_id=source_work_id,
         target_work_id=target_work_id,
-        context=context,
         source_article=extraction.clauses[0].article_label,
+        target_metadata={target_work_id: target_metadata} if target_metadata is not None else {},
+    )
+    compilation = _compile_parsed_poland_program(
+        target_ir.root,
+        program,
+        context=context,
         strict=strict,
         publication_date=extraction.source_publication_date,
         commencement_clauses=_commencement_candidate_clauses(extraction),
@@ -1515,6 +1554,7 @@ __all__ = [
     "PLArchiveReplayPilotReport",
     "PLExtractionUnitDisposition",
     "POLAND_ARCHIVE_PILOT_SCHEMA",
+    "POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED",
     "compile_poland_archive_pilot",
     "compile_poland_archive_pilot_farchive",
     "extract_poland_amendment_clauses",
