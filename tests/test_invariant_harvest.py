@@ -1,6 +1,9 @@
+import pytest
+
 from lawvm.core.phase_result import Finding
 from lawvm.tools.invariant_harvest import (
     InvariantHarvestRecord,
+    UntypedReplayInvariantViolations,
     actionability_for_record,
     classify_violation,
     harvest_replay_invariants,
@@ -165,3 +168,10 @@ def test_harvest_replay_invariants_includes_finding_ledger() -> None:
         ("duplicate_label", "finding_ledger", "violation"),
         ("label_sequence_gap", "finding_ledger_lint", "warning"),
     ]
+
+
+def test_harvest_rejects_rendered_tree_violations_without_typed_records() -> None:
+    with pytest.raises(UntypedReplayInvariantViolations, match="duplicate section:5a"):
+        harvest_replay_invariants(
+            replay_meta={"invariant_violations": ["body/section:1: duplicate section:5a (2 times)"]},
+        )

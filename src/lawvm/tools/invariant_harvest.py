@@ -73,6 +73,14 @@ _TREE_BARRIER_CODES = frozenset(
     }
 )
 
+class UntypedReplayInvariantViolations(ValueError):
+    """Replay metadata lists tree-invariant messages without their typed records.
+
+    Finland replay publishes both together; harvesting the messages alone would
+    drop the violations' typed kind, path and labels.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class InvariantHarvestRecord:
     """One harvested tree/product invariant or lint warning."""
@@ -307,6 +315,17 @@ def harvest_replay_invariants(
     typed_replay_violations = _coerce_typed_tree_violation_records(
         replay_meta.get("typed_invariant_violations")
     )
+    rendered_replay_violations = replay_meta.get("invariant_violations")
+    if rendered_replay_violations and not typed_replay_violations:
+        first = (
+            rendered_replay_violations[0]
+            if isinstance(rendered_replay_violations, list)
+            else rendered_replay_violations
+        )
+        raise UntypedReplayInvariantViolations(
+            "replay_meta carries invariant_violations without typed_invariant_violations; "
+            f"first message: {str(first)[:400]}"
+        )
     for record in typed_replay_violations:
         vtype, path, detail = classify_typed_tree_violation(record)
         surface = str(record.get("surface") or "")
