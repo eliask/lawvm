@@ -1379,6 +1379,9 @@ def _extract_text_fragment_substitutions(
             _multi_fragment_text_selector(str(subs[0].get("original") or ""))
             or str(subs[0].get("replacement") or "") == ""
         )
+        # A lone operand the parser already selected keeps the parser's fragment.
+        and [fragment["original"] for fragment in multi_quoted_word_repeals]
+        != [str(subs[0].get("original") or "")]
     ):
         subs = list(multi_quoted_word_repeals)
     if not subs:

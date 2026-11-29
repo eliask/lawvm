@@ -260,11 +260,55 @@ class UKMalformedFragmentSubstitutionNote:
     item_index: int | None = None
 
 
+_OMISSION_OPERAND_SEPARATOR_TOKENS = frozenset({",", "and", "the", "word", "words"})
+
+
+def _is_omission_operand_separator(gap: str) -> bool:
+    """True when ``gap`` only joins two quoted omission operands."""
+    return all(
+        token in _OMISSION_OPERAND_SEPARATOR_TOKENS
+        for token in gap.replace(",", " , ").lower().split()
+    )
+
+
+def _quoted_omission_operands(
+    text: str, start: int, end: int, *, runs_to_predicate: bool
+) -> tuple[tuple[str, ...], int]:
+    """Return the leading run of quoted operands in ``text[start:end]`` and its end.
+
+    Operands are joined only by separators.  With ``runs_to_predicate`` the run
+    must reach ``end`` (the passive predicate); otherwise the operand set is
+    unproved and empty.
+    """
+    operand_list = text[start:end]
+    operands: list[str] = []
+    cursor = 0
+    for match in re.finditer(r"(?:“(?P<curly>.*?)”|\"(?P<double>.*?)\")", operand_list):
+        if not _is_omission_operand_separator(operand_list[cursor : match.start()]):
+            break
+        operands.append(
+            match.group("curly") if match.group("curly") is not None else match.group("double")
+        )
+        cursor = match.end()
+    if runs_to_predicate and not _is_omission_operand_separator(operand_list[cursor:]):
+        return (), start
+    return tuple(operands), start + cursor
+
+
 def _multi_quoted_word_repeal_fragments(
     *,
     extracted_text: str | None,
     effect_type: str,
 ) -> tuple[dict[str, str], ...]:
+    """Return one deletion per quoted operand of a quoted-word omission clause.
+
+    Only the quoted operands of the omission clause are deleted: the list
+    directly after ``omit``/``repeal``, or the list between ``the words`` and
+    ``are/is repealed|omitted``.  A quoted term, anchor, title or citation
+    elsewhere in the instruction is context, not an operand.  The result
+    replaces the parser's single fragment only when the instruction quotes
+    more than that one span, so a lone operand keeps the parser's selector.
+    """
     norm_effect_type = (effect_type or "").strip().lower()
     if norm_effect_type not in {"words repealed", "word repealed", "words omitted", "word omitted"}:
         return ()
@@ -277,19 +321,36 @@ def _multi_quoted_word_repeal_fragments(
         flags=re.I,
     ):
         return ()
-    passive_omission = (
-        re.search(r"\bthe\s+words?\b", text, flags=re.I) is not None
-        and re.search(r"\b(?:are|is)\s+(?:repealed|omitted)\b", text, flags=re.I) is not None
-    )
-    imperative_omission = re.search(r"\b(?:omit|repeal)\s+[“\"]", text, flags=re.I) is not None
-    if not passive_omission and not imperative_omission:
-        return ()
+    imperative = re.search(r"\b(?:omit|repeal)\s+[“\"]", text, flags=re.I)
+    quoted_operands: tuple[str, ...] = ()
+    list_start = list_end = 0
+    if imperative is not None:
+        list_start = imperative.end() - 1
+        quoted_operands, list_end = _quoted_omission_operands(
+            text, list_start, len(text), runs_to_predicate=False
+        )
+    else:
+        predicate = re.search(r"\b(?:are|is)\s+(?:repealed|omitted)\b", text, flags=re.I)
+        if predicate is None:
+            return ()
+        for head in re.finditer(r"\bthe\s+words?\b", text, flags=re.I):
+            if head.end() > predicate.start():
+                break
+            list_start = head.end()
+            quoted_operands, list_end = _quoted_omission_operands(
+                text, list_start, predicate.start(), runs_to_predicate=True
+            )
+            if quoted_operands:
+                break
     quoted = tuple(
-        match.group("curly") if match.group("curly") is not None else match.group("double")
-        for match in re.finditer(r"(?:\u201c(?P<curly>.*?)\u201d|\"(?P<double>.*?)\")", text)
+        " ".join(fragment.split()).strip()
+        for fragment in quoted_operands
+        if " ".join(fragment.split()).strip()
     )
-    quoted = tuple(" ".join(fragment.split()).strip() for fragment in quoted if " ".join(fragment.split()).strip())
-    if len(quoted) < 2:
+    if not quoted:
+        return ()
+    outside_operands = text[:list_start] + text[list_end:]
+    if len(quoted) < 2 and "“" not in outside_operands and '"' not in outside_operands:
         return ()
     return tuple(
         {
