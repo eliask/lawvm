@@ -791,3 +791,21 @@ def test_archived_chapter_insertion_keeps_the_named_predecessor() -> None:
     chapters = report.compilation.replay.state.children
     preceding = next(index for index, node in enumerate(chapters) if node.label == "4")
     assert chapters[preceding + 1].label == "4a"
+
+
+@pytest.mark.parametrize(("source", "target"), [
+    ("DU/2013/1092", "DU/1984/201"), ("DU/2014/8", "DU/1997/825"),
+])
+def test_archived_duplicate_html_paragraphs_cannot_supply_operative_wording(source: str, target: str) -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(archive, source_work_id=source, target_work_id=target, strict=True)
+    assert report.operation_count == 0
+    assert any(
+        row.rule_id == "POLAND.HTML.AMBIGUOUS_STRUCTURAL_UNIT" and "'pass_1'" in row.reason
+        and row.locator.endswith("/text.html") and row.snippet and row.blocking
+        for row in report.residuals
+    )

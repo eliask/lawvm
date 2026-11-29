@@ -1190,3 +1190,44 @@ def test_extraction_preserves_ambiguous_context_scope_and_visits_children() -> N
     assert child.disposition is PLExtractionUnitDisposition.RESIDUAL
     assert child.rule_id == ambiguous.rule_id
     assert child.scope is None
+
+
+@pytest.mark.parametrize("duplicate_first", [True, False])
+def test_duplicate_html_leaf_withholds_both_wordings_and_preserves_its_sibling(duplicate_first: bool) -> None:
+    archive = _archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
+    rows = json.loads(archive.payloads[source + "/struct"])
+    rows[0]["children"][0]["children"].append({"id": "point2", "type": "pint", "name": "2"})
+    archive.payloads[source + "/struct"] = json.dumps(rows).encode()
+    first = '<div id="arti_1-pint_1">1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. first ”;</div>'
+    second = first.replace("first", "second")
+    sibling = '<div id="point2">2) po art. 2 dodaje się art. 2b w brzmieniu: „ Art. 2b. sibling ”;</div>'
+    leaves = second + first if duplicate_first else first + second
+    archive.payloads[source + "/text.html"] = (
+        '<div id="arti_1">Art. 1. W ustawie wprowadza się następujące zmiany: ' + leaves + sibling + '</div>'
+    ).encode()
+    report = compile_poland_archive_pilot(archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True)
+    assert report.compilation is not None
+    assert [(node.label, node.text.strip()) for node in report.compilation.replay.state.children] == [
+        ("2", "Art. 2. Existing."), ("2b", "Art. 2b. sibling"),
+    ]
+    refusal, = (r for r in report.residuals if r.rule_id == "POLAND.HTML.AMBIGUOUS_STRUCTURAL_UNIT")
+    assert refusal.locator == source + "/text.html"
+    assert refusal.blocking and "first" in refusal.snippet and "second" in refusal.snippet
+
+
+@pytest.mark.parametrize("element", ["arti_2", "presentation"])
+def test_only_a_duplicate_target_unit_prevents_use_of_the_target_text(element: str) -> None:
+    archive = _archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2000/718/text.html"
+    extra = f"<p id='{element}'>Other wording</p>".encode()
+    archive.payloads[locator] = b"<body>" + archive.payloads[locator] + extra + extra + b"</body>"
+    report = compile_poland_archive_pilot(archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True)
+    if element == "arti_2":
+        assert report.disposition is PLArchivePilotDisposition.BLOCKED
+        assert report.compilation is None
+        refusal, = (r for r in report.residuals if r.rule_id == "POLAND.HTML.AMBIGUOUS_STRUCTURAL_UNIT")
+        assert refusal.locator == locator and refusal.blocking
+    else:
+        assert report.compilation is not None
+        assert report.compilation.replay.state.children[-1].label == "2a"

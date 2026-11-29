@@ -24,6 +24,7 @@ from lawvm.substrate.canonical_json import JsonValue
 POLAND_STRUCT_SOURCE_SCHEMA: Final[str] = "lawvm.poland.structural_source.v1"
 POLAND_STRUCT_IR_SCHEMA: Final[str] = "lawvm.poland.structural_ir.v1"
 POLAND_FLATTENED_ANNEX_ATTR: Final[str] = "lawvm_poland_flattened_annex"
+POLAND_HTML_AMBIGUOUS_UNIT: Final[str] = "POLAND.HTML.AMBIGUOUS_STRUCTURAL_UNIT"
 _SPACE_RE = re.compile(r"\s+")
 
 
@@ -127,6 +128,10 @@ class PLStructureDocument:
     nodes: tuple[PLStructureNode, ...]
     html_element_count: int
     findings: tuple[PLStructureFinding, ...]
+
+    @property
+    def ambiguous_html_units(self) -> tuple[PLStructureFinding, ...]:
+        return tuple(row for row in self.findings if row.rule_id == POLAND_HTML_AMBIGUOUS_UNIT)
 
     def __post_init__(self) -> None:
         if not self.publication_id or not self.structure_locator or not self.source_digest:
@@ -342,28 +347,32 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText]
             snippet=html_bytes[:400].decode("utf-8", errors="replace"),
         ) from exc
     values: dict[str, _HtmlUnitText] = {}
-    findings: list[PLStructureFinding] = []
+    duplicate_excerpts: dict[str, list[str]] = {}
     elements = cast(list[etree._Element], root.xpath("//*[@id]"))
     for element in elements:
         element_id = element.get("id")
         if not element_id:
             continue
-        if element_id in values:
-            findings.append(
-                PLStructureFinding(
-                    source_id=element_id,
-                    rule_id="POLAND.HTML.DUPLICATE_ELEMENT_ID",
-                    kind="source_pathology",
-                    reason="HTML contains duplicate element ids",
-                    source_type="html",
-                    snippet=element_id,
-                )
-            )
-            values[element_id] = _HtmlUnitText(values[element_id].text)
-            continue
         text = _element_text(element)
+        if element_id in duplicate_excerpts:
+            duplicate_excerpts[element_id].append(text[:175])
+            continue
+        if element_id in values:
+            duplicate_excerpts[element_id] = [values.pop(element_id).text[:175], text[:175]]
+            continue
         values[element_id] = _HtmlUnitText(text, _quoted_paragraph_spans(element, text), element)
-    return values, tuple(findings), len(elements)
+    findings = tuple(
+        PLStructureFinding(
+            source_id=element_id,
+            rule_id="POLAND.HTML.DUPLICATE_ELEMENT_ID",
+            kind="source_pathology",
+            reason=f"{len(excerpts)} HTML elements claim id {element_id!r}",
+            source_type="html",
+            snippet=" | ".join(sorted(set(excerpts))[:2]),
+        )
+        for element_id, excerpts in duplicate_excerpts.items()
+    )
+    return values, findings, len(elements)
 
 
 def parse_poland_structure_bytes(
@@ -395,7 +404,6 @@ def parse_poland_structure_bytes(
         )
     html_values, html_findings, html_count = _html_text_by_id(html_bytes)
     seen_ids: set[str] = set()
-    findings: list[PLStructureFinding] = list(html_findings)
 
     def parse_node(value: object, *, path: str) -> PLStructureNode:
         row = _object(value, path=path)
@@ -447,7 +455,11 @@ def parse_poland_structure_bytes(
         source_digest="sha256:" + sha256(structure_bytes).hexdigest(),
         nodes=nodes,
         html_element_count=html_count,
-        findings=tuple(findings),
+        findings=tuple(
+            replace(finding, rule_id=POLAND_HTML_AMBIGUOUS_UNIT)
+            if finding.rule_id == "POLAND.HTML.DUPLICATE_ELEMENT_ID" and finding.source_id in seen_ids
+            else finding for finding in html_findings
+        ),
     )
 
 

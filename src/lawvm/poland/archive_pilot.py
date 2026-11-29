@@ -50,6 +50,7 @@ from lawvm.poland.sources import (
     parse_poland_act_metadata_bytes,
 )
 from lawvm.poland.structural_source import (
+    POLAND_HTML_AMBIGUOUS_UNIT,
     PLStructureDocument,
     PLStructureParseError,
     PLStructureNode,
@@ -65,6 +66,7 @@ POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED = (
     "POLAND.EXTRACTION.AMENDMENT_LEAF_UNADMITTED"
 )
 _AMENDMENT_LEAF_RESIDUALS = frozenset({
+    POLAND_HTML_AMBIGUOUS_UNIT,
     POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
     POLAND_GOVERNING_CHAPEAU_UNPROVED,
     POLAND_DECLARED_SCOPE_AMBIGUOUS,
@@ -756,6 +758,7 @@ def extract_poland_amendment_clauses(
     if not source_work_id.strip() or not target_work_id.strip():
         raise ValueError("source and target work ids are required")
     units: list[PLAmendmentExtractionUnit] = []
+    ambiguous = {row.source_id: row for row in document.ambiguous_html_units}
 
     def visit(
         node: PLStructureNode,
@@ -783,6 +786,11 @@ def extract_poland_amendment_clauses(
         text = _normalise_text(node.html_text)
         current_scope = inherited_scope
         context = node.html_context
+        if node.element_id in ambiguous:
+            witness = ambiguous[node.element_id]
+            governing_residual = PLDeclaredScopeParseError(
+                source_text=witness.snippet, rule_id=witness.rule_id, reason=witness.reason,
+            )
         if node.children and governing_residual is None:
             try:
                 document_wrapper = root and node.source_type == "part" and not text and _document_introduction(node, "")
@@ -840,16 +848,19 @@ def extract_poland_amendment_clauses(
                 visit(child, current_article, current_scope, source_heading, governing_residual)
             return
         if not text:
+            missing_binding = governing_residual if (
+                governing_residual is not None and governing_residual.rule_id == POLAND_HTML_AMBIGUOUS_UNIT
+            ) else None
             units.append(
                 PLAmendmentExtractionUnit(
                     source_id=node.source_id,
                     element_id=node.element_id,
                     source_type=node.source_type,
                     article_label=current_article,
-                    text="",
+                    text=missing_binding.source_text if missing_binding else "",
                     disposition=PLExtractionUnitDisposition.RESIDUAL,
-                    rule_id="POLAND.EXTRACTION.LEAF_TEXT_MISSING",
-                    reason="leaf structure unit has no corroborating HTML text",
+                    rule_id=missing_binding.rule_id if missing_binding else "POLAND.EXTRACTION.LEAF_TEXT_MISSING",
+                    reason=missing_binding.reason if missing_binding else "leaf structure unit has no corroborating HTML text",
                     scope=current_scope,
                     source_heading=source_heading,
                 )
@@ -984,7 +995,7 @@ def _build_extraction_report(
             PLArchivePilotResidual(
                 source_work_id=source_work_id,
                 target_work_id=target_work_id,
-                locator=document.structure_locator,
+                locator=html_locator if unit.rule_id == POLAND_HTML_AMBIGUOUS_UNIT else document.structure_locator,
                 rule_id=unit.rule_id,
                 reason=unit.reason,
                 blocking=True,
@@ -1354,11 +1365,20 @@ def compile_poland_archive_pilot(
         flatten_presentation_wrappers=True,
     )
     target_findings = tuple(finding.rule_id for finding in target_ir.findings)
-    if (
+    ambiguous_targets = target_document.ambiguous_html_units
+    residuals.extend(
+        PLArchivePilotResidual(
+            source_work_id=source_work_id, target_work_id=target_work_id, locator=target_html_locator,
+            rule_id=row.rule_id, reason=row.reason, blocking=True, snippet=row.snippet,
+        )
+        for row in ambiguous_targets
+    )
+    source_admission_blocked = (
         not extraction.relation_target_confirmed
         or not extraction.target_scope_resolved
         or not extraction.clauses
-    ):
+    )
+    if source_admission_blocked:
         residuals.append(
             PLArchivePilotResidual(
                 source_work_id=source_work_id,
@@ -1370,6 +1390,7 @@ def compile_poland_archive_pilot(
                 snippet=source_work_id,
             )
         )
+    if source_admission_blocked or ambiguous_targets:
         return PLArchiveReplayPilotReport(
             source_work_id=source_work_id,
             target_work_id=target_work_id,
@@ -1378,7 +1399,7 @@ def compile_poland_archive_pilot(
             target_findings=target_findings,
             compilation=None,
             residuals=tuple(residuals),
-            disposition=PLArchivePilotDisposition.PARTIAL,
+            disposition=PLArchivePilotDisposition.BLOCKED if ambiguous_targets else PLArchivePilotDisposition.PARTIAL,
         )
     if not extraction.official_pdf_present:
         residuals.append(
