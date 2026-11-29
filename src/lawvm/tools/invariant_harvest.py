@@ -139,12 +139,29 @@ def classify_violation(violation: str) -> tuple[str, str, str]:
     return "other", path, message[:200]
 
 
+_TREE_VIOLATION_OPERANDS = {
+    "duplicate_label": ("child_kind", "label"),
+    "normalized_duplicate_label": ("child_kind", "normalized_label"),
+    "sort_order": ("child_kind", "previous_label", "next_label"),
+    "unexpected_child_kind": ("child_kind", "parent_kind"),
+    "mixed_hierarchy_child": ("child_kind", "container_kind"),
+}
+
+
 def classify_typed_tree_violation(record: Mapping[str, object]) -> tuple[str, str, str]:
     """Return audit classification from typed TreeInvariantViolation metadata."""
     kind = record.get("kind")
     path = record.get("path")
     if not isinstance(kind, str) or not kind or not isinstance(path, str):
-        raise UntypedReplayInvariantViolations("Tree invariant record lacks its checked kind or path.")
+        return "tree_violation_evidence_missing", "", "Tree invariant record lacks its checked kind or path."
+    operands = _TREE_VIOLATION_OPERANDS.get(kind)
+    if operands is None:
+        return "tree_violation_evidence_missing", path, f"Unrecognized tree violation kind {kind!r}."
+    for name in operands:
+        operand = record.get(name)
+        if not isinstance(operand, str) or not operand:
+            return "tree_violation_evidence_missing", path, f"{kind} record lacks its {name}."
+
     child_kind = str(record.get("child_kind") or "")
     parent_kind = str(record.get("parent_kind") or "")
     label = str(record.get("label") or "")
@@ -153,6 +170,8 @@ def classify_typed_tree_violation(record: Mapping[str, object]) -> tuple[str, st
     next_label = str(record.get("next_label") or "")
 
     if kind == "duplicate_label":
+        if "count" in record and (type(count := record["count"]) is not int or count < 2):
+            return "tree_violation_evidence_missing", path, "Duplicate label record requires at least two occurrences."
         return "duplicate_label", path, f"{child_kind}:{label}"
     if kind == "normalized_duplicate_label":
         return "normalized_duplicate", path, f"{child_kind}:{normalized_label}"
@@ -163,20 +182,17 @@ def classify_typed_tree_violation(record: Mapping[str, object]) -> tuple[str, st
         if (child_kind.lower(), parent_kind.lower()) in _ILLEGAL_EDGE_PAIRS:
             return "illegal_edge", path, detail
         return "nesting_violation", path, detail
-    if kind == "mixed_hierarchy_child":
-        container_kind = str(record.get("container_kind") or "container")
-        container_label = str(record.get("container_label") or "")
-        label = str(record.get("label") or "")
-        child = f"{child_kind}:{label}" if label else child_kind
-        container = (
-            f"{container_kind}:{container_label}"
-            if container_label
-            else container_kind
-        )
-        return "mixed_hierarchy", path, f"{child} alongside {container}"
+    container_kind = str(record.get("container_kind") or "container")
+    container_label = str(record.get("container_label") or "")
+    label = str(record.get("label") or "")
+    child = f"{child_kind}:{label}" if label else child_kind
+    container = (
+        f"{container_kind}:{container_label}"
+        if container_label
+        else container_kind
+    )
+    return "mixed_hierarchy", path, f"{child} alongside {container}"
 
-    message = str(record.get("message") or "")
-    return "other", path, message[:200]
 
 
 def _coerce_typed_tree_violation_records(raw: object) -> list[dict[str, object]]:
@@ -401,11 +417,11 @@ def harvest_replay_invariants(
             phase = str(raw_detail.get("phase") or "")
             if barrier_code == "APPLY.TREE_INVARIANT_VIOLATION":
                 tree_record = raw_detail.get("tree_violation")
-                if not isinstance(tree_record, Mapping):
-                    raise UntypedReplayInvariantViolations(
-                        f"{barrier_code} lacks its typed tree violation: {violation_str[:400]}"
-                    )
-                vtype, path, detail = classify_typed_tree_violation(tree_record)
+                if isinstance(tree_record, Mapping):
+                    vtype, path, detail = classify_typed_tree_violation(tree_record)
+                else:
+                    vtype, path = "tree_violation_evidence_missing", ""
+                    detail = f"Tree finding lacks its structural witness: {violation_str[:400]}"
             else:
                 vtype, path, detail = classify_violation(violation_str)
             _append_record(
@@ -453,6 +469,8 @@ def actionability_for_record(
     detector_family: str = "",
 ) -> str:
     """Classify whether a harvested row is worth fixing versus audit noise."""
+    if record.violation_type == "tree_violation_evidence_missing":
+        return "investigate"
     if record.severity == "warning":
         if record.violation_type.startswith("label_sequence_"):
             return "informational"

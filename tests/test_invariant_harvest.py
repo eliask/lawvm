@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 import pytest
 
 from lawvm.core.phase_result import Finding
@@ -187,6 +189,7 @@ def test_duplicate_provisions_identify_each_amendment_in_the_audit_and_signal_ro
     from lawvm.core.ir import IRNode, IRNodeKind
     from lawvm.finland.process_apply_fold import normalize_process_apply_fold
     from lawvm.finland.statute import ReplayState
+    from lawvm.tools.fi_invariant_audit import annotate_phase_scope
     from lawvm.tools.self_consistency import _project_invariant_signals
 
     def state(other_label: str) -> ReplayState:
@@ -213,6 +216,18 @@ def test_duplicate_provisions_identify_each_amendment_in_the_audit_and_signal_ro
     assert [(r["amendment_id"], r["phase"]) for r in audit] == [
         ("1997/45", "process_muutoslaki.post_apply"), ("1997/46", "process_muutoslaki.post_apply"),
     ]
+    structural_record = findings[0].detail["tree_violation"]
+    assert isinstance(structural_record, Mapping)
+    meta = {"typed_invariant_violations": [{**structural_record, "surface": "replay_fold_tree"}]}
+    annotated = annotate_phase_scope(records_to_audit_rows(
+        "1991/1", harvest_replay_invariants(replay_meta=meta, findings=findings), chain_length="2",
+    ))
+    assert [(row["amendment_id"], row["phase_scope"], row["actionability"]) for row in annotated] == [
+        ("", "replay_fold_only", "benign"),
+        ("1997/45", "process_muutoslaki.post_apply", "fixable"),
+        ("1997/46", "process_muutoslaki.post_apply", "fixable"),
+    ]
+
 
 
 def test_native_tree_finding_requires_the_structural_witness() -> None:
@@ -220,11 +235,16 @@ def test_native_tree_finding_requires_the_structural_witness() -> None:
         kind="APPLY.TREE_INVARIANT_VIOLATION", role="violation", stage="apply", blocking=True,
         detail={"phase": "post_process", "violation": "body: duplicate section:5a (2 times)"},
     )
-    with pytest.raises(UntypedReplayInvariantViolations, match="duplicate section:5a"):
-        harvest_replay_invariants(replay_meta={}, findings=(finding,))
+    record, = harvest_replay_invariants(replay_meta={}, findings=(finding,))
+    assert record.violation_type == "tree_violation_evidence_missing"
+    assert "duplicate section:5a" in record.detail
+    assert record.path == ""
 
 
-@pytest.mark.parametrize("record", [{}, {"kind": "duplicate_label", "label": "3"}])
-def test_incomplete_structural_record_cannot_supply_an_audit_row(record: dict[str, str]) -> None:
-    with pytest.raises(UntypedReplayInvariantViolations, match="kind or path"):
-        harvest_replay_invariants(replay_meta={"typed_invariant_violations": [record]})
+@pytest.mark.parametrize("record", [
+    {}, {"kind": "duplicate_label", "label": "3"}, {"kind": "duplicate_label", "path": "body"},
+    {"kind": "duplicate_label", "path": "body", "child_kind": "section", "label": "3", "count": 1},
+])
+def test_incomplete_structural_record_cannot_supply_an_audit_row(record: dict[str, object]) -> None:
+    observation, = harvest_replay_invariants(replay_meta={"typed_invariant_violations": [record]})
+    assert observation.violation_type == "tree_violation_evidence_missing"

@@ -123,26 +123,17 @@ def _record_from_audit_row(row: dict[str, str]) -> InvariantHarvestRecord:
 
 def annotate_phase_scope(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     """Annotate each row with inferred phase, scope, detector family, actionability."""
-    grouped_phases: dict[tuple[str, str, str, str], set[str]] = {}
+    def observation_key(row: dict[str, str]) -> tuple[str, ...]:
+        return row["statute_id"], row.get("amendment_id", ""), row["violation_type"], row["path"], row["detail"]
+
+    grouped_phases: dict[tuple[str, ...], set[str]] = {}
     for row in rows:
         inferred_phase = _infer_phase(row)
         row["inferred_phase"] = inferred_phase
-        key = (
-            row["statute_id"],
-            row["violation_type"],
-            row["path"],
-            row["detail"],
-        )
-        grouped_phases.setdefault(key, set()).add(inferred_phase)
+        grouped_phases.setdefault(observation_key(row), set()).add(inferred_phase)
 
     for row in rows:
-        key = (
-            row["statute_id"],
-            row["violation_type"],
-            row["path"],
-            row["detail"],
-        )
-        row["phase_scope"] = _phase_scope_for(grouped_phases.get(key, set()))
+        row["phase_scope"] = _phase_scope_for(grouped_phases[observation_key(row)])
         row["detector_family"] = _detector_family_for(row)
         row["actionability"] = actionability_for_record(
             _record_from_audit_row(row),
