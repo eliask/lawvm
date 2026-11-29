@@ -53,7 +53,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from lawvm.core.target_scope import TargetUnitKind
-from lawvm.finland.johtolause.grammar.combinators import Span
+from lawvm.core.recognizer import Span
 from lawvm.finland.johtolause.grammar.sections import (
     NumSuffix,
     _Scan,

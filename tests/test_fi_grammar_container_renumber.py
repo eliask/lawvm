@@ -27,7 +27,7 @@ from lawvm.finland.johtolause.grammar.backrefs import (
     emit_chapter_backref_nodes,
     recognize_chapter_backref,
 )
-from lawvm.finland.johtolause.grammar.combinators import Cursor
+from lawvm.core.recognizer import Cursor
 from lawvm.finland.johtolause.grammar.containers import (
     ContainerForm,
     emit_containers_nodes,

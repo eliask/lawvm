@@ -22,7 +22,7 @@ from typing import Any, Optional
 import pytest
 
 from lawvm.finland.johtolause import surface_parse
-from lawvm.finland.johtolause.grammar.combinators import Cursor
+from lawvm.core.recognizer import Cursor
 from lawvm.finland.johtolause.grammar.diff import _jsonify, parse_text_with
 from lawvm.finland.johtolause.grammar.sections import _Scan
 from lawvm.finland.johtolause.grammar.tail import (

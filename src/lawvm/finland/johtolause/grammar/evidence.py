@@ -21,7 +21,7 @@ the totality checker consume.
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from lawvm.finland.johtolause.grammar.combinators import Span
+from lawvm.core.recognizer import Span
 
 class Disposition(StrEnum):
     """Why a token range is accounted for (the token-accounting taxonomy)."""

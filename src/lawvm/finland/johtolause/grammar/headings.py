@@ -62,7 +62,8 @@ from dataclasses import dataclass
 from enum import Enum
 
 from lawvm.core.semantic_types import FacetKind
-from lawvm.finland.johtolause.grammar.combinators import Span, cat
+from lawvm.core.recognizer import Span
+from lawvm.finland.johtolause.lexicon import cat
 from lawvm.finland.johtolause.grammar.sections import (
     NumSuffix,
     _Scan,

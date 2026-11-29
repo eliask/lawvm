@@ -27,7 +27,7 @@ from lawvm.finland.johtolause.grammar.backrefs import (
     emit_backref_nodes,
     recognize_backref,
 )
-from lawvm.finland.johtolause.grammar.combinators import Cursor, Span
+from lawvm.core.recognizer import Cursor, Span
 from lawvm.finland.johtolause.grammar.sections import SubRef, _Scan
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs

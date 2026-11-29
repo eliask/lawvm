@@ -12,6 +12,7 @@
     "src/lawvm/core/observation_registry.py": 1,
     "src/lawvm/core/promotion_chain_carriers/transition_account.py": 1,
     "src/lawvm/core/public_claim_evaluation/__init__.py": 3,
+    "src/lawvm/core/recognizer.py": 2,
     "src/lawvm/core/reference_mention.py": 1,
     "src/lawvm/core/regex_safety.py": 1,
     "src/lawvm/core/source_document/anchors.py": 1,
@@ -23,5 +24,5 @@
     "src/lawvm/core/token_tape.py": 1,
     "src/lawvm/core/totalization.py": 2
   },
-  "total_missing_kw_only": 26
+  "total_missing_kw_only": 28
 }

@@ -61,7 +61,7 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 
 from lawvm.core.semantic_types import FacetKind
-from lawvm.finland.johtolause.grammar.combinators import Span
+from lawvm.core.recognizer import Span
 from lawvm.finland.johtolause.grammar.containers import (
     lettered_appendix_label,
     recognize_appendix_ref,

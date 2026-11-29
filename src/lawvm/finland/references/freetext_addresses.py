@@ -47,7 +47,7 @@ import re
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.address_parse import ParsedLegalAddress
 from lawvm.finland.johtolause.grammar import sections as _sections
-from lawvm.finland.johtolause.grammar.combinators import Cursor
+from lawvm.core.recognizer import Cursor
 from lawvm.finland.johtolause.grammar.subref import SubRef, recognize_sub_refs
 from lawvm.finland.johtolause.lexer import tokenize
 

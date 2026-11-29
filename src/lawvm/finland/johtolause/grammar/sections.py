@@ -36,12 +36,8 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from lawvm.core.semantic_types import FacetKind
-from lawvm.finland.johtolause.grammar.combinators import (
-    Cursor,
-    Span,
-    cat,
-    cat_case,
-)
+from lawvm.core.recognizer import Cursor, Span
+from lawvm.finland.johtolause.lexicon import cat, cat_case
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.sentinels import SKIP_CATS as _SENTINEL_CATS
 from lawvm.finland.johtolause.surface_model import (

@@ -16,7 +16,7 @@ constructs.
 import pytest
 
 from lawvm.finland.johtolause import surface_parse
-from lawvm.finland.johtolause.grammar.combinators import Cursor, Span
+from lawvm.core.recognizer import Cursor, Span
 from lawvm.finland.johtolause.grammar.headings import (
     HeadingForm,
     ParsedHeading,
@@ -99,7 +99,7 @@ def test_valiotsikko_ref_span_with_leading_separator_matches_old():
     """With the preceding separator folded in, the spans are byte-identical."""
     from dataclasses import replace
 
-    from lawvm.finland.johtolause.grammar.combinators import Span
+    from lawvm.core.recognizer import Span
 
     text = "Kumotaan 7 § ja sen edellä oleva väliotsikko."
     tokens = _filtered(text)

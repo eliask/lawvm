@@ -1,7 +1,8 @@
 """lexicon — Closed vocabulary and token types for Finnish amendment clauses.
 
 This module owns:
-  - The Token dataclass (the classified token type)
+  - The Token dataclass (the classified token type) and the category/case
+    token parsers the grammar builds on (``cat``/``cat_case``)
   - The complete closed vocabulary of Finnish amendment instruction language
   - Regex patterns used by the lexer for tokenization and compound splitting
   - Helper for determining grammatical case from §-suffixes
@@ -12,6 +13,7 @@ No parsing, no control flow, no side effects.
 import re
 from dataclasses import dataclass
 
+from lawvm.core.recognizer import Parser, token
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.morphology import generate_forms, head_entry
 from lawvm.finland.morphology.api import MorphCase, MorphNumber
@@ -33,6 +35,16 @@ class Token:
     verb_code: "SourceVerb | None"
     char_start: int = -1  # character offset in the normalized input string (inclusive)
     char_end: int = -1  # character offset in the normalized input string (exclusive)
+
+
+def cat(category: str) -> Parser[Token, Token]:
+    """Consume one token of the given category (e.g. ``"PYKALA"``)."""
+    return token(lambda t: t.cat == category, f"cat:{category}")
+
+
+def cat_case(category: str, case: str) -> Parser[Token, Token]:
+    """Consume one token of a category AND grammatical case (e.g. PYKALA/GEN)."""
+    return token(lambda t: t.cat == category and t.case == case, f"cat:{category}/{case}")
 
 
 # ═══════════════════════════════════════════════════════════════════════

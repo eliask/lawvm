@@ -8,7 +8,7 @@ from dataclasses import fields, is_dataclass, replace
 import pytest
 
 from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
-from lawvm.finland.johtolause.grammar.combinators import Span
+from lawvm.core.recognizer import Span
 from lawvm.finland.johtolause.grammar.sections import (
     ParsedSection,
     SectionForm,

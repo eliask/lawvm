@@ -37,7 +37,8 @@ Witness ``rule_id``s emitted here (the closed set for this family):
 
 from dataclasses import dataclass, replace
 
-from lawvm.finland.johtolause.grammar.combinators import Span, cat
+from lawvm.core.recognizer import Span
+from lawvm.finland.johtolause.lexicon import cat
 from lawvm.finland.johtolause.grammar.sections import (
     NumSuffix,
     ParsedSection,

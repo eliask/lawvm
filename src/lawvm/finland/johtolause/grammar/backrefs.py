@@ -51,7 +51,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.grammar.containers import ParsedContainer
 
-from lawvm.finland.johtolause.grammar.combinators import Span, cat
+from lawvm.core.recognizer import Span
+from lawvm.finland.johtolause.lexicon import cat
 from lawvm.finland.johtolause.grammar.sections import (
     ParsedSection,
     SubRef,

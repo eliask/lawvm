@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 
 from lawvm.finland.johtolause.grammar import sections as _sections
-from lawvm.finland.johtolause.grammar.combinators import Cursor
+from lawvm.core.recognizer import Cursor
 from lawvm.finland.johtolause.grammar.subref import (
     SubRef,
     _reclassify_body_tokens,
