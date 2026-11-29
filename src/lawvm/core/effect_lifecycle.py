@@ -803,7 +803,7 @@ def legal_address_from_wire(value: WireValue) -> LegalAddress:
         if type(kind) is not str or type(label) is not str:
             raise ValueError("legal address step members must be exact strings")
         path.append((kind, label))
-    ordinal_rows = value.get("ordinals", ())
+    ordinal_rows = value["ordinals"] if "ordinals" in value else ()
     if not isinstance(ordinal_rows, (list, tuple)):
         raise ValueError("legal address ordinals must be a list")
     ordinals: list[tuple[int, int]] = []
