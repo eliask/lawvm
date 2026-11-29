@@ -245,30 +245,34 @@ def recognize_postfix_chapter(scan: _Scan) -> str | None:
     return None
 
 
-def _postfix_arm(scan: _Scan) -> list[tuple[str, str]] | None:
-    """Parse one ``<num_list> § <postfix_chapter>`` arm.
-
-    Returns ``[(section_label, chapter_label), ...]`` (the coordinated section
-    list all sharing one postfix chapter) or None (rewinding ``scan``).
-    """
-    arm_saved = scan.pos
-    nums = _number_list(scan)
-    if not nums:
-        return None
+def recognize_whole_section_postfix_chapter(scan: _Scan) -> str | None:
+    """Read the chapter immediately after an explicit whole-section marker."""
     section_index = scan.pos
     t = scan.peek()
     if t is None or t.cat != "PYKALA":
-        scan.goto(arm_saved)
         return None
     scan.advance()  # consume §
     chap = recognize_postfix_chapter(scan)
     if chap is None:
-        scan.goto(arm_saved)
+        scan.goto(section_index)
         return None
     # The general lexer groups some oblique case forms under PYKALA/NOM for
     # other constructions. The printed form establishes a whole section here.
     if t.case != "NOM" or t.text.casefold() not in {"§", "§:t", "pykälä", "pykälät"}:
         raise NonNominativePostfixSection(section_index)
+    return chap
+
+
+def _postfix_arm(scan: _Scan) -> list[tuple[str, str]] | None:
+    """Read the coordinated section labels sharing one postfix chapter."""
+    arm_saved = scan.pos
+    nums = _number_list(scan)
+    if not nums:
+        return None
+    chap = recognize_whole_section_postfix_chapter(scan)
+    if chap is None:
+        scan.goto(arm_saved)
+        return None
     labels: list[tuple[str, str]] = []
     for n, sf in nums:
         expanded = _expand_range_single(n)

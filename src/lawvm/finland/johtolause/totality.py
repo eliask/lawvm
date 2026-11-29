@@ -58,6 +58,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Sequence
 
+from lawvm.core.recognizer import Cursor, Scanner
+from lawvm.finland.johtolause.grammar.tail import (
+    NonNominativePostfixSection,
+    recognize_whole_section_postfix_chapter,
+)
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.types import ParsedOp
@@ -832,6 +837,27 @@ def _primary_target_keys(
             section=label.label,
             tokens=tokens,
         )
+        try:
+            postfix = recognize_whole_section_postfix_chapter(
+                Scanner(Cursor(tokens, label.struct_idx))
+            )
+        except NonNominativePostfixSection:
+            return frozenset()
+        if postfix is not None:
+            # A postfix chapter is a destination only within an insertion.
+            governor = next(
+                (tokens[i] for i in range(label.num_idx - 1, -1, -1)
+                 if tokens[i].cat in {"VERB", "END"}),
+                None,
+            )
+            if governor is not None and governor.lemma == "lisätä":
+                if (host.chapter and host.chapter != postfix
+                        and _tight_explicit_section_container(label.num_idx, tokens)):
+                    return frozenset()
+                part = (("part", host.part),) if host.part else ()
+                return frozenset({PrimaryTargetKey(
+                    path=part + (("chapter", _normalize(postfix)), ("section", label.label))
+                )})
         scoped_path = tuple(
             (kind, value)
             for kind, value in (

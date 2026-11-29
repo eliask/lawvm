@@ -220,6 +220,26 @@ def test_primary_section_guard_does_not_cross_same_label_chapter_hosts() -> None
     }
 
 
+@pytest.mark.parametrize(("sid", "count"), [("1997/450", 3), ("1998/703", 15)])
+def test_postfix_chapter_insertion_is_accounted_at_its_exact_target(
+    sid: str, count: int
+) -> None:
+    assert _run(sid) == ([], count)
+
+
+@pytest.mark.parametrize("wrong_chapter", ["", "6"])
+def test_postfix_section_with_a_missing_or_other_chapter_remains_visible(wrong_chapter: str) -> None:
+    from dataclasses import replace
+    from lawvm.finland.johtolause.api import parse_clause
+    from lawvm.finland.johtolause.totality import _predicate_with_parsed_ops
+
+    text = "lisätään lakiin uusi 35 a § lukuun 5 ja 104 a § 6 lukuun seuraavasti"
+    ops = parse_clause(text).parsed_ops
+    assert [(op.number, op.chapter) for op in ops] == [("35a", "5"), ("104a", "6")]
+    flagged, _ = _predicate_with_parsed_ops(text, [replace(ops[0], chapter=wrong_chapter), ops[1]])
+    assert [drop.label.label for drop in flagged] == ["35a"]
+
+
 def test_primary_section_guard_sees_inflected_chapter_host() -> None:
     flagged, n_ops = predicate(
         "muutetaan 2 luvun 1 § ja 6 luvussa mainitun 1 § seuraavasti"
