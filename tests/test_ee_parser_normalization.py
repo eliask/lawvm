@@ -1890,7 +1890,7 @@ def test_extract_ee_ops_treats_after_word_as_text_replace_anchor() -> None:
     )
 
 
-def test_extract_ee_ops_treats_muudetakse_after_word_replace_as_text_replace() -> None:
+def test_extract_ee_ops_withholds_text_replacement_without_an_anchor_binding() -> None:
     text = (
         "paragrahvi 7 lõige 2 muudetakse ja pärast sõna „kui” "
         "asendatakse lauseosa „31. mai” lauseosaga „30. november”."
@@ -1899,13 +1899,9 @@ def test_extract_ee_ops_treats_muudetakse_after_word_replace_as_text_replace() -
     ops = extract_ee_ops(text, OperationSource(statute_id="ee/test", raw_text=text))
 
     assert len(ops) == 1
-    assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target.path == (("section", "7"), ("subsection", "2"))
-    assert _payload(ops[0]).attrs["old_text"] == "31. mai"
-    assert _payload(ops[0]).text == "30. november"
-    assert _payload(ops[0]).attrs["rewrite_mode"] == "replace"
-    assert _payload(ops[0]).attrs["source_family"] == "ee_text_replace_after_anchor_clause"
-    assert ops[0].witness_rule_id == "ee_text_replace_after_anchor_clause"
+    assert ops[0].action is StructuralAction.META
+    assert _payload(ops[0]).text == text
+    assert ops[0].witness_rule_id == "ee_unparsed_operation_clause"
 
 
 def test_extract_ee_ops_marks_lahbivalt_after_old_quote_as_all_occurrences() -> None:
@@ -1926,7 +1922,7 @@ def test_extract_ee_ops_marks_lahbivalt_after_old_quote_as_all_occurrences() -> 
     assert _payload(ops[0]).attrs["source_family"] == "ee_direct_title_global_text_replace"
 
 
-def test_parse_ee_amendment_ops_keeps_archive_after_word_replace_as_text_replace() -> None:
+def test_parse_ee_amendment_ops_retains_archived_wording_with_an_unbound_anchor() -> None:
     archive = open_rt_archive(readonly=True)
 
     ops = parse_ee_amendment_ops(
@@ -1936,13 +1932,10 @@ def test_parse_ee_amendment_ops_keeps_archive_after_word_replace_as_text_replace
     )
 
     assert len(ops) == 1
-    assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target.path == (("section", "7"), ("subsection", "2"))
-    assert _payload(ops[0]).attrs["old_text"] == "31. mai"
-    assert _payload(ops[0]).text == "30. november"
-    assert _payload(ops[0]).attrs["rewrite_mode"] == "replace"
-    assert _payload(ops[0]).attrs["source_family"] == "ee_text_replace_after_anchor_clause"
-    assert ops[0].witness_rule_id == "ee_text_replace_after_anchor_clause"
+    assert ops[0].action is StructuralAction.META
+    assert "pärast sõna „kui”" in _payload(ops[0]).text
+    assert "lauseosa „31. mai” lauseosaga „30. november”" in _payload(ops[0]).text
+    assert ops[0].witness_rule_id == "ee_unparsed_operation_clause"
 
 
 def test_extract_ee_ops_keeps_quoted_target_title_before_text_replace_verb() -> None:
@@ -1971,7 +1964,7 @@ def test_extract_ee_ops_keeps_quoted_target_title_before_text_replace_verb() -> 
     assert all(_payload(op).attrs["case_inflected"] is True for op in ops)
 
 
-def test_extract_ee_ops_recovers_missing_closing_quote_in_replacement_payload() -> None:
+def test_extract_ee_ops_withholds_wording_when_its_closing_quote_is_missing() -> None:
     text = (
         "paragrahvi 9 lõikes 2 asendatakse tekstiosa „§ 18 punktis 1“ "
         "tekstiosaga „§ 18 lõike 1 punktis 1;"
@@ -1980,9 +1973,8 @@ def test_extract_ee_ops_recovers_missing_closing_quote_in_replacement_payload() 
     ops = extract_ee_ops(text, OperationSource(statute_id="ee/test", raw_text=text))
 
     assert len(ops) == 1
-    assert ops[0].target.path == (("section", "9"), ("subsection", "2"))
-    assert _payload(ops[0]).attrs["old_text"] == "§ 18 punktis 1"
-    assert _payload(ops[0]).text == "§ 18 lõike 1 punktis 1"
+    assert ops[0].action is StructuralAction.META
+    assert _payload(ops[0]).text == text
 
 
 def test_extract_ee_ops_accepts_estonian_open_ascii_close_structural_payload() -> None:
@@ -4847,8 +4839,13 @@ def test_parse_ee_amendment_ops_prefers_old_format_plain_html_over_preambul_reco
     by_target = {op.target.path: op for op in ops}
 
     assert len(ops) == 36
-    assert sum(1 for op in ops if op.action is StructuralAction.META) == 2
-    assert sum(1 for op in ops if op.action is not StructuralAction.META) == 34
+    assert sum(1 for op in ops if op.action is StructuralAction.META) == 3
+    assert sum(1 for op in ops if op.action is not StructuralAction.META) == 33
+    assert any(
+        op.action is StructuralAction.META and "paragrahvi 2 lõikes 3 ja lisa 1 punktis 7" in _payload(op).text
+        for op in ops
+    )
+    assert (("section", "2"), ("subsection", "3"), ("item", "7")) not in by_target
     assert by_target[(("section", "2"), ("subsection", "2"), ("item", "6"))].action is StructuralAction.REPEAL
     assert by_target[(("section", "9"), ("subsection", "1"))].action is StructuralAction.REPLACE
     assert by_target[(("section", "18"), ("subsection", "2"), ("item", "9"))].action is StructuralAction.INSERT
@@ -9659,7 +9656,7 @@ def test_is_omnibus_amendment_detects_untitled_tavatekst_target_sections() -> No
     assert _is_omnibus_amendment(root, "tyviseadus_1_10.02.2010", "Avaliku teenistuse seadus") is True
 
 
-def test_extract_ee_ops_strips_leading_embedded_reference_wrapper_for_inner_target() -> None:
+def test_extract_ee_ops_retains_an_unbound_inner_work_reference() -> None:
     source = OperationSource(
         statute_id="ee/test",
         title="test",
@@ -9677,12 +9674,9 @@ def test_extract_ee_ops_strips_leading_embedded_reference_wrapper_for_inner_targ
         source,
     )
 
-    assert [(op.action, op.target.path) for op in ops] == [
-        (StructuralAction.TEXT_PATCH, (("section", "36_6"), ("subsection", "2_5"), ("item", "5"))),
-    ]
-    assert ops[0].payload is not None
-    assert ops[0].payload.attrs["old_text"] == "koolijuhtide"
-    assert ops[0].payload.text == "haridusasutuste juhtide"
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.META
+    assert "esitatud Eesti Vabariigi haridusseaduse" in _payload(ops[0]).text
 
 
 def test_extract_intro_statute_fragment_handles_section_scoped_untitled_intro() -> None:
@@ -12559,12 +12553,12 @@ def test_parse_ee_amendment_ops_real_107072020001_extracts_ops_for_nbsp_wrapper_
     # subsection/item-level rewrites, § 2 subsections, and § 3 / § 5 ops.
     assert len(ops) >= 6
     by_target = {(op.action, op.target.path[:1]) for op in ops}
-    # The amendment rewrites the base act title via ``pealkirjas asendatakse``
-    # and replaces multiple subsections of § 1, § 2.
-    assert any(
-        op.action is StructuralAction.TEXT_PATCH and op.target.path[:1] == (("section", "1"),)
-        for op in ops
-    )
+    section_clause = [op for op in ops if "määruse pealkirjas ja § 1 lõikes 2" in (op.raw_text or "")]
+    assert [(op.action, op.target.path, op.target.special) for op in section_clause] == [
+        (StructuralAction.TEXT_PATCH, (("section", "1"), ("subsection", "2")), None),
+        (StructuralAction.META, (), None),
+    ]
+    assert _payload(section_clause[1]).attrs["unconsumed_text"] == "määruse pealkirjas"
     assert any(
         op.action is StructuralAction.REPLACE and op.target.path[:1] == (("section", "1"),)
         for op in ops

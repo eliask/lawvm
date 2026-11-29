@@ -338,3 +338,105 @@ def test_printed_regulation_heading_owns_the_following_journal_and_repeal() -> N
     assert operation.action is StructuralAction.REPEAL
     assert operation.target.path == (("section", "71"), ("subsection", "1"))
     assert not _archived_clause("109112010001", "Eesti NSV töökoodeks", snippet)
+
+
+@pytest.mark.parametrize(("head", "tail"), [
+    ("Paragrahvi 14 lõikes 1", "."),
+    ("Paragrahvi 14 lõike 1 tabelirea 2 tekstis", "."),
+    ("Paragrahvi 14 lõike 1 veeru 2 lahtris", "."),
+    ("Paragrahvi 14 lõike 1 tabelipealkirjas", "."),
+    ("Paragrahvi 14 lõikes 1", " üksnes vormil."),
+    ("Ainult vormil paragrahvi 14 lõikes 1", "."),
+    ("Kui kinnitus on antud, paragrahvi 14 lõikes 1", "."),
+    ("Paragrahvi 14 lõikes 1", " üksnes siis, kui kinnitus on antud."),
+])
+def test_archived_literal_substitution_requires_complete_body_scope(head: str, tail: str) -> None:
+    title = "Riigisaladuse ja salastatud välisteabe kaitse kord"
+    original = (
+        "<p><b>54)</b> &bdquo;Riigisaladuse ja salastatud v&auml;listeabe kaitse korra&rdquo; "
+        "lisa&#160;2 lisade loetelu punktis&#160;1\nasendatakse s&otilde;nad "
+        "&bdquo;taotleja ankeedi lisa&rdquo; s&otilde;nadega &bdquo;pikendaja ankeet&rdquo;;</p>"
+    )
+    changed = f"{head} asendatakse sõna „vana” sõnaga „uus”{tail}"
+    operation, = _archived_clause("114012011006", title, changed, transfer=(
+        original, f"<p><b>54)</b> {changed}</p>",
+    ))
+    body = IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="14", children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="vana säte"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="vana säte"),
+        )),
+    ))
+    base = IRStatute(statute_id="ee/proov", title=title, body=body)
+    findings = []
+    result = apply_ee_ops_conserved(base, [operation], adjudications_out=findings)
+    if head == "Paragrahvi 14 lõikes 1" and tail == ".":
+        assert len(result.applied_ops) == 1
+        assert [node.text for node in result.statute.body.children[0].children] == ["uus säte", "vana säte"]
+    else:
+        assert result.statute == base and not result.applied_ops
+        assert any(finding.blocking for finding in findings)
+
+
+def test_archived_sentence_wording_changes_only_the_named_sentence() -> None:
+    title = "Majandustegevuse seadustiku üldosa seadus"
+    operation, = _archived_clause("102012025003", title, "§ 22 lõike 6 teises lauses")
+    unaffected = IRNode(kind=IRNodeKind.SUBSECTION, label="5", text="Säte kaitseb rahvatervise huve.")
+    named = IRNode(
+        kind=IRNodeKind.SUBSECTION, label="6",
+        text="Säte arvestab rahvatervise huve. Asutus tagab rahvatervise kaitse.",
+    )
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.SECTION, label="22", children=(unaffected, named)),
+        ),
+    ))
+    result = apply_ee_ops_conserved(base, [operation])
+    sibling, changed = result.statute.body.children[0].children
+    assert len(result.applied_ops) == 1
+    assert sibling == unaffected
+    assert changed.text == "Säte arvestab rahvatervise huve. Asutus tagab rahvastiku tervise kaitse."
+
+
+@pytest.mark.parametrize(("sid", "title", "section", "subsection", "old", "new"), [
+    ("109112010001", "Perioodi 2007–2013 struktuuritoetuse väljamaksmise tingimused ja kord",
+     "3", "1", "Eesti kroon", "euro"),
+    ("1006309", "Lõhkematerjaliseadus", "1", "2", "Päästeameti", "riigi päästeasutuste"),
+])
+def test_archived_journal_scope_preserves_literal_wording_change(
+    sid: str, title: str, section: str, subsection: str, old: str, new: str,
+) -> None:
+    snippet = f"§ {section} lõikes {subsection} asendatakse"
+    operation, = _archived_clause(sid, title, snippet)
+    assert operation.action is StructuralAction.TEXT_PATCH
+    assert operation.target.path == (("section", section), ("subsection", subsection))
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.SECTION, label=section, children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label=subsection, text=f"Sätte sõnastus on {old}."),
+            )),
+        ),
+    ))
+    result = apply_ee_ops_conserved(base, [operation])
+    assert len(result.applied_ops) == 1
+    assert result.statute.body.children[0].children[0].text == f"Sätte sõnastus on {new}."
+    rival_ops = _archived_clause(sid, "Eesti NSV töökoodeks", snippet)
+    assert not any(op.text_patch and op.text_patch.selector.match_text == old for op in rival_ops)
+
+
+def test_archived_wording_does_not_use_an_unbound_anchor_as_a_global_replacement() -> None:
+    title = "Toetuse andmise tingimused ja kord rohevesiniku kasutuselevõtuks ühistranspordisektoris"
+    operation, = _archived_clause("128052025010", title, "pärast sõna „kui”")
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.SECTION, label="7", children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label="2",
+                       text="Tähtaeg on 31. mai, välja arvatud kui määrus näeb ette 31. mai."),
+            )),
+        ),
+    ))
+    findings = []
+    result = apply_ee_ops_conserved(base, [operation], adjudications_out=findings)
+    assert result.statute == base and not result.applied_ops
+    assert [item.reason_code for item in result.skipped_items] == ["ee_replay_unparsed_operation_skipped"]
+    assert any(finding.blocking for finding in findings)

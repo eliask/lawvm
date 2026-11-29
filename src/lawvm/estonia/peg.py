@@ -3649,27 +3649,67 @@ def ee_has_appendix_subject(text: str) -> bool:
     return False
 
 
+_EE_WORDING_QUOTE_CLOSERS = {"„": '“”"ˮ', "“": "”", "”": "”", '"': '"', "«": "»", "ˮ": "ˮ"}
+_EE_WORDING_QUOTE_MARKS = frozenset("„“”\"«»ˮ")
+_EE_LITERAL_REPLACEMENT_VERB_RE = compile_classifier_regex(
+    r"\basendatakse\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.literal_replacement_verb",
+    enable_prefilter=False,
+)
+
+
+def _ee_complete_wording_quotes(text: str) -> list[tuple[int, int]]:
+    """Read the top-level quotes and require every quote mark to be accounted for."""
+    spans: list[tuple[int, int]] = []
+    end = 0
+    for start, glyph in enumerate(text):
+        if start < end or glyph not in _EE_WORDING_QUOTE_MARKS:
+            continue
+        closers = _EE_WORDING_QUOTE_CLOSERS.get(glyph)
+        if closers is None:
+            return []
+        closing = _quoted_span_end(text, start, glyph, closers)
+        if closing is None or not text[start + 1:closing - 1].strip():
+            return []
+        end = closing
+        spans.append((start, end))
+    return spans
+
+
+def _ee_unquoted_wording(text: str, spans: list[tuple[int, int]]) -> str:
+    return " ".join(
+        text[left[1]:right[0]]
+        for left, right in pairwise(((0, 0), *spans, (len(text), len(text))))
+    )
+
+
+def _ee_mentions_literal_replacement(text: str) -> bool:
+    if not _EE_LITERAL_REPLACEMENT_VERB_RE.search(text):
+        return False
+    spans = _ee_complete_wording_quotes(text)
+    return not spans or bool(_EE_LITERAL_REPLACEMENT_VERB_RE.search(_ee_unquoted_wording(text, spans)))
+
+
 def _ee_unqualified_wording_pairs(text: str, *, cited_act: bool) -> list[tuple[str, str]]:
-    """Consume the wording list and its modifiers before admitting a work-wide patch."""
-    # lawvm-regex: owning_parser separates quoted operands from their complete instruction.
-    quotes = list(_EE_QUOTED_SPAN_RE.finditer(text))
-    delimiters = {("„", "“"), ("„", "”"), ("“", "”"), ('"', '"'), ("«", "»")}
-    if len(quotes) < (2 if cited_act else 3) or any(
-        (m.group()[0], m.group()[-1]) not in delimiters or not m.group()[1:-1].strip() for m in quotes
-    ):
+    """Consume the wording list and its modifiers before admitting a literal patch."""
+    quotes = _ee_complete_wording_quotes(text)
+    if len(quotes) < (2 if cited_act else 3):
         return []
-    prefix = " ".join(text[:quotes[0].start()].casefold().split())
-    nouns = {"sõnad", "sõnu", "lauseosad", "tekstiosad"}
+    prefix = " ".join(text[:quotes[0][0]].casefold().split()).replace("teksti osa", "tekstiosa")
+    nouns = {"sõnad", "sõnu", "lauseosad", "tekstiosad", "arvud"}
     verb_first = False
     for start in ("kogu tekstis asendatakse ", "asendatakse läbivalt ", "asendatakse "):
         if prefix.startswith(start) and (cited_act or start.startswith("kogu tekstis")):
             prefix = prefix.removeprefix(start)
             verb_first = True
             break
-    if prefix not in nouns and not (cited_act and prefix in {"sõna", "lauseosa", "tekstiosa", "arv"}):
+    if prefix not in nouns and not (
+        cited_act and prefix in {"sõna", "vigane sõna", "lauseosa", "tekstiosa", "arv", "number"}
+    ):
         return []
     gaps = [
-        " ".join(text[left.end():right.start()].casefold().split())
+        " ".join(text[left[1]:right[0]].casefold().split()).replace("teksti osaga", "tekstiosaga")
         for left, right in pairwise(quotes)
     ]
     for gap in gaps[:-1]:
@@ -3680,16 +3720,119 @@ def _ee_unqualified_wording_pairs(text: str, *, cited_act: bool) -> list[tuple[s
             return []
     verb, _, destination = gaps[-1].rpartition(" ")
     if verb_first:
-        destination = gaps[-1].removeprefix("läbivalt ")
+        destination = gaps[-1].removeprefix("läbivalt ").removeprefix("mis tahes käändes ")
     elif verb not in {"asendatakse", "asendatakse kogu seaduse tekstis", "mis tahes käändes asendatakse"}:
         return []
-    if destination not in {"sõnaga", "sõnadega", "tekstiosaga", "lauseosaga", "arvuga"}:
+    if destination.removesuffix(":") not in {
+        "sõnaga", "sõnadega", "tekstiosaga", "lauseosaga", "arvuga", "arvudega", "numbriga", "järgmiste sõnadega",
+    }:
         return []
-    tail = " ".join(text[quotes[-1].end():].casefold().split()).removesuffix(";").removesuffix(".")
+    tail = " ".join(text[quotes[-1][1]:].casefold().split()).removesuffix(";").removesuffix(".")
     if tail not in {"", "vastavas käändes", "vastavas käändes kogu teksti ulatuses"}:
         return []
-    words = [m.group()[1:-1].strip() for m in quotes]
+    words = [text[start + 1:end - 1].strip() for start, end in quotes]
     return [(old, words[-1]) for old in sorted(words[:-1], key=len, reverse=True)]
+
+
+_EE_SCOPED_WORDING_SECTION_RE = compile_classifier_regex(
+    r"(?:käesoleva )?(?:seaduse |seadustiku |määruse )?"
+    r"(?:paragrahvis? |§-s ?|§ ?)" + _EE_EXCLUSION_LABEL,
+    re.IGNORECASE,
+    classifier_id="estonia.peg.scoped_wording_section",
+    enable_prefilter=False,
+)
+_EE_SCOPED_WORDING_CHILD_RE = compile_classifier_regex(
+    r" (?:(?P<subsection>lõikes? ?" + _EE_EXCLUSION_LABEL + r")"
+    r"|(?P<item>punktis? " + _EE_EXCLUSION_LABEL + r")"
+    r"|(?P<subitem>alam?punktis? " + _EE_EXCLUSION_LABEL + r"))",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.scoped_wording_child",
+    enable_prefilter=False,
+)
+_EE_SCOPED_WORDING_SENTENCE_RE = compile_classifier_regex(
+    r"(?:esimeses|teises|kolmandas|neljandas|viiendas|kuuendas|seitsmendas|kaheksandas|viimases) lauses",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.scoped_wording_sentence",
+    enable_prefilter=False,
+)
+_EE_WORK_TITLE_AND_SECTION_WORDING_RE = compile_classifier_regex(
+    r"(?P<title>(?:määruse|seaduse) pealkirjas) (?:ja|ning) (?=(?:§|paragrahv))",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.work_title_and_section_wording",
+    enable_prefilter=False,
+)
+
+
+def _ee_scoped_wording_operand(text: str) -> bool:
+    """Identify the section-wording construction behind a potential work lead-in."""
+    normalized = _normalize_section_symbol_case_suffixes(_normalize_ee_parse_text(text))
+    return (
+        _EE_SCOPED_WORDING_SECTION_RE.match(normalized) is not None
+        and _ee_mentions_literal_replacement(normalized)
+        and _classify_verb(normalized) == "text_replace"
+    )
+
+
+def _ee_standard_wording_matches_source(
+    text: str, target: LegalAddress, payload: IRNode, patch: TextPatchSpec,
+) -> bool:
+    """Prove the complete body address and both literal wording operands."""
+    from lawvm.estonia.ee_instruction_waist import read_sentence_target_meta, read_subsection_text_scope_meta
+    from lawvm.estonia.text_morphology import sentence_indexes_from_notes
+
+    text = html.unescape(text)
+    spans = _ee_complete_wording_quotes(text)
+    if not spans:
+        return False
+    first_quote = spans[0][0]
+    lead = _normalize_section_symbol_case_suffixes(_normalize_ee_parse_text(text[:first_quote]))
+    complete = " ".join(lead.split()) + " " + text[first_quote:]
+    clean = complete
+    section = _EE_SCOPED_WORDING_SECTION_RE.match(clean)
+    if section is None:
+        ctx = _EE_RAW_SOURCE_CTX.get()
+        if ctx is None or not ctx.target_title:
+            return False
+        from lawvm.estonia.target_resolution import strip_direct_target_title_prefix
+
+        clean, bound = strip_direct_target_title_prefix(complete, ctx.target_title)
+        section = _EE_SCOPED_WORDING_SECTION_RE.match(clean) if bound else None
+        if section is None:
+            return False
+    end = section.end()
+    item_seen = False
+    for kind in ("subsection", "item", "subitem"):
+        child = _EE_SCOPED_WORDING_CHILD_RE.match(clean, end)
+        if child is not None and child.lastgroup == kind and (kind != "subitem" or item_seen):
+            end = child.end()
+            item_seen |= kind == "item"
+    if parse_target(clean[:end].removeprefix("käesoleva ")) != target:
+        return False
+    wording = clean[end:].strip()
+    sentence = read_sentence_target_meta(payload)
+    intro = read_subsection_text_scope_meta(payload)
+    if sentence is not None:
+        scope, _, wording = wording.partition(" asendatakse ")
+        if _EE_SCOPED_WORDING_SENTENCE_RE.fullmatch(scope) is None or (
+            tuple(sentence_indexes_from_notes(scope.casefold())) != tuple(sentence.sentence_indexes)
+        ):
+            return False
+        wording = "asendatakse " + wording
+    elif intro is not None:
+        if not wording.casefold().startswith("sissejuhatavas lauseosas "):
+            return False
+        wording = wording[len("sissejuhatavas lauseosas "):]
+    elif wording.casefold().startswith("tekstis "):
+        wording = wording[len("tekstis "):]
+    pairs = _ee_unqualified_wording_pairs(wording, cited_act=True)
+    outer_wording = _ee_unquoted_wording(text, spans)
+    inflect = _should_case_inflect_text_replace(outer_wording, patch.selector.match_text, patch.replacement)
+    return (
+        pairs == [(patch.selector.match_text, patch.replacement)]
+        and payload.attrs.get("rewrite_mode") == "replace"
+        and bool(payload.attrs.get("case_inflected")) == inflect
+        and bool(payload.attrs.get("all_occurrences")) == (inflect or "läbivalt" in outer_wording.casefold().split())
+    )
 
 
 def _ee_instruction_surface(clean: str) -> str:
@@ -4916,24 +5059,31 @@ def _ee_enacting_clause(text: str) -> _EEEnactingClause:
 # of the raw artifact. When it does not (clause reconstructed across tag
 # boundaries or whitespace-collapsed), ``compute_source_anchor`` returns None and
 # the anchor is honestly left absent — never fabricated.
-_EE_RAW_SOURCE_CTX: "contextvars.ContextVar[tuple[str, bytes] | None]" = contextvars.ContextVar(
+@dataclass(frozen=True)
+class _EEAmendmentSourceContext:
+    artifact_id: str
+    raw_bytes: bytes
+    target_title: str
+
+
+_EE_RAW_SOURCE_CTX: "contextvars.ContextVar[_EEAmendmentSourceContext | None]" = contextvars.ContextVar(
     "ee_raw_source_ctx", default=None
 )
 
 
 def set_ee_raw_source_context(
-    source_artifact_id: str, raw_bytes: bytes
-) -> "contextvars.Token[tuple[str, bytes] | None]":
-    """Publish the raw amendment artifact for SourceAnchor minting in this parse.
+    source_artifact_id: str, raw_bytes: bytes, *, target_title: str,
+) -> "contextvars.Token[_EEAmendmentSourceContext | None]":
+    """Publish the original artifact and requested work for this parse.
 
     Returns a token the caller MUST pass to :func:`reset_ee_raw_source_context`
     in a ``finally`` so the context never leaks across amendments.
     """
-    return _EE_RAW_SOURCE_CTX.set((source_artifact_id, raw_bytes))
+    return _EE_RAW_SOURCE_CTX.set(_EEAmendmentSourceContext(source_artifact_id, raw_bytes, target_title))
 
 
 def reset_ee_raw_source_context(
-    token: "contextvars.Token[tuple[str, bytes] | None]",
+    token: "contextvars.Token[_EEAmendmentSourceContext | None]",
 ) -> None:
     """Clear the raw-source context published by :func:`set_ee_raw_source_context`."""
     _EE_RAW_SOURCE_CTX.reset(token)
@@ -5003,7 +5153,6 @@ def mint_ee_source_anchors(ops: list[LegalOperation]) -> list[LegalOperation]:
     raw_ctx = _EE_RAW_SOURCE_CTX.get()
     if raw_ctx is None or not ops:
         return ops
-    artifact_id, raw_bytes = raw_ctx
     anchored: list[LegalOperation] = []
     for op in ops:
         src = op.source
@@ -5013,8 +5162,8 @@ def mint_ee_source_anchors(ops: list[LegalOperation]) -> list[LegalOperation]:
         clause = src.raw_text or op.raw_text or ""
         anchor = (
             compute_source_anchor(
-                source_artifact_id=artifact_id,
-                raw_bytes=raw_bytes,
+                source_artifact_id=raw_ctx.artifact_id,
+                raw_bytes=raw_ctx.raw_bytes,
                 clause_text=clause,
             )
             if clause
@@ -8219,6 +8368,21 @@ def _extract_ee_ops_inner(
             str(payload.attrs.get("old_text") or ""),
             payload.text,
         )
+    work_title_operand = None
+    standard_body_wording = (
+        standard_text_patch is not None and payload is not None
+        and standard_text_patch.replacement and target.special is None
+        and target.path and target.path[0][0] == "section"
+        and _ee_mentions_literal_replacement(clean)
+    )
+    if standard_body_wording and standard_text_patch is not None and payload is not None:
+        work_title_operand = _EE_WORK_TITLE_AND_SECTION_WORDING_RE.match(clean)
+        body_clause = clean[work_title_operand.end():] if work_title_operand is not None else clean
+        if not _ee_standard_wording_matches_source(body_clause, target, payload, standard_text_patch):
+            return [_ee_parse_residual_op(
+                clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                parser_action="text_replace", unconsumed=clean,
+            )]
     target_label_space_rule = (
         _EE_OPTIONAL_TARGET_LABEL_SPACE_RULE
         if re.search(r"\bl[oõ]ige\d", _instruction_preamble(clean), re.IGNORECASE)
@@ -8235,6 +8399,12 @@ def _extract_ee_ops_inner(
         or (str(payload.attrs["source_family"]) if payload is not None and payload.attrs.get("source_family") else None),
     ))
     seq += 1
+    if work_title_operand is not None:
+        ops.append(_ee_parse_residual_op(
+            clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+            parser_action="work_title_text_replace", unconsumed=work_title_operand["title"],
+        ))
+        seq += 1
     if (
         action == "text_replace"
         and payload is not None
@@ -8265,6 +8435,7 @@ def _extract_ee_ops_inner(
     # parse_target only returns the subsection path; emit a second op targeting
     # just the section so _ee_apply_op updates node.text (= title).
     if (action == "text_replace"
+            and not standard_body_wording
             and payload is not None
             and payload.attrs.get("old_text")
             and re.search(r'\bpealkirja(?:s|st)\b', clean, re.IGNORECASE)

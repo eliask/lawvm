@@ -924,10 +924,9 @@ def parse_ee_amendment_ops(
     # recorded clause text survives text-flattening as a verbatim, unique byte
     # run of these bytes . The token is reset in the finally below so
     # the context never leaks across amendments or to other frontends. Setting
-    # it here (not threaded through the ~10 extract_ee_ops call sites /
-    # extract_ops= callback) keeps the change confined to estonia/ and
-    # additive-metadata-only.
-    _raw_source_token = set_ee_raw_source_context(source_id, xml_bytes)
+    # it here also preserves the requested work when the lowerer reads a
+    # nested instruction that names its own work.
+    _raw_source_token = set_ee_raw_source_context(source_id, xml_bytes, target_title=target_title)
     try:
         ops = _parse_ee_amendment_ops_body(
             xml_bytes=xml_bytes,

@@ -44,6 +44,7 @@ from lawvm.estonia.peg import (
     _ee_has_relative_section_target,
     _ee_parse_residual_op,
     _ee_mask_quoted_spans,
+    _ee_scoped_wording_operand,
     _extract_quoted_content,
     _instruction_preamble,
     _normalize_num,
@@ -2109,11 +2110,15 @@ def _is_printed_journal_citation(citation: str) -> bool:
     return bool(citation)
 
 
-def _strip_bound_repeal_publication_citation(text: str) -> str:
+def _has_scoped_publication_operand(text: str) -> bool:
+    return _read_ee_repeal_subject(text) is not None or _ee_scoped_wording_operand(text)
+
+
+def _strip_bound_publication_citation(text: str) -> str:
     if not text.startswith("("):
         return text
     citation, separator, tail = text[1:].partition(") ")
-    if separator and _is_printed_journal_citation(citation) and _read_ee_repeal_subject(tail) is not None:
+    if separator and _is_printed_journal_citation(citation) and _has_scoped_publication_operand(tail):
         return tail
     return text
 
@@ -2130,17 +2135,6 @@ def strip_direct_target_title_prefix(
     if not text or not (target_title or quoted_title_context or repeal_work_heading):
         return text, False
     normalized = " ".join(text.split())
-    if (
-        normalized.startswith("(")
-        and repeal_work_heading
-        and _strip_leading_quoted_act_reference(repeal_work_heading) == ""
-        and (not target_title or title_matcher(target_title, repeal_work_heading))
-    ):
-        # The printed section heading supplies the complete regulation
-        # citation before the journal history and operative clause.
-        operand = _strip_bound_repeal_publication_citation(normalized)
-        if operand != normalized:
-            return operand, True
     title = " ".join(target_title.casefold().split())
     work_heading = " ".join(repeal_work_heading.casefold().split())
     genitives = {
@@ -2162,12 +2156,25 @@ def strip_direct_target_title_prefix(
             genitives.add("ensv " + prefix.removeprefix("eesti nsv "))
         elif prefix.startswith("ensv "):
             genitives.add("eesti nsv " + prefix.removeprefix("ensv "))
+    if normalized.startswith("(") and repeal_work_heading:
+        # The source heading supplies the work name before the journal history.
+        operand = _strip_bound_publication_citation(normalized)
+        if operand != normalized and (
+            (
+                title and work_heading.removesuffix(" muutmine") in genitives
+                and _ee_scoped_wording_operand(operand)
+            ) or (
+                _strip_leading_quoted_act_reference(repeal_work_heading) == ""
+                and (not target_title or title_matcher(target_title, repeal_work_heading))
+            )
+        ):
+            return operand, True
     for prefix in sorted(genitives):
         parts = normalized.split(" ", len(prefix.split()))
         if len(parts) != len(prefix.split()) + 1 or " ".join(parts[:-1]).casefold() != prefix:
             continue
-        operand = _strip_bound_repeal_publication_citation(parts[-1])
-        if _read_ee_repeal_subject(operand) is not None:
+        operand = _strip_bound_publication_citation(parts[-1])
+        if _has_scoped_publication_operand(operand):
             return operand, True
     quoted_work = target_title or quoted_title_context
     if not quoted_work:
@@ -2186,8 +2193,8 @@ def strip_direct_target_title_prefix(
     tail = re.sub(r"\s+", " ", match.group("tail")).strip()
     if not tail or not title_matcher(quoted_work, quoted_title):
         return text, False
-    operative_tail = _strip_bound_repeal_publication_citation(tail)
-    if _read_ee_repeal_subject(operative_tail) is not None:
+    operative_tail = _strip_bound_publication_citation(tail)
+    if _has_scoped_publication_operand(operative_tail):
         # The complete issuer/title grammar must consume this exact prefix.
         # The permissive legacy title finder also matches fronted restrictions.
         cited = _strip_leading_quoted_act_reference(text)
@@ -2867,7 +2874,7 @@ def old_format_lower_op_texts(
         if section_heading_stripped:
             normalization_rule_id = _EE_HTML_AMENDMENT_SECTION_HEADING_WRAPPER_STRIPPED_RULE
             if target_title:
-                effective = _strip_bound_repeal_publication_citation(effective)
+                effective = _strip_bound_publication_citation(effective)
         effective, direct_prefix_stripped = strip_direct_target_title_prefix(
             effective,
             target_title,
