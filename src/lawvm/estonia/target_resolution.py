@@ -13,6 +13,8 @@ from collections.abc import Callable, Iterable, Sequence
 import xml.etree.ElementTree as ET
 import html as html_lib
 
+from lxml import etree
+
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.target_resolution import (
@@ -37,12 +39,23 @@ from lawvm.estonia.act_identity_registry import (
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
     _ee_has_relative_section_target,
+    _ee_parse_residual_op,
     _ee_mask_quoted_spans,
     _extract_quoted_content,
     _instruction_preamble,
     _normalize_num,
     extract_ee_ops,
     parse_html_op_items,
+)
+
+_EE_REGULATION_CITATION_RE = compile_classifier_regex(
+    r"(?:Vabariigi Valitsuse|[a-zõäöüšž-]{1,48}ministri) "
+    r"(?:[12][0-9]|3[01]|[1-9])\. "
+    r"(?:jaanuari|veebruari|märtsi|aprilli|mai|juuni|juuli|augusti|septembri|oktoobri|novembri|detsembri) "
+    r"[0-9]{4}\. a määruse nr [0-9]{1,6} ",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.cross_act_repeal.regulation_citation",
+    enable_prefilter=False,
 )
 
 _EE_DIRECT_TARGET_PREFIX_STRIP_RULE = "ee_direct_target_title_prefix_stripped_for_structural_repeal"
@@ -2776,6 +2789,28 @@ def old_format_lower_op_texts(
             if direct_header_instruction is not None:
                 effective, normalization_rule_id, strip_outer_payload_quote = direct_header_instruction
         ops = extract_ee_ops(effective, source, seq_start=global_seq)
+        if inherited_block_section:
+            clause = old_format_strip_item_label(op_text)
+            # A block supplies a parent. Only a more specific operand or
+            # an explicitly governed section text/heading can receive a write.
+            unsafe = next((
+                op for op in ops
+                if len(op.target.path) == 1 and (
+                    op.action in {StructuralAction.INSERT, StructuralAction.REPEAL}
+                    or (op.action is StructuralAction.REPLACE and op.target.special is not FacetKind.HEADING)
+                    or (
+                        op.action is StructuralAction.TEXT_PATCH and op.target.special is None
+                        and op.witness_rule_id != "ee_section_heading_and_text_replace_split"
+                        and not clause.casefold().startswith(("tekstis ", "paragrahvi teksti ", "paragrahvist jäetakse "))
+                        and _EE_SECTION_BLOCK_TEXT_CHANGE_RE.match(clause) is None
+                    )
+                )
+            ), None)
+            if unsafe is not None:
+                ops = [_ee_parse_residual_op(
+                    clause, source, global_seq, rule_id="ee_relative_block_operand_unresolved",
+                    parser_action=unsafe.action.value, unconsumed=clause,
+                )]
         if strip_outer_payload_quote:
             ops = [_strip_old_format_outer_payload_quote(op) for op in ops]
         executable_ops: list[LegalOperation] = []
@@ -3449,21 +3484,108 @@ def is_omnibus_amendment(
     return False
 
 
+def _judgment_decision(root: XmlElement) -> str:
+    """Read the one operative paragraph, up to the start of the court's reasons."""
+    containers = root.findall("{*}sisu/{*}sisuTekst/{*}HTMLKonteiner")
+    if len(containers) != 1 or not containers[0].text:
+        return ""
+    try:
+        document = etree.fromstring(containers[0].text, etree.HTMLParser(no_network=True, recover=False))
+    except etree.XMLSyntaxError:
+        return ""
+    body = document.find("body") if document is not None else None
+    if body is None:
+        return ""
+    elements = [(child, " ".join("".join(str(part) for part in child.itertext()).split())) for child in body]
+    headings = [i for i, (child, text) in enumerate(elements) if child.tag == "p" and text == "RESOLUTSIOON"]
+    if len(headings) != 1:
+        return ""
+    heading = headings[0]
+    if (elements[heading][0].tail or "").strip():
+        return ""
+    paragraphs = [(child, text) for child, text in elements[heading + 1:] if text or (child.tail or "").strip()]
+    if not paragraphs:
+        return ""
+    decision, text = paragraphs[0]
+    if decision.tag != "p" or (decision.tail or "").strip():
+        return ""
+    if any(inline.tag not in {"b", "strong", "i", "em"} for inline in decision.iterdescendants()):
+        return ""
+    if len(paragraphs) > 1:
+        following, heading_text = paragraphs[1]
+        if following.tag != "p" or heading_text != "ASJAOLUD JA MENETLUSE KÄIK":
+            return ""
+    return text
+
+
+def _judgment_title_matches(target: str, citation: str) -> bool:
+    title = " ".join(target.casefold().split())
+    cited = " ".join(citation.casefold().split())
+    if title == cited:
+        return True
+    prefix, opening, quoted = cited.partition("„")
+    if opening:
+        # A coordinated ministerial title ends in the same issuing-minister form.
+        ministry, coordinated, rest = prefix.partition("- ja ")
+        if coordinated and ministry.isalpha():
+            prefix = rest
+        return (
+            _EE_REGULATION_CITATION_RE.fullmatch(prefix) is not None
+            and quoted.endswith("”") and quoted[:-1] == title
+        )
+    subject_words, cited_words = title.split(), cited.split()
+    return len(subject_words) == len(cited_words) and all(
+        word == actual or (word.endswith("ne") and actual == word[:-2] + "se")
+        or (word.endswith("seadus") and actual == word + "e")
+        for word, actual in zip(subject_words, cited_words, strict=True)
+    )
+
+
+def _invalidation_operand(decision: str) -> tuple[str, LegalAddress] | None:
+    intro = "Tunnistada "
+    result = " põhiseadusega vastuolus olevaks ja kehtetuks."
+    if not decision.startswith(intro) or not decision.endswith(result):
+        return None
+    title, section, operand = decision[len(intro):-len(result)].partition(" § ")
+    if not title or not section:
+        return None
+    match operand.split():
+        case [section_nr]:
+            path = (("section", section_nr),)
+        case [section_nr, ("lõige" | "lõike"), sub]:
+            path = (("section", section_nr), ("subsection", sub))
+        case [section_nr, ("punkt" | "punkti"), item]:
+            path = (("section", section_nr), ("item", item))
+        case [section_nr, ("lõige" | "lõike"), sub, ("punkt" | "punkti"), item]:
+            path = (("section", section_nr), ("subsection", sub), ("item", item))
+        case _:
+            return None
+    if not all(label.isascii() and label.isdecimal() for _, label in path):
+        return None
+    return title, LegalAddress(path=path)
+
+
 def parse_constitutional_review_ops(
-    xml_bytes: bytes,
+    root: XmlElement,
     *,
     source_id: str,
     target_title: str,
     lookup_act_identity: Callable[..., object | None] = lookup_ee_act_identity,
-    title_matcher: Callable[[str, str], bool] = title_matches_para,
-    normalize_num: Callable[[str], str] = _normalize_num,
-    extract_ops: Callable[[str, OperationSource], list[LegalOperation]] = extract_ee_ops,
     adjudications_out: list[CompileAdjudication] | None = None,
-) -> list[LegalOperation]:
-    """Handle Riigikohus constitutional-review judgments that invalidate provisions."""
-    xml_text = xml_bytes.decode("utf-8", errors="ignore")
-    xml_lower = xml_text.lower()
-    if "põhiseaduspärasuse kontroll" not in xml_lower:
+) -> list[LegalOperation] | None:
+    """Read the dispositive paragraph of a Supreme Court judgment; other sources return None."""
+    title = root.findtext("{*}aktinimi/{*}nimi/{*}pealkiri", "").strip()
+    issuer = root.findtext("{*}metaandmed/{*}valjaandja", "").casefold().split()
+    kind = root.findtext("{*}metaandmed/{*}dokumentLiik", "").casefold().strip()
+    if kind != "otsus" or not issuer or issuer[0] not in {"riigikohus", "riigikohtu"}:
+        if not title.casefold().endswith("põhiseaduspärasuse kontroll"):
+            return None
+        _record_ee_parse_rejection(
+            adjudications_out, kind="ee_parse_constitutional_review_rejected",
+            message="The source does not identify a Supreme Court judgment.",
+            source_id=source_id, rule_id="ee_parse_constitutional_review_unconfirmed_issuer",
+            reason="unconfirmed_issuer", family="source_pathology", statute_fragment=title,
+        )
         return []
     if not target_title:
         _record_ee_parse_rejection(
@@ -3476,31 +3598,11 @@ def parse_constitutional_review_ops(
             family="target_resolution_recovery",
         )
         return []
-    if "põhiseadusega vastuolus olevaks ja kehtetuks" not in xml_lower:
-        _record_ee_parse_rejection(
-            adjudications_out,
-            kind="ee_parse_constitutional_review_rejected",
-            message="Estonia constitutional-review source was not parsed because the invalidation trigger was absent.",
-            source_id=source_id,
-            rule_id="ee_parse_constitutional_review_missing_invalidation_trigger",
-            reason="missing_invalidation_trigger",
-            family="source_pathology",
-            target_title=target_title,
-        )
-        return []
-
-    plain = re.sub(r"<[^>]+>", " ", xml_text)
-    plain = html_lib.unescape(plain).replace("\xa0", " ")
-    plain = re.sub(r"\s+", " ", plain).strip()
-    match = re.search(
-        r"Tunnistada\s+(.+?)\s+§\s*(\d[\d\s]*)"
-        r"(?:\s+(?:lõige|lõike(?:s|st|ga|t)?)\s*(\d[\d\s]*))?"
-        r"(?:\s+(?:punkt|punkti|punktis|punktist|punktiga)\s*(\d[\d\s]*))?"
-        r"\s+põhiseadusega vastuolus olevaks ja kehtetuks\.",
-        plain,
-        flags=re.IGNORECASE,
-    )
-    if match is None:
+    # The opinion and the quoted parties' requests may repeat a proposed
+    # invalidation verbatim. Only the court's operative part can supply one.
+    decision = _judgment_decision(root)
+    operand = _invalidation_operand(decision)
+    if operand is None:
         _record_ee_parse_rejection(
             adjudications_out,
             kind="ee_parse_constitutional_review_rejected",
@@ -3510,51 +3612,36 @@ def parse_constitutional_review_ops(
             reason="target_sentence_unmatched",
             family="source_pathology",
             target_title=target_title,
+            statute_fragment=decision or title,
         )
         return []
-    statute_fragment = re.sub(r"\s+", " ", match.group(1).strip())
+    statute_fragment, target = operand
     registry_record = lookup_act_identity(akt_viide=source_id, title=statute_fragment, alias=target_title)
-    if registry_record is None:
-        if not title_matcher(target_title, statute_fragment):
-            _record_ee_parse_rejection(
-                adjudications_out,
-                kind="ee_parse_constitutional_review_rejected",
-                message="Estonia constitutional-review source was not parsed because the statute fragment did not match the target title.",
-                source_id=source_id,
-                rule_id="ee_parse_constitutional_review_target_title_mismatch",
-                reason="target_title_mismatch",
-                family="target_resolution_recovery",
-                target_title=target_title,
-                statute_fragment=statute_fragment,
-            )
-            return []
-    else:
-        if not _registry_record_matches_all(registry_record, target_title, statute_fragment):
-            if not title_matcher(target_title, statute_fragment):
-                _record_ee_parse_rejection(
-                    adjudications_out,
-                    kind="ee_parse_constitutional_review_rejected",
-                    message="Estonia constitutional-review source was not parsed because registry and title matching rejected the target.",
-                    source_id=source_id,
-                    rule_id="ee_parse_constitutional_review_registry_mismatch",
-                    reason="registry_mismatch",
-                    family="target_resolution_recovery",
-                    target_title=target_title,
-                    statute_fragment=statute_fragment,
-                )
-                return []
+    if not (
+        (registry_record is not None and _registry_record_matches_all(registry_record, target_title, statute_fragment))
+        or _judgment_title_matches(target_title, statute_fragment)
+    ):
+        reason = "registry_mismatch" if registry_record is not None else "target_title_mismatch"
+        _record_ee_parse_rejection(
+            adjudications_out,
+            kind="ee_parse_constitutional_review_rejected",
+            message="The judgment's operative citation does not identify the requested act.",
+            source_id=source_id,
+            rule_id=f"ee_parse_constitutional_review_{reason}",
+            reason=reason,
+            family="target_resolution_recovery",
+            target_title=target_title,
+            statute_fragment=statute_fragment,
+        )
+        return []
 
-    section = normalize_num(match.group(2).strip()).replace("_", " ")
-    subsection = normalize_num(match.group(3).strip()).replace("_", " ") if match.group(3) else ""
-    item = normalize_num(match.group(4).strip()).replace("_", " ") if match.group(4) else ""
-    clause = f"paragrahvi {section}"
-    if subsection:
-        clause += f" lõike {subsection}"
-    if item:
-        clause += f" punkti {item}"
-    clause += " tunnistatakse kehtetuks."
-    source = OperationSource(statute_id=source_id, title="põhiseaduspärasuse kontroll", raw_text=clause)
-    return extract_ops(clause, source)
+    source = OperationSource(statute_id=source_id, title="põhiseaduspärasuse kontroll", raw_text=decision)
+    return [LegalOperation(
+        op_id=f"ee-repeal-{target}-1-{source_id}", sequence=1, action=StructuralAction.REPEAL,
+        target=target, source=source, raw_text=decision,
+        witness_rule_id="ee_constitutional_judgment_provision_invalidated",
+        provenance_tags=(decision, "ee_constitutional_judgment_provision_invalidated"),
+    )]
 
 
 def parse_preambul_single_target_ops(

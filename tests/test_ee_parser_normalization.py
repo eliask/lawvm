@@ -149,6 +149,122 @@ def test_archived_section_block_uses_its_heading(
 
 
 @pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+def test_archived_bank_council_replacements_preserve_sibling_subsections() -> None:
+    from lawvm.core.tree_ops import resolve_required
+
+    with open_rt_archive(readonly=True) as archive:
+        statute = parse_ee_statute(fetch_rt_xml("112112010014", archive), "ee/112112010014")
+        ops = parse_ee_amendment_ops(fetch_rt_xml("30052", archive), "ee/30052", target_title=statute.title)
+    replacements = [
+        op for op in ops if "§ 2. Paragrahvis 8:" in op.provenance_tags and op.raw_text.startswith(("muudetakse 1. lõige", "muudetakse 3. lõige"))
+    ]
+    result = apply_ee_ops_conserved(statute, replacements)
+    assert [op.target.path for op in result.applied_ops] == [
+        (("section", "8"), ("subsection", "1")), (("section", "8"), ("subsection", "3")),
+    ]
+    path = (("chapter", "2"), ("section", "8"))
+    before = resolve_required(statute.body, path)
+    after = resolve_required(result.statute.body, path)
+    assert len(before.children) == len(after.children) == 9
+    assert [c for c in after.children if c.label not in {"1", "3"}] == [
+        c for c in before.children if c.label not in {"1", "3"}
+    ]
+    assert after.children[0].text.startswith("Eesti Panga Nõukogu liikmed nimetab Riigikogu")
+    assert after.children[2].text.endswith("Eesti Panga töötajad peale Eesti Panga presidendi.")
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+def test_archived_old_regulation_and_ordinal_targets() -> None:
+    with open_rt_archive(readonly=True) as archive:
+        additions = parse_ee_amendment_ops(fetch_rt_xml("29500", archive), "ee/29500")
+        repeal = parse_ee_amendment_ops(fetch_rt_xml("73343", archive), "ee/73343")
+    assert [(op.action, op.target.path) for op in additions if "2. lõikega" in op.raw_text] == [
+        (StructuralAction.INSERT, (("section", section), ("subsection", "2"))) for section in ("24", "40")
+    ]
+    assert all(op.action is StructuralAction.META for op in repeal)
+    assert any(op.witness_rule_id == "ee_regulation_repeal_without_provision_target" for op in repeal)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+@pytest.mark.parametrize(("act", "title", "path"), [
+    ("13106686", "Vabariigi Presidendi töökorra seadus", ()),
+    ("113062019002", "Vangistusseadus", ()),
+    ("130032012023", "Korruptsioonivastane seadus", (("section", "19"), ("subsection", "2"), ("item", "2"))),
+    ("130032012023", "Seadus", ()),
+    ("128022023014", "Üliõpilaste riiklike stipendiumite liigid, suurused ning nende määramise üldtingimused ja kord",
+     (("section", "2"), ("subsection", "1"), ("item", "5"))),
+])
+def test_archived_court_decision_owns_only_its_unconditional_disposition(act, title, path) -> None:
+    adjudications: list[CompileAdjudication] = []
+    with open_rt_archive(readonly=True) as archive:
+        ops = parse_ee_amendment_ops(
+            fetch_rt_xml(act, archive), f"ee/{act}", target_title=title, adjudications_out=adjudications,
+        )
+    if path:
+        assert [(op.action, op.target.path, op.witness_rule_id) for op in ops] == [
+            (StructuralAction.REPEAL, path, "ee_constitutional_judgment_provision_invalidated"),
+        ]
+        assert ops[0].raw_text.startswith("Tunnistada ")
+    else:
+        assert ops == []
+        assert any(a.kind == "ee_parse_constitutional_review_rejected" for a in adjudications)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+def test_published_regulation_items_need_the_addressed_list_and_complete_citation() -> None:
+    from lawvm.core.tree_ops import resolve_required
+
+    with open_rt_archive(readonly=True) as archive:
+        base_xml = fetch_rt_xml("126022020004", archive)
+        amendment = fetch_rt_xml("119062020028", archive)
+        relative = fetch_rt_xml("130092020005", archive)
+
+    def parse(source: bytes, original: bytes = base_xml) -> list[LegalOperation]:
+        target = parse_ee_statute(original, "ee/126022020004")
+        return parse_ee_amendment_ops(source, "ee/amendment", target_title=target.title, target_statute=target)
+
+    target = parse_ee_statute(base_xml, "ee/126022020004")
+    (addition,) = parse(amendment)
+    result = apply_ee_ops_conserved(target, [addition])
+    new_item = resolve_required(result.statute.body, (("section", "1"), ("subsection", "1"), ("item", "18")))
+    assert new_item.text == "tootmisega seotud investeeringud vesiviljelusse."
+    assert [op.target.path[-1] for op in parse(relative)] == [("item", n) for n in ("2", "4", "15", "16", "22")]
+
+    root = ET.fromstring(base_xml)
+    display = root.find("{*}sisu/{*}paragrahv/{*}kuvatavNr")
+    assert display is not None
+    display.text = "§ 1."
+    sectioned_xml = ET.tostring(root, encoding="utf-8")
+    stale = apply_ee_ops_conserved(parse_ee_statute(sectioned_xml, target.statute_id), [addition])
+    assert [row.reason_code for row in stale.skipped_items] == ["ee_replay_target_not_found"]
+    for source, original in (
+        (amendment, sectioned_xml),
+        (amendment.replace(b"8. jaanuari 2020", b"9. jaanuari 2020"), base_xml),
+        (amendment.replace(b"nr 1 ", b"nr 8 "), base_xml),
+        (amendment.replace(b"18) tootmisega", b"19) tootmisega"), base_xml),
+        (relative.replace(b"punktid 2, 4", b"punktid 2, 2"), base_xml),
+    ):
+        assert any(op.witness_rule_id == "ee_target_section_missing" for op in parse(source, original))
+
+
+@pytest.mark.parametrize("paragraphs", [
+    "<blockquote><p>RESOLUTSIOON</p><p>{order}</p></blockquote>",
+    "<p>RESOLUTSIOON</p><blockquote><p>{order}</p></blockquote>",
+    "<p>RESOLUTSIOON</p><p>{order}</p><p>Alates järgmisest aastast.</p>",
+])
+def test_quoted_or_qualified_court_order_cannot_repeal_a_provision(paragraphs: str) -> None:
+    order = "Tunnistada korruptsioonivastase seaduse § 19 lõige 2 punkt 2 põhiseadusega vastuolus olevaks ja kehtetuks."
+    xml = (
+        "<oigusakt><metaandmed><valjaandja>Riigikohus</valjaandja><dokumentLiik>otsus</dokumentLiik></metaandmed>"
+        "<sisu><sisuTekst><HTMLKonteiner><![CDATA[" + paragraphs.format(order=order) +
+        "]]></HTMLKonteiner></sisuTekst></sisu></oigusakt>"
+    ).encode()
+    findings: list[CompileAdjudication] = []
+    assert parse_ee_amendment_ops(xml, "ee/court", "Korruptsioonivastane seadus", adjudications_out=findings) == []
+    assert [finding.detail["reason"] for finding in findings] == ["target_sentence_unmatched"]
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
 def test_archived_regulation_preamble_targets_are_not_section_targets() -> None:
     archive_id = "121062025001"
     ops = parse_ee_amendment_ops(
@@ -7848,6 +7964,7 @@ def test_parse_ee_amendment_ops_keeps_genitive_target_clause_in_pure_tavatekst_p
 def test_parse_ee_amendment_ops_handles_constitutional_review_repeal() -> None:
     xml = """
     <oigusakt xmlns="akt_1_10.06.2010">
+      <metaandmed><valjaandja>Riigikohus</valjaandja><dokumentLiik>otsus</dokumentLiik></metaandmed>
       <aktinimi>
         <nimi>
           <pealkiri>Korruptsioonivastase seaduse § 19 lõike 2 punkti 2 põhiseaduspärasuse kontroll</pealkiri>
@@ -7878,6 +7995,7 @@ def test_parse_ee_amendment_ops_handles_constitutional_review_repeal() -> None:
 def test_parse_ee_amendment_ops_handles_constitutional_review_repeal_in_genitive_citation_form() -> None:
     xml = """
     <oigusakt xmlns="akt_1_10.06.2010">
+      <metaandmed><valjaandja>Riigikohus</valjaandja><dokumentLiik>otsus</dokumentLiik></metaandmed>
       <aktinimi>
         <nimi>
           <pealkiri>Korruptsioonivastase seaduse § 19 lõike 2 punkti 2 põhiseaduspärasuse kontroll</pealkiri>
@@ -7908,6 +8026,7 @@ def test_parse_ee_amendment_ops_handles_constitutional_review_repeal_in_genitive
 def test_parse_ee_amendment_ops_records_constitutional_review_title_mismatch() -> None:
     xml = """
     <oigusakt xmlns="akt_1_10.06.2010">
+      <metaandmed><valjaandja>Riigikohus</valjaandja><dokumentLiik>otsus</dokumentLiik></metaandmed>
       <aktinimi>
         <nimi>
           <pealkiri>Korruptsioonivastase seaduse § 19 põhiseaduspärasuse kontroll</pealkiri>

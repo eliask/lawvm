@@ -234,6 +234,8 @@ _EE_RULE_SPECS: dict[str, str] = {
     # --- Unparsed / unsupported coverage debt -----------------------------------------
     "ee_instruction_exception_unread": "An instruction whose unquoted words carry an exception (välja arvatud, v.a, erandina, peale) is not lowered unless it is a statute-wide text replacement with a fully read exclusion set; no excepted provision is taken as the target.",
     "ee_target_section_missing": "A relative child instruction without a governing section is withheld rather than assigned to section 1.",
+    "ee_published_regulation_item": "A complete regulation citation and its original unnumbered list identify the addressed item.",
+    "ee_relative_block_operand_unresolved": "A section heading supplies the parent of a relative instruction. An unresolved operand cannot change the containing section.",
     "ee_target_section_outside_preamble": "A section citation outside the instruction preamble cannot authorize a target.",
     "ee_target_subitem_scope_unread": "An instruction citing a subitem is withheld when its complete subitem address cannot be carried through lowering.",
     "ee_unparsed_operation_clause": "An unclassifiable source instruction is preserved as a META coverage-debt carrier, not silently dropped (living spec §79).",
@@ -296,7 +298,8 @@ _EE_RULE_SPECS: dict[str, str] = {
 
     # --- Constitutional-review parse rejections ---------------------------------------
     "ee_parse_constitutional_review_rejected": "A constitutional-review instruction failing its parse preconditions is rejected with a recorded reason.",
-    "ee_parse_constitutional_review_missing_invalidation_trigger": "A constitutional-review clause lacking an invalidation trigger is rejected, not treated as a repeal.",
+    "ee_constitutional_judgment_provision_invalidated": "An unconditional dispositive sentence of the court identifies the statute and provision it invalidates.",
+    "ee_regulation_repeal_without_provision_target": "A numbered amending clause that repeals a named regulation cannot supply its own number as a provision target.",
     "ee_parse_constitutional_review_missing_target_title": "A constitutional-review clause lacking a target title is rejected.",
     "ee_parse_constitutional_review_registry_mismatch": "A constitutional-review clause whose target fails registry identity is rejected.",
     "ee_parse_constitutional_review_target_sentence_unmatched": "A constitutional-review clause whose target sentence does not match the live text is rejected.",

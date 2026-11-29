@@ -338,6 +338,22 @@ def _append_immediate_subitem(path: tuple[tuple[str, str], ...], tail: str) -> t
     return (*path, ("subitem", _normalize_num(match.group(1)))) if match is not None else path
 
 
+def _ordinal_subsection_target(section_tail: str) -> str | None:
+    """Read the complete pre-payload operand in old RT ordinal formulas."""
+    words = section_tail.casefold().split()
+    if words[:1] == ["paragrahvi"]:
+        words = words[1:]
+    match words:
+        case ["muudetakse", number, "lõige", "ja", "sõnastatakse"]:
+            pass
+        case ["täiendatakse", number, "lõikega"] | ["täiendatakse", "uue", number, "lõikega"]:
+            pass
+        case _:
+            return None
+    label, dot, rest = number.partition(".")
+    return label if dot and not rest and label.isascii() and label.isdecimal() else None
+
+
 def parse_target(text: str) -> LegalAddress | None:
     """Extract a LegalAddress from an Estonian amendment target reference string.
 
@@ -479,8 +495,9 @@ def parse_target(text: str) -> LegalAddress | None:
         r'\b(?:lõikest|lõike[s]?|lõiget|lõige|lõikega)\s*(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)',
         local_scope, re.IGNORECASE
     )
-    if m_sub:
-        path.append(("subsection", _normalize_num(m_sub.group(1))))
+    subsection = _normalize_num(m_sub.group(1)) if m_sub else _ordinal_subsection_target(local_scope)
+    if subsection:
+        path.append(("subsection", subsection))
 
     # Item: punkt(i/is/ist/iga) K — the XML uses `alampunkt` but legal text says `punkt`.
     # Items can appear under a subsection OR directly under a section (no lõige in
@@ -4733,6 +4750,18 @@ def _extract_ee_ops_inner(
         source = replace(source, effective=local_effective)
 
     action = _classify_verb(clean)
+    if action == "repeal" and clean.startswith("§"):
+        wrapper, dot, operand = _ee_instruction_surface(clean).partition(".")
+        words = operand.casefold().split()
+        if (
+            dot and wrapper[1:].strip().isdecimal()
+            and any(left == "määrus" and right == "nr" for left, right in zip(words, words[1:], strict=False))
+            and not _EE_SECTION_REF_RE.search(operand)
+        ):
+            return [_ee_parse_residual_op(
+                clean, source, seq, rule_id="ee_regulation_repeal_without_provision_target",
+                parser_action=action, unconsumed=clean,
+            )]
 
     exclusions = _extract_global_text_replace_exclusions(clean)
     exception_residual = _ee_exception_gate_residual(clean, source, seq, action, exclusions)

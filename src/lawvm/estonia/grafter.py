@@ -134,6 +134,7 @@ from lawvm.estonia.exact_replace import (
     elaborate_ee_exact_section_replace,
 )
 from lawvm.estonia.target_resolution import (
+    _EE_REGULATION_CITATION_RE,
     collect_embedded_target_sections as _tr_collect_embedded_target_sections,
     direct_target_clause_matches_registry as _tr_direct_target_clause_matches_registry,
     extract_intro_statute_fragment as _tr_extract_intro_statute_fragment,
@@ -189,6 +190,7 @@ from lawvm.estonia.text_morphology import (
 # here verbatim so the public `from lawvm.estonia.grafter import X` surface is
 # unchanged after the packaging split.
 from lawvm.estonia.grafter_parse import (  # noqa: F401
+    published_regulation_item_parent,
     NS_BASE,
     _EE_DROP_LOIKE_TEKST_PLACEHOLDER_RULE,
     _EE_DROP_ORPHAN_APPENDIX_MARKER_RULE,
@@ -766,6 +768,106 @@ def _payload_authors_rename_target_surface(
     return False
 
 
+_EE_PUBLISHED_REGULATION_ITEM = "ee_published_regulation_item"
+_EE_CITATION_PUNCTUATION = str.maketrans({'„': '"', '“': '"', '”': '"', '‒': '-', '–': '-'})
+
+
+def _ee_regulation_citation_text(text: str) -> str:
+    return " ".join(text.translate(_EE_CITATION_PUNCTUATION).casefold().split())
+
+
+def _ee_regulation_item_payload(quoted: str, label: str) -> str:
+    quoted = quoted.strip().removesuffix(".")
+    if not quoted.startswith(("„", "“")) or not quoted.endswith("”"):
+        return ""
+    depth = 0
+    for i, char in enumerate(quoted):
+        if char in "„“":
+            depth += 1
+        elif char == "”":
+            depth -= 1
+            if depth == 0 and i != len(quoted) - 1:
+                return ""
+    body_label, separator, text = quoted[1:-1].partition(")")
+    return text.strip() if depth == 0 and separator and body_label == label else ""
+
+
+def _ee_regulation_numbered_clauses(root: XmlElement, citations: set[str], expected: str) -> set[str]:
+    """Bind relative operands to one named introduction and its direct numbered clauses."""
+    wrapper_title = root.findtext("{*}aktinimi/{*}nimi/{*}pealkiri", "")
+    if _ee_regulation_citation_text(wrapper_title) != expected.replace(" määrust nr ", " määruse nr ", 1) + " muutmine":
+        return set()
+    texts = root.findall("{*}sisu/{*}sisuTekst/{*}tavatekst")
+    if len(texts) != 1:
+        return set()
+    groups = [texts[0].text or ""]
+    for child in texts[0]:
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "b" and (child.text or "").strip() == f"{len(groups)})" and len(child) == 0:
+            groups.append("")
+        elif tag != "reavahetus" or (child.text or "").strip() or len(child):
+            return set()
+        groups[-1] += " " + (child.tail or "")
+    intro = _ee_regulation_citation_text(groups[0])
+    if not any(intro == citation + " muudetakse järgmiselt:" for citation in citations):
+        return set()
+    clauses = [" ".join(group.split()) for group in groups[1:]]
+    return set(clauses) if len(set(clauses)) == len(clauses) else set()
+
+
+def _bind_published_regulation_items(
+    ops: list[LegalOperation], root: XmlElement, statute: IRStatute,
+) -> list[LegalOperation]:
+    """Bind a complete work-level item instruction to the originally printed item list."""
+    parent = published_regulation_item_parent(statute.body)
+    if parent is None or not parent.label or not statute.body.children[0].label:
+        return ops
+    citation = str(parent.attrs["ee_work_item_citation"])
+    expected = _ee_regulation_citation_text(citation)
+    published = str(parent.attrs.get("ee_work_item_publication", ""))
+    complete_citations = {expected, _ee_regulation_citation_text(f"{citation} {published}")}
+    numbered_clauses = _ee_regulation_numbered_clauses(root, complete_citations, expected)
+    path = (("section", statute.body.children[0].label), ("subsection", parent.label))
+    result: list[LegalOperation] = []
+    for op in ops:
+        additions: list[LegalOperation] = []
+        if op.witness_rule_id == "ee_target_section_missing" and op.payload is not None and op.source is not None:
+            # payload.text retains the full original clause. raw_text is a display excerpt.
+            clause = op.payload.text.strip()
+            subject, verb, operand = clause.partition(" täiendatakse punktiga ")
+            labels: tuple[str, ...] = ()
+            payload: IRNode | None = None
+            if verb and (
+                _ee_regulation_citation_text(subject) in complete_citations
+                or (clause in numbered_clauses and subject.casefold() == "määrust")
+            ):
+                label, marker, quoted = operand.partition(" järgmises sõnastuses:")
+                if label.isascii() and label.isdecimal() and marker:
+                    text = _ee_regulation_item_payload(quoted, label)
+                    if text:
+                        labels = (label,)
+                        payload = IRNode(kind=IRNodeKind.CONTENT, text=text)
+            elif clause in numbered_clauses and clause.startswith("määruse punktid "):
+                targets, marker, end = clause[len("määruse punktid "):].partition(" tunnistatakse kehtetuks")
+                if marker and end in ("", ".", ";"):
+                    parsed = _parse_complete_ee_label_list(targets)
+                    if parsed and len(set(parsed)) == len(parsed):
+                        labels = tuple(parsed)
+            for label in labels:
+                target = LegalAddress(path=(*path, ("item", label)))
+                action = StructuralAction.INSERT if payload is not None else StructuralAction.REPEAL
+                additions.append(replace(
+                    op, op_id=f"{op.op_id}-item-{label}", action=action, target=target, payload=payload,
+                    raw_text=clause, source=replace(op.source, raw_text=clause, source_anchor=None),
+                    witness_rule_id=_EE_PUBLISHED_REGULATION_ITEM,
+                    provenance_tags=(*op.provenance_tags, citation, _EE_PUBLISHED_REGULATION_ITEM),
+                ))
+        result.extend(additions or [op])
+    if len(result) != len(ops):
+        return [replace(op, sequence=i) for i, op in enumerate(result, 1)]
+    return result
+
+
 def parse_ee_amendment_ops(
     xml_bytes: bytes,
     source_id: str = "",
@@ -773,6 +875,8 @@ def parse_ee_amendment_ops(
     ref_effective: str = "",
     has_earlier_same_act_slice: bool = False,
     adjudications_out: list[CompileAdjudication] | None = None,
+    *,
+    target_statute: IRStatute | None = None,
 ) -> list[LegalOperation]:
     """Parse an amendment XML document → List[LegalOperation].
 
@@ -841,6 +945,8 @@ def parse_ee_amendment_ops(
         # exact payload elaboration.  It never changes action, target, payload,
         # order, or replay semantics; parser-specific witness ids remain owned
         # and untouched by the back-fill.
+        if target_statute is not None and target_statute.title == target_title:
+            ops = _bind_published_regulation_items(ops, root, target_statute)
         return mint_ee_source_anchors(_attribute_generic_structural_ops(ops))
     finally:
         reset_ee_raw_source_context(_raw_source_token)
@@ -858,6 +964,14 @@ def _parse_ee_amendment_ops_body(
     adjudications_out: list[CompileAdjudication] | None,
 ) -> list[LegalOperation]:
     """Body of :func:`parse_ee_amendment_ops` (raw-source context already set)."""
+    constitutional_review_ops = _parse_constitutional_review_ops(
+        root,
+        source_id=source_id,
+        target_title=target_title,
+        adjudications_out=adjudications_out,
+    )
+    if constitutional_review_ops is not None:
+        return constitutional_review_ops
     generic_minister_ops = _parse_generic_minister_rename_ops(
         xml_bytes,
         source_id=source_id,
@@ -867,12 +981,6 @@ def _parse_ee_amendment_ops_body(
         xml_bytes,
         source_id=source_id,
         target_title=target_title,
-    )
-    constitutional_review_ops = _parse_constitutional_review_ops(
-        xml_bytes,
-        source_id=source_id,
-        target_title=target_title,
-        adjudications_out=adjudications_out,
     )
     cross_act_transitional_ops, cross_act_unlowered_repeals = _parse_cross_act_transitional_section_repeals(
         root,
@@ -1507,7 +1615,7 @@ def _parse_ee_amendment_ops_body(
     )
 
     if has_paragrahv:
-        parsed_ops = constitutional_review_ops or _parse_muutmisseadus_ops(
+        parsed_ops = _parse_muutmisseadus_ops(
             root,
             source_id,
             root_ns,
@@ -1523,21 +1631,18 @@ def _parse_ee_amendment_ops_body(
             has_earlier_same_act_slice=has_earlier_same_act_slice,
             adjudications_out=adjudications_out,
         )
-        if constitutional_review_ops:
-            parsed_ops = constitutional_review_ops
-        else:
-            preambul_ops = _parse_preambul_single_target_ops(
-                root,
-                source_id,
-                root_ns,
-                target_title,
-                adjudications_out=adjudications_out,
-            )
-            parsed_ops = (
-                _prefer_old_format_html_parser(preambul_ops, old_format_ops)
-                if preambul_ops and old_format_ops
-                else preambul_ops or old_format_ops
-            )
+        preambul_ops = _parse_preambul_single_target_ops(
+            root,
+            source_id,
+            root_ns,
+            target_title,
+            adjudications_out=adjudications_out,
+        )
+        parsed_ops = (
+            _prefer_old_format_html_parser(preambul_ops, old_format_ops)
+            if preambul_ops and old_format_ops
+            else preambul_ops or old_format_ops
+        )
     if has_paragrahv and target_title:
         plain_paragraph_ops = _parse_muutmisseadus_plain_paragraph_item_ops(
             root,
@@ -1703,15 +1808,7 @@ _EE_CROSS_ACT_REPEAL_CHILD_MARKER_RE = compile_classifier_regex(
 )
 # The citation must occupy the complete text before the quoted title.
 # Additional words can qualify the date or applicability of the repeal.
-_EE_REGULATION_CITATION_RE = compile_classifier_regex(
-    r"(?:Vabariigi Valitsuse|[a-zõäöüšž-]{1,48}ministri) "
-    r"(?:[12][0-9]|3[01]|[1-9])\. "
-    r"(?:jaanuari|veebruari|märtsi|aprilli|mai|juuni|juuli|augusti|septembri|oktoobri|novembri|detsembri) "
-    r"[0-9]{4}\. a määruse nr [0-9]{1,6} ",
-    re.IGNORECASE,
-    classifier_id="estonia.grafter.cross_act_repeal.regulation_citation",
-    enable_prefilter=False,
-)
+
 
 
 def _ee_has_complete_repeal_citation(prefix: str, after_title: str) -> bool:
@@ -1960,21 +2057,18 @@ def _record_unlowered_cross_act_transitional_repeals(
 
 
 def _parse_constitutional_review_ops(
-    xml_bytes: bytes,
+    root: XmlElement,
     *,
     source_id: str,
     target_title: str,
     adjudications_out: list[CompileAdjudication] | None = None,
-) -> list[LegalOperation]:
+) -> list[LegalOperation] | None:
     """Handle Riigikohus constitutional-review judgments that invalidate provisions."""
     return _tr_parse_constitutional_review_ops(
-        xml_bytes,
+        root,
         source_id=source_id,
         target_title=target_title,
         lookup_act_identity=lookup_ee_act_identity,
-        title_matcher=_title_matches_para,
-        normalize_num=_normalize_num,
-        extract_ops=extract_ee_ops,
         adjudications_out=adjudications_out,
     )
 
@@ -10915,6 +11009,20 @@ def apply_ee_ops(
 
     for op in reordered_ops:
         action = legacy_text_action_value(op)
+        if op.witness_rule_id == _EE_PUBLISHED_REGULATION_ITEM:
+            parent = published_regulation_item_parent(body)
+            item_label = op.target.path[-1][1] if op.target.path and op.target.path[-1][0] == "item" else ""
+            if (
+                not item_label or parent is None or parent.attrs["ee_work_item_citation"] not in op.provenance_tags
+                or (op.action is StructuralAction.INSERT) == any(item.label == item_label for item in parent.children)
+                or op.target.path[:-1] != (("section", body.children[0].label), ("subsection", parent.label))
+            ):
+                _append_ee_replay_adjudication(
+                    adjudications_out, kind="ee_replay_target_not_found",
+                    message="The originally cited regulation no longer has this unnumbered list of items.",
+                    op=op, detail={"action": action, "target": str(op.target), "source_family": _EE_PUBLISHED_REGULATION_ITEM},
+                )
+                continue
         if action == "meta":
             detail: dict[str, str] = {"action": action, "target": str(op.target)}
             if op.payload is not None and op.payload.attrs:

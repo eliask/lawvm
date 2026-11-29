@@ -750,14 +750,15 @@ def test_registry_evidence_wins_for_constitutional_review_when_title_heuristic_f
 
     xml = """
     <oigusakt xmlns="riigikohtu_otsus">
-      <body>
-        <p>põhiseaduspärasuse kontroll</p>
+      <metaandmed><valjaandja>Riigikohus</valjaandja><dokumentLiik>otsus</dokumentLiik></metaandmed>
+      <sisu><sisuTekst><HTMLKonteiner><![CDATA[
+        <p>RESOLUTSIOON</p>
         <p>Tunnistada Ehitusseaduse § 5 lõige 2 põhiseadusega vastuolus olevaks ja kehtetuks.</p>
-      </body>
+      ]]></HTMLKonteiner></sisuTekst></sisu>
     </oigusakt>
     """.encode()
 
-    ops = grafter._parse_constitutional_review_ops(
+    ops = grafter.parse_ee_amendment_ops(
         xml,
         source_id="ee/test/constitutional_review",
         target_title="Ehitusseadus",
