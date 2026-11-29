@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 436,
+  "count": 442,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -2141,6 +2141,14 @@ window.LAWVM_FINDING_CATALOG = {
       "phase": "frontend_extraction",
       "role": "observation"
     },
+    "FI.COMMENCEMENT_PROVISION_SAVING_EXCEPTION_UNPARSED": {
+      "description": "a voimaantulosäännös repeal sentence carries a saving or exception qualifier no production parsed; its targets were not repealed",
+      "enforcement": "strict_fail",
+      "family": "source_pathology",
+      "owner": "vts",
+      "phase": "frontend_extraction",
+      "role": "obligation"
+    },
     "FI.COMMENCEMENT_PROVISION_SKIPPED_TARGET_UNSUPPORTED": {
       "description": "voimaantulosäännös target was parsed but skipped because no safe typed repeal carrier exists",
       "enforcement": "warn",
@@ -2549,6 +2557,14 @@ window.LAWVM_FINDING_CATALOG = {
       "phase": "evidence_kernel",
       "role": "barrier"
     },
+    "PARSE.PROVISION_SCOPED_EXPIRY_UNLOWERED": {
+      "description": "a validity end names a provision and cannot be lowered as a whole-amendment expiry",
+      "enforcement": "strict_fail",
+      "family": "source_pathology",
+      "owner": "unsupported_meta_clause",
+      "phase": "frontend_extraction",
+      "role": "obligation"
+    },
     "PARSE.PURE_REPEAL_CLAUSE_RECONSTRUCTED": {
       "description": "a repeal op was reconstructed from a raw repeal preamble clause because the typed pipeline produced no op for the target",
       "enforcement": "warn",
@@ -2740,6 +2756,14 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "phase_result",
       "phase": "phase_result",
       "role": "violation"
+    },
+    "SCAN.XML_INGEST_CONTINUATION_MERGE_VETO": {
+      "description": "a frontend drafting rule kept a content-only paragraph separate instead of folding it into the preceding unterminated numbered item; detail.rule_id names the frontend rule, detail.snippet the paragraph text",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "xml_ingest",
+      "phase": "xml_ingest",
+      "role": "observation"
     },
     "SCAN.XML_INGEST_DROPPED_CHILD": {
       "description": "a source XML child element was dropped during XML→IR ingest because its tag is not a known structural/leaf/table kind and its text collapsed to empty; detail.tag/detail.snippet witness it",
@@ -3253,6 +3277,22 @@ window.LAWVM_FINDING_CATALOG = {
       "phase": "timeline",
       "role": "observation"
     },
+    "TIME.SCOPED_COMMENCEMENT_REFUSED": {
+      "description": "scoped commencement could not be fully established, so the amendment was withheld",
+      "enforcement": "strict_fail",
+      "family": "ambiguity",
+      "owner": "process_temporal_postprocessing",
+      "phase": "timeline",
+      "role": "obligation"
+    },
+    "TIME.SCOPED_COMMENCEMENT_SOURCE_BOUNDARY": {
+      "description": "an untagged enacted commencement unit was bound to its source and payload boundary",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "source_model",
+      "phase": "timeline",
+      "role": "observation"
+    },
     "TIME.SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION": {
       "description": "a frontend temporal event was rebound to the unique operation selected by a scoped commencement rewrite",
       "enforcement": "info",
@@ -3292,6 +3332,14 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "compile_result",
       "phase": "timeline",
       "role": "observation"
+    },
+    "TIME.TEMPORARY_SCOPE_UNRESOLVED": {
+      "description": "the johtolause marks something temporary but no temporary target was read; no operation was tagged temporary for that mention",
+      "enforcement": "strict_fail",
+      "family": "source_pathology",
+      "owner": "frontend_compile",
+      "phase": "frontend_compile",
+      "role": "obligation"
     },
     "TIME.TIMELINE_EXECUTION_ISSUE": {
       "description": "timeline execution emitted a blocking typed issue; detail.rule_id carries the exact issue code",
