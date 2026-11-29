@@ -27,10 +27,8 @@ authority there — the shared registry dispatches this adapter lazily, and the 
 (``effect_execution_authorization`` stays False throughout), and never mutates the archive. It only
 IMPORTS the us_federal bench/dry-run modules.
 
-Run:  python -m lawvm.us_federal.spec_ledger_adapter
-      lawvm spec-ledger -j us --corpus-bench
-      python -m lawvm.us_federal.spec_ledger_adapter --json
-      python -m lawvm.us_federal.spec_ledger_adapter --corpus jurisdictions/us/bench/us_bench_corpus.csv
+Run:  uv run lawvm spec-ledger -j us --corpus-bench
+      uv run python -m lawvm.us_federal.spec_ledger_adapter --json
 """
 import argparse
 import json
@@ -39,7 +37,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, cast
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 from lawvm.spec_ledger import (
     DivergenceRow,
@@ -346,11 +344,9 @@ def _window_ledger_input(
 ) -> StatuteLedgerInput | None:
     """The neutral per-window ledger input for one included window (or ``None``).
 
-    Evaluates the window's dry-run report and its compiled-op amendatory firings, then
-    maps them through :func:`us_ledger_inputs_from_reports` exactly as the serial builder
-    does — only scoped to a single window. A skipped window (no report) contributes
-    nothing and yields ``None``. This is the unit of parallel work: it is pure given the
-    archive + window, so per-window inputs are independent and order-free.
+    Evaluate and project the dry-run report and compiled-op firings in one
+    window. The intermediate report stays here. A skipped window contributes
+    no input. The serial and parallel builders both use this projection.
     """
     result = evaluate_window(archive, window)
     amendatory_firings = {window.key: _amendatory_witness_firings(archive, window)}
@@ -358,6 +354,17 @@ def _window_ledger_input(
         [result], amendatory_firings=amendatory_firings
     )
     return inputs[0] if inputs else None
+
+
+def _window_ledger_inputs(
+    archive: UsArchiveReader, windows: Sequence[BenchWindow],
+) -> Iterator[StatuteLedgerInput]:
+    for window in windows:
+        if not window.include:
+            continue
+        entry = _window_ledger_input(archive, window)
+        if entry is not None:
+            yield entry
 
 
 def build_us_spec_ledger(
@@ -371,16 +378,8 @@ def build_us_spec_ledger(
     per-section outcome to the neutral core, and aggregates via
     :func:`lawvm.tools.spec_ledger.build_ledger` with the US rule catalog.
     """
-    included = [w for w in windows if w.include]
-    results = [evaluate_window(archive, w) for w in included]
-    amendatory_firings = {
-        w.key: _amendatory_witness_firings(archive, w) for w in included
-    }
-    inputs = us_ledger_inputs_from_reports(
-        results, amendatory_firings=amendatory_firings
-    )
     ledger = build_ledger(
-        inputs,
+        _window_ledger_inputs(archive, windows),
         jurisdiction="us",
         mode="dry_run_section_text_vs_usc_after_edition",
         catalog=_US_RULE_SPECS,
@@ -394,13 +393,9 @@ def build_us_spec_ledger(
 # Parallel spec-ledger (determinism contract: byte-identical to build_us_spec_ledger)
 # ---------------------------------------------------------------------------
 #
-# The serial builder evaluates the dry-run kernel for every included window in
-# one process; over the grown bench corpus (175+ windows, the title-42 ACA-era
-# window alone composing 800+ Public Laws) that is minutes of serial CPU. The
-# parallel builder shards the included windows across worker processes (each with
-# its OWN read-only farchive handle) and reassembles the per-window neutral
-# ``StatuteLedgerInput`` rows in *corpus order* before the single ``build_ledger``
-# pass on the parent.
+# The serial builder consumes each projected window in corpus order. The
+# parallel builder reassembles those same projections into corpus order before
+# aggregating them on the parent.
 #
 # DETERMINISM CONTRACT (non-negotiable)
 # -------------------------------------
@@ -415,9 +410,8 @@ def build_us_spec_ledger(
 #     never crosses a process boundary); ``readonly=True`` makes parallel readers
 #     safe.
 
-# Pool-size ceiling, matching the bench parallel path: each worker holds an open
-# farchive handle and replays one window at a time, bounding resident memory under
-# the local Linux environment ceiling regardless of host core count or an over-large explicit value.
+# Cap concurrent window evaluations, matching the bench parallel path. Each
+# worker holds one archive handle and the current dry-run report.
 US_SPEC_LEDGER_MAX_WORKERS = 16
 
 _WORKER_STORE: UsArchiveReader | None = None
@@ -558,27 +552,19 @@ def us_ledger_inputs(sids: list[str], mode: Mode) -> list[StatuteLedgerInput]:
     """
     from lawvm.us_federal.sources import open_us_federal_farchive
 
-    requested = set(sids)
     windows_by_key = {
         window.key: window
         for window in load_corpus(DEFAULT_CORPUS_PATH)
         if window.include
     }
     windows = [windows_by_key[key] for key in sids if key in windows_by_key]
-    if not windows and requested:
+    if not windows and sids:
         return []
     archive = open_us_federal_farchive(readonly=True)
     try:
-        results = [evaluate_window(archive, window) for window in windows]
-        amendatory_firings = {
-            window.key: _amendatory_witness_firings(archive, window)
-            for window in windows
-        }
+        return list(_window_ledger_inputs(archive, windows))
     finally:
         archive.close()
-    return us_ledger_inputs_from_reports(
-        results, amendatory_firings=amendatory_firings
-    )
 
 
 def ledger_to_dict(ledger: SpecLedger) -> dict[str, Any]:

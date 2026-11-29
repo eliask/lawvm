@@ -24,6 +24,7 @@ import dataclasses
 import os
 import sys
 from pathlib import Path
+from weakref import ReferenceType, ref
 
 import pytest
 
@@ -42,6 +43,7 @@ from lawvm.us_federal.spec_ledger_catalog import (
     US_NON_RULE_LITERALS,
 )
 from lawvm.us_federal.bench import BenchWindow, WindowResult, WindowStatus
+from lawvm.us_federal.sources import UsArchiveReader
 from dataclasses import replace
 
 from lawvm.us_federal.dry_run import (
@@ -404,6 +406,56 @@ def test_skipped_result_contributes_nothing() -> None:
     assert us_ledger_inputs_from_reports([skipped]) == []
 
 
+@pytest.mark.parametrize("entry", ["serial", "shared"])
+def test_us_ledger_releases_dry_run_before_evaluating_next_window(
+    entry: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.us_federal.spec_ledger_adapter as adapter
+
+    class Archive:
+        def get(self, locator: str) -> bytes | None:
+            return None
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            return []
+
+        def close(self) -> None:
+            pass
+
+    first = _window(title=11)
+    excluded = replace(_window(title=12), include=False)
+    skipped = _window(title=13)
+    last = _window(title=18)
+    windows = [first, excluded, skipped, last]
+    evaluated: list[BenchWindow] = []
+    reports: list[ReferenceType[USDryRunReport]] = []
+
+    def evaluate(archive: UsArchiveReader, window: BenchWindow) -> WindowResult:
+        assert all(report() is None for report in reports), "an earlier dry run is still retained"
+        evaluated.append(window)
+        if window == skipped:
+            return WindowResult(window=window, window_status=WindowStatus.SKIPPED)
+        report = _base_fixture_report()
+        reports.append(ref(report))
+        return WindowResult(window=window, window_status=WindowStatus.EVALUATED, report=report)
+
+    archive = Archive()
+    monkeypatch.setattr(adapter, "evaluate_window", evaluate)
+    monkeypatch.setattr(adapter, "_amendatory_witness_firings", lambda *_: {"us_amend_strike_insert": 1})
+    if entry == "serial":
+        ledger = build_us_spec_ledger(archive, windows)
+    else:
+        monkeypatch.setattr(adapter, "load_corpus", lambda _: windows)
+        monkeypatch.setattr("lawvm.us_federal.sources.open_us_federal_farchive", lambda **_: archive)
+        ledger = run_ledger("us", [window.key for window in windows if window.include], "official_consolidation")
+
+    assert evaluated == [first, skipped, last]
+    assert all(report() is None for report in reports)
+    assert ledger.statutes == 2
+    assert ledger.statute_errors == 1
+    assert ledger.rules["us_amend_strike_insert"].firings == 2
+
+
 def test_us_spec_ledger_cli_persists_shared_diffable_report(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -669,10 +721,8 @@ def test_parallel_spec_ledger_is_byte_identical_to_serial() -> None:
     ledger whose ``ledger_to_dict`` JSON view is byte-identical to the serial builder's
     on the same windows — same firings, same dispositions, same ranking, same exemplars.
 
-    This is what licenses the full-corpus test above to use the parallel builder: a
-    fast, fixed, multi-window sub-corpus (the always-present Title 11 windows plus a
-    second title so multi-shard reassembly across titles is exercised) pins the
-    serial==parallel equivalence without paying the full-corpus cost.
+    A multi-title sub-corpus exercises reassembly across workers and preserves
+    the original exemplar order.
     """
     from lawvm.us_federal.bench import load_corpus
     from lawvm.us_federal.sources import open_us_federal_farchive
