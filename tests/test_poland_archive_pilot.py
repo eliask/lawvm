@@ -865,6 +865,54 @@ def test_archive_pinned_does_not_use_body_slot_for_annex_position() -> None:
     assert [node.label for node in report.compilation.replay.state.children] == ["1", "13"]
 
 
+@pytest.mark.parametrize("scope", ["W art. 9", "W § 9", "W art. 1", "W § 1", "W art. 1 ust. 2"])
+@pytest.mark.parametrize("part", ["Załącznik", "Treść rozporządzenia"])
+def test_archive_position_requires_the_declared_section_and_its_immediate_anchor(scope: str, part: str) -> None:
+    archive = _position_part_archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2013/590/text.html"
+    archive.payloads[source] = archive.payloads[source].decode().replace("W załączniku", scope).encode()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2013/39/struct"
+    structure = json.loads(archive.payloads[locator])
+    structure[1]["title"] = part
+    archive.payloads[locator] = json.dumps(structure, ensure_ascii=False).encode()
+
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2013/590", target_work_id="DU/2013/39", strict=True,
+    )
+
+    assert report.compilation is not None
+    assert report.replay_applied_count == 0
+    assert [node.label for node in report.compilation.replay.state.children] == ["1", "13"]
+    assert report.compilation.dry_run.would_apply_count == 0
+    assert any(item.component.value == "anchor" for item in report.compilation.binding.residuals)
+
+
+def test_archive_position_can_use_an_exact_immediate_section_descendant() -> None:
+    archive = _position_part_archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2013/590/text.html"
+    archive.payloads[source] = archive.payloads[source].decode().replace("W załączniku", "W § 1").encode()
+    target = "https://api.sejm.gov.pl/eli/acts/DU/2013/39"
+    structure = json.loads(archive.payloads[target + "/struct"])
+    structure[0]["children"][0]["children"] = structure[1]["children"]
+    structure[1]["children"] = [{"id": "pass_13a", "type": "pass", "name": "13a", "title": "13a."}]
+    archive.payloads[target + "/struct"] = json.dumps(structure, ensure_ascii=False).encode()
+    archive.payloads[target + "/text.html"] = (
+        "<div id='para_1'>§ 1.<div id='pass_13'>13. old</div></div>"
+        "<div id='pass_13a'>13a. unrelated annex entry</div>"
+    ).encode()
+
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2013/590", target_work_id="DU/2013/39", strict=True,
+    )
+
+    assert report.compilation is not None
+    assert report.replay_applied_count == 1
+    section, annex = report.compilation.replay.state.children
+    assert [node.label for node in section.children] == ["13", "13a"]
+    assert "Benazir YG" in section.children[1].text
+    assert annex.text == "13a. unrelated annex entry"
+
+
 def test_archive_pinned_keeps_nonblocking_metadata_candidate_out_of_error_disposition() -> None:
     archive = _archive()
     source = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"

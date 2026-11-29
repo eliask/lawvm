@@ -2,8 +2,10 @@
 
 from dataclasses import replace
 
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.poland.amendatory import (
     PLLoweringContext,
     PLLoweringDisposition,
@@ -17,7 +19,9 @@ from lawvm.poland.amendment_ast import (
     PLTargetRef,
 )
 from lawvm.poland.amendment_parser import parse_poland_amendment_clause, parse_poland_amendment_program
+from lawvm.poland.dry_run import dry_run_poland_operations
 from lawvm.poland.replay import replay_poland_operations
+from lawvm.poland.structural_source import POLAND_FLATTENED_ANNEX_ATTR
 from lawvm.poland.target_resolution import (
     PLTargetBindingDisposition,
     PLTargetDisposition,
@@ -777,11 +781,12 @@ def test_unique_live_context_binds_an_explicit_target_without_raw_fallback() -> 
 
 
 def test_position_part_context_binds_flattened_eli_annex_anchor() -> None:
+    annex = "DU/2013/39:struct:part_2"
     state = IRNode(
         kind=IRNodeKind.BODY,
         children=(
             IRNode(kind=IRNodeKind.SECTION, label="1", text="§ 1."),
-            IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="13. old"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="13. old", attrs={POLAND_FLATTENED_ANNEX_ATTR: annex}),
         ),
     )
     operation = LegalOperation(
@@ -789,7 +794,7 @@ def test_position_part_context_binds_flattened_eli_annex_anchor() -> None:
         sequence=0,
         action=StructuralAction.INSERT,
         target=LegalAddress(path=(("subsection", "13a"),)),
-        anchor=LegalAddress(path=(("section", "1"), ("subsection", "13"))),
+        anchor=LegalAddress(path=(("appendix", "załącznik"), ("subsection", "13"))),
         payload=IRNode(kind=IRNodeKind.SUBSECTION, label="13a", text="13a. new"),
         witness_rule_id="POLAND.AST.INSERT_POSITION",
     )
@@ -804,9 +809,28 @@ def test_position_part_context_binds_flattened_eli_annex_anchor() -> None:
         and finding.disposition is PLTargetBindingDisposition.RECOVERED
         for finding in result.findings
     )
-    replay = replay_poland_operations(state, result.operations)
+    replay = replay_poland_operations(state, result.operations, strict=True)
     assert not replay.residuals
     assert [node.label for node in replay.state.children] == ["1", "13", "13a"]
+    assert replay.state.children[-1].attrs[POLAND_FLATTENED_ANNEX_ATTR] == annex
+
+    later = replace(
+        operation, op_id="DU/2013/590:later-instance",
+        anchor=LegalAddress(path=(("appendix", "załącznik"), ("subsection", "13a"))),
+        target=LegalAddress(path=(("subsection", "13b"),)),
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="13b", text="13b. later"),
+    )
+    later_binding = bind_poland_operation_targets(replay.state, (later,))
+    later_replay = replay_poland_operations(replay.state, later_binding.operations, strict=True)
+    assert not later_binding.residuals and not later_replay.residuals
+    assert later_replay.state.children[-1].label == "13b"
+    assert later_replay.state.children[-1].attrs[POLAND_FLATTENED_ANNEX_ATTR] == annex
+
+    colliding = replace(state, children=(IRNode(kind=IRNodeKind.SUBSECTION, label="13"), *state.children))
+    refused = bind_poland_operation_targets(colliding, (operation,))
+    assert any(finding.disposition is PLTargetBindingDisposition.AMBIGUOUS for finding in refused.residuals)
+    unchanged = replay_poland_operations(colliding, refused.operations, strict=True)
+    assert unchanged.state is colliding and not unchanged.steps[0].result.applied
 
 
 def test_position_part_context_requires_typed_position_witness() -> None:
@@ -814,7 +838,10 @@ def test_position_part_context_requires_typed_position_witness() -> None:
         kind=IRNodeKind.BODY,
         children=(
             IRNode(kind=IRNodeKind.SECTION, label="1", text="§ 1."),
-            IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="13. old"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION, label="13", text="13. old",
+                attrs={POLAND_FLATTENED_ANNEX_ATTR: "DU/2013/39:struct:part_2"},
+            ),
         ),
     )
     operation = LegalOperation(
@@ -822,7 +849,7 @@ def test_position_part_context_requires_typed_position_witness() -> None:
         sequence=0,
         action=StructuralAction.INSERT,
         target=LegalAddress(path=(("subsection", "13a"),)),
-        anchor=LegalAddress(path=(("section", "1"), ("subsection", "13"))),
+        anchor=LegalAddress(path=(("appendix", "załącznik"), ("subsection", "13"))),
         payload=IRNode(kind=IRNodeKind.SUBSECTION, label="13a", text="13a. new"),
         witness_rule_id="POLAND.AST.INSERT_UNIT",
     )
@@ -834,6 +861,53 @@ def test_position_part_context_requires_typed_position_witness() -> None:
         finding.rule_id != "POLAND.TARGET.POSITION_PART_CONTEXT"
         for finding in result.findings
     )
+
+
+@pytest.mark.parametrize("component", ["target", "anchor", "destination"])
+@pytest.mark.parametrize("discriminator", [{"root": "supplements"}, {"ordinals": ((0, 2),)}, {"special": FacetKind.HEADING}])
+def test_body_only_binding_and_strict_replay_reject_unserved_address_components(component, discriminator) -> None:
+    state = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="preserve"),))
+    source = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    operation = LegalOperation(
+        op_id="DU/2013/590:unserved-frame", sequence=0,
+        action=StructuralAction.INSERT if component == "anchor" else StructuralAction.RENUMBER,
+        target=destination if component == "anchor" else source,
+        anchor=source if component == "anchor" else None,
+        destination=None if component == "anchor" else destination,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="inserted") if component == "anchor" else None,
+    )
+    address = replace(getattr(operation, component), **discriminator)
+    operation = replace(operation, **{component: address})
+
+    binding = bind_poland_operation_targets(state, (operation,))
+    residual, = binding.residuals
+    assert residual.original == address and residual.component.value == component and residual.selected is None
+    assert dry_run_poland_operations(state, binding.operations).would_apply_count == 0
+    replay = replay_poland_operations(state, binding.operations, strict=True)
+    assert replay.state is state
+    assert not replay.steps[0].result.applied
+    assert replay.residuals[0].rule_id == "POLAND.TARGET.ADDRESS_SCOPE_UNSERVED"
+
+
+def test_named_root_frame_with_absent_descendant_prevents_suffix_rebinding() -> None:
+    state = IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="1", text="declared body frame"),
+        IRNode(kind=IRNodeKind.CHAPTER, label="II", children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="keep here"),
+            )),
+        )),
+    ))
+    operation = LegalOperation(
+        op_id="DU/2013/590:section-frame", sequence=0, action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"), ("subsection", "13"))),
+    )
+
+    result = bind_poland_operation_targets(state, (operation,))
+    assert result.residuals[0].rule_id == "POLAND.TARGET.EXACT_ABSENT"
+    replay = replay_poland_operations(state, result.operations, strict=True)
+    assert replay.state is state and not replay.steps[0].result.applied
 
 
 def test_ambiguous_live_context_remains_a_typed_binding_residual() -> None:

@@ -28,6 +28,13 @@ from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAutho
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.poland.structural_source import POLAND_FLATTENED_ANNEX_ATTR
+from lawvm.poland.target_resolution import (
+    _POSITION_INSERT_RULE_ID,
+    _UNSERVED_ADDRESS_REASON,
+    _UNSERVED_ADDRESS_RULE_ID,
+    _unserved_operation_addresses,
+)
 
 POLAND_REPLAY_SCHEMA = "lawvm.poland.replay.v1"
 _INSERT_AFTER_REPEALED_ANCHOR_RULE_ID = "POLAND.REPLAY.INSERT_AFTER_REPEALED_ANCHOR"
@@ -168,6 +175,19 @@ def _replace_text_once(node: IRNode, op: LegalOperation) -> tuple[IRNode, PLRepl
 def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
     """Apply exactly one canonical op using only tree_ops."""
 
+    unserved = _unserved_operation_addresses(op)
+    if unserved:
+        return MaterializeResult[IRNode](
+            new_state=before,
+            applied=False,
+            findings=cast(tuple[Finding, ...], tuple(
+                _finding(
+                    op, rule_id=_UNSERVED_ADDRESS_RULE_ID, blocking=True,
+                    reason=f"{component.value} {address!s}: {_UNSERVED_ADDRESS_REASON} {address.ordinals!r}",
+                )
+                for component, address in unserved
+            )),
+        )
     if not op.target.path:
         return MaterializeResult[IRNode](
             new_state=before,
@@ -255,7 +275,8 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                     ),
                 )),
             )
-        if op.anchor is not None and tree_ops.resolve(before, op.anchor.path) is None:
+        anchor_node = tree_ops.resolve(before, op.anchor.path) if op.anchor is not None else None
+        if op.anchor is not None and anchor_node is None:
             return MaterializeResult[IRNode](
                 new_state=before,
                 applied=False,
@@ -292,6 +313,18 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
             parent_path = preceding_parent.path if preceding_parent is not None else ()
         else:
             parent_path = ()
+        if (
+            op.witness_rule_id == _POSITION_INSERT_RULE_ID and op.anchor is not None
+            and target_parent is not None and target_parent not in {op.anchor, op.anchor.parent()}
+        ):
+            return MaterializeResult[IRNode](
+                new_state=before,
+                applied=False,
+                findings=cast(tuple[Finding, ...], (_finding(
+                    op, rule_id="POLAND.REPLAY.POSITION_PARENT_CONTRADICTION", blocking=True,
+                    reason="the position anchor and declared target parent name different frames",
+                ),)),
+            )
         if tree_ops.resolve(before, parent_path) is None and parent_path:
             return MaterializeResult[IRNode](
                 new_state=before,
@@ -318,9 +351,12 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                     ),
                 )),
             )
-        return MaterializeResult[IRNode](
-            new_state=tree_ops.insert_sorted_required(before, parent_path, op.payload),
-        )
+        payload = op.payload
+        if not parent_path and op.witness_rule_id == _POSITION_INSERT_RULE_ID and anchor_node is not None:
+            annex_source_id = anchor_node.attrs.get(POLAND_FLATTENED_ANNEX_ATTR)
+            if isinstance(annex_source_id, str) and annex_source_id:
+                payload = replace(payload, attrs={**payload.attrs, POLAND_FLATTENED_ANNEX_ATTR: annex_source_id})
+        return MaterializeResult[IRNode](new_state=tree_ops.insert_sorted_required(before, parent_path, payload))
 
     if op.action is StructuralAction.RENUMBER:
         if target_node is None:
@@ -551,7 +587,10 @@ def replay_poland_operations(
     for operation in operations:
         recovery_finding: PLReplayFinding | None = None
         replay_operation = operation
-        if operation.action is StructuralAction.INSERT and operation.anchor is not None:
+        if (
+            operation.action is StructuralAction.INSERT and operation.anchor is not None
+            and not _unserved_operation_addresses(operation)
+        ):
             target_parent = operation.target.parent()
             anchor_parent = operation.anchor.parent()
             same_parent = (

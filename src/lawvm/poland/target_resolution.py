@@ -14,6 +14,8 @@ POLAND_TARGET_RESOLUTION_SCHEMA = "lawvm.poland.target_resolution.v1"
 _POSITION_INSERT_RULE_ID = "POLAND.AST.INSERT_POSITION"
 _POSITION_PART_CONTEXT_RULE_ID = "POLAND.TARGET.POSITION_PART_CONTEXT"
 _POSITION_PART_CONTEXT_AMBIGUOUS_RULE_ID = "POLAND.TARGET.POSITION_PART_CONTEXT_AMBIGUOUS"
+_UNSERVED_ADDRESS_RULE_ID = "POLAND.TARGET.ADDRESS_SCOPE_UNSERVED"
+_UNSERVED_ADDRESS_REASON = "the Polish body projection cannot resolve the stated root, ordinal or facet"
 
 
 class PLTargetDisposition(StrEnum):
@@ -199,6 +201,11 @@ def resolve_poland_target(
     if not isinstance(state, IRNode):
         raise TypeError("resolve_poland_target state must be IRNode")
     address = poland_target_address(target, root=root)
+    if not _body_address(address):
+        return PLTargetResolution(
+            target=target, address=address, disposition=PLTargetDisposition.INVALID, node=None,
+            rule_id=_UNSERVED_ADDRESS_RULE_ID, reason=_UNSERVED_ADDRESS_REASON,
+        )
     node = tree_ops.resolve(state, address.path)
     if node is None:
         return PLTargetResolution(
@@ -225,6 +232,21 @@ def _address_step_matches(actual: tuple[str, str], requested: tuple[str, str]) -
     return actual[0] == requested[0] and tree_ops.normalized_label_key(actual[1]) == tree_ops.normalized_label_key(requested[1])
 
 
+def _body_address(address: LegalAddress | None) -> bool:
+    return address is None or (address.root is None and not address.ordinals and address.special is None)
+
+
+def _unserved_operation_addresses(
+    operation: LegalOperation,
+) -> tuple[tuple[PLTargetBindingComponent, LegalAddress], ...]:
+    components = (
+        (PLTargetBindingComponent.TARGET, operation.target),
+        (PLTargetBindingComponent.ANCHOR, operation.anchor),
+        (PLTargetBindingComponent.DESTINATION, operation.destination),
+    )
+    return tuple((component, address) for component, address in components if address is not None and not _body_address(address))
+
+
 def _walk_address_paths(
     state: IRNode,
 ) -> Iterable[tuple[tuple[tuple[str, str], ...], IRNode]]:
@@ -246,6 +268,12 @@ def _suffix_candidates(state: IRNode, address: LegalAddress) -> tuple[LegalAddre
     requested = address.path
     if not requested:
         return ()
+    if len(requested) > 1 and any(
+        _address_step_matches((str(child.kind), child.label or ""), requested[0])
+        for child in state.children
+    ):
+        # An existing body-relative frame still governs an absent descendant.
+        return ()
     candidates: list[LegalAddress] = []
     for full_path, _node in _walk_address_paths(state):
         if len(full_path) < len(requested):
@@ -255,13 +283,7 @@ def _suffix_candidates(state: IRNode, address: LegalAddress) -> tuple[LegalAddre
             _address_step_matches(actual, wanted)
             for actual, wanted in zip(suffix, requested, strict=True)
         ):
-            candidates.append(
-                LegalAddress(
-                    path=full_path,
-                    special=address.special,
-                    root=address.root,
-                )
-            )
+            candidates.append(LegalAddress(path=full_path))
     return tuple(candidates)
 
 
@@ -272,39 +294,26 @@ def _position_part_candidates(
 ) -> tuple[LegalAddress, ...]:
     """Find a typed position anchor in a flattened ELI annex part.
 
-    ELI can publish a ``§`` context in one ``part`` wrapper and the numbered
-    ``poz.`` list in a sibling ``part`` wrapper.  The named parser rule proves
-    that this operation is a position insertion; the structural IR then
-    supplies the only admissible recovery shape: one root-level subsection
-    with the exact anchor label.  No raw text, label-only fallback, or
-    non-position operation reaches this lane.
+    The position clause names the unnumbered annex. The ELI projection
+    retains the corresponding part on its immediate body children.
     """
 
     if (
         operation.action is not StructuralAction.INSERT
         or operation.witness_rule_id != _POSITION_INSERT_RULE_ID
-        or len(address.path) < 2
+        or address.path[:-1] != (("appendix", "załącznik"),)
         or address.path[-1][0] != "subsection"
     ):
         return ()
     requested_leaf = address.path[-1]
-    names_annex = address.path[:-1] == (("appendix", "załącznik"),)
-    candidates: list[LegalAddress] = []
-    for full_path, node in _walk_address_paths(state):
-        if len(full_path) != 1:
-            continue
-        if not _address_step_matches(full_path[0], requested_leaf):
-            continue
-        if names_annex and not node.attrs.get(POLAND_FLATTENED_ANNEX_ATTR):
-            continue
-        candidates.append(
-            LegalAddress(
-                path=full_path,
-                special=address.special,
-                root=address.root,
-            )
-        )
-    return tuple(candidates)
+    matches = tuple(
+        node for node in state.children
+        if _address_step_matches((str(node.kind), node.label or ""), requested_leaf)
+    )
+    if not any(node.attrs.get(POLAND_FLATTENED_ANNEX_ATTR) for node in matches):
+        return ()
+    # The body projection must still distinguish this structural slot.
+    return tuple(LegalAddress(path=((str(node.kind), node.label or ""),)) for node in matches)
 
 
 def _binding_finding(
@@ -397,7 +406,10 @@ def _bind_existing_address(
             blocking=True,
         )
         return address, finding, True
-    position_candidates = _position_part_candidates(state, operation, address)
+    position_candidates = (
+        _position_part_candidates(state, operation, address)
+        if component is PLTargetBindingComponent.ANCHOR else ()
+    )
     if len(position_candidates) == 1:
         selected = position_candidates[0]
         return (
@@ -411,8 +423,7 @@ def _bind_existing_address(
                 selected=selected,
                 candidates=position_candidates,
                 reason=(
-                    "typed position insertion anchor matched one root-level "
-                    "subsection emitted from a sibling ELI part wrapper"
+                    "position insertion anchor matched one immediate member of the named ELI annex"
                 ),
             ),
             False,
@@ -473,7 +484,7 @@ def _bind_insert_slot(
             anchor_context_available = True
 
     # An occupied exact slot must remain occupied; replay owns that rejection.
-    if tree_ops.resolve(state, target.path) is not None:
+    if (target.parent() is not None or anchor is None) and tree_ops.resolve(state, target.path) is not None:
         finding = _binding_finding(
             operation,
             component=PLTargetBindingComponent.TARGET,
@@ -684,6 +695,18 @@ def bind_poland_operation_targets(
     for operation in operations:
         if not isinstance(operation, LegalOperation):
             raise TypeError("bind_poland_operation_targets requires LegalOperation values")
+        unserved = _unserved_operation_addresses(operation)
+        if unserved:
+            for component, address in unserved:
+                finding = _binding_finding(
+                    operation, component=component, disposition=PLTargetBindingDisposition.ABSENT,
+                    rule_id=_UNSERVED_ADDRESS_RULE_ID, original=address, selected=None,
+                    reason=_UNSERVED_ADDRESS_REASON, blocking=True,
+                )
+                findings.append(finding)
+                residuals.append(finding)
+            bound_operations.append(operation)
+            continue
         target = operation.target
         anchor = operation.anchor
         destination = operation.destination

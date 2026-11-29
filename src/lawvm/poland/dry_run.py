@@ -5,6 +5,12 @@ from enum import StrEnum
 
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.poland.target_resolution import (
+    _POSITION_INSERT_RULE_ID,
+    _UNSERVED_ADDRESS_REASON,
+    _UNSERVED_ADDRESS_RULE_ID,
+    _unserved_operation_addresses,
+)
 
 POLAND_DRY_RUN_SCHEMA = "lawvm.poland.dry_run.v1"
 
@@ -69,6 +75,22 @@ def dry_run_poland_operations(
         raise TypeError("dry_run_poland_operations state must be IRNode")
     rows: list[PLDryRunRow] = []
     for operation in operations:
+        if _unserved_operation_addresses(operation):
+            rows.append(PLDryRunRow(
+                operation_id=operation.op_id, disposition=PLDryRunDisposition.UNSUPPORTED,
+                target=str(operation.target), rule_id=_UNSERVED_ADDRESS_RULE_ID, reason=_UNSERVED_ADDRESS_REASON,
+            ))
+            continue
+        if (
+            operation.witness_rule_id == _POSITION_INSERT_RULE_ID and operation.anchor is not None
+            and tree_ops.resolve(state, operation.anchor.path) is None
+        ):
+            rows.append(PLDryRunRow(
+                operation_id=operation.op_id, disposition=PLDryRunDisposition.TARGET_ABSENT,
+                target=str(operation.target), rule_id="POLAND.DRY_RUN.POSITION_ANCHOR_ABSENT",
+                reason="the declared position anchor is absent in the supplied state",
+            ))
+            continue
         target = tree_ops.resolve(state, operation.target.path)
         if operation.action.value in {"replace", "repeal", "renumber", "text_patch"} and target is None:
             rows.append(
