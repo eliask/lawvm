@@ -2206,7 +2206,7 @@ def _se_compile_official_ops_to_archive(
     adjudications: list[CompileAdjudication] = []
     effects_plan = _build_se_official_compilation_plan(
         act, sfs_id, adjudications, load_official_text=lambda sid: _load_se_official_pdf_text(archive, sid),
-        printed_act=archived.printed_act, require_archived_appendices=True,
+        printed_act=archived.printed_act,
     )
     elaboration = effects_plan.elaboration
     assert elaboration is not None
@@ -3367,7 +3367,6 @@ def _se_resolve_chain_step_effects(
         plan = _build_se_official_compilation_plan(
             act, sfs_id, residuals, load_official_text=load_official_text,
             printed_act=archived.printed_act if source_context_matches else None,
-            require_archived_appendices=True,
         )
         compilation = _compile_se_official_effects_plan(plan, sfs_id, residuals)
     except SeCapabilityGap as exc:

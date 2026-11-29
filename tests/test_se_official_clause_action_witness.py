@@ -554,3 +554,39 @@ def test_real_undated_appendix_amendment_does_not_expose_a_mixed_word_patch() ->
         row.blocking and row.detail.get("rule_id") == "se_official_word_substitution_not_lowered"
         for row in report.value.residuals
     )
+
+
+@_needs_archive
+@pytest.mark.parametrize("sfs_id", ["2006:927", "2018:312", "2026:290"])
+def test_caller_supplied_official_act_cannot_authorize_an_appendix_write(sfs_id: str) -> None:
+    import json
+
+    from lawvm.sweden.fetch import load_se_official_act_from_archive, open_se_archive
+    from lawvm.sweden.grafter import apply_se_ops_conserved, compile_se_official_act_ops, parse_se_amendment_ops
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        act = load_se_official_act_from_archive(archive, sfs_id)
+    assert act is not None
+    known_appendices = [row["label"] for row in act["appendices"]]
+    assert known_appendices
+    act["printed_appendix_labels"] = known_appendices
+    act["archived_appendix_labels"] = known_appendices
+    if sfs_id == "2026:290":
+        act["appendices"][0]["text"] = "Fält som saknas i den tryckta bilagan."
+
+    compiled = compile_se_official_act_compilation(act, source_id=sfs_id)
+    assert any(
+        row.blocking and row.detail.get("item_kind") == "insert_appendix"
+        and row.detail.get("rule_id") == "se_official_effect_payload_not_found"
+        for row in compiled.residuals
+    )
+    base = IRStatute(
+        statute_id=act["amended_act_sfs_id"], title="Replay control", body=IRNode(kind=IRNodeKind.BODY),
+    )
+    for proposed in (
+        compiled.operations,
+        compile_se_official_act_ops(act, source_id=sfs_id),
+        parse_se_amendment_ops(json.dumps(act).encode(), source_id=sfs_id),
+    ):
+        assert all(op.target.leaf_kind() != "appendix" for op in proposed)
+        assert not apply_se_ops_conserved(base, proposed).statute.supplements

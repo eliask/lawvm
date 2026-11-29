@@ -496,7 +496,7 @@ class SEOfficialElaboratedIntent:
     interstitial_replacements: tuple[_SEOfficialInterstitialReplacement, ...] = ()
     printed_chapter_heading_target: LegalAddress | None = None
     printed_independent_insertions: tuple[LegalAddress, ...] = ()
-    archived_appendix_labels: tuple[str, ...] | None = None
+    archived_appendix_labels: tuple[str, ...] = ()
     chapter_insert_range: tuple[LegalAddress, ...] = ()
 
 
@@ -3688,7 +3688,6 @@ def _prove_se_interstitial_replacements(
 def _build_se_official_elaboration(
     act: SEOfficialActText, load_official_text: Callable[[str], str | None] | None = None,
     printed_act: SEOfficialActText | None = None,
-    require_archived_appendices: bool = False,
 ) -> SEOfficialElaboratedIntent:
     """Combine the clause and payload waists into a typed elaboration object."""
     clause_surface = _build_se_official_clause_surface(act)
@@ -3716,19 +3715,18 @@ def _build_se_official_elaboration(
     )
     chapter_heading = None
     independent_insertions: tuple[LegalAddress, ...] = ()
-    archived_appendix_labels: tuple[str, ...] | None = () if require_archived_appendices else None
+    archived_appendix_labels: tuple[str, ...] = ()
     if (
         printed_act is not None and printed_act.sfs_id == act.sfs_id
         and printed_act.amended_act_sfs_id == clause_surface.amended_act_sfs_id
         and _normalize_space(printed_act.enacting_clause) == _normalize_space(act.enacting_clause)
         and _normalize_space(printed_act.effective_clause) == _normalize_space(act.effective_clause)
     ):
-        if require_archived_appendices:
-            archived_appendix_labels = tuple(
-                label for label in printed_act.printed_appendix_labels
-                if tuple(p for p in printed_act.appendices if _label_norm(p.label) == label)
-                == tuple(p for p in payload_surface.appendices if _label_norm(p.label) == label)
-            )
+        archived_appendix_labels = tuple(
+            label for label in printed_act.printed_appendix_labels
+            if tuple(p for p in printed_act.appendices if _label_norm(p.label) == label)
+            == tuple(p for p in payload_surface.appendices if _label_norm(p.label) == label)
+        )
         independent: list[LegalAddress] = []
         for target in printed_act.printed_independent_insertions:
             label = target.leaf_label()
@@ -4573,8 +4571,9 @@ def _lower_se_official_effect_plan_item(
     if item.kind == "insert_appendix":
         label = item.target_label
         candidates = tuple(appendix for appendix in payload_surface.appendices if _label_norm(appendix.label) == label)
-        if len(candidates) != 1 or not (candidates[0].text.strip() or candidates[0].title.strip()) or (
-            intent.archived_appendix_labels is not None and label not in intent.archived_appendix_labels
+        if (
+            label not in intent.archived_appendix_labels or len(candidates) != 1
+            or not (candidates[0].text.strip() or candidates[0].title.strip())
         ):
             _append_se_official_lowering_adjudication(
                 adjudications_out,
@@ -5091,7 +5090,6 @@ def _build_se_official_compilation_plan(
     *,
     load_official_text: Callable[[str], str | None] | None = None,
     printed_act: SEOfficialActText | None = None,
-    require_archived_appendices: bool = False,
 ) -> SEOfficialEffectsPlan:
     payload_row_diagnostics: list[dict[str, Any]] = []
     act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
@@ -5110,7 +5108,7 @@ def _build_se_official_compilation_plan(
         ),
     )
     return _build_se_official_effects_plan(_build_se_official_elaboration(
-        act, load_official_text, printed_act, require_archived_appendices,
+        act, load_official_text, printed_act,
     ))
 
 
@@ -5156,7 +5154,7 @@ def compile_se_official_act_ops(
     - whole-section replacements named in the enacting clause
     - inserted sections named as `ny paragraf`
     - inserted heading payloads that sit immediately before an inserted section
-    - inserted appendices named as `ny bilaga`
+    - proposed appendix labels are accounted for, with exact printed wording required at archive compilation
 
     Architectural note:
     this is intentionally narrow. Sweden routes official-act compilation

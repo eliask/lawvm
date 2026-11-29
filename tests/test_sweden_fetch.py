@@ -2335,7 +2335,7 @@ def test_build_se_official_elaboration_combines_clause_and_payload_waists() -> N
     assert list(intent.appendix_labels) == ["3"]
 
 
-def test_compile_se_official_act_ops_emits_mixed_replace_insert_heading_and_appendix_ops() -> None:
+def test_compile_se_official_act_ops_withholds_appendix_without_printed_source() -> None:
     act = {
         "sfs_id": "2026:290",
         "title": "Förordning om ändring i förordningen (2023:676) om vissa produkters och tjänsters tillgänglighet",
@@ -2369,18 +2369,19 @@ def test_compile_se_official_act_ops_emits_mixed_replace_insert_heading_and_appe
         "footnotes": [],
     }
 
-    ops = compile_se_official_act_ops(act, source_id="2026:290")
+    findings: list[CompileAdjudication] = []
+    ops = compile_se_official_act_ops(act, source_id="2026:290", adjudications_out=findings)
 
-    assert [op.action.value for op in ops] == ["replace", "insert", "insert", "insert"]
+    assert [op.action.value for op in ops] == ["replace", "insert", "insert"]
     assert [op.target.path for op in ops] == [
         (("section", "2"),),
         (("section", "7a"),),
         (("section", "7a"),),
-        (("appendix", "3"),),
     ]
     assert ops[2].target.special == FacetKind.HEADING
-    assert ops[3].payload is not None
-    assert ops[3].payload.kind is IRNodeKind.APPENDIX
+    [refusal] = [row for row in findings if row.detail.get("item_kind") == "insert_appendix"]
+    assert refusal.blocking and refusal.detail["target_label"] == "3"
+    assert refusal.detail["rule_id"] == "se_official_effect_payload_not_found"
 
 
 def test_compile_se_official_act_ops_emits_renumber_plus_mixed_section_family() -> None:
@@ -4318,7 +4319,7 @@ def test_apply_se_ops_records_renumber_and_heading_skip_adjudications() -> None:
     assert adjudications[2].detail["destination"] == "3"
 
 
-def test_apply_se_ops_inserts_section_heading_and_appendix_for_mixed_family() -> None:
+def test_apply_se_ops_inserts_section_and_heading_without_unchecked_appendix() -> None:
     payload = {
         "beteckning": "2023:676",
         "rubrik": "Förordning (2023:676) om vissa produkters och tjänsters tillgänglighet",
@@ -4371,7 +4372,7 @@ def test_apply_se_ops_inserts_section_heading_and_appendix_for_mixed_family() ->
     assert section_map["2"] == "Ny lydelse."
     assert section_map["7a"] == "De kriterier för funktionsprestanda som anges i bilaga 3 ska användas."
     assert heading_map["7a"] == "Kriterier för funktionsprestanda"
-    assert "Ett krav." in appendix_map["3"]
+    assert appendix_map == {}
     assert replayed.metadata.get("invariant_violations", []) == []
 
 
@@ -9343,6 +9344,9 @@ def test_real_appendix_replay_needs_the_same_wording_in_the_archived_original() 
         base = real.get(base_locator)
     assert original is not None and stored is not None and base is not None
     archive = _FakeArchive(stored={pdf_locator: original, act_locator: stored, base_locator: base})
+    ops_json = compile_se_official_ops_to_archive(archive, sid)
+    [candidate] = [op for op in ops_json if op["target"]["path"] == [["appendix", "3"]]]
+    assert candidate["target"]["root"] == "supplements"
     positive = check_se_official_replay(archive, sid)
     assert positive["outcome"] == "replay_feasible"
     assert positive["match_count"] == positive["target_count"] == 4
