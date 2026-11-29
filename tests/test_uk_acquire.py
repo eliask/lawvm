@@ -15,8 +15,10 @@ from lawvm.uk_legislation.uk_acquire import (
     _parse_statute_id,
     _fetch_multiple_choice_candidate_sources,
     _store_if_new,
+    assess_uk_dated_version,
     build_acquire_plan,
     acquire_statute,
+    normalize_pit_date,
 )
 
 # ---------------------------------------------------------------------------
@@ -231,6 +233,7 @@ def _make_args(**kwargs: Any) -> argparse.Namespace:
         "enacted_only": False,
         "affecting": False,
         "force_refresh": False,
+        "pit_date": None,
         "delay": 0.5,
         "verbose": False,
         "json": False,
@@ -848,3 +851,471 @@ def test_dry_run_with_real_archive_if_present(capsys) -> None:
     assert "enacted_url" in payload
     assert "current_url" in payload
     assert "effects_base_url" in payload
+
+
+# ---------------------------------------------------------------------------
+# Dated rendition acquisition (--pit-date): fake publisher, temp farchive
+# ---------------------------------------------------------------------------
+
+
+_DATED_UK_LOCATOR = "https://www.legislation.gov.uk/ukpga/2023/55/2026-06-01/data.xml"
+_UNDATED_UK_LOCATOR = "https://www.legislation.gov.uk/ukpga/2023/55/data.xml"
+
+
+def _dated_uk_xml(
+    *,
+    start: str | None,
+    end: str | None = None,
+    valid: str | None = None,
+    modified: str | None = None,
+) -> bytes:
+    """Return one publisher-shaped rendition with an explicit version window."""
+
+    attributes = ""
+    if start is not None:
+        attributes += f' RestrictStartDate="{start}"'
+    if end is not None:
+        attributes += f' RestrictEndDate="{end}"'
+    metadata_children = ""
+    if modified is not None:
+        metadata_children += f"<dc:modified>{modified}</dc:modified>"
+    if valid is not None:
+        metadata_children += f"<dcterms:valid>{valid}</dcterms:valid>"
+    metadata = ""
+    if metadata_children:
+        metadata = (
+            '<Metadata xmlns:dc="http://purl.org/dc/elements/1.1/"'
+            ' xmlns:dcterms="http://purl.org/dc/terms/">'
+            f"{metadata_children}</Metadata>"
+        )
+    return (
+        '<?xml version="1.0"?>\n'
+        '<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"'
+        f"{attributes}>{metadata}"
+        '<Body><P1 id="section-1"><Pnumber>1</Pnumber>'
+        "<P1para>Dated source text.</P1para></P1></Body>"
+        "</Legislation>"
+    ).encode()
+
+
+def test_acquire_statute_dated_rendition_stores_exact_replay_locator(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The dated key uk-replay reads returns the stored dated response bytes."""
+
+    pytest.importorskip("farchive")
+    from farchive import Farchive
+
+    from lawvm.uk_legislation.archive_urls import archive_url_for_statute
+
+    dated_xml = _dated_uk_xml(
+        start="2026-04-29",
+        end="2026-06-18",
+        valid="2026-04-29",
+        modified="2026-11-17",
+    )
+    fetch_calls: list[str] = []
+
+    def fake_get(
+        url: str, delay: float = 0.5, last_time: list[float] | None = None
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        fetch_calls.append(url)
+        return dated_xml, 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    db = tmp_path / "uk.farchive"
+    archive = Farchive(db)
+    try:
+        report = acquire_statute("ukpga/2023/55", archive, pit_date="2026-06-01")
+    finally:
+        archive.close()
+
+    assert fetch_calls == [_DATED_UK_LOCATOR]
+    assert report.dated_url == _DATED_UK_LOCATOR
+    assert report.dated_fetched is True
+    assert report.dated_already_cached is False
+    assert report.dated_error is None
+    assert report.enacted_fetched is False
+    assert report.current_fetched is False
+    assert report.effects_pages_fetched == 0
+    assert report.has_errors is False
+    assert report.dated_version is not None
+    assert report.dated_version.declared_start_date == "2026-04-29"
+    assert report.dated_version.declared_end_date == "2026-06-18"
+    assert report.dated_version.valid_from == "2026-04-29"
+    assert report.dated_version.publisher_modified == "2026-11-17"
+
+    replay_locator = archive_url_for_statute(
+        "ukpga/2023/55", pit_date="2026-06-01", enacted=False
+    )
+    assert replay_locator == _DATED_UK_LOCATOR
+
+    reader = Farchive(db, readonly=True)
+    try:
+        assert reader.get(replay_locator) == dated_xml
+        # Nothing was written under the undated locator.
+        assert reader.get(_UNDATED_UK_LOCATOR) is None
+        assert reader.has(_UNDATED_UK_LOCATOR) is False
+    finally:
+        reader.close()
+
+
+def test_acquire_statute_dated_rendition_refuses_older_window_without_write(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A rendition whose declared window ended before the request is refused."""
+
+    pytest.importorskip("farchive")
+    from farchive import Farchive
+
+    older_xml = _dated_uk_xml(start="2026-03-03", end="2026-04-13")
+
+    def fake_get(
+        url: str, delay: float = 0.5, last_time: list[float] | None = None
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        assert url == _DATED_UK_LOCATOR
+        return older_xml, 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    db = tmp_path / "uk.farchive"
+    archive = Farchive(db)
+    try:
+        report = acquire_statute("ukpga/2023/55", archive, pit_date="2026-06-01")
+    finally:
+        archive.close()
+
+    assert report.dated_fetched is False
+    assert report.dated_error == "dated_version_ends_at_or_before_requested_date"
+    assert report.has_errors is True
+    # The refused response is still reported as evidence of what was served.
+    assert report.dated_version is not None
+    assert report.dated_version.declared_start_date == "2026-03-03"
+    assert report.dated_version.declared_end_date == "2026-04-13"
+
+    reader = Farchive(db, readonly=True)
+    try:
+        assert reader.has(_DATED_UK_LOCATOR) is False
+        assert reader.get(_DATED_UK_LOCATOR) is None
+    finally:
+        reader.close()
+
+
+def test_acquire_statute_dated_refuses_open_ended_superseded_rendition(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A superseded capture with no declared end must not take the dated key."""
+
+    pytest.importorskip("farchive")
+    from farchive import Farchive
+
+    # Shape observed in the superseded 2026-04-14 capture of ukpga/2023/55:
+    # RestrictStartDate and dcterms:valid both 2026-04-14, no RestrictEndDate.
+    superseded_xml = _dated_uk_xml(start="2026-04-14", valid="2026-04-14")
+    fetch_calls: list[str] = []
+
+    def fake_get(
+        url: str, delay: float = 0.5, last_time: list[float] | None = None
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        fetch_calls.append(url)
+        return superseded_xml, 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    db = tmp_path / "uk.farchive"
+    archive = Farchive(db)
+    try:
+        report = acquire_statute("ukpga/2023/55", archive, pit_date="2026-06-01")
+    finally:
+        archive.close()
+
+    assert fetch_calls == [_DATED_UK_LOCATOR]
+    assert report.dated_fetched is False
+    assert report.dated_error == "dated_version_end_date_missing"
+    assert report.has_errors is True
+    # The refused response is still reported as evidence of what was served.
+    assert report.dated_version is not None
+    assert report.dated_version.declared_start_date == "2026-04-14"
+    assert report.dated_version.declared_end_date is None
+    assert report.dated_version.valid_from == "2026-04-14"
+
+    reader = Farchive(db, readonly=True)
+    try:
+        assert reader.has(_DATED_UK_LOCATOR) is False
+        assert reader.get(_DATED_UK_LOCATOR) is None
+        assert reader.get(_UNDATED_UK_LOCATOR) is None
+    finally:
+        reader.close()
+
+
+def test_acquire_statute_dated_refused_refresh_keeps_admitted_rendition(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A refused re-observation does not replace an admitted dated entry."""
+
+    pytest.importorskip("farchive")
+    from farchive import Farchive
+
+    admitted_xml = _dated_uk_xml(
+        start="2026-04-29",
+        end="2026-06-18",
+        valid="2026-04-29",
+        modified="2026-11-17",
+    )
+    superseded_xml = _dated_uk_xml(start="2026-04-14", valid="2026-04-14")
+    served = [admitted_xml]
+
+    def fake_get(
+        url: str, delay: float = 0.5, last_time: list[float] | None = None
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        assert url == _DATED_UK_LOCATOR
+        return served[-1], 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    db = tmp_path / "uk.farchive"
+    archive = Farchive(db)
+    try:
+        first = acquire_statute("ukpga/2023/55", archive, pit_date="2026-06-01")
+        served.append(superseded_xml)
+        refreshed = acquire_statute(
+            "ukpga/2023/55", archive, pit_date="2026-06-01", force_refresh=True
+        )
+    finally:
+        archive.close()
+
+    assert first.dated_fetched is True
+    assert first.dated_error is None
+    assert refreshed.dated_fetched is False
+    assert refreshed.dated_already_cached is False
+    assert refreshed.dated_error == "dated_version_end_date_missing"
+
+    reader = Farchive(db, readonly=True)
+    try:
+        assert reader.get(_DATED_UK_LOCATOR) == admitted_xml
+        assert len(reader.history(_DATED_UK_LOCATOR)) == 1
+    finally:
+        reader.close()
+
+
+def test_cli_dated_refusal_exits_nonzero_without_dated_write(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Known-violating dated response reaches the CLI and fails without a write."""
+
+    pytest.importorskip("farchive")
+    from farchive import Farchive
+
+    from lawvm.tools.uk_acquire import main as uk_acquire_main
+
+    db = tmp_path / "uk.farchive"
+    archive = Farchive(db)
+    archive.close()
+
+    def fake_get(
+        url: str, delay: float = 0.5, last_time: list[float] | None = None
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        return _dated_uk_xml(start="2026-06-18", end=None), 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    args = _make_args(
+        statute_id="ukpga/2023/55",
+        db=str(db),
+        dry_run=False,
+        pit_date="2026-06-01",
+        json=True,
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        uk_acquire_main(args)
+
+    assert exit_info.value.code == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["has_errors"] is True
+    assert payload["summary"]["error_count"] == 1
+    assert payload["dated_error"] == "dated_version_starts_after_requested_date"
+
+    reader = Farchive(db, readonly=True)
+    try:
+        assert reader.has(_DATED_UK_LOCATOR) is False
+    finally:
+        reader.close()
+
+
+def test_acquire_statute_dated_rendition_never_substitutes_undated_xml(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A missing dated locator does not fall back to the undated rendition."""
+
+    pytest.importorskip("farchive")
+    from farchive import Farchive
+
+    fetch_calls: list[str] = []
+
+    def fake_get(
+        url: str, delay: float = 0.5, last_time: list[float] | None = None
+    ) -> tuple[bytes | None, int | None]:
+        del delay, last_time
+        fetch_calls.append(url)
+        if url == _DATED_UK_LOCATOR:
+            return None, 404
+        return _dated_uk_xml(start="2026-04-14"), 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    db = tmp_path / "uk.farchive"
+    archive = Farchive(db)
+    try:
+        report = acquire_statute("ukpga/2023/55", archive, pit_date="2026-06-01")
+    finally:
+        archive.close()
+
+    assert fetch_calls == [_DATED_UK_LOCATOR]
+    assert report.dated_fetched is False
+    assert report.dated_error == "http_404"
+    assert report.has_errors is True
+
+    reader = Farchive(db, readonly=True)
+    try:
+        assert reader.has(_DATED_UK_LOCATOR) is False
+        assert reader.get(_UNDATED_UK_LOCATOR) is None
+    finally:
+        reader.close()
+
+
+def test_acquire_statute_default_path_is_unchanged(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Without --pit-date the enacted/current/effects lanes still run."""
+
+    pytest.importorskip("farchive")
+    from farchive import Farchive
+
+    fetch_calls: list[str] = []
+    current_xml = b"<Legislation>" + (b"x" * 100) + b"</Legislation>"
+
+    def fake_get(
+        url: str, delay: float = 0.5, last_time: list[float] | None = None
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        fetch_calls.append(url)
+        if "data.feed" in url:
+            return b"<feed><title>effects</title></feed>", 200
+        return current_xml, 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    db = tmp_path / "uk.farchive"
+    archive = Farchive(db)
+    try:
+        report = acquire_statute("ukpga/2020/17", archive)
+    finally:
+        archive.close()
+
+    assert report.dated_url is None
+    assert report.enacted_fetched is True
+    assert report.current_fetched is True
+    assert report.effects_pages_fetched == 1
+    assert len(fetch_calls) == 3
+    assert not any("/2026-06-01/" in url for url in fetch_calls)
+
+    reader = Farchive(db, readonly=True)
+    try:
+        assert reader.get("https://www.legislation.gov.uk/ukpga/2020/17/data.xml") == current_xml
+    finally:
+        reader.close()
+
+
+def test_cli_dry_run_pit_date_shows_only_the_dated_locator(
+    tmp_path: Path, capsys
+) -> None:
+    from lawvm.tools.uk_acquire import main as uk_acquire_main
+
+    args = _make_args(
+        statute_id="ukpga/2023/55",
+        db=str(tmp_path / "absent.farchive"),
+        pit_date="2026-06-01",
+    )
+    uk_acquire_main(args)
+
+    captured = capsys.readouterr()
+    assert "would_fetch=1" in captured.out
+    assert f"WOULD FETCH: {_DATED_UK_LOCATOR}" in captured.out
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        ("2026-04-29", "2026-06-18", None),
+        ("2026-04-14", None, "dated_version_end_date_missing"),
+        ("2026-06-01", None, "dated_version_end_date_missing"),
+        ("2026-06-18", None, "dated_version_starts_after_requested_date"),
+        ("2026-03-03", "2026-05-31", "dated_version_ends_at_or_before_requested_date"),
+        ("2026-03-03", "2026-06-01", "dated_version_ends_at_or_before_requested_date"),
+    ],
+)
+def test_assess_uk_dated_version_window_boundaries(
+    start: str, end: str | None, expected: str | None
+) -> None:
+    assessment = assess_uk_dated_version(
+        _dated_uk_xml(start=start, end=end), requested_date="2026-06-01"
+    )
+
+    assert assessment.error_code == expected
+    assert assessment.metadata is not None
+
+
+def test_assess_uk_dated_version_refuses_missing_start_date() -> None:
+    assessment = assess_uk_dated_version(
+        _dated_uk_xml(start=None), requested_date="2026-06-01"
+    )
+
+    assert assessment.accepted is False
+    assert assessment.error_code == "dated_version_start_date_missing"
+    assert assessment.metadata is None
+
+
+def test_assess_uk_dated_version_refuses_missing_end_date() -> None:
+    assessment = assess_uk_dated_version(
+        _dated_uk_xml(start="2026-04-14", valid="2026-04-14"),
+        requested_date="2026-06-01",
+    )
+
+    assert assessment.accepted is False
+    assert assessment.error_code == "dated_version_end_date_missing"
+    assert assessment.metadata is not None
+    assert assessment.metadata.declared_start_date == "2026-04-14"
+    assert assessment.metadata.declared_end_date is None
+
+
+def test_assess_uk_dated_version_refuses_later_valid_from() -> None:
+    assessment = assess_uk_dated_version(
+        _dated_uk_xml(
+            start="2026-04-29", end="2026-06-18", valid="2026-07-01"
+        ),
+        requested_date="2026-06-01",
+    )
+
+    assert assessment.error_code == "dated_version_valid_from_after_requested_date"
+
+
+def test_normalize_pit_date_rejects_non_canonical_text() -> None:
+    assert normalize_pit_date("2026-06-01") == "2026-06-01"
+    for value in ("20260601", "2026-6-1", "2026-02-30", ""):
+        with pytest.raises(ValueError, match="pit_date must be YYYY-MM-DD"):
+            normalize_pit_date(value)
+
+
+def test_acquire_statute_rejects_pit_date_with_targeted_flags() -> None:
+    archive = _FakeArchive()
+
+    with pytest.raises(ValueError, match="cannot be combined"):
+        acquire_statute("ukpga/2023/55", archive, pit_date="2026-06-01", enacted_only=True)
+    with pytest.raises(ValueError, match="cannot be combined"):
+        acquire_statute("ukpga/2023/55", archive, pit_date="2026-06-01", affecting=True)

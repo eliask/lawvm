@@ -6642,6 +6642,17 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="only fetch enacted XML; skip current XML and effects feed",
     )
     uk_acquire_p.add_argument(
+        "--pit-date",
+        dest="pit_date",
+        metavar="YYYY-MM-DD",
+        help=(
+            "fetch only the rendition in force on this date and store it at "
+            "<statute>/<date>/data.xml, the locator uk-replay reads for --pit-date; "
+            "the response must declare RestrictStartDate and RestrictEndDate "
+            "bounds that contain the date, else it is refused"
+        ),
+    )
+    uk_acquire_p.add_argument(
         "--affecting",
         action="store_true",
         help="also pre-fetch missing affecting act XMLs (like uk-fetch-affecting)",

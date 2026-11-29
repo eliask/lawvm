@@ -10,6 +10,7 @@ Usage examples:
     lawvm uk-acquire ukpga/2020/17 --dry-run
     lawvm uk-acquire ukpga/2020/17 --json
     lawvm uk-acquire ukpga/2020/17 --force-refresh --db /path/to/uk.farchive
+lawvm uk-acquire ukpga/2023/55 --pit-date 2026-06-01
 """
 
 import argparse
@@ -29,6 +30,7 @@ def uk_acquire_plan_report_jsonable(
     db_path: Path,
     enacted_only: bool,
     affecting: bool,
+    pit_date: str | None = None,
 ) -> dict[str, Any]:
     legacy_payload = dict(plan.to_dict())
     would_fetch = tuple(str(url) for url in plan.would_fetch())
@@ -39,6 +41,8 @@ def uk_acquire_plan_report_jsonable(
         "enacted_already_cached": bool(plan.enacted_already_cached),
         "current_stale": bool(plan.current_stale),
         "effects_stale": bool(plan.effects_stale),
+        "dated_url": plan.dated_url,
+        "dated_already_cached": bool(plan.dated_already_cached),
     }
     return EvidenceSurfaceReport(
         jurisdiction="uk",
@@ -56,6 +60,7 @@ def uk_acquire_plan_report_jsonable(
             "db_path": str(db_path),
             "enacted_only": enacted_only,
             "affecting": affecting,
+            "pit_date": pit_date,
             "dry_run": True,
         },
         filtered_summary=summary,
@@ -87,12 +92,13 @@ def uk_acquire_report_jsonable(
     enacted_only: bool,
     affecting: bool,
     force_refresh: bool,
+    pit_date: str | None = None,
 ) -> dict[str, Any]:
     legacy_payload = dict(report.to_dict())
     affecting_events = tuple(dict(row) for row in legacy_payload.get("affecting_events", ()))
     error_count = sum(
         1
-        for key in ("enacted_error", "current_error", "effects_error")
+        for key in ("enacted_error", "current_error", "effects_error", "dated_error")
         if legacy_payload.get(key)
     ) + int(legacy_payload.get("affecting_errors") or 0)
     summary = {
@@ -104,6 +110,9 @@ def uk_acquire_report_jsonable(
         "enacted_already_cached": bool(report.enacted_already_cached),
         "current_fetched": bool(report.current_fetched),
         "current_already_cached": bool(report.current_already_cached),
+        "dated_url": report.dated_url,
+        "dated_fetched": bool(report.dated_fetched),
+        "dated_already_cached": bool(report.dated_already_cached),
         "effects_pages_fetched": int(report.effects_pages_fetched),
         "effects_already_cached": bool(report.effects_already_cached),
         "affecting_fetched": int(report.affecting_fetched),
@@ -128,6 +137,7 @@ def uk_acquire_report_jsonable(
             "enacted_only": enacted_only,
             "affecting": affecting,
             "force_refresh": force_refresh,
+            "pit_date": pit_date,
             "dry_run": False,
         },
         filtered_summary=summary,
@@ -153,10 +163,12 @@ def uk_acquire_report_jsonable(
 
 
 def main(args: argparse.Namespace) -> None:
+    from lawvm.uk_legislation.archive_urls import archive_url_for_statute
     from lawvm.uk_legislation.uk_acquire import (
         UKAcquirePlan,
         acquire_statute,
         build_acquire_plan,
+        normalize_pit_date,
     )
 
     statute_id: str = args.statute_id
@@ -168,6 +180,21 @@ def main(args: argparse.Namespace) -> None:
     force_refresh: bool = getattr(args, "force_refresh", False)
     verbose: bool = getattr(args, "verbose", False)
     delay: float = getattr(args, "delay", 0.5)
+    pit_date: str | None = getattr(args, "pit_date", None)
+
+    if pit_date is not None:
+        if enacted_only or affecting:
+            print(
+                "error: --pit-date is a targeted dated fetch and cannot be combined "
+                "with --enacted-only or --affecting",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        try:
+            pit_date = normalize_pit_date(pit_date)
+        except (TypeError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            sys.exit(2)
 
     if dry_run:
         # Dry-run: open archive read-only to check what would be fetched.
@@ -184,13 +211,18 @@ def main(args: argparse.Namespace) -> None:
                     "/data.feed?results-count=50&sort=modified"
                 ),
                 effects_stale=True,
+                dated_url=(
+                    archive_url_for_statute(statute_id, pit_date=pit_date, enacted=False)
+                    if pit_date is not None
+                    else None
+                ),
             )
         else:
             from farchive import Farchive
 
             archive = Farchive(db_path, readonly=True)
             try:
-                plan = build_acquire_plan(statute_id, archive)
+                plan = build_acquire_plan(statute_id, archive, pit_date=pit_date)
             finally:
                 archive.close()
 
@@ -201,6 +233,7 @@ def main(args: argparse.Namespace) -> None:
                     db_path=db_path,
                     enacted_only=enacted_only,
                     affecting=affecting,
+                    pit_date=pit_date,
                 ),
                 ensure_ascii=False,
                 indent=2,
@@ -233,6 +266,7 @@ def main(args: argparse.Namespace) -> None:
             archive,
             enacted_only=enacted_only,
             affecting=affecting,
+            pit_date=pit_date,
             force_refresh=force_refresh,
             delay=delay,
             verbose=verbose,
@@ -248,20 +282,33 @@ def main(args: argparse.Namespace) -> None:
                 enacted_only=enacted_only,
                 affecting=affecting,
                 force_refresh=force_refresh,
+                pit_date=pit_date,
             ),
             ensure_ascii=False,
             indent=2,
         ))
     else:
         parts = []
-        if report.enacted_fetched:
+        if report.dated_url is not None:
+            requested = (
+                report.dated_version.requested_date
+                if report.dated_version is not None
+                else pit_date or ""
+            )
+            if report.dated_fetched:
+                parts.append(f"dated({requested})=fetched")
+            elif report.dated_already_cached:
+                parts.append(f"dated({requested})=cached")
+            elif report.dated_error:
+                parts.append(f"dated({requested})=ERROR:{report.dated_error}")
+        elif report.enacted_fetched:
             parts.append("enacted=fetched")
         elif report.enacted_already_cached:
             parts.append("enacted=cached")
         elif report.enacted_error:
             parts.append(f"enacted=ERROR:{report.enacted_error}")
 
-        if not enacted_only:
+        if report.dated_url is None and not enacted_only:
             if report.current_fetched:
                 parts.append("current=fetched")
             elif report.current_already_cached:

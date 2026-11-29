@@ -59,6 +59,8 @@ _UK_RULE_SPECS: dict[str, str] = {
         "UK operations without a resolved effective date remain conserved in the transition-graph bundle but are withheld from point-in-time materialization rather than assigned to every date.",
     "uk_pdf_replay_base.provenance_override_rejected":
         "A PDF-derived UK replay base rejects caller metadata that would overwrite its source lane, version label, or source reference, preserving lower-authority provenance instead of disguising the PDF as XML.",
+    "uk_dated_acquisition_declared_version_window":
+        "A response from the UK dated locator enters the dated archive key only when its own RestrictStartDate/RestrictEndDate declare an end-exclusive window containing the requested date; a missing or unparseable bound, a start after that date, an end at or before it, or a later dcterms:valid start is refused as a dated_version_* error, the declared metadata stays reported as evidence, and neither the dated nor the undated key takes the bytes.",
     "uk_amendment_program.typed_ordering_v1":
         "The UK amendment-program projection retains source order, dependency edges, conflicts, and cycles as typed evidence; it never grants replay precedence by list or dictionary order.",
     "uk_effect_feed_account.immutable_head_v1":
