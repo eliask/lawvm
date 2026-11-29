@@ -1412,7 +1412,10 @@ async def _classify_pdf(
     pdf_name = Path(source_pdf).name
     amendment_id = xml_amendment_id or _amendment_id_from_filename(pdf_name) or ""
 
-    text = _pdf_to_text(pdf_bytes)
+    pages = _pdf_page_count(pdf_bytes)
+    oversized = pages is not None and pages > _PDF_MAX_PAGES
+    # Large documents only need the translation heading before the size refusal.
+    text = _pdf_to_text(pdf_bytes, max_pages=1) if oversized else _pdf_to_text(pdf_bytes)
     expected_pair_count: int | None = _count_pairs(text) if text else None
 
     # ---------------------------------------------------------------- sámi translation
@@ -1435,8 +1438,7 @@ async def _classify_pdf(
                 "has_johtolause": False, "official_rows": rows, "adjudication_rows": arows}
 
     # Page count guard — corrigendum notices are short; bulk/liite/translation PDFs are not.
-    pages = _pdf_page_count(pdf_bytes)
-    if pages is not None and pages > _PDF_MAX_PAGES:
+    if oversized:
         print(
             f"  TOO_LARGE {pdf_name}: {pages} pages > {_PDF_MAX_PAGES} — bulk/liite/translation PDF, skipping.",
             flush=True,
@@ -3582,26 +3584,14 @@ def _pdf_page_count(pdf_bytes: bytes) -> int | None:
         return None
 
 
-_PDF_EXTRACT_MAX_PAGES = 3  # extract up to N pages; liite truncation cuts appendix body
-
-
-def _pdf_to_text(pdf_bytes: bytes, max_pages: int = _PDF_EXTRACT_MAX_PAGES) -> str | None:
-    """Extract text from first max_pages pages using pdftotext (poppler).
-
-    Uses :class:`tempfile.TemporaryDirectory` so the intermediate PDF file is
-    cleaned up even if ``subprocess.run`` raises (TimeoutExpired, etc.). The
-    prior ``NamedTemporaryFile(delete=False)`` + manual
-    ``Path(tmp_path).unlink(missing_ok=True)`` shape leaked the tempfile on
-    a ``subprocess.TimeoutExpired`` (iter2 W6 LOW-1) — the unlink was placed
-    in-line after the subprocess call, so any exception raised by subprocess
-    skipped the cleanup line.
-    """
+def _pdf_to_text(pdf_bytes: bytes, *, max_pages: int | None = None) -> str | None:
+    """Read the complete notice, or a requested page range for identification."""
     try:
         with tempfile.TemporaryDirectory(prefix="corrigendum_pdf_") as tmpdir:
             pdf_path = Path(tmpdir) / "input.pdf"
             pdf_path.write_bytes(pdf_bytes)
             result = subprocess.run(
-                ["pdftotext", "-l", str(max_pages), str(pdf_path), "-"],
+                ["pdftotext", *(["-l", str(max_pages)] if max_pages is not None else []), str(pdf_path), "-"],
                 capture_output=True,
                 timeout=30,
             )

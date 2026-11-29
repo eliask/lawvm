@@ -1,10 +1,15 @@
 """The corrigendum text lane records the span it cuts at a "lisätään liite" line."""
 
+import argparse
 import asyncio
+import json
+from pathlib import Path
+from shutil import which
 from typing import Any, cast
 
 import pytest
 
+from lawvm.ingest.farchive_paths import resolve_farchive_path
 from lawvm.tools import corrigendum
 
 _PREAMBLE = (
@@ -121,3 +126,17 @@ def test_classify_result_without_liite_has_no_truncation(monkeypatch: pytest.Mon
     assert result["pdf_status"] == "OK"
     assert result["text_truncation"] is None
     assert "oikea sana" in sent[0]
+
+
+def test_completeness_counts_corrections_on_pages_four_and_five(tmp_path: Path) -> None:
+    archive, _ = resolve_farchive_path("finlex.farchive")
+    if not archive.is_file() or which("pdftotext") is None:
+        pytest.skip("requires the Finlex archive and pdftotext")
+    source_pdf = "akn/fi/act/statute-consolidated/2002/1250/media/corrigenda/sk20021250_1.pdf"
+    db = tmp_path / "corrections.jsonl"
+    record = next(row for row in corrigendum.load_official_records() if row["source_pdf"] == source_pdf)
+    db.write_text(json.dumps(dict(record, expected_pair_count=0)) + "\n")
+
+    corrigendum._cmd_recompute_completeness(argparse.Namespace(db=str(db), dry_run=False))
+
+    assert json.loads(db.read_text())["expected_pair_count"] == 9
