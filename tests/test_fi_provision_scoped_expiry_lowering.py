@@ -281,6 +281,29 @@ def test_archived_2019_511_does_not_use_the_general_date_for_an_unsplit_payload(
     assert "8 luvun 8 §:n 1 ja 2 momentti tulee voimaan" in refusal.detail["clause_text"]
 
 
+def test_archived_2026_31_preserves_both_chapter_commencement_populations() -> None:
+    _, result, operations = _process_archived_amendment("1978/38", "2026/31", strict=True)
+    assert len(operations) == 41
+    chapters_by_date = {
+        event.effective: {address.path[0][1] for address in event.scope.exact_addresses}
+        for event in result.temporal_events
+    }
+    assert chapters_by_date == {
+        "2026-06-19": {"1", "6", "6a"},
+        "2026-11-20": {"7", "7a"},
+    }
+
+
+def test_archived_2009_116_retains_all_dates_in_the_unbound_annex_clause() -> None:
+    ctx, result, operations = _process_archived_amendment("2007/680", "2009/116", strict=True)
+    assert result.output.ir == ctx.base_ir
+    assert operations == []
+    [refusal] = [finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"]
+    assert refusal.blocking
+    assert "Liitteen 3.2 kohta" in refusal.detail["clause_text"]
+    assert "3.3 kohta" in refusal.detail["clause_text"] and "3.5 kohta" in refusal.detail["clause_text"]
+
+
 def test_archived_2013_546_reads_commencement_after_the_horizontal_separator() -> None:
     _, result, operations = _process_archived_amendment("2003/352", "2013/546")
     assert {

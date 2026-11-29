@@ -96,6 +96,13 @@ def test_scoped_commencement_censuses_unmarked_and_postverbal_siblings() -> None
     "Lain 4 § vasta 1 päivänä tammikuuta 2022.",
     "Lain 4 §:n voimaantulosta säädetään erikseen.",
     "Tämä laki tulee 4 §:ää lukuun ottamatta voimaan 1 päivänä helmikuuta 2020.",
+    "Tämä asetus tulee voimaan 1 päivänä marraskuuta 1995, lukuun ottamatta 17 §:n 3 momenttia, jonka osalta asetus tulee voimaan 1 päivänä lokakuuta 1996.",
+    "Lain 27–41 ja 193 § tulevat kuitenkin 1 momentista poiketen voimaan 1 päivänä tammikuuta 2020.",
+    "Lain 2 luku tulee voimaan valtioneuvoston asetuksella säädettävänä ajankohtana.",
+    "Sen 2 luvun voimaantulosta säädetään erikseen.",
+    "Lain 2 luku vasta 1 päivänä tammikuuta 2022.",
+    "Lain 2 momentti tulee voimaan 1 päivänä tammikuuta 2022.",
+    "Liite 2 tulee voimaan 1 päivänä tammikuuta 2022.",
 ])
 def test_scoped_commencement_accounts_for_unlowered_siblings(clause: str) -> None:
     reading = _scoped_commencement(
@@ -118,6 +125,16 @@ def test_scoped_commencement_ignores_a_section_citation_in_application_prose() -
     assert reading.refusals == ()
     [override] = reading.sections
     assert override.chapter_section_map() == {None: {"3"}}
+
+
+def test_conflicting_chapter_dates_are_retained_as_refusals() -> None:
+    reading = _scoped_commencement(
+        "Lain 2 luku tulee voimaan 1 päivänä tammikuuta 2021. "
+        "Lain 2 ja 3 luvut tulevat voimaan 1 päivänä tammikuuta 2022.",
+        "2019/1",
+    )
+    assert len(reading.refusals) == 2
+    assert {refusal.reason_code for refusal in reading.refusals} == {"chapter_commencement_dates_conflict"}
 
 
 def test_normalize_fi_parse_text_em_dash_and_spaces() -> None:

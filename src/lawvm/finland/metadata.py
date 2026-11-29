@@ -418,9 +418,18 @@ _COMMENCEMENT_SENTENCE_BOUNDARY_RE = compile_classifier_regex(
     r"(?<=[.!?])\s+", classifier_id="fi.metadata.commencement_sentence_boundary",
 )
 _SCOPED_COMMENCEMENT_PREDICATE_RE = compile_classifier_regex(
-    r"\btule(?:vat|e) (?:(?:kuitenkin|kuinkin) )?voimaan\b"
-    r"|\btule(?:vat|e) [^.!?;]{1,100} (?:osalta|lukuun ottamatta|lukuunottamatta) voimaan\b",
+    r"\btule(?:vat|e) (?:(?:kuitenkin|kuinkin|myöhemmin) )?voimaan\b"
+    r"|\btule(?:vat|e) [^.!?;]{1,100} (?:osalta|poiketen|lukuun ottamatta|lukuunottamatta) voimaan\b",
     re.IGNORECASE, classifier_id="fi.metadata.scoped_commencement_predicate",
+)
+_LABELED_COMMENCEMENT_UNIT_RE = compile_classifier_regex(
+    r"\b(?:[0-9]{1,4}|[IVXLCDM]{1,8})(?: [a-zäöå])? "
+    r"(?:luku|luvut|luvun|lukujen|momentti|momentit|momentin|momenttien|"
+    r"pykälä|pykälät|pykälän|pykälää|pykälien|"
+    r"kohta|kohdat|kohdan|kohtaa|kohtien|alakohta|alakohdat|alakohdan|alakohtien|"
+    r"osa|osat|osan|osien|liite|liitteet|liitteen|liitteiden)\b"
+    r"|\bliit(?:e|teet) (?:[0-9]{1,4}|[IVXLCDM]{1,8})\b",
+    re.IGNORECASE, classifier_id="fi.metadata.labeled_commencement_unit",
 )
 _SCOPED_COMMENCEMENT_INSTRUMENT_RE = compile_classifier_regex(
     r"\bvoimaantulosta säädetään\b|\bsäädetään erikseen [^.!?;]{1,500} voimaantulosta\b",
@@ -440,13 +449,6 @@ _SCOPED_APPLICATION_COMMENCEMENT_RE = re.compile(
     r"(?:Tämän\s+lain|Lain|Asetuksen|Päätöksen|Sen)\s+(.{1,2000}?)\s+"
     r"sovelletaan\s+kuitenkin\s+"
     r"(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})",
-    re.IGNORECASE,
-)
-_CHAPTER_COMMENCEMENT_RE = re.compile(
-    r"(?:Tämän\s+lain|Lain|Asetuksen|Päätöksen|Sen)\s+"
-    r"(?P<chapters>.{1,500}?\bluku)\s+"
-    r"tule(?:vat|e)\s+(?:kuitenkin\s+)?voimaan(?:\s+(?:jo|vasta))?\s+"
-    r"(?P<day>\d{1,2})\s+päivänä\s+(?P<month>[a-zäöå]+)\s+(?P<year>\d{4})",
     re.IGNORECASE,
 )
 _COMMENCEMENT_SUBSECTION_REF_RE = re.compile(
@@ -3800,6 +3802,7 @@ ScopedCommencementRefusalReason = Literal[
     "section_range_not_fully_parsed",
     "section_range_lettered_members_unenumerated",
     "section_commencement_dates_conflict",
+    "chapter_commencement_dates_conflict",
 ]
 
 
@@ -3948,29 +3951,28 @@ def _starts_with_own_fixed_commencement(text: str) -> bool:
     )
 
 
+def _tagged_commencement_texts(tree: "etree._Element") -> tuple[str, ...]:
+    return tuple(
+        _normalize_fi_parse_text(etree.tostring(unit, method="text", encoding="unicode", with_tail=False))
+        for unit in tree.iterfind('.//{*}hcontainer[@name="entryIntoForce"]')
+    )
+
+
 def _scoped_commencement_effective_overrides(
     tree: "etree._Element",
     source_statute_id: str,
 ) -> ScopedCommencementOverrides:
     """Return the scoped commencement overrides of one act's voimaantulo text.
 
-    Every ``... tulee/tulevat kuitenkin voimaan <date>`` sentence is read and
-    each yields its own dated override: whole sections through the
-    §-terminated chain parser below, subsection/item/heading targets through
-    the shared body provision-reference parser.  A sentence is refused, never
-    partly honoured, when its date does not parse, when a section range in it
-    does not expand completely, when provision text follows the date in the
-    same sentence (``... vasta 1 päivänä tammikuuta 2022 sekä 9 b § vasta
-    ...``), or when two sentences give one section different dates.
+    Read each scoped sentence in the owned source unit. Sections and exact
+    descendant addresses use the shared provision-reference grammar. Chapter
+    sentences use the same date relation and the chapter arm of that grammar.
+    An unsupported date, incomplete subject or conflicting date is retained
+    with its clause and withholds the source attempt at preflight.
     """
-    tagged_units = tree.findall('.//{*}hcontainer[@name="entryIntoForce"]')
+    texts = _tagged_commencement_texts(tree)
     source_unit = None
-    if tagged_units:
-        texts = tuple(
-            _normalize_fi_parse_text(etree.tostring(unit, method="text", encoding="unicode", with_tail=False))
-            for unit in tagged_units
-        )
-    else:
+    if not texts:
         source_unit = _untagged_enacted_scoped_commencement_unit(tree)
         if source_unit is None:
             text = _normalized_tree_text(tree)
@@ -3983,8 +3985,18 @@ def _scoped_commencement_effective_overrides(
         texts = (source_unit.text,)
     honoured: list[_HonouredScopedCommencement] = []
     refusals: list[ScopedCommencementRefusal] = []
+    chapter_date_claims: dict[str, dict[dt.date, str]] = {}
     for sentence in (sentence for text in texts for sentence in _scoped_commencement_sentence_candidates(text)):
         clause_text = sentence.removesuffix(".")[:400]
+        if "§" not in sentence:
+            chapter_claim = _read_chapter_commencement_sentence(sentence)
+            if chapter_claim is None:
+                refusals.append(ScopedCommencementRefusal("scoped_commencement_clause_unparsed", clause_text))
+            else:
+                chapters, effective = chapter_claim
+                for chapter in sorted(chapters):
+                    chapter_date_claims.setdefault(chapter, {})[effective] = clause_text
+            continue
         # lawvm-regex: owning_parser — anchor at the complete sentence’s subject.
         match = _SCOPED_COMMENCEMENT_RE.match(sentence)
         if match is None:
@@ -4048,6 +4060,11 @@ def _scoped_commencement_effective_overrides(
                 exact_addresses=exact_row,
             )
         )
+
+    for clause in dict.fromkeys(
+        clause for dates in chapter_date_claims.values() if len(dates) > 1 for clause in dates.values()
+    ):
+        refusals.append(ScopedCommencementRefusal("chapter_commencement_dates_conflict", clause))
 
     dates_by_address: dict[LegalAddress, set[dt.date]] = {}
     for sentence in honoured:
@@ -4152,20 +4169,27 @@ def _has_marked_scoped_commencement_verb(folded: str) -> bool:
     return "tulee kuitenkin voimaan" in folded or "tulevat kuitenkin voimaan" in folded
 
 
-def _is_section_commencement_candidate(sentence: str) -> bool:
+def _is_scoped_commencement_candidate(sentence: str) -> bool:
     folded = sentence.casefold()
-    if _has_marked_scoped_commencement_verb(folded):
+    if "§" in sentence and _has_marked_scoped_commencement_verb(folded):
         return True
     for match in _SCOPED_COMMENCEMENT_PREDICATE_RE.finditer(sentence):
-        if "§" in match[0]:
+        if "§" in match[0] or _LABELED_COMMENCEMENT_UNIT_RE.search(match[0]):
             return True
         before = folded[:match.start()].rstrip()
         after = folded[match.end():].lstrip()
         _head, section, context = before.rpartition("§")
+        if not section and (unit := _LABELED_COMMENCEMENT_UNIT_RE.search(before)):
+            section = unit[0]
+            context = before[unit.end():]
+            if context == "," and section.endswith(("kohdan", "luvun", "momentin", "osan", "liitteen")):
+                # A closing genitive citation in an interrupted whole-act
+                # subject does not make the cited unit its own subject.
+                continue
         earlier, condition, _ = before.rpartition(", kun ")
         if (
             section
-            and not before.endswith((" laki", " asetus", " päätös"))
+            and (not before.endswith((" laki", " asetus", " päätös")) or " osalta " in context)
             and not (before.startswith("tämä laki, jolla kumotaan ") and before.endswith("§,"))
             and not (
                 "minkä jälkeen " in before and after.startswith(("sellaisena", "sellaisina"))
@@ -4180,8 +4204,13 @@ def _is_section_commencement_candidate(sentence: str) -> bool:
         if not folded[:instrument.start()].rstrip().endswith(("tämän lain", "tämän asetuksen", "tämän päätöksen")):
             return True
     marker = folded.find("§")
-    if marker < 0 or folded.startswith(("tämä laki", "tämä asetus", "tämä päätös")):
+    if folded.startswith(("tämä laki", "tämä asetus", "tämä päätös")):
         return False
+    if marker < 0:
+        unit = _LABELED_COMMENCEMENT_UNIT_RE.search(sentence)
+        if unit is None:
+            return False
+        marker = unit.start()
     relation = _ELIDED_COMMENCEMENT_RELATION_RE.search(sentence, marker)
     if relation is None:
         return False
@@ -4189,7 +4218,9 @@ def _is_section_commencement_candidate(sentence: str) -> bool:
     for prefix in ("tämän lain ", "tämän asetuksen ", "lain ", "asetuksen ", "päätöksen ", "sen "):
         subject = subject.removeprefix(prefix)
     parsed = parse_body_provision_tail_spanned(subject)
-    return bool(parsed.targets) and parsed.consumed_text == subject
+    if parsed.targets and parsed.consumed_text == subject:
+        return True
+    return "§" not in subject and _LABELED_COMMENCEMENT_UNIT_RE.fullmatch(subject) is not None
 
 
 _OWN_SCOPED_COMMENCEMENT_PREFIXES = (
@@ -4214,19 +4245,19 @@ def _following_scoped_commencement_sentence(text: str) -> str:
 def _scoped_commencement_sentence_candidates(
     text: str, *, marked_only: bool = False,
 ) -> tuple[str, ...]:
-    """Inventory section commencement independently of the fixed-date parser."""
-    if "§" not in text:
+    """Inventory scoped commencement independently of the fixed-date parser."""
+    if "§" not in text and (marked_only or _LABELED_COMMENCEMENT_UNIT_RE.search(text) is None):
         return ()
     candidates: list[str] = []
     for sentence in _COMMENCEMENT_SENTENCE_BOUNDARY_RE.split(text):
         normalized = _WHITESPACE_RE.sub(" ", sentence).strip()
-        if "§" not in normalized:
+        if "§" not in normalized and (marked_only or _LABELED_COMMENCEMENT_UNIT_RE.search(normalized) is None):
             continue
         if marked_only:
             interested = _has_marked_scoped_commencement_verb(normalized.casefold())
         else:
             normalized = _following_scoped_commencement_sentence(normalized)
-            interested = _is_section_commencement_candidate(normalized)
+            interested = _is_scoped_commencement_candidate(normalized)
         if interested:
             candidates.append(normalized)
     return tuple(candidates)
@@ -4330,42 +4361,33 @@ def _chapter_commencement_effective_overrides(
     scope is not a section label, so it is kept as its own typed lane and later
     matched against chapter-prefixed operation targets.
     """
-    full_text = _normalized_tree_text(tree)
-    eit_text = _normalized_entry_into_force_text(tree, full_text)
-    if "luku" not in eit_text.casefold() or "voimaan" not in eit_text.casefold():
-        return ()
-
+    texts = _tagged_commencement_texts(tree) or (_normalized_tree_text(tree),)
     rows: list[tuple[str, frozenset[str], dt.date]] = []
-    # Chapter labels are lexed only inside the located subject span below.
-    # lawvm-regex: owning_parser C-commence chapter-scoped commencement clause LOCATOR; chapter labels lexed only inside the located subject span, date via parse_fi_day_month_year
-    for match in _CHAPTER_COMMENCEMENT_RE.finditer(eit_text):
-        effective = parse_fi_day_month_year(
-            match.group("day"),
-            match.group("month"),
-            match.group("year"),
-        )
-        if effective is None:
+    for text in texts:
+        if "voimaan" not in text.casefold():
             continue
-        chapters = frozenset(_chapter_labels_from_commencement_subject(match.group("chapters")))
-        if chapters:
-            rows.append((source_statute_id, chapters, effective))
+        for sentence in _scoped_commencement_sentence_candidates(text):
+            if "§" not in sentence and (row := _read_chapter_commencement_sentence(sentence)) is not None:
+                chapters, effective = row
+                rows.append((source_statute_id, chapters, effective))
     return tuple(rows)
 
 
-def _chapter_labels_from_commencement_subject(subject_text: str) -> tuple[str, ...]:
-    """Extract chapter labels from a shared-terminal ``luku`` subject."""
-    before_luku = subject_text.rsplit("luku", 1)[0]
-    labels: list[str] = []
-    # lawvm-regex: owning_parser chapter-label lexer inside a located chapter-commencement subject.
-    for label_match in re.finditer(
-        r"\d+(?:\s*[a-z](?![a-zåäö]))?",
-        before_luku,
-        flags=re.IGNORECASE,
-    ):
-        label = re.sub(r"\s+", "", label_match.group(0)).lower()
-        if label:
-            labels.append(label)
-    return tuple(labels)
+def _read_chapter_commencement_sentence(sentence: str) -> tuple[frozenset[str], dt.date] | None:
+    """Read a complete fixed-date sentence with only explicit chapter subjects."""
+    # lawvm-regex: owning_parser — bind the same complete date relation used for sections.
+    match = _SCOPED_COMMENCEMENT_RE.fullmatch(sentence.removesuffix("."))
+    if match is None:
+        return None
+    subject = match.group(1).strip()
+    parsed = parse_body_provision_tail_spanned(subject)
+    if parsed.consumed_text != subject or any(row.section_label or not row.chapter for row in parsed.targets):
+        return None
+    chapters = frozenset(row.chapter for row in parsed.targets if row.chapter)
+    effective = parse_fi_day_month_year(match.group(2), match.group(3), match.group(4))
+    if not chapters or effective is None:
+        return None
+    return chapters, effective
 
 
 def _section_subsection_commencement_effective_overrides_from_text(
