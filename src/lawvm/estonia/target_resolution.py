@@ -36,6 +36,7 @@ from lawvm.estonia.act_identity_registry import (
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
+    _ee_mask_quoted_spans,
     _extract_quoted_content,
     _instruction_preamble,
     _normalize_num,
@@ -48,6 +49,14 @@ _EE_OLD_FORMAT_DIRECT_TARGET_PREFIX_STRIP_BEFORE_CARRY_RULE = (
     "ee_old_format_direct_target_title_prefix_stripped_before_carry"
 )
 _EE_OLD_FORMAT_CARRIED_SECTION_SCOPE_RULE = "ee_old_format_carried_section_scope"
+_EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RULE = "ee_old_format_explicit_section_block"
+_EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RE = compile_classifier_regex(
+    r"paragrahv(?:i|is)? (?P<section>\d{1,4}|\d{1,4} \d{1,3}|\d{1,4}[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3})"
+    r"(?: ?| tehakse järgmised muudatused):",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.explicit_section_block",
+    enable_prefilter=False,
+)
 _EE_OLD_FORMAT_WRAPPER_SCOPE_INHERITED_RULE = "ee_old_format_wrapper_scope_inherited"
 _EE_OLD_FORMAT_DIRECT_HEADER_TARGET_SECTION_RULE = "ee_old_format_direct_header_target_section"
 _EE_OLD_FORMAT_PREAMBLE_CLAUSE_NON_BODY_RULE = "ee_old_format_preamble_clause_non_body"
@@ -1901,28 +1910,33 @@ def split_old_format_wrapper_blocks(section_html: str) -> list[str]:
     )
 
     def _current_has_unclosed_payload_quote() -> bool:
-        text = "\n".join(strip_old_format_html_text(para) for para in current)
+        text = "\n".join(strip_old_format_html_text(para) for para in current or prefix)
         return _has_unclosed_payload_quote_after_formula(text)
 
     blocks: list[str] = []
     current: list[str] = []
-    saw_wrapper = False
+    prefix: list[str] = []
+    saw_section_block = False
 
     for para in paras:
         plain = strip_old_format_html_text(para)
-        if wrapper_pat.match(plain) and not _current_has_unclosed_payload_quote():
+        explicit_section = _old_format_explicit_section_block(plain)
+        if (wrapper_pat.match(plain) or explicit_section) and not _current_has_unclosed_payload_quote():
             if current:
                 blocks.append("\n".join(current))
             current = [para]
-            saw_wrapper = True
+            saw_section_block |= explicit_section is not None
             continue
         if current:
             current.append(para)
+        else:
+            prefix.append(para)
 
     if current:
         blocks.append("\n".join(current))
-
-    return blocks if saw_wrapper and len(blocks) > 1 else []
+    if saw_section_block and prefix:
+        blocks.insert(0, "\n".join(prefix))
+    return blocks if saw_section_block or len(blocks) > 1 else []
 
 
 def split_old_format_top_level_parenthesized_blocks(content_html: str) -> list[str]:
@@ -2071,6 +2085,17 @@ def old_format_section_from_header_text(header_text: str) -> str | None:
     if len(section_refs) >= 2:
         return _normalize_num(section_refs[1])
     return None
+
+
+def _old_format_explicit_section_block(header_text: str) -> str | None:
+    """Read the target from a standalone Paragrahvis heading, after any wrapper."""
+    if header_text.startswith("§"):
+        wrapper, _, heading_text = header_text.partition(".")
+        if not wrapper[1:].strip().isdecimal():
+            return None
+        header_text = heading_text.lstrip(" \x01")
+    heading = _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RE.fullmatch(header_text)
+    return _normalize_num(heading.group("section")) if heading is not None else None
 
 
 def old_format_direct_header_target_section_instruction(
@@ -2271,7 +2296,9 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
             )
             if not old_format_item_label(first_para_plain) and not old_format_is_section_header_text(rest_first_plain):
                 item_source_block = rest
-    op_texts = _parse_html_op_items_with_plain_recovery(item_source_block)
+    op_texts = _parse_html_op_items_with_plain_recovery(
+        item_source_block, section_block=_old_format_explicit_section_block(block_header_text) is not None,
+    )
     if op_texts:
         return [
             _with_op_text_rule(text, _EE_OLD_FORMAT_OPEN_QUOTE_SECTION_HEADER_RULE)
@@ -2617,12 +2644,14 @@ def old_format_lower_op_texts(
     target_title: str = "",
     initial_last_section: str | None = None,
     amendment_section_label: str | None = None,
+    section_block_header: str = "",
     adjudications_out: list[CompileAdjudication] | None = None,
 ) -> tuple[list[LegalOperation], int, str | None]:
     """Lower old-format op texts with carried section context."""
     lowered: list[LegalOperation] = []
     global_seq = seq_start
     last_section = initial_last_section
+    block_section = _old_format_explicit_section_block(section_block_header)
 
     for op_text in op_texts:
         rule_tags: list[str] = []
@@ -2641,6 +2670,7 @@ def old_format_lower_op_texts(
         direct_prefix_stripped = False
         inherited_wrapper_scope = False
         carried_section_scope = False
+        inherited_block_section = False
         container_heading_blocked_section_carry = False
         out_of_body_appendix_or_note_clause = _is_out_of_body_appendix_or_note_clause(op_text)
         if out_of_body_appendix_or_note_clause:
@@ -2684,22 +2714,26 @@ def old_format_lower_op_texts(
             target_title or source.title,
             title_matcher=title_matches_para,
         )
+        explicit_target = _old_format_effective_has_section_ref(effective)
+        section = block_section if block_section is not None else last_section
         if (
-            last_section
-            and not _old_format_effective_has_section_ref(effective)
+            section
+            and (block_section is None or amendment_item_label is not None)
+            and not explicit_target
             and not is_container_heading_relabel
             and not is_container_heading_target
             and not out_of_body_appendix_or_note_clause
         ):
-            last_sect_raw = last_section.replace("_", " ")
+            section_text = section.replace("_", " ")
             item_body = old_format_strip_item_label(effective)
-            effective = f"paragrahvi {last_sect_raw} {item_body}"
-            carried_section_scope = True
-        elif last_section and not _old_format_effective_has_section_ref(effective) and is_container_heading_target:
+            effective = f"paragrahvi {section_text} {item_body}"
+            carried_section_scope = block_section is None
+            inherited_block_section = block_section is not None
+        elif section and not explicit_target and is_container_heading_target:
             container_heading_blocked_section_carry = True
         elif (
-            not last_section
-            and not _old_format_effective_has_section_ref(effective)
+            not section
+            and not explicit_target
             and re.match(r"^\(?\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\)\s*asendatakse\b|^asendatakse\b", op_text.strip(), re.IGNORECASE)
         ):
             item_body = old_format_strip_item_label(effective)
@@ -2760,6 +2794,11 @@ def old_format_lower_op_texts(
                 tags.append(_EE_OLD_FORMAT_CARRIED_SECTION_SCOPE_RULE)
                 if op.action is not StructuralAction.META and witness_rule_id is None:
                     witness_rule_id = _EE_OLD_FORMAT_CARRIED_SECTION_SCOPE_RULE
+            if inherited_block_section:
+                tags.extend((_EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RULE, section_block_header))
+                if op.action is not StructuralAction.META and witness_rule_id is None:
+                    witness_rule_id = _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RULE
+                op = replace(op, raw_text=old_format_strip_item_label(op_text)[:200])
             if container_heading_blocked_section_carry:
                 tags.append(_EE_OLD_FORMAT_CONTAINER_HEADING_TARGET_BLOCKS_SECTION_CARRY_RULE)
                 if op.action is not StructuralAction.META and witness_rule_id is None:
@@ -2837,6 +2876,7 @@ def old_format_collect_section_ops(
                 target_title=target_title,
                 initial_last_section=initial_section,
                 amendment_section_label=amendment_section_label,
+                section_block_header=block_header_text,
                 adjudications_out=adjudications_out,
             )
             all_ops.extend(ops)
@@ -2854,24 +2894,44 @@ def old_format_collect_fallback_ops(
 ) -> tuple[list[LegalOperation], int]:
     """Lower the old-format single-act fallback path with carried section context."""
     source = OperationSource(statute_id=source_id, title=target_title or "")
-    op_texts = _parse_html_op_items_with_plain_recovery(full_html)
-    initial_section = old_format_section_from_intro_context(full_html)
-    ops, global_seq, _ = old_format_lower_op_texts(
-        op_texts,
-        source,
-        seq_start=seq_start,
-        target_title=target_title,
-        initial_last_section=initial_section,
-        adjudications_out=adjudications_out,
-    )
-    return ops, global_seq
+    blocks = split_old_format_wrapper_blocks(full_html)
+    headings = [old_format_extract_section_header_text(block) for block in blocks]
+    if not any(_old_format_explicit_section_block(heading) for heading in headings):
+        blocks = [full_html]
+        headings = [old_format_extract_section_header_text(full_html)]
+    all_ops: list[LegalOperation] = []
+    global_seq = seq_start
+    for block, heading in zip(blocks, headings, strict=True):
+        ops, global_seq, _ = old_format_lower_op_texts(
+            _parse_html_op_items_with_plain_recovery(
+                block, section_block=_old_format_explicit_section_block(heading) is not None,
+            ),
+            source,
+            seq_start=global_seq,
+            target_title=target_title,
+            initial_last_section=old_format_section_from_intro_context(block),
+            section_block_header=heading,
+            adjudications_out=adjudications_out,
+        )
+        all_ops.extend(ops)
+    return all_ops, global_seq
 
 
-def _parse_html_op_items_with_plain_recovery(html: str) -> list[str]:
+def _parse_html_op_items_with_plain_recovery(html: str, *, section_block: bool) -> list[str]:
     """Use plain paragraph item recovery only when it preserves extra items."""
     default_items = parse_html_op_items(html)
     plain_items = parse_html_op_items(html, allow_plain_paragraph_items=True)
-    return plain_items if len(plain_items) > len(default_items) else default_items
+    items = plain_items if len(plain_items) > len(default_items) else default_items
+    if not section_block:
+        return items
+    governed: list[str] = []
+    for item in items:
+        # A numbered paragraph inside the previous item's quotation is payload.
+        if governed and _has_unclosed_payload_quote_after_formula(_ee_mask_quoted_spans(governed[-1])):
+            governed[-1] = f"{governed[-1]} {item}"
+        else:
+            governed.append(item)
+    return governed
 
 
 def old_format_collect_nested_direct_target_ops(

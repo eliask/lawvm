@@ -74,6 +74,28 @@ from lawvm.core.regex_safety import compile_classifier_regex
 _EE_OPTIONAL_TARGET_LABEL_SPACE_RULE = "ee_optional_target_label_space"
 _EE_SECTION_INTRO_REPLACE_TO_FIRST_SUBSECTION_RULE = "ee_section_intro_replace_to_first_subsection"
 _EE_UNPARSED_OPERATION_CLAUSE_RULE = "ee_unparsed_operation_clause"
+_EE_TARGET_SECTION_MISSING_RULE = "ee_target_section_missing"
+_EE_TARGET_SECTION_OUTSIDE_PREAMBLE_RULE = "ee_target_section_outside_preamble"
+_EE_TARGET_SUBITEM_SCOPE_UNREAD_RULE = "ee_target_subitem_scope_unread"
+_EE_SECTIONLESS_CHILD_RE = compile_classifier_regex(
+    r"^(?:määruse |seaduse )?(?:l[oõ]i(?:ke|ge)\w{0,4}|punkt\w{0,5})\s{1,5}\d"
+    r"|\btäiendatakse\s{1,5}punktiga\s{1,5}\d",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.target.sectionless_child",
+    enable_prefilter=False,
+)
+_EE_SECTION_REF_RE = compile_classifier_regex(
+    r"\bparagrahv(?:i|is|ist|iga)?\s{1,5}\d|§(?:–s|–st|–i|–ga|–iga)?\s{0,5}\d",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.target.section_reference",
+    enable_prefilter=False,
+)
+_EE_SUBITEM_REF_RE = compile_classifier_regex(
+    r"\balampunkt(?:i|is|ist|iga)?\s{1,5}(\d{1,4} \d{1,3}|\d{1,4}[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3}|\d{1,4}|[a-z]\d{0,4})\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.target.subitem_reference",
+    enable_prefilter=False,
+)
 _EE_SUPERSCRIPT_DIGITS = "".join(
     chr(cp)
     for cp in range(sys.maxunicode + 1)
@@ -227,7 +249,7 @@ def _normalize_num(raw: str) -> str:
 def _normalize_section_symbol_case_suffixes(text: str) -> str:
     """Normalize RT dash variants in section-symbol case forms, e.g. §–st -> §-st."""
     normalized = text
-    for suffix in ("des", "st", "ga", "s", "i", "d"):
+    for suffix in ("des", "st", "iga", "ga", "s", "i", "d"):
         normalized = re.sub(
             rf"§\s*[–‒‑-]\s*{suffix}\b",
             f"§-{suffix}",
@@ -256,13 +278,14 @@ def _ee_ordinal_word_num(raw: str) -> str | None:
     return _EE_ORDINAL_WORD_NUMS.get(raw.casefold())
 
 
-def _instruction_preamble(text: str) -> str:
+def _instruction_preamble(text: str, *, mask_quoted: bool = False) -> str:
     """Return the instruction part before quoted replacement payload begins."""
     text = _normalize_ee_parse_text(text)
+    surface = _ee_mask_quoted_spans(text) if mask_quoted else text
     verb_match = re.search(
         r'\b(?:asendatakse|täiendatakse|tunnistatakse|sõnastatakse|muudetakse|'
         r'jäetakse|lisatakse|kehtestatakse|loetakse)\b',
-        text,
+        surface,
         re.IGNORECASE,
     )
     operative_start = verb_match.start() if verb_match is not None else 0
@@ -273,6 +296,7 @@ def _instruction_preamble(text: str) -> str:
         '\u201d',
         '\u02ee',
         '\u00ab',
+        '"',
         'järgmises sõnastuses:',
         'järgnevas sõnastuses:',
         'järgmiselt:',
@@ -280,7 +304,7 @@ def _instruction_preamble(text: str) -> str:
         idx = text.find(marker, operative_start)
         if 0 <= idx < preamble_end:
             preamble_end = idx
-    return text[:preamble_end]
+    return surface[:preamble_end]
 
 
 def _strip_embedded_reference_wrapper(text: str) -> str:
@@ -301,16 +325,19 @@ def _strip_embedded_reference_wrapper(text: str) -> str:
     )
 
 
+def _append_immediate_subitem(path: tuple[tuple[str, str], ...], tail: str) -> tuple[tuple[str, str], ...]:
+    match = _EE_SUBITEM_REF_RE.match(tail.lstrip())
+    return (*path, ("subitem", _normalize_num(match.group(1)))) if match is not None else path
+
+
 def parse_target(text: str) -> LegalAddress | None:
     """Extract a LegalAddress from an Estonian amendment target reference string.
 
     Handles the genitive/locative case forms of provision hierarchy terms.
     Returns None if no recognised provision reference found.
 
-    Only the preamble (text before the quoted new content „…") is searched for
-    subsection and item references, to prevent references inside quoted payload
-    content (e.g. "§ 8 lõikes 2" in a cross-reference) from contaminating the
-    target address.
+    Search the instruction preamble, with any quoted spans blanked, for
+    the complete target address.
 
     Examples:
         "paragrahvi 26 lõike 4" → LegalAddress([("section","26"),("subsection","4")])
@@ -318,6 +345,9 @@ def parse_target(text: str) -> LegalAddress | None:
         "paragrahvi 63" → LegalAddress([("section","63")])
         "seadustikku" → None (statute-level op, caller handles)
     """
+    preamble = _normalize_section_symbol_case_suffixes(
+        _strip_embedded_reference_wrapper(_instruction_preamble(text, mask_quoted=True))
+    )
     path: list[tuple[str, str]] = []
 
     # Part + chapter + division title:
@@ -326,7 +356,7 @@ def parse_target(text: str) -> LegalAddress | None:
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*osa\s+'
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*peatük[k]?i\s+'
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*jao\s+pealkir(?:i|ja(?:s|st)?)',
-        text,
+        preamble,
         re.IGNORECASE,
     )
     if m_part_ch_div:
@@ -342,7 +372,7 @@ def parse_target(text: str) -> LegalAddress | None:
     m_part_ch = re.search(
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*osa\s+'
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*peatük[k]?i\s+pealkir(?:i|ja(?:s|st)?)',
-        text,
+        preamble,
         re.IGNORECASE,
     )
     if m_part_ch:
@@ -353,7 +383,7 @@ def parse_target(text: str) -> LegalAddress | None:
     m_part = re.search(
         r'(?:seaduse|seadustiku|määruse|akti)?\s*'
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*osa\b',
-        text,
+        preamble,
         re.IGNORECASE,
     )
     if m_part:
@@ -363,7 +393,7 @@ def parse_target(text: str) -> LegalAddress | None:
     m_div = re.search(
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*peatük[k]?i\s+'
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*jao\s+pealkir(?:i|ja(?:s|st)?)',
-        text,
+        preamble,
         re.IGNORECASE,
     )
     if m_div:
@@ -375,7 +405,7 @@ def parse_target(text: str) -> LegalAddress | None:
     # Pattern: the chapter number appears before "peatüki" or as "N . peatüki"
     m_ch_word = re.search(
         rf'\b({_EE_ORDINAL_WORD_PAT})\s+peatük[k]?i\s+pealkir(?:i|ja(?:s|st)?)',
-        text,
+        preamble,
         re.IGNORECASE,
     )
     if m_ch_word:
@@ -386,26 +416,15 @@ def parse_target(text: str) -> LegalAddress | None:
     m_ch = re.search(
         r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*[.]\s*peatük[k]?i\s+pealkir(?:i|ja(?:s|st)?)'
         r'|peatük[k]?i\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s*pealkir(?:i|ja(?:s|st)?)',
-        text, re.IGNORECASE
+        preamble, re.IGNORECASE
     )
     if m_ch:
         ch_num = _normalize_num(m_ch.group(1) or m_ch.group(2))
         return LegalAddress(path=(("chapter", ch_num),), special=FacetKind.HEADING)
 
-    # For section and sub-provision refs: only search the preamble (before the
-    # first Estonian open-quote „ or "järgmises sõnastuses:" / "järgmiselt:").
-    # This prevents body cross-references like "käesoleva paragrahvi 1. lõikes"
-    # inside quoted replacement text from contaminating the target address.
-    preamble = _normalize_section_symbol_case_suffixes(
-        _strip_embedded_reference_wrapper(_instruction_preamble(text))
-    )
-
     # Section: paragrahvi N (genitive), paragrahvis N (inessive),
     #          paragrahvist N (elative, "jäetakse välja" constructions),
     #          paragrahv N (nominative).
-    # Search preamble first; fall back to full text so that short clauses like
-    # "paragrahv 45 muudetakse" with no quote marker are still parsed.
-    section_context = preamble
     m_sect = re.search(
         r'\bparagrahvi(?:s|st)?\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)',
         preamble, re.IGNORECASE
@@ -427,28 +446,7 @@ def parse_target(text: str) -> LegalAddress | None:
         # Also accept insert-form "§-ga N" so statute-level section inserts are
         # anchored from the instruction preamble rather than falling through to
         # the quoted payload and picking up cross-references from the body text.
-        m_sect = re.search(r'§(?:-s|-st|-i|-ga)?\s*(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)', preamble)
-    if not m_sect:
-        # Final fallback: search full text (covers cases where no preamble
-        # marker is present and the clause has no quoted content at all)
-        section_context = _normalize_section_symbol_case_suffixes(_strip_embedded_reference_wrapper(text))
-        m_sect = re.search(
-            r'\bparagrahvi(?:s|st)?\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)',
-            section_context, re.IGNORECASE
-        )
-    if not m_sect:
-        m_sect = re.search(
-            r'\bparagrahv\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)',
-            section_context, re.IGNORECASE
-        )
-    if not m_sect:
-        m_sect = re.search(
-            r'\bparagrahviga\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)',
-            section_context,
-            re.IGNORECASE,
-        )
-    if not m_sect:
-        m_sect = re.search(r'§(?:-s|-st|-i|-ga)?\s*(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)', section_context)
+        m_sect = re.search(r'§(?:-s|-st|-i|-ga|-iga)?\s*(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)', preamble)
     if not m_sect:
         return None
     path.append(("section", _normalize_num(m_sect.group(1))))
@@ -456,9 +454,9 @@ def parse_target(text: str) -> LegalAddress | None:
     # Subsection/item qualifiers belong only to the local span of the matched
     # section reference. Mixed clauses like "§ 87^2, § 100^3 lõige 3 ..."
     # must not leak the later subsection onto the leading plain section target.
-    section_tail = section_context[m_sect.end():]
+    section_tail = preamble[m_sect.end():]
     next_section = re.search(
-        r'(?:\bparagrahvi(?:s|st)?\s+\d|\bparagrahv\s+\d|§(?:-s|-st)?\s*\d)',
+        r'(?:\bparagrahvi(?:s|st|ga)?\s+\d|\bparagrahv\s+\d|§(?:-s|-st|-i|-ga|-iga)?\s*\d)',
         section_tail,
         re.IGNORECASE,
     )
@@ -487,14 +485,7 @@ def parse_target(text: str) -> LegalAddress | None:
     )
     if m_item:
         path.append(("item", _normalize_num(m_item.group(1))))
-
-        # Subitem: alampunkt(i/is) K  (rarely targeted directly)
-        m_subitem = re.search(
-            r'\balampunkt(?:i|is|ist|iga)?\s+(\d[\d¹²³]*|[a-z][\d]*)',
-            local_scope, re.IGNORECASE
-        )
-        if m_subitem:
-            path.append(("subitem", _normalize_num(m_subitem.group(1))))
+        path = list(_append_immediate_subitem(tuple(path), local_scope[m_item.end():]))
 
     # Section heading rename: "paragrahvi N pealkiri muudetakse" (no lõige/tekst/punkt)
     # Set special=FacetKind.HEADING so apply handler only updates the title, not the body.
@@ -595,7 +586,7 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
             for intro_item_ref in re.finditer(
                 r'lõike(?:te|tes|st|s|t|ga)?\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+'
                 r'sissejuhatava(?:t\s+lauseosa|s\s+lauseosas|st\s+lauseosast)(?:\s*,\s*|\s+(?:ning|ja)\s+)'
-                r'punkt(?:id|e|ide|ides|i|is|ist|iga)?\s+'
+                r'\bpunkt(?:id|e|ide|ides|i|is|ist|iga)?\s+'
                 r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*)',
                 remainder,
                 re.IGNORECASE,
@@ -606,12 +597,15 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
                 if subsection_path not in mixed_seen:
                     mixed_seen.add(subsection_path)
                     mixed_targets.append(LegalAddress(path=subsection_path))
-                for item_label in _expand_ee_numeric_list(intro_item_ref.group(2).strip()):
+                item_labels = _expand_ee_numeric_list(intro_item_ref.group(2).strip())
+                for item_label in item_labels:
                     item_path = (
                         ("section", sect_label),
                         ("subsection", sub_label),
                         ("item", _normalize_num(item_label)),
                     )
+                    if len(item_labels) == 1:
+                        item_path = _append_immediate_subitem(item_path, remainder[intro_item_ref.end():])
                     if item_path in mixed_seen:
                         continue
                     mixed_seen.add(item_path)
@@ -619,7 +613,7 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
 
             for section_intro_item_ref in re.finditer(
                 r'sissejuhatava(?:t\s+lauseosa|s\s+lauseosas|st\s+lauseosast)(?:\s*,\s*|\s+(?:ning|ja)\s+)'
-                r'punkt(?:id|e|ide|ides|i|is|ist|iga)?\s+'
+                r'\bpunkt(?:id|e|ide|ides|i|is|ist|iga)?\s+'
                 r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*)',
                 remainder,
                 re.IGNORECASE,
@@ -633,11 +627,14 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
                 if section_path not in mixed_seen:
                     mixed_seen.add(section_path)
                     mixed_targets.append(LegalAddress(path=section_path))
-                for item_label in _expand_ee_numeric_list(section_intro_item_ref.group(1).strip()):
+                item_labels = _expand_ee_numeric_list(section_intro_item_ref.group(1).strip())
+                for item_label in item_labels:
                     item_path = (
                         ("section", sect_label),
                         ("item", _normalize_num(item_label)),
                     )
+                    if len(item_labels) == 1:
+                        item_path = _append_immediate_subitem(item_path, remainder[section_intro_item_ref.end():])
                     if item_path in mixed_seen:
                         continue
                     mixed_seen.add(item_path)
@@ -646,7 +643,7 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
             m_sub_and_item = re.search(
                 r'lõike(?:s|st|ga|t)?\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+ja\s+'
                 r'lõike(?:s|st|ga|t)?\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+'
-                r'punkt(?:id|ide|ides|i|is)?\s+'
+                r'\bpunkt(?:id|ide|ides|i|is)?\s+'
                 r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*)',
                 remainder,
                 re.IGNORECASE,
@@ -658,12 +655,15 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
                 if first_path not in mixed_seen:
                     mixed_seen.add(first_path)
                     mixed_targets.append(LegalAddress(path=first_path))
-                for item_label in _expand_ee_numeric_list(m_sub_and_item.group(3).strip()):
+                item_labels = _expand_ee_numeric_list(m_sub_and_item.group(3).strip())
+                for item_label in item_labels:
                     item_path = (
                         ("section", sect_label),
                         ("subsection", second_sub),
                         ("item", _normalize_num(item_label)),
                     )
+                    if len(item_labels) == 1:
+                        item_path = _append_immediate_subitem(item_path, remainder[m_sub_and_item.end():])
                     if item_path in mixed_seen:
                         continue
                     mixed_seen.add(item_path)
@@ -672,7 +672,7 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
             if m_sub_and_item is None:
                 for item_pair_ref in re.finditer(
                     r'lõike(?:te|tes|st|s|t|ga)?\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+'
-                    r'punkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
+                    r'\bpunkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
                     r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+'
                     r'(?:ning|ja)\s+punkt(?:i|is|ist)?\s+'
                     r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+'
@@ -693,18 +693,21 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
                         mixed_targets.append(LegalAddress(path=path_tuple))
                 for item_ref in re.finditer(
                     r'lõike(?:te|tes|st|s|t|ga)?\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+'
-                    r'punkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
+                    r'\bpunkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
                     r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*)',
                     remainder,
                     re.IGNORECASE,
                 ):
                     sub_label = _normalize_num(item_ref.group(1))
-                    for item_label in _expand_ee_numeric_list(item_ref.group(2).strip()):
+                    item_labels = _expand_ee_numeric_list(item_ref.group(2).strip())
+                    for item_label in item_labels:
                         path_tuple = (
                             ("section", sect_label),
                             ("subsection", sub_label),
                             ("item", _normalize_num(item_label)),
                         )
+                        if len(item_labels) == 1:
+                            path_tuple = _append_immediate_subitem(path_tuple, remainder[item_ref.end():])
                         if path_tuple in mixed_seen:
                             continue
                         mixed_seen.add(path_tuple)
@@ -715,7 +718,7 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
                 plain_item_remainder = plain_item_remainder[:start] + " " + plain_item_remainder[end:]
             plain_item_remainder = re.sub(
                 r'lõike(?:te|tes|st|s|t|ga)?\s+\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\s+'
-                r'punkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
+                r'\bpunkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
                 r'\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*',
                 ' ',
                 plain_item_remainder,
@@ -735,16 +738,19 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
                 re.IGNORECASE,
             ):
                 for item_ref in re.finditer(
-                    r'punkt(?:id|ide|ides|e|i|is|ist|iga)?\s+'
+                    r'\bpunkt(?:id|ide|ides|e|i|is|ist|iga)?\s+'
                     r'(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*)',
                     plain_item_remainder,
                     re.IGNORECASE,
                 ):
-                    for raw_item_label in _expand_ee_numeric_list(item_ref.group(1).strip()):
+                    item_labels = _expand_ee_numeric_list(item_ref.group(1).strip())
+                    for raw_item_label in item_labels:
                         path_tuple = (
                             ("section", sect_label),
                             ("item", _normalize_num(raw_item_label)),
                         )
+                        if len(item_labels) == 1:
+                            path_tuple = _append_immediate_subitem(path_tuple, plain_item_remainder[item_ref.end():])
                         if path_tuple in mixed_seen:
                             continue
                         mixed_seen.add(path_tuple)
@@ -752,7 +758,7 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
 
             plain_remainder = re.sub(
                 r'lõike(?:te|tes|st|s|t|ga)?\s+\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\s+'
-                r'punkt(?:id|ide|ides|i|is|ist|iga)?\s+'
+                r'\bpunkt(?:id|ide|ides|i|is|ist|iga)?\s+'
                 r'\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*',
                 ' ',
                 remainder,
@@ -822,7 +828,7 @@ def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
     )
     _same_section_item_pat = (
         r'lõike(?:te|tes|st|s|t|ga)?\s+\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\s+'
-        r'punkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
+        r'\bpunkt(?:id|ide|ides|idest|i|is|ist|iga)?\s+'
         r'\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\s*(?:,|ja|–|‒|-)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*'
     )
     for idx, section_ref in enumerate(section_refs):
@@ -1075,9 +1081,6 @@ _EE_TEXTUAL_INVALIDATION_RULE = "ee_textual_invalidation_as_text_delete"
 _EE_SECTION_SEQUENCE_RENUMBER_RULE = "ee_section_sequence_renumber_before_insert"
 _EE_SUBSECTION_SEQUENCE_RENUMBER_RULE = "ee_subsection_sequence_renumber_before_insert"
 _EE_ITEM_RENUMBER_BEFORE_REPLACE_RULE = "ee_item_renumber_before_replace"
-_EE_FLAT_SECTIONLESS_SINGLETON_ITEM_INSERT_RULE = "ee_flat_sectionless_singleton_item_insert"
-_EE_FLAT_SECTIONLESS_SINGLETON_ITEM_REPEAL_RULE = "ee_flat_sectionless_singleton_item_repeal"
-_EE_FLAT_SECTIONLESS_SINGLETON_SUBSECTION_SCOPE_RULE = "ee_flat_sectionless_singleton_subsection_scope"
 _EE_PAYLOAD_AFTER_TITLE_QUOTE_RULE = "ee_payload_after_marker_ignores_premarker_title_quote"
 _EE_ASCII_QUOTED_MARKER_PAYLOAD_RULE = "ee_ascii_quoted_marker_payload"
 _EE_PLURAL_ITEM_PAYLOAD_OUTER_QUOTE_TAIL_RULE = "ee_plural_item_payload_outer_quote_tail_stripped"
@@ -1680,151 +1683,6 @@ def _extract_payload_after_marker(text: str) -> str | None:
     if not re.search(r'[\u201e\u00ab"]', payload) or payload.startswith("\u201e"):
         payload = re.sub(r'\s*[\u201c\u201d\u00bb"\u02ee]\s*$', '', payload)
     return payload.strip() or None
-
-
-def _extract_flat_sectionless_singleton_item_insert(
-    clean: str,
-    source: OperationSource,
-    seq: int,
-) -> LegalOperation | None:
-    """Recover old-format singleton-regulation item inserts with no section phrase.
-
-    This handles clauses like ``määrust täiendatakse punktiga 12 ... "12) X"``
-    where the source explicitly owns the item label but omits the only section
-    path. The singleton section/subsection frame is represented explicitly and
-    visibly so replay does not treat the op as whole-act META.
-    """
-    match = re.search(
-        rf"\btäiendatakse\s+punktiga\s+(?P<label>{_EE_NUM_ATOM})\b",
-        clean,
-        re.IGNORECASE,
-    )
-    if match is None:
-        return None
-    label = _normalize_num(match.group("label"))
-    payload_text = _extract_payload_after_marker(clean)
-    if not payload_text:
-        return None
-    payload_match = re.match(
-        rf"^\(?\s*(?P<label>{re.escape(match.group('label'))}|{re.escape(label)})\s*\)\s*(?P<body>.+)$",
-        payload_text,
-        re.DOTALL,
-    )
-    if payload_match is None:
-        return None
-    body = payload_match.group("body").strip()
-    if not body:
-        return None
-    payload = IRNode(
-        kind=IRNodeKind.CONTENT,
-        text=body,
-        attrs={
-            "source_family": _EE_FLAT_SECTIONLESS_SINGLETON_ITEM_INSERT_RULE,
-            "scope_confidence": "inferred_from_live_unique",
-            "source_item_label": label,
-            "inferred_singleton_path": "section:1/subsection:1",
-        },
-    )
-    return LegalOperation(
-        op_id=f"ee-flat-sectionless-item-insert-{label}-{seq}-{source.statute_id}",
-        sequence=seq,
-        action=StructuralAction.INSERT,
-        target=LegalAddress(path=(("section", "1"), ("subsection", "1"), ("item", label))),
-        payload=payload,
-        source=source,
-        provenance_tags=(
-            clean[:200],
-            _EE_FLAT_SECTIONLESS_SINGLETON_ITEM_INSERT_RULE,
-            "scope_confidence:inferred_from_live_unique",
-        ),
-        witness_rule_id=_EE_FLAT_SECTIONLESS_SINGLETON_ITEM_INSERT_RULE,
-    )
-
-
-def _extract_flat_sectionless_singleton_item_repeals(
-    clean: str,
-    source: OperationSource,
-    seq: int,
-) -> list[LegalOperation]:
-    """Recover top-level ``määruse punktid`` repeals in singleton list regulations."""
-    item_list_pat = (
-        _EE_NUM_ATOM
-        + r'(?:\s*[–‒\-]\s*'
-        + _EE_NUM_ATOM
-        + r')?(?:\s*,\s*'
-        + _EE_NUM_ATOM
-        + r'(?:\s*[–‒\-]\s*'
-        + _EE_NUM_ATOM
-        + r')?)*(?:\s+ja\s+'
-        + _EE_NUM_ATOM
-        + r'(?:\s*[–‒\-]\s*'
-        + _EE_NUM_ATOM
-        + r')?)*'
-    )
-    match = re.search(
-        r"\b(?:määruse|seaduse)\s+punkt(?:id|e)\s+(" + item_list_pat + r")\s+tunnistatakse\s+kehtetuks\b",
-        clean,
-        re.IGNORECASE,
-    )
-    if match is None:
-        return []
-    ops: list[LegalOperation] = []
-    for label in _expand_ee_numeric_list(match.group(1).strip()):
-        ops.append(LegalOperation(
-            op_id=f"ee-flat-sectionless-item-repeal-{label}-{seq}-{source.statute_id}",
-            sequence=seq,
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(path=(("section", "1"), ("subsection", "1"), ("item", label))),
-            # R1: repeal op carries no payload; the rule id + scope_confidence
-            # already ride in provenance_tags (no production reader pulled the
-            # PROV attrs off the payload).
-            payload=None,
-            source=source,
-            provenance_tags=(
-                clean[:200],
-                _EE_FLAT_SECTIONLESS_SINGLETON_ITEM_REPEAL_RULE,
-                "scope_confidence:inferred_from_live_unique",
-            ),
-            witness_rule_id=_EE_FLAT_SECTIONLESS_SINGLETON_ITEM_REPEAL_RULE,
-        ))
-        seq += 1
-    return ops
-
-
-def _extract_flat_sectionless_singleton_subsection_ops(
-    clean: str,
-    source: OperationSource,
-    seq: int,
-) -> list[LegalOperation]:
-    """Recover clauses that name a subsection/item but omit the singleton section."""
-    preamble = _instruction_preamble(clean)
-    if not re.search(
-        r"^\s*(?:(?:määruse|seaduse)\s+)?l[oõ]i(?:ke|ge)(?:t|s|st|ga|le|)\s+\d",
-        preamble,
-        re.IGNORECASE,
-    ):
-        return []
-    scoped_body = re.sub(r"^\s*(?:määruse|seaduse)\s+", "", clean, count=1, flags=re.IGNORECASE)
-    scoped_clean = f"paragrahvi 1 {scoped_body}"
-    scoped_ops = extract_ee_ops(scoped_clean, source, seq_start=seq)
-    seq += len(scoped_ops)
-    if not scoped_ops:
-        return []
-    recovered: list[LegalOperation] = []
-    for op in scoped_ops:
-        if not op.target.path or op.target.path[0] != ("section", "1"):
-            return []
-        recovered.append(replace(
-            op,
-            provenance_tags=(
-                clean[:200],
-                *op.provenance_tags,
-                _EE_FLAT_SECTIONLESS_SINGLETON_SUBSECTION_SCOPE_RULE,
-                "scope_confidence:inferred_from_live_unique",
-            ),
-            witness_rule_id=op.witness_rule_id or _EE_FLAT_SECTIONLESS_SINGLETON_SUBSECTION_SCOPE_RULE,
-        ))
-    return recovered
 
 
 def _marker_payload_starts_with_right_quote(text: str) -> bool:
@@ -4612,6 +4470,20 @@ def extract_ee_ops(
     """
     per_op_clause_text = _ee_per_op_clause_text(op_text)
     ops = _extract_ee_ops_inner(op_text, source, seq_start)
+    if "alampunkt" in per_op_clause_text.casefold() and any(op.action is not StructuralAction.META for op in ops):
+        preamble = _instruction_preamble(per_op_clause_text, mask_quoted=True)
+        references = list(_EE_SUBITEM_REF_RE.finditer(preamble))
+        if references:
+            explicit = set(_extract_multiple_explicit_targets(preamble))
+            subitems = {target for target in explicit if target.leaf_kind() == "subitem"}
+            lowered = {op.target for op in ops if op.action is not StructuralAction.META}
+            if len(subitems) != len(references) or not subitems <= lowered <= explicit:
+                ops = [_ee_parse_residual_op(
+                    per_op_clause_text, source, seq_start,
+                    rule_id=_EE_TARGET_SUBITEM_SCOPE_UNREAD_RULE,
+                    parser_action=_classify_verb(per_op_clause_text),
+                    unconsumed=per_op_clause_text,
+                )]
     return _fill_ee_op_provenance(ops, source=source, clause_text=per_op_clause_text)
 
 
@@ -6932,20 +6804,25 @@ def _extract_ee_ops_inner(
 
     # Try to parse the provision target
     target = parse_target(clean)
-    if target is not None and not target.path:
-        flat_subsection_ops = _extract_flat_sectionless_singleton_subsection_ops(clean, source, seq)
-        if flat_subsection_ops:
-            return flat_subsection_ops
     if target is None:
-        flat_subsection_ops = _extract_flat_sectionless_singleton_subsection_ops(clean, source, seq)
-        if flat_subsection_ops:
-            return flat_subsection_ops
-        flat_item_repeals = _extract_flat_sectionless_singleton_item_repeals(clean, source, seq)
-        if flat_item_repeals:
-            return flat_item_repeals
-        flat_item_insert = _extract_flat_sectionless_singleton_item_insert(clean, source, seq)
-        if flat_item_insert is not None:
-            return [flat_item_insert]
+        if _EE_SECTIONLESS_CHILD_RE.search(instruction_scope):
+            return [
+                _ee_parse_residual_op(
+                    clean, source, seq,
+                    rule_id=_EE_TARGET_SECTION_MISSING_RULE,
+                    parser_action=action,
+                    unconsumed=clean,
+                )
+            ]
+        if _EE_SECTION_REF_RE.search(_normalize_ee_parse_text(clean)):
+            return [
+                _ee_parse_residual_op(
+                    clean, source, seq,
+                    rule_id=_EE_TARGET_SECTION_OUTSIDE_PREAMBLE_RULE,
+                    parser_action=action,
+                    unconsumed=clean,
+                )
+            ]
         if action == "text_replace":
             explicit_targets = _extract_multiple_explicit_targets(instruction_scope)
             if explicit_targets:

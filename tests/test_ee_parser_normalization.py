@@ -2,7 +2,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from lawvm.estonia.fetch import fetch_rt_xml, open_rt_archive
+from lawvm.estonia.fetch import _DEFAULT_RT_DB, fetch_rt_xml, open_rt_archive
 from lawvm.estonia.ee_instruction_waist import (
     read_payload_rewrite_meta,
     read_item_selection_meta,
@@ -21,6 +21,7 @@ from lawvm.estonia.grafter import (
     _parse_section_blocks,
     _parse_section_payload,
     _text_merge_signature,
+    apply_ee_ops_conserved,
     parse_ee_amendment_ops,
     parse_ee_statute,
     _title_matches_para,
@@ -55,6 +56,110 @@ def _source_witness(op):
     witness = op.payload.attrs.get("rewrite_witness")
     assert witness is not None
     return witness
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "pealkiri sõnastatakse järgmiselt: «§ 9. Uus pealkiri»;",
+        'pealkiri sõnastatakse "§ 9. Uus pealkiri";',
+        "Määrus kehtestatakse «Telekommunikatsiooniseaduse» § 19 lõike 8 alusel.",
+        "preambulis asendatakse tekstiosa „§ 9” tekstiosaga „§ 12”;",
+    ],
+)
+def test_quoted_or_enactment_basis_references_do_not_supply_target_section(clause: str) -> None:
+    assert parse_target(clause) is None
+    ops = extract_ee_ops(clause, OperationSource(statute_id="ee/amendment"))
+    assert [(op.action, op.target.path, op.witness_rule_id) for op in ops] == [
+        (StructuralAction.META, (), "ee_target_section_outside_preamble"),
+    ]
+    assert "§" in str(_payload(ops[0]).attrs["unconsumed_text"])
+
+
+def test_old_format_section_block_supplies_only_its_own_targets_through_replay() -> None:
+    xml = """
+    <oigusakt xmlns="tyviseadus_1_10.02.2010"><sisu><sisuTekst><HTMLKonteiner><![CDATA[
+        <p><b>I. Proovi seaduses</b> (RT I 2000, 1, 1) tehakse järgmised muudatused:</p>
+        <p><b>§ 2.</b> Paragrahvis 9:</p>
+        <p><b>1)</b> lõige 1 muudetakse ja sõnastatakse järgmiselt: «(1) Kohaldatakse § 80.</p>
+        <p><b>3)</b> lõige 3 tunnistatakse kehtetuks.»;</p>
+        <p><b>2)</b> lõige 2 tunnistatakse kehtetuks.</p>
+        <p><b>§ 3.</b> Paragrahvis 17:</p>
+        <p><b>1)</b> lõige 1 tunnistatakse kehtetuks.</p>
+        <p><b>§ 4.</b> Tehakse järgmine muudatus:</p>
+        <p><b>1)</b> lõige 3 tunnistatakse kehtetuks.</p>
+    ]]></HTMLKonteiner></sisuTekst></sisu></oigusakt>
+    """.encode()
+    statute = IRStatute(
+        statute_id="ee/proovi",
+        title="Proovi seadus",
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(
+            IRNode(kind=IRNodeKind.SECTION, label=section, children=tuple(
+                IRNode(kind=IRNodeKind.SUBSECTION, label=subsection, text=f"Vana § {section} lõige {subsection}.")
+                for subsection in ("1", "2", "3")
+            ))
+            for section in ("1", "2", "9", "17", "80")
+        )),
+    )
+    ops = parse_ee_amendment_ops(xml, "ee/amendment", target_title="Proovi seadus")
+    adjudications: list[CompileAdjudication] = []
+    result = apply_ee_ops_conserved(statute, ops, adjudications_out=adjudications)
+    assert [(op.action, op.target.path) for op in result.applied_ops] == [
+        (StructuralAction.REPLACE, (("section", "9"), ("subsection", "1"))),
+        (StructuralAction.REPEAL, (("section", "9"), ("subsection", "2"))),
+        (StructuralAction.REPEAL, (("section", "17"), ("subsection", "1"))),
+    ]
+    assert all("ee_old_format_explicit_section_block" in op.provenance_tags for op in result.applied_ops)
+    assert "§ 2. Paragrahvis 9:" in result.applied_ops[0].provenance_tags
+    assert result.applied_ops[0].raw_text.startswith("lõige 1")
+    clauses = {section.label: {child.label: child.text for child in section.children} for section in result.statute.body.children}
+    assert clauses["9"]["1"].startswith("Kohaldatakse § 80.")
+    assert clauses["9"]["3"] == "Vana § 9 lõige 3."
+    assert clauses["9"].get("2", "") in {"", "[Kehtetu]"}
+    assert clauses["17"].get("1", "") in {"", "[Kehtetu]"}
+    assert clauses["17"]["3"] == "Vana § 17 lõige 3."
+    assert clauses["1"]["3"] == "Vana § 1 lõige 3."
+    assert clauses["2"]["1"] == "Vana § 2 lõige 1."
+    assert clauses["80"]["1"] == "Vana § 80 lõige 1."
+    assert [(item.item.witness_rule_id, item.reason_code) for item in result.skipped_items] == [
+        ("ee_target_section_missing", "ee_replay_unparsed_operation_skipped"),
+    ]
+    assert any(a.blocking and a.op_id == result.skipped_items[0].item.op_id for a in adjudications)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+@pytest.mark.parametrize(
+    ("archive_id", "title", "heading", "action", "section", "subsection"),
+    [
+        ("259064", "Patendiseadus", "§ 16. Paragrahvis 24:", StructuralAction.REPLACE, "24", "1"),
+        ("72946", "Erastamisseadus", "§ 10. Paragrahvis 10:", StructuralAction.REPEAL, "10", "2"),
+    ],
+)
+def test_archived_section_block_uses_its_heading(
+    archive_id: str, title: str, heading: str, action: StructuralAction, section: str, subsection: str,
+) -> None:
+    ops = parse_ee_amendment_ops(
+        fetch_rt_xml(archive_id, archive=open_rt_archive(readonly=True)), f"ee/{archive_id}", target_title=title,
+    )
+    matching = [op for op in ops if heading in op.provenance_tags]
+    assert (action, (("section", section), ("subsection", subsection))) in [
+        (op.action, op.target.path) for op in matching
+    ]
+    assert all(op.target.path[0] == ("section", section) for op in matching)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+def test_archived_regulation_preamble_targets_are_not_section_targets() -> None:
+    archive_id = "121062025001"
+    ops = parse_ee_amendment_ops(
+        fetch_rt_xml(archive_id, archive=open_rt_archive(readonly=True)),
+        f"ee/{archive_id}",
+        target_title="Harju maakonnas asuvaid kaitstavaid looduse üksikobjekte ümbritseva piiranguvööndi ulatus",
+    )
+    assert [(op.action, op.target.path, op.witness_rule_id) for op in ops] == [
+        (StructuralAction.META, (), "ee_target_section_outside_preamble"),
+    ]
+    assert "§ 5 lõike 5" in _payload(ops[0]).text
 
 
 def test_extract_old_format_commencement_effects_handles_retroactive_application_clause() -> None:
@@ -10189,7 +10294,7 @@ def test_quoted_regulation_title_direct_target_paragraph_repeals_mixed_section_g
     assert (StructuralAction.REPEAL, (("section", "18"),)) in targets
 
 
-def test_extract_ee_ops_recovers_flat_sectionless_singleton_item_insert() -> None:
+def test_extract_ee_ops_withholds_sectionless_item_insert() -> None:
     text = (
         "Põllumajandusministri 5. jaanuari 2011. a määrust nr 1 "
         "“2011. aastal toetatavad “Euroopa Kalandusfondi 2007-2013 rakenduskava” "
@@ -10205,15 +10310,13 @@ def test_extract_ee_ops_recovers_flat_sectionless_singleton_item_insert() -> Non
 
     assert len(ops) == 1
     op = ops[0]
-    assert op.action == StructuralAction.INSERT
-    assert op.target.path == (("section", "1"), ("subsection", "1"), ("item", "12"))
-    assert op.payload is not None
-    assert op.payload.text == "meede 3.1 “Ühistegevused” tegevus “Ühisinvesteeringud”."
-    assert op.witness_rule_id == "ee_flat_sectionless_singleton_item_insert"
-    assert op.payload.attrs["scope_confidence"] == "inferred_from_live_unique"
+    assert op.action == StructuralAction.META
+    assert op.target.path == ()
+    assert op.witness_rule_id == "ee_target_section_missing"
+    assert "punktiga 12" in str(_payload(op).attrs["unconsumed_text"])
 
 
-def test_extract_ee_ops_recovers_flat_sectionless_singleton_item_replace() -> None:
+def test_extract_ee_ops_withholds_sectionless_subsection_item_replace() -> None:
     text = (
         "lõike 1 punkt 17 sõnastatakse järgmiselt: "
         "„17) Ettevõtluse ja Innovatsiooni Sihtasutuse nõukogu liige;”;"
@@ -10226,12 +10329,10 @@ def test_extract_ee_ops_recovers_flat_sectionless_singleton_item_replace() -> No
 
     assert len(ops) == 1
     op = ops[0]
-    assert op.action == StructuralAction.REPLACE
-    assert op.target.path == (("section", "1"), ("subsection", "1"), ("item", "17"))
-    assert op.payload is not None
-    assert op.payload.text == "17) Ettevõtluse ja Innovatsiooni Sihtasutuse nõukogu liige;"
-    assert op.witness_rule_id == "ee_flat_sectionless_singleton_subsection_scope"
-    assert "scope_confidence:inferred_from_live_unique" in op.provenance_tags
+    assert op.action == StructuralAction.META
+    assert op.target.path == ()
+    assert op.witness_rule_id == "ee_target_section_missing"
+    assert _payload(op).attrs["unconsumed_text"] == text
 
 
 def test_extract_ee_ops_keeps_nested_quote_tail_in_insert_after_textosa() -> None:
@@ -10772,35 +10873,26 @@ def test_extract_ee_ops_splits_section_heading_and_text_replace_scope() -> None:
     assert ops[1].witness_rule_id == "ee_section_heading_and_text_replace_split"
 
 
-def test_extract_ee_ops_recovers_flat_sectionless_singleton_item_repeals() -> None:
+def test_extract_ee_ops_withholds_sectionless_item_repeals() -> None:
     text = "määruse punktid 2, 4, 15 ja 16 tunnistatakse kehtetuks;"
 
     ops = extract_ee_ops(text, OperationSource(statute_id="ee/test", raw_text=text))
 
-    assert [(op.action, op.target.path) for op in ops] == [
-        (StructuralAction.REPEAL, (("section", "1"), ("subsection", "1"), ("item", "2"))),
-        (StructuralAction.REPEAL, (("section", "1"), ("subsection", "1"), ("item", "4"))),
-        (StructuralAction.REPEAL, (("section", "1"), ("subsection", "1"), ("item", "15"))),
-        (StructuralAction.REPEAL, (("section", "1"), ("subsection", "1"), ("item", "16"))),
+    assert [(op.action, op.target.path, op.witness_rule_id) for op in ops] == [
+        (StructuralAction.META, (), "ee_target_section_missing"),
     ]
-    assert all(op.witness_rule_id == "ee_flat_sectionless_singleton_item_repeal" for op in ops)
-    # R1: repeal ops carry no payload; the inferred-scope provenance rides in
-    # provenance_tags (no production reader pulled PROV attrs off the payload).
-    assert all(op.payload is None for op in ops)
-    assert all(
-        "scope_confidence:inferred_from_live_unique" in op.provenance_tags for op in ops
-    )
+    assert _payload(ops[0]).attrs["unconsumed_text"] == text
 
 
-def test_extract_ee_ops_recovers_flat_sectionless_singleton_subsection_item_scope() -> None:
+def test_extract_ee_ops_withholds_sectionless_subsection_item_text_patch() -> None:
     prefixed_text = "määruse lõike 3 punktis 3 asendatakse sõna „vana” sõnaga „uus”;"
 
     prefixed_ops = extract_ee_ops(prefixed_text, OperationSource(statute_id="ee/test", raw_text=prefixed_text))
 
-    assert [(op.action, op.target.path) for op in prefixed_ops] == [
-        (StructuralAction.TEXT_PATCH, (("section", "1"), ("subsection", "3"), ("item", "3"))),
+    assert [(op.action, op.target.path, op.witness_rule_id) for op in prefixed_ops] == [
+        (StructuralAction.META, (), "ee_target_section_missing"),
     ]
-    assert prefixed_ops[0].witness_rule_id == "ee_flat_sectionless_singleton_subsection_scope"
+    assert _payload(prefixed_ops[0]).attrs["unconsumed_text"] == prefixed_text
 
 
 def test_extract_ee_ops_handles_plural_elative_section_text_replace() -> None:
@@ -11657,7 +11749,7 @@ def test_parse_ee_amendment_ops_does_not_carry_over_title_prefixed_explicit_subs
     assert "ee_old_format_carried_section_scope" not in ops[0].provenance_tags
 
 
-def test_parse_ee_amendment_ops_prefers_old_format_numbered_items_over_preambul_recovery() -> None:
+def test_parse_ee_amendment_ops_binds_numbered_items_to_their_own_sections() -> None:
     xml = """
     <oigusakt xmlns="muutmismaarus_1_10.02.2010">
       <aktinimi>
@@ -11689,10 +11781,6 @@ def test_parse_ee_amendment_ops_prefers_old_format_numbered_items_over_preambul_
         (StructuralAction.INSERT, (("section", "15"), ("item", "12")), "12) teine muudatus."),
     ]
     assert all(any(tag.startswith("old_format_amendment_item:") for tag in op.provenance_tags) for op in ops)
-    assert all(
-        "ee_old_format_numbered_items_preferred_over_preambul_recovery" in op.provenance_tags
-        for op in ops
-    )
 
 
 def test_parse_ee_amendment_ops_keeps_out_of_body_appendix_clause_from_inherited_section_scope() -> None:
@@ -11972,10 +12060,7 @@ def test_parse_ee_amendment_ops_recovers_real_127032024007_numbered_item_targets
         (StructuralAction.INSERT, (("section", "10"), ("item", "4"))),
         (StructuralAction.INSERT, (("section", "15"), ("item", "12"))),
     ]
-    assert all(
-        "ee_old_format_numbered_items_preferred_over_preambul_recovery" in op.provenance_tags
-        for op in ops
-    )
+    assert all(any(tag.startswith("old_format_amendment_item:") for tag in op.provenance_tags) for op in ops)
 
 
 def test_parse_ee_amendment_ops_strips_old_format_direct_target_prefix_before_carry() -> None:

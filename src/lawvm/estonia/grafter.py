@@ -1443,23 +1443,6 @@ def _parse_ee_amendment_ops_body(
                         )
                         for op in old_format_ops
                     ]
-            old_has_carried_section_scope = any(
-                "ee_old_format_carried_section_scope" in op.provenance_tags
-                for op in old_format_ops
-            )
-            preambul_uses_live_unique_singleton_scope = any(
-                "ee_flat_sectionless_singleton_subsection_scope" in op.provenance_tags
-                for op in preambul_ops
-            )
-            if old_has_carried_section_scope and preambul_uses_live_unique_singleton_scope:
-                return [
-                    replace(
-                        op,
-                        provenance_tags=(*op.provenance_tags, rule_id),
-                        witness_rule_id=op.witness_rule_id or rule_id,
-                    )
-                    for op in old_format_ops
-                ]
             preambul_meta_count = sum(1 for op in preambul_ops if op.action is StructuralAction.META)
             old_meta_count = sum(1 for op in old_format_ops if op.action is StructuralAction.META)
             if old_meta_count < preambul_meta_count:
@@ -5187,9 +5170,12 @@ def _section_labels_implied_by_plain_range_repeal(
     return sorted(implied, key=lambda label: tree_ops.default_label_sort_key(label))
 
 
-def _address_to_path(target) -> tree_ops.Path:
-    """Convert LegalAddress path tuples to tree_ops Path format."""
-    return tuple((kind, label) for kind, label in target.path)
+def _address_to_path(target: LegalAddress) -> tree_ops.Path:
+    """Bind a subitem step to the nested ITEM node used by the RT materializer."""
+    return tuple(
+        ("item" if kind == "subitem" and index > 0 and target.path[index - 1][0] == "item" else kind, label)
+        for index, (kind, label) in enumerate(target.path)
+    )
 
 
 EETextReplaceMode = Literal["replace", "delete", "insert_before", "insert_after", "unknown"]
@@ -11151,10 +11137,11 @@ def apply_ee_ops(
         target_resolved: bool = True
         flat_path_ambiguity: list[tree_ops.AmbiguousLookupError] = []
         if op.target.path:
+            target_path = _address_to_path(op.target)
             if action == "insert":
-                target_resolved = _ee_resolve_parent_path(pre_op_body, tuple(op.target.path)) is not None
+                target_resolved = _ee_resolve_parent_path(pre_op_body, target_path) is not None
             elif action == "renumber":
-                destination_path = tuple(op.destination.path) if op.destination is not None else ()
+                destination_path = _address_to_path(op.destination) if op.destination is not None else ()
                 destination_resolved = False
                 if destination_path:
                     destination_resolved = (
@@ -11169,14 +11156,13 @@ def apply_ee_ops(
                 target_resolved = (
                     _ee_resolve_full_path(
                         pre_op_body,
-                        tuple(op.target.path),
+                        target_path,
                         ambiguous_out=flat_path_ambiguity,
                     )
                     is not None
                     and destination_resolved
                 )
             else:
-                target_path = tuple(op.target.path)
                 target_resolved = (
                     _ee_resolve_full_path(
                         pre_op_body,

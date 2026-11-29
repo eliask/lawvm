@@ -63,10 +63,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_unlabeled_loige_continuation_attached_to_previous_subsection": "An unlabeled trailing lõige continuation is the tail of the preceding subsection, not a new subsection.",
 
     # --- Flat / sectionless singleton regulation scope --------------------------------
-    "ee_flat_sectionless_singleton_item_insert": "A 'täiendatakse punktiga N' clause with no named section inserts the item under the sole section's first subsection (living spec §55).",
     "ee_inline_directive_punkt_supplement": "An amendment whose directive(s) live in <sisuTekst> (no <paragrahv> wrapper) and whose preambul target-fragment extraction failed is recovered via a synthetic <paragrahv> wrapper delegated to the muutmiseadus parser (living spec §55 family closure 2026-06-27).",
-    "ee_flat_sectionless_singleton_item_repeal": "A sectionless item repeal in a singleton regulation removes the item under the only section's first subsection.",
-    "ee_flat_sectionless_singleton_subsection_scope": "A sectionless subsection/item clause in a one-section regulation recovers the omitted singleton section/subsection path (living spec §55).",
     "ee_singleton_empty_section_label_to_1": "A regulation's sole top-level paragrahv with an empty label is the same unit later consolidated as § 1 (living spec §54).",
 
     # --- Payload / quote-marker extraction --------------------------------------------
@@ -206,6 +203,7 @@ _EE_RULE_SPECS: dict[str, str] = {
 
     # --- Old-format wrapper / carried scope -------------------------------------------
     "ee_old_format_carried_section_scope": "An old-format clause inherits section scope from the surrounding amendment context when not restated.",
+    "ee_old_format_explicit_section_block": "A Paragrahvis N block heading supplies the section of its numbered relative instructions until the next block boundary.",
     "ee_old_format_wrapper_scope_inherited": "An admitted old-format wrapper section's inner clause inherits whole-regulation scope from the wrapper header (living spec §58).",
     "ee_old_format_container_heading_target_blocks_section_carry": "An old-format container-heading target blocks section-scope carry into the following clause.",
 
@@ -235,6 +233,9 @@ _EE_RULE_SPECS: dict[str, str] = {
 
     # --- Unparsed / unsupported coverage debt -----------------------------------------
     "ee_instruction_exception_unread": "An instruction whose unquoted words carry an exception (välja arvatud, v.a, erandina, peale) is not lowered unless it is a statute-wide text replacement with a fully read exclusion set; no excepted provision is taken as the target.",
+    "ee_target_section_missing": "A relative child instruction without a governing section is withheld rather than assigned to section 1.",
+    "ee_target_section_outside_preamble": "A section citation outside the instruction preamble cannot authorize a target.",
+    "ee_target_subitem_scope_unread": "An instruction citing a subitem is withheld when its complete subitem address cannot be carried through lowering.",
     "ee_unparsed_operation_clause": "An unclassifiable source instruction is preserved as a META coverage-debt carrier, not silently dropped (living spec §79).",
     "ee_old_format_unparsed_meta_rejected": "An old-format clause that cannot be parsed into a body op is rejected as meta with a recorded reason.",
     "ee_plaintext_numbered_clause_split": "A flat plaintext body splits into its numbered clauses, each recognized as a separate operative instruction (living spec §71.1).",
