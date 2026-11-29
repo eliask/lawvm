@@ -329,13 +329,14 @@ def test_32013R1022_same_day_anchor_is_real_payload_structure_frontier():
         anchor = next(
             a for a in attribution.anchors if a.version_tag == "02010R1093-20131030"
         )
-        skip = next(
+        (skip,) = (
             obs
             for obs in attribution.eu_observations
-            if (
-                obs.verdict == "eu_replay_typed_op_skip"
-                and obs.section_key == "32013R1022-1.6"
-            )
+            if obs.verdict == "eu_replay_typed_op_skip"
+            and obs.window == "..2013-10-30"
+            and obs.touching_amendments == ("32013R1022",)
+            and obs.typed_skip_evidence is not None
+            and obs.typed_skip_evidence.target == "article:4/point:2/point:i"
         )
         consolidated = _graft_dated(archive, "32010R1093", "20131030")
     finally:
@@ -344,7 +345,7 @@ def test_32013R1022_same_day_anchor_is_real_payload_structure_frontier():
     assert anchor.as_of == "2013-10-30"
     assert anchor.amendment_id == "32013R1022"
     assert anchor.oracle_suspect is not None
-    assert "op 32013R1022-1.6 typed-skipped (eu_replay_target_not_found)" in anchor.oracle_suspect.split("; ")
+    assert f"op {skip.section_key} typed-skipped (eu_replay_target_not_found)" in anchor.oracle_suspect.split("; ")
     assert any(
         row.verdict == "eu_closure_lowering_gap" and row.section_key == "32013R1022"
         for row in attribution.eu_observations
