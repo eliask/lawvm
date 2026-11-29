@@ -26,7 +26,7 @@ import tarfile
 from collections import Counter
 from dataclasses import dataclass, replace as dc_replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 from collections.abc import Generator, Mapping, Sequence
 
 from lxml import etree
@@ -246,8 +246,63 @@ _SECTION_HEADING_ONLY_RE = compile_classifier_regex(
     classifier_id="norway.grafter.SECTION_HEADING_ONLY_RE",
     enable_prefilter=True,
 )
-_QUOTED_NO_TEXT_REPLACE_RE = re.compile(
-    r"[«\"]([^»\"]+)[»\"](?:\s+erstattes)?\s+med\s+[«\"]([^»\"]+)[»\"]", re.IGNORECASE
+# One ``«old» erstattes med «new»`` pair. The verb is required: a bare
+# ``«a» med «b»`` is not a substitution instruction.
+_QUOTED_NO_TEXT_REPLACE_RE = compile_classifier_regex(
+    r"[«\"]([^»\"]{1,400})[»\"]\s+erstattes\s+med\s+[«\"]([^»\"]{1,400})[»\"]",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.QUOTED_NO_TEXT_REPLACE_RE",
+    enable_prefilter=True,
+)
+_NO_TEXT_SUBSTITUTION_VERB_RE = compile_classifier_regex(
+    r"\b(?:erstattes|erstattast|endres til|endrast til|endra til|byttes ut|bytast ut)\b",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.NO_TEXT_SUBSTITUTION_VERB_RE",
+    enable_prefilter=True,
+)
+_QUOTED_NO_TEXT_RE = compile_classifier_regex(
+    r"[«\"][^»\"]{1,400}[»\"]",
+    classifier_id="norway.grafter.QUOTED_NO_TEXT_RE",
+    enable_prefilter=False,
+)
+_NO_LEAD_NUMBER_PREFIX_RE = compile_classifier_regex(
+    r"^\d{1,3}\. ",
+    classifier_id="norway.grafter.NO_LEAD_NUMBER_PREFIX_RE",
+    enable_prefilter=False,
+)
+# The act a lead amends is the citation that opens it: ``I lov 11. juni 1993
+# nr. 65 …``. A citation elsewhere in the lead (``som endret ved lov …``) or in
+# the payload names some other act. Leads are whitespace-normalized.
+# Act-opening evidence for leads no lowering reads; these only withhold.
+_NO_ACT_OPENING_PREFIX_RE = compile_classifier_regex(
+    r"^I (?:midlertidig )?lov\b",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.NO_ACT_OPENING_PREFIX_RE",
+    enable_prefilter=True,
+)
+_NO_ACT_DATE_NUMBER_RE = compile_classifier_regex(
+    r"\b\d{1,2}\. [A-Za-zæøåÆØÅ]{3,12} \d{4} nr\. ?\d{1,4}\b",
+    classifier_id="norway.grafter.NO_ACT_DATE_NUMBER_RE",
+    enable_prefilter=True,
+)
+# ``lov``/``lover``, or a short title opening the lead (``I straffeprosessloven``).
+_NO_OTHER_ACT_WORD_RE = compile_classifier_regex(
+    r"\b(?:lov|lover)\b|^I [a-zæøå-]{3,60}(?:loven|lova)\b",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.NO_OTHER_ACT_WORD_RE",
+    enable_prefilter=False,
+)
+_NO_CHANGE_ANNOUNCEMENT_RE = compile_classifier_regex(
+    r"\b(?:følgende|følgjande|disse|desse|slike) endring",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.NO_CHANGE_ANNOUNCEMENT_RE",
+    enable_prefilter=True,
+)
+_NO_LEAD_OPENING_ACT_CITATION_RE = compile_classifier_regex(
+    r"^I (?:midlertidig )?lov \d{1,2}\. [A-Za-zæøåÆØÅ]{3,12} \d{4} nr\. \d{1,4}\b",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.NO_LEAD_OPENING_ACT_CITATION_RE",
+    enable_prefilter=True,
 )
 _TEXT_BLOCK_CLASSES = {"legalP", "defaultP", "legalArticleHeader"}
 _ITEM_CONTAINER_TAGS = {"ol", "ul"}
@@ -1587,6 +1642,11 @@ def _iter_unstructured_no_change_groups(
 
     idx = 0
     active_base_id: str | None = None
+    active_opening = ""
+    # An act opening no lowering reads leaves the act its following leads
+    # amend unknown; those leads are withheld until the next readable opening.
+    routing_withheld_by = ""
+    new_act_body_leads: list[tuple[int, str]] = []
     while idx < len(children):
         child = children[idx]
         section_base_id = section_base_ids[idx] if idx < len(section_base_ids) else None
@@ -1594,23 +1654,71 @@ def _iter_unstructured_no_change_groups(
         if _local_name(child) != "article" or not ({"defaultP", "legalP"} & child_classes):
             idx += 1
             continue
-        lead = _repair_no_mojibake(_normalize_space(" ".join(str(_t) for _t in child.itertext())))
+        lead = _norway_article_text(child)
+        source_lead = lead
+        # After an opening no lowering reads, what the following leads amend
+        # is established only when that opening cites the document's one
+        # changed act. A substitution opening names its act for that
+        # substitution only.
+        if _no_act_opening_kind(lead) in ("unrecognized", "substitution"):
+            named_act = _extract_no_law_citation_base_id(lead)
+            if default_base_id is not None and named_act == default_base_id:
+                active_base_id = default_base_id
+                active_opening = lead
+                routing_withheld_by = ""
+            else:
+                active_base_id = None
+                active_opening = ""
+                routing_withheld_by = lead
         explicit_section_base_id = _extract_no_section_base_id_from_lead(lead)
         if explicit_section_base_id is not None:
             active_base_id = explicit_section_base_id
-        lead_base_id = default_base_id or explicit_section_base_id or active_base_id or section_base_id
+            active_opening = lead
+            routing_withheld_by = ""
+        if routing_withheld_by:
+            lead_base_id = None
+        else:
+            lead_base_id = explicit_section_base_id or active_base_id or default_base_id or section_base_id
         embedded = _extract_no_embedded_multi_act_lead(lead)
         if embedded is not None:
             lead_base_id, lead = embedded
             active_base_id = lead_base_id
+            active_opening = source_lead
+            routing_withheld_by = ""
         payload_nodes: list[etree._Element] = []
+        span_end_opening: NOActOpeningKind = ""
         cursor = idx + 1
         while cursor < len(children):
             nxt = children[cursor]
             if _local_name(nxt) == "article" and "defaultP" in _classes(nxt):
                 break
+            # The article that opens another act's changes, or a quoted text
+            # substitution instruction, ends the span; it is the next lead,
+            # never payload of this one.
+            span_end_opening = _no_article_act_opening_kind(nxt)
+            if span_end_opening or _no_article_is_text_substitution_instruction(nxt):
+                break
             payload_nodes.append(nxt)
             cursor += 1
+        if span_end_opening == "unrecognized" and payload_nodes:
+            # The span ends at an opening no lowering reads; whether that
+            # article is the next act's opening or this lead's payload is not
+            # established, so this lead's effects are withheld.
+            _append_no_unstructured_parse_adjudication(
+                adjudications_out,
+                kind="no_parse_unstructured_span_boundary_unresolved",
+                message=(
+                    "Norway unstructured lead payload ends at an act opening no lowering reads; "
+                    "the lead was not compiled."
+                ),
+                source_id=source_id,
+                lead=lead,
+                lead_index=idx,
+                base_id=lead_base_id or "",
+                detail={"boundary_excerpt": _norway_article_text(children[cursor])[:400]},
+            )
+            idx = cursor
+            continue
 
         future_articles = [
             node for node in payload_nodes if _local_name(node) == "article" and "futureLegalArticle" in _classes(node)
@@ -1621,55 +1729,115 @@ def _iter_unstructured_no_change_groups(
             if _local_name(node) == "article" and {"legalP", "numberedLegalP"} & _classes(node)
         ]
 
-        text_replace_pairs = _extract_no_global_text_replace_pairs(lead)
-        if text_replace_pairs:
-            cited_base_ids = _extract_no_law_citation_base_ids(lead)
-            for node in payload_nodes:
-                cited_text = _normalize_space(" ".join(str(_t) for _t in node.itertext()))
-                cited_base_ids.extend(_extract_no_law_citation_base_ids(cited_text))
-            cited_base_ids = list(dict.fromkeys(cited_base_ids))
-            if cited_base_ids:
-                for cited_base_id in cited_base_ids:
-                    cited_doc_ops = doc_ops_by_base.setdefault(cited_base_id, [])
-                    for old_text, new_text in text_replace_pairs:
-                        cited_doc_ops.append(
-                            LegalOperation(
-                                op_id=f"{source_id}:{sequence}",
-                                sequence=sequence,
-                                action=StructuralAction.TEXT_PATCH,
-                                target=LegalAddress(path=()),
-                                text_patch=TextPatchSpec(
-                                    kind=TextPatchKindEnum.REPLACE,
-                                    selector=TextSelector(
-                                        match_text=old_text,
-                                        occurrence=0,
-                                    ),
-                                    replacement=new_text,
-                                ),
-                                source=OperationSource(
-                                    statute_id=source_id,
-                                    raw_text=lead,
-                                    title=cited_base_id,
-                                ),
-                                provenance_tags=(f"base_act:{cited_base_id}", "fallback:unstructured", "scope:global"),
-                                group_id=f"{source_id}:{cited_base_id}:{sequence}",
-                            )
-                        )
-                        sequence += 1
-                idx = cursor
-                continue
+        if default_base_id and lead_base_id and lead_base_id != default_base_id:
+            _append_no_unstructured_parse_adjudication(
+                adjudications_out,
+                kind="no_parse_unstructured_lead_act_conflict",
+                message="Norway unstructured lead names an act different from the source's sole listed changed act.",
+                source_id=source_id,
+                lead=source_lead,
+                lead_index=idx,
+                base_id=lead_base_id,
+                detail={
+                    "opening_excerpt": active_opening[:400],
+                    "listed_base_ids": changed_docs,
+                },
+            )
+            idx = cursor
+            continue
 
-        if lead_base_id is None:
-            if _no_unstructured_lead_looks_operative(lead):
+        # A lead quoting text with ``erstattes`` is a text-substitution
+        # instruction: it lowers to one whole-act patch or is a residual.
+        if "erstatt" in lead.lower() and len(_QUOTED_NO_TEXT_RE.findall(lead)) >= 2:
+            text_replace_pairs = _extract_no_global_text_replace_pairs(lead)
+            admission = _admit_no_whole_act_text_replace(lead, len(text_replace_pairs))
+            if admission.refusal:
                 _append_no_unstructured_parse_adjudication(
                     adjudications_out,
-                    kind="no_parse_unstructured_lead_base_unresolved",
-                    message="Norway unstructured amendment lead looked operative, but no base act could be resolved.",
+                    kind="no_parse_unstructured_lead_unmatched",
+                    message=(
+                        "Norway quoted text-substitution lead is not one whole-act substitution "
+                        "in the act its opening citation names; not compiled."
+                    ),
                     source_id=source_id,
                     lead=lead,
-                    base_id="",
-                    detail={},
+                    lead_index=idx,
+                    base_id=lead_base_id or "",
+                    detail={
+                        "payload_family": "text_replace",
+                        "refusal": admission.refusal,
+                    },
                 )
+                # The following siblings stay leads: one may open the next
+                # act's changes (``I lov 4. juli 2003 nr. 80 … gjøres følgende
+                # endringer:``).
+                idx += 1
+                continue
+            if default_base_id and admission.base_id != default_base_id:
+                _append_no_unstructured_parse_adjudication(
+                    adjudications_out,
+                    kind="no_parse_unstructured_lead_act_conflict",
+                    message="Norway unstructured substitution names an act different from the source's sole listed changed act.",
+                    source_id=source_id,
+                    lead=source_lead,
+                    lead_index=idx,
+                    base_id=admission.base_id,
+                    detail={"listed_base_ids": changed_docs},
+                )
+                idx = cursor
+                continue
+            old_text, new_text = text_replace_pairs[0]
+            doc_ops_by_base.setdefault(admission.base_id, []).append(
+                LegalOperation(
+                    op_id=f"{source_id}:{sequence}",
+                    sequence=sequence,
+                    action=StructuralAction.TEXT_PATCH,
+                    target=LegalAddress(path=()),
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=TextSelector(match_text=old_text, occurrence=0),
+                        replacement=new_text,
+                    ),
+                    source=OperationSource(statute_id=source_id, raw_text=lead, title=admission.base_id),
+                    provenance_tags=(f"base_act:{admission.base_id}", "fallback:unstructured", "scope:global"),
+                    group_id=f"{source_id}:{admission.base_id}:{sequence}",
+                )
+            )
+            sequence += 1
+            idx = cursor
+            continue
+
+        if lead_base_id is None:
+            # After an unread act opening the act is unknown, not absent.
+            # Outside every amendment change group, a lead without an
+            # amendment verb is the document's own act text; one with a verb
+            # is an instruction no act could be resolved for.
+            if routing_withheld_by:
+                _append_no_unstructured_parse_adjudication(
+                    adjudications_out,
+                    kind="no_parse_unstructured_lead_routing_withheld",
+                    message=(
+                        "Norway unstructured lead follows an act opening no lowering reads; "
+                        "the act it amends is not established and it was not compiled."
+                    ),
+                    source_id=source_id,
+                    lead=lead,
+                    lead_index=idx,
+                    base_id="",
+                    detail={"opening_excerpt": routing_withheld_by[:400]},
+                )
+            elif _no_unstructured_lead_looks_operative(lead) or _no_is_text_substitution_instruction(lead):
+                _append_no_unconsumed_lead_residual(
+                    adjudications_out,
+                    kind="no_parse_unstructured_lead_base_unresolved",
+                    source_id=source_id,
+                    reason="no base act could be resolved",
+                    lead=lead,
+                    lead_index=idx,
+                    base_id="",
+                )
+            else:
+                new_act_body_leads.append((idx, lead))
             idx += 1
             continue
         doc_ops = doc_ops_by_base.setdefault(lead_base_id, [])
@@ -1704,6 +1872,7 @@ def _iter_unstructured_no_change_groups(
                 message="Norway unstructured heading replacement lead resolved a target but no heading payload could be extracted.",
                 source_id=source_id,
                 lead=lead,
+                lead_index=idx,
                 base_id=lead_base_id,
                 detail={"target": f"section:{target_label}", "payload_family": "heading_only"},
             )
@@ -1735,6 +1904,7 @@ def _iter_unstructured_no_change_groups(
                     ),
                     source_id=source_id,
                     lead=lead,
+                    lead_index=idx,
                     base_id=lead_base_id,
                     detail={
                         "section": section_label,
@@ -1817,6 +1987,7 @@ def _iter_unstructured_no_change_groups(
                 message="Norway unstructured section lead resolved a target but no section payload could be extracted.",
                 source_id=source_id,
                 lead=lead,
+                lead_index=idx,
                 base_id=lead_base_id,
                 detail={"target": _no_address_detail(target), "payload_family": "future_section"},
             )
@@ -1863,6 +2034,7 @@ def _iter_unstructured_no_change_groups(
                 message="Norway unstructured sentence lead resolved targets but payload extraction did not cover them.",
                 source_id=source_id,
                 lead=lead,
+                lead_index=idx,
                 base_id=lead_base_id,
                 detail={
                     "targets": tuple(_no_address_detail(target) for target in sentence_targets),
@@ -1898,6 +2070,7 @@ def _iter_unstructured_no_change_groups(
                     message="Norway unstructured subsection lead resolved a target but no subsection payload could be extracted.",
                     source_id=source_id,
                     lead=lead,
+                    lead_index=idx,
                     base_id=lead_base_id,
                     detail={"target": _no_address_detail(target), "payload_family": "subsection"},
                 )
@@ -1939,6 +2112,7 @@ def _iter_unstructured_no_change_groups(
                     message="Norway unstructured item lead resolved a target but no item payload could be extracted.",
                     source_id=source_id,
                     lead=lead,
+                    lead_index=idx,
                     base_id=lead_base_id,
                     detail={"target": _no_address_detail(target), "payload_family": "item"},
                 )
@@ -2086,23 +2260,81 @@ def _iter_unstructured_no_change_groups(
             idx = cursor
             continue
 
-        if _no_unstructured_lead_looks_operative(lead):
-            _append_no_unstructured_parse_adjudication(
+        # A lead that only names the act the following changes amend
+        # (``I lov … gjøres følgende endringer:``) is consumed as routing context.
+        if explicit_section_base_id is None or _no_unstructured_lead_looks_operative(lead):
+            _append_no_unconsumed_lead_residual(
                 adjudications_out,
                 kind="no_parse_unstructured_lead_unmatched",
-                message="Norway unstructured amendment lead looked operative but matched no supported lowering family.",
                 source_id=source_id,
+                reason="it matched no supported lowering family",
                 lead=lead,
+                lead_index=idx,
                 base_id=lead_base_id,
-                detail={},
             )
         idx += 1
 
+    _append_no_new_act_body_skip(adjudications_out, source_id=source_id, leads=new_act_body_leads)
     return [
         (base_id, _promote_no_replace_with_following_renumber_insert(doc_ops))
         for base_id, doc_ops in doc_ops_by_base.items()
         if doc_ops
     ]
+
+
+NOActOpeningKind = Literal["", "intro", "instruction", "substitution", "unrecognized"]
+
+
+def _no_act_opening_kind(text: str) -> NOActOpeningKind:
+    """How a lead opens the changes to a cited act; ``""`` when it does not.
+
+    ``intro`` names the act the following changes amend, ``instruction`` is an
+    embedded act instruction (``9. I lov … skal § 4 lyde:``), ``substitution``
+    quotes text to replace in the cited act. ``unrecognized`` opens another act
+    in a form no lowering reads: an ``I lov …`` heading or instruction, or an
+    announcement of changes to an act named by citation, ``lov``/``lover`` or
+    short title.
+    """
+    if text.lower().lstrip("0123456789. ").startswith("i "):
+        if _extract_no_section_base_id_from_lead(text) is not None:
+            return "intro"
+        if _extract_no_embedded_multi_act_lead(text) is not None:
+            return "instruction"
+    unnumbered = _NO_LEAD_NUMBER_PREFIX_RE.sub("", text, count=1)
+    if _NO_LEAD_OPENING_ACT_CITATION_RE.match(unnumbered) is not None and "erstatt" in unnumbered.lower():
+        return "substitution"
+    instructs = unnumbered.endswith(":") or _no_unstructured_lead_looks_operative(unnumbered)
+    if _NO_ACT_OPENING_PREFIX_RE.match(unnumbered) is not None and (
+        instructs or _NO_LEAD_OPENING_ACT_CITATION_RE.match(unnumbered) is not None
+    ):
+        return "unrecognized"
+    announces_other_act = _NO_ACT_DATE_NUMBER_RE.search(unnumbered) is not None or (
+        _NO_OTHER_ACT_WORD_RE.search(unnumbered) is not None
+    )
+    if unnumbered.endswith(":") and _NO_CHANGE_ANNOUNCEMENT_RE.search(unnumbered) and announces_other_act:
+        return "unrecognized"
+    return ""
+
+
+def _norway_article_text(node: etree._Element) -> str:
+    return _repair_no_mojibake(_normalize_space(" ".join(str(_t) for _t in node.itertext())))
+
+
+def _no_article_act_opening_kind(node: etree._Element) -> NOActOpeningKind:
+    if _local_name(node) != "article" or not ({"legalP", "defaultP"} & _classes(node)):
+        return ""
+    return _no_act_opening_kind(_norway_article_text(node))
+
+
+def _no_is_text_substitution_instruction(text: str) -> bool:
+    """``I følgende bestemmelser skal «a» endres til «b»:`` and its kin."""
+    return len(_QUOTED_NO_TEXT_RE.findall(text)) >= 2 and _NO_TEXT_SUBSTITUTION_VERB_RE.search(text) is not None
+
+
+def _no_article_is_text_substitution_instruction(node: etree._Element) -> bool:
+    if _local_name(node) != "article" or not ({"legalP", "defaultP"} & _classes(node)):
+        return False
+    return _no_is_text_substitution_instruction(_norway_article_text(node))
 
 
 def _infer_no_unstructured_section_base_id(children: list[etree._Element]) -> str | None:
@@ -2244,23 +2476,6 @@ def _extract_no_law_citation_base_id(text: str) -> str | None:
     return f"no/lov/{year}-{month}-{day:02d}-{number}"
 
 
-def _extract_no_law_citation_base_ids(text: str) -> list[str]:
-    base_ids: list[str] = []
-    for match in re.finditer(
-        r"(?:^|\b)(?:Midlertidig\s+)?lov\s+(\d{1,2})\.\s+([A-Za-zæøåÆØÅ]+)\s+(\d{4})\s+nr\.\s+(\d+)",
-        text,
-        re.IGNORECASE,
-    ):
-        day = int(match.group(1))
-        month = _NORWEGIAN_MONTH_NUMBERS.get(match.group(2).lower())
-        year = match.group(3)
-        number = int(match.group(4))
-        if month is None:
-            continue
-        base_ids.append(f"no/lov/{year}-{month}-{day:02d}-{number}")
-    return list(dict.fromkeys(base_ids))
-
-
 def _extract_no_global_text_replace_pairs(lead: str) -> list[tuple[str, str]]:
     return [
         (_normalize_space(old), _normalize_space(new))
@@ -2269,25 +2484,65 @@ def _extract_no_global_text_replace_pairs(lead: str) -> list[tuple[str, str]]:
     ]
 
 
+@dataclass(frozen=True)
+class NOWholeActTextReplaceAdmission:
+    """Whether a quoted ``erstattes med`` lead is one whole-act text patch.
+
+    ``base_id`` is the act named by the lead's opening citation when admitted;
+    ``refusal`` names why the lead is not admitted, and is empty when it is.
+    """
+
+    base_id: str
+    refusal: str
+
+
+# A unit word between the act citation and the quoted pair scopes the
+# substitution below the whole act; a whole-act patch would widen it.
+_NO_TEXT_REPLACE_UNIT_LOCATOR_WORDS = ("§", "kapittel", "kap.", "vedlegg", "ledd", "punktum", "bokstav")
+
+
+def _admit_no_whole_act_text_replace(lead: str, pair_count: int) -> NOWholeActTextReplaceAdmission:
+    opening = _NO_LEAD_OPENING_ACT_CITATION_RE.match(lead)
+    if opening is None:
+        return NOWholeActTextReplaceAdmission(base_id="", refusal="lead_does_not_open_with_act_citation")
+    base_id = _extract_no_law_citation_base_id(opening.group(0))
+    if base_id is None:
+        return NOWholeActTextReplaceAdmission(base_id="", refusal="opening_act_citation_unresolved")
+    quoted = _QUOTED_NO_TEXT_RE.findall(lead)
+    if pair_count == 0:
+        return NOWholeActTextReplaceAdmission(base_id=base_id, refusal="pair_shape_unrecognized")
+    if pair_count != 1 or len(quoted) != 2:
+        return NOWholeActTextReplaceAdmission(base_id=base_id, refusal="not_exactly_one_quoted_pair")
+    if any((operand[0], operand[-1]) not in {("«", "»"), ('"', '"')} for operand in quoted):
+        return NOWholeActTextReplaceAdmission(base_id=base_id, refusal="pair_shape_unrecognized")
+    first_quote = _QUOTED_NO_TEXT_RE.search(lead)
+    scope_text = lead[opening.end() : first_quote.start() if first_quote is not None else len(lead)].lower()
+    if any(word in scope_text for word in _NO_TEXT_REPLACE_UNIT_LOCATOR_WORDS):
+        return NOWholeActTextReplaceAdmission(base_id=base_id, refusal="unit_locator_scopes_substitution")
+    if (
+        scope_text.strip() not in {"skal", "skal ordet"}
+        or first_quote is None
+        or _QUOTED_NO_TEXT_REPLACE_RE.fullmatch(lead.removesuffix("."), first_quote.start()) is None
+    ):
+        return NOWholeActTextReplaceAdmission(base_id=base_id, refusal="unqualified_whole_act_substitution_not_established")
+    return NOWholeActTextReplaceAdmission(base_id=base_id, refusal="")
+
+
+# Grades an unconsumed lead's residual; it never decides whether one is emitted.
+# Bokmål and nynorsk amendment verbs; nynorsk ``vert`` only in its amending
+# collocations, because it is common in nynorsk prose.
+_NO_OPERATIVE_VERB_RE = compile_classifier_regex(
+    r"\b(?:lyde|oppheves|opphevast|oppheva|blir|endres|endrast|erstattes|erstattast"
+    r"|tilf[øo]yes|tilf[øo]yast|f[øo]yes|f[øo]yast|flyttes|flyttast|gjer|gjerast|nåværende|noverande"
+    r"|vert gjort|vert det gjort|vert nytt|vert ny|vert nye|vert endra|følgjande endring(?:ar|a)?)\b",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.NO_OPERATIVE_VERB_RE",
+    enable_prefilter=False,
+)
+
+
 def _no_unstructured_lead_looks_operative(lead: str) -> bool:
-    return bool(
-        re.search(
-            # ``skal(?:\s+\S+){1,5}?\s+lyde`` admits the intervening-qualifier
-            # framing with one *or several* tokens between the ``skal`` verb and
-            # ``lyde`` ("skal ny § X lyde", "skal ny § 4 a lyde", "skal nytt ledd
-            # lyde"); the prior single-token bound silently dropped the multi-token
-            # chapter-scoped insert leads. The trailing alternatives add the
-            # nynorsk action verbs (gjer/vert gjort/gjerast/endrast/opphevast)
-            # alongside the bokmål forms so genuinely operative leads are honestly
-            # adjudicated rather than silently treated as inert prose.
-            r"(\bskal\s+lyde\b|\bskal(?:\s+\S+){1,5}?\s+lyde\b|\boppheves\b|\bopphevast\b"
-            r"|\bblir\b|\bendres\b|\bendrast\b|\btilf[øo]yes\b|\btilf[øo]yast\b"
-            r"|\bf[øo]yes\b|\bf[øo]yast\b|\bflyttes\b|\bflyttast\b"
-            r"|\bgjer\b|\bgjerast\b|\bvert\s+gjort\b)",
-            lead,
-            re.IGNORECASE,
-        )
-    )
+    return _NO_OPERATIVE_VERB_RE.search(lead) is not None
 
 
 def _no_address_detail(address: LegalAddress) -> str:
@@ -2301,8 +2556,10 @@ def _append_no_unstructured_parse_adjudication(
     message: str,
     source_id: str,
     lead: str,
+    lead_index: int,
     base_id: str,
     detail: dict[str, object],
+    blocking: bool = True,
 ) -> None:
     _append_no_parse_adjudication(
         adjudications_out,
@@ -2313,10 +2570,76 @@ def _append_no_unstructured_parse_adjudication(
             rule_id=kind,
             family="unsupported_or_unresolved_action",
             phase="parse",
-            blocking=True,
-            source_excerpt=_normalize_space(lead)[:240],
+            blocking=blocking,
+            strict_disposition="block",
+            source_excerpt=_normalize_space(lead)[:400],
+            lead_index=lead_index,
             base_id=base_id,
             detail=detail,
+        ),
+    )
+
+
+def _append_no_unconsumed_lead_residual(
+    adjudications_out: list[CompileAdjudication] | None,
+    *,
+    kind: str,
+    source_id: str,
+    reason: str,
+    lead: str,
+    lead_index: int,
+    base_id: str,
+) -> None:
+    """Record a lead no lowering family consumed.
+
+    Every unconsumed lead is recorded. The verb grader only decides severity: a
+    lead with a recognized amendment verb blocks, one without is recorded and
+    still refused under strict, because a keyword miss does not prove the lead
+    is inert.
+    """
+    operative = _no_unstructured_lead_looks_operative(lead) or _no_is_text_substitution_instruction(lead)
+    verb = "has a recognized amendment verb" if operative else "has no recognized amendment verb"
+    _append_no_unstructured_parse_adjudication(
+        adjudications_out,
+        kind=kind,
+        message=f"Norway unstructured lead was not compiled: {reason}; the lead {verb}.",
+        source_id=source_id,
+        lead=lead,
+        lead_index=lead_index,
+        base_id=base_id,
+        detail={"operative_grade": "operative_verb" if operative else "verb_unrecognized"},
+        blocking=operative,
+    )
+
+
+def _append_no_new_act_body_skip(
+    adjudications_out: list[CompileAdjudication] | None,
+    *,
+    source_id: str,
+    leads: list[tuple[int, str]],
+) -> None:
+    """Account for a document's own act text as one declared skip.
+
+    These leads sit outside every amendment change group and carry no
+    amendment verb; the original-act lane owns that text. The record names
+    every lead position so the input stays accounted.
+    """
+    if not leads:
+        return
+    _append_no_parse_adjudication(
+        adjudications_out,
+        kind="no_parse_unstructured_new_act_body_skipped",
+        message="Norway document text outside every amendment change group was skipped as the act's own body.",
+        source_id=source_id,
+        detail=diagnostic_detail(
+            rule_id="no_parse_unstructured_new_act_body_skipped",
+            family="declared_skip",
+            phase="parse",
+            blocking=False,
+            strict_disposition="record",
+            lead_count=len(leads),
+            lead_indexes=[lead_index for lead_index, _lead in leads],
+            source_excerpt=_normalize_space(leads[0][1])[:400],
         ),
     )
 

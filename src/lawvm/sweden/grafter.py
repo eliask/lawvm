@@ -159,9 +159,16 @@ class SeCapabilityGap(NotImplementedError):
     #: A capability gap is a coverage frontier, never a billable replay bug.
     billable: bool = False
 
-    def __init__(self, gap_code: str, reason: str) -> None:
+    def __init__(
+        self,
+        gap_code: str,
+        reason: str,
+        *,
+        residuals: tuple[CompileAdjudication, ...] = (),
+    ) -> None:
         self.gap_code = gap_code
         self.reason = reason
+        self.residuals = residuals
         self.billable = False
         super().__init__(f"[{gap_code}] {reason}")
 
@@ -3010,7 +3017,7 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
             reverse=True,
         )
     )
-    extracted_replace_labels = _extract_replace_section_labels_from_clause(enacting_clause)
+    replace_labels = _extract_replace_section_labels_from_clause(enacting_clause)
     inserted_section_label_list: list[str] = []
     for label in _extract_inserted_section_labels_from_clause(enacting_clause):
         if label:
@@ -3019,18 +3026,8 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
         if label:
             inserted_section_label_list.append(label)
     inserted_section_labels = tuple(sorted(dict.fromkeys(inserted_section_label_list), key=_se_label_sort_key))
-    renumber_destinations = {_label_norm(destination) for _, destination in renumber_pairs if _label_norm(destination)}
-    if extracted_replace_labels:
-        replace_labels = extracted_replace_labels
-    else:
-        replace_labels = tuple(
-            label
-            for label in (_label_norm(raw_label) for raw_label in act.affected_section_labels)
-            if label
-            and label not in repealed_labels
-            and label not in inserted_section_labels
-            and label not in renumber_destinations
-        )
+    # A section is replaced only where a ``följande lydelse`` clause names it.
+    # A label the clause mentions without any action phrase is not a replace.
     return SEOfficialClauseSurface(
         sfs_id=act.sfs_id,
         title=act.title,
@@ -3125,19 +3122,19 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
         )
     replace_labels = set(surface.replace_section_labels)
     inserted_section_labels = set(surface.inserted_section_labels)
-    if payload_surface.provisions:
-        replace_labels.update(
-            label
-            for label in (_label_norm(provision.label) for provision in payload_surface.provisions)
-            if label and label not in inserted_section_labels
-        )
     for provision in payload_surface.provisions:
         label = _label_norm(provision.label)
         if not label:
             continue
+        if label in replace_labels:
+            kind = "replace_section"
+        elif label in inserted_section_labels:
+            kind = "insert_section"
+        else:
+            continue
         items.append(
             SEOfficialEffectPlanItem(
-                kind="replace_section" if label in replace_labels else "insert_section",
+                kind=kind,
                 target_label=label,
                 payload_label=label,
             )
@@ -3192,22 +3189,22 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
                 )
             )
             covered_section_labels.add(normalized_label)
-    if not items and surface.affected_section_labels:
-        word_substitution = _extract_se_official_word_substitution_pair(surface.enacting_clause)
-        if word_substitution is not None:
-            old_text, new_text = word_substitution
-            for label in surface.affected_section_labels:
-                normalized_label = _label_norm(label)
-                if not normalized_label:
-                    continue
+    # A word substitution lowers only as the clause's sole effect; beside
+    # other effects or payload it is accounted as not lowered.
+    if not items and not payload_surface.provisions:
+        word_substitution = _admit_se_official_word_substitution(
+            surface.enacting_clause, surface.affected_section_labels
+        )
+        if word_substitution is not None and not word_substitution.refusal:
+            for label in word_substitution.section_labels:
                 items.append(
                     SEOfficialEffectPlanItem(
                         kind="text_replace",
-                        target_label=normalized_label,
+                        target_label=label,
                         text_patch=TextPatchSpec(
                             kind=TextPatchKindEnum.REPLACE,
-                            selector=TextSelector(match_text=old_text),
-                            replacement=new_text,
+                            selector=TextSelector(match_text=word_substitution.old_text),
+                            replacement=word_substitution.new_text,
                         ),
                     )
                 )
@@ -3234,6 +3231,7 @@ def _classify_se_official_effects_plan_frontier(
         or surface.inserted_section_labels
         or surface.inserted_appendix_labels
         or "bilaga" in _normalize_space(surface.enacting_clause).lower()
+        or _admit_se_official_word_substitution(surface.enacting_clause, surface.affected_section_labels) is not None
     ):
         return "empty_effect_plan_with_clause_targets"
     return "empty_effect_plan_without_targets"
@@ -3249,8 +3247,11 @@ def _classify_se_official_effects_plan_frontier_detail(
     clause = _normalize_space(intent.clause_surface.enacting_clause).lower()
     if "upphöra att gälla" in clause:
         return "repeal_clause_only"
-    if ("ordet" in clause or "orden" in clause) and ("bytas ut mot" in clause or "ersättas med" in clause):
-        return "word_substitution_clause_only"
+    word_substitution = _admit_se_official_word_substitution(
+        intent.clause_surface.enacting_clause, intent.clause_surface.affected_section_labels
+    )
+    if word_substitution is not None:
+        return f"word_substitution_{word_substitution.refusal or 'clause_only'}"
     if "punkt" in clause:
         return "point_clause_only"
     if "bilaga" in clause:
@@ -3279,21 +3280,189 @@ _SE_WORD_SUBSTITUTION_RE = compile_classifier_regex(
 )
 
 
-def _extract_se_official_word_substitution_pair(clause: str) -> tuple[str, str] | None:
-    """Extract one word-substitution pair from a Sweden enacting clause."""
+# Any word-substitution phrase, read broadly: ``ordet``/``orden``/
+# ``uttrycket``/``beteckningen``/… with ``bytas ut mot``/``ersättas med``/
+# ``ändras till``. Only used to account for a phrase that did not lower.
+_SE_WORD_SUBSTITUTION_PHRASE_RE = compile_classifier_regex(
+    r"\b(?:ordet|orden|uttrycket|uttrycken|beteckningen|beteckningarna|benämningen|benämningarna"
+    r"|namnet|hänvisningen|hänvisningarna|talet|siffran|beloppet|årtalet)\b.{0,400}?"
+    r"(?:bytas ut mot|ersättas med|ändras till)",
+    re.IGNORECASE,
+    classifier_id="sweden.grafter.SE_WORD_SUBSTITUTION_PHRASE_RE",
+    enable_prefilter=True,
+)
+_SE_QUOTED_TEXT_RE = compile_classifier_regex(
+    r"[\"“”][^\"“”]{1,400}[\"“”]",
+    classifier_id="sweden.grafter.SE_QUOTED_TEXT_RE",
+    enable_prefilter=False,
+)
+# ``ordet ”a” ska bytas ut mot ”b”``; an inflection note (``i olika
+# böjningsformer``) may follow the old text.
+_SE_WORD_SUBSTITUTION_PAIR_RE = compile_classifier_regex(
+    r"\b(?:ordet|orden) [\"“”](?P<old>[^\"“”]{1,400})[\"“”](?: i olika böjningsformer)?"
+    r" (?:(?:ska|skall) )?(?:bytas ut mot|ersättas med) (?:ordet |orden )?[\"“”](?P<new>[^\"“”]{1,400})[\"“”]",
+    re.IGNORECASE,
+    classifier_id="sweden.grafter.SE_WORD_SUBSTITUTION_PAIR_RE",
+    enable_prefilter=True,
+)
+# ``att i 2 och 6 §§ förordningen …``: the plain sections the substitution
+# applies to. A chapter (``4 kap. 2 §``) or point (``punkt 3 i …``) is not one.
+_SE_WORD_SUBSTITUTION_SECTIONS_RE = compile_classifier_regex(
+    r"\batt i (?P<labels>[0-9a-z ,–-]{1,120}) §§?(?: |$)",
+    re.IGNORECASE,
+    classifier_id="sweden.grafter.SE_WORD_SUBSTITUTION_SECTIONS_RE",
+    enable_prefilter=True,
+)
+
+
+@dataclass(frozen=True)
+class SEWordSubstitutionAdmission:
+    """One word-substitution clause and the plain sections it names.
+
+    ``refusal`` is empty when the clause lowers to one text patch per named
+    section, and otherwise names why it does not.
+    """
+
+    old_text: str
+    new_text: str
+    section_labels: tuple[str, ...]
+    refusal: str
+
+
+def _admit_se_official_word_substitution(
+    clause: str, affected_section_labels: tuple[str, ...]
+) -> SEWordSubstitutionAdmission | None:
+    """Read a Sweden word-substitution enacting clause; ``None`` when it is not one.
+
+    The clause lowers only with exactly one quoted pair and explicitly named
+    plain sections that agree with the act's affected-section labels.
+    """
     normalized = _normalize_space(clause)
-    if not normalized:
+    if not normalized or not _SE_WORD_SUBSTITUTION_RE.search(normalized):
         return None
-    if not _SE_WORD_SUBSTITUTION_RE.search(normalized):
-        return None
-    quoted_values = [
-        _normalize_space(match.group(1))
-        for match in re.finditer(r"[\"“”](.+?)[\"“”]", normalized)
-        if _normalize_space(match.group(1))
-    ]
-    if len(quoted_values) >= 2:
-        return quoted_values[0], quoted_values[1]
-    return None
+
+    def refused(reason: str) -> SEWordSubstitutionAdmission:
+        return SEWordSubstitutionAdmission(old_text="", new_text="", section_labels=(), refusal=reason)
+
+    if len(_SE_QUOTED_TEXT_RE.findall(normalized)) != 2:
+        return refused("not_exactly_one_quoted_pair")
+    pair = _SE_WORD_SUBSTITUTION_PAIR_RE.search(normalized)
+    if pair is None:
+        return refused("pair_shape_unrecognized")
+    old_text = _normalize_space(pair.group("old"))
+    new_text = _normalize_space(pair.group("new"))
+    if not old_text or not new_text:
+        return refused("pair_shape_unrecognized")
+    sections = _SE_WORD_SUBSTITUTION_SECTIONS_RE.search(normalized[: pair.start()])
+    if sections is None:
+        return refused("sections_not_named")
+    named_labels = _extract_labels_from_label_list(sections.group("labels"))
+    affected_labels = tuple(label for label in (_label_norm(raw) for raw in affected_section_labels) if label)
+    if not named_labels or set(named_labels) != set(affected_labels):
+        return refused("named_sections_disagree_with_affected_labels")
+    return SEWordSubstitutionAdmission(
+        old_text=old_text,
+        new_text=new_text,
+        section_labels=affected_labels,
+        refusal="",
+    )
+
+
+def _append_se_official_section_without_action_residuals(
+    adjudications_out: list[CompileAdjudication] | None,
+    *,
+    plan: SEOfficialEffectsPlan,
+    source_id: str,
+) -> None:
+    """A section the clause names under no action phrase is a residual, not a replace.
+
+    Read where section payload is planned and the clause has no ``följande
+    lydelse`` list: there every affected label that no repeal, renumber, insert
+    or planned effect claims has no witnessed action. Point clauses cite
+    sections that are not effects and stay with the point planner.
+    """
+    intent = plan.elaboration
+    if adjudications_out is None or intent is None:
+        return
+    surface = intent.clause_surface
+    if (
+        surface.replace_section_labels
+        or not intent.payload_surface.provisions
+        or "punkt" in surface.enacting_clause.lower()
+    ):
+        return
+    claimed = {
+        *surface.repealed_section_labels,
+        *surface.inserted_section_labels,
+        *(label for pair in surface.renumber_pairs for label in pair),
+        *(item.target_label for item in plan.planned_items),
+        *(item.destination_label for item in plan.planned_items),
+        *(item.payload_label for item in plan.planned_items),
+    }
+    claimed_labels = {_label_norm(label) for label in claimed if label}
+    unclaimed = dict.fromkeys(
+        label
+        for label in (_label_norm(raw) for raw in surface.affected_section_labels)
+        if label and label not in claimed_labels
+    )
+    for label in unclaimed:
+        adjudications_out.append(
+            CompileAdjudication(
+                kind="se_official_effect_lowering_skipped",
+                message=(
+                    "Sweden official-act clause names a section under no action phrase; "
+                    "it is not lowered as a replacement."
+                ),
+                source_statute=source_id or plan.sfs_id,
+                blocking=True,
+                phase="lowering",
+                detail=diagnostic_detail(
+                    rule_id="se_official_clause_section_without_action",
+                    phase="lowering",
+                    family="unsupported_or_unresolved_action",
+                    blocking=True,
+                    section_label=label,
+                    clause_text=_normalize_space(surface.enacting_clause)[:400],
+                ),
+            )
+        )
+
+
+def _append_se_official_word_substitution_not_lowered(
+    adjudications_out: list[CompileAdjudication] | None,
+    *,
+    plan: SEOfficialEffectsPlan,
+    source_id: str,
+) -> None:
+    """A word-substitution phrase that lowered to no text patch is a residual.
+
+    The phrase is detected more broadly than the substitution lowering reads
+    it, so a clause that also replaces or inserts sections does not lose its
+    substitution part silently.
+    """
+    if adjudications_out is None or plan.elaboration is None:
+        return
+    if any(item.kind == "text_replace" for item in plan.planned_items):
+        return
+    clause = _normalize_space(plan.elaboration.clause_surface.enacting_clause)
+    if _SE_WORD_SUBSTITUTION_PHRASE_RE.search(clause) is None:
+        return
+    adjudications_out.append(
+        CompileAdjudication(
+            kind="se_official_effect_lowering_skipped",
+            message="Sweden official-act clause contains a word substitution that lowered to no text patch.",
+            source_statute=source_id or plan.sfs_id,
+            blocking=True,
+            phase="lowering",
+            detail=diagnostic_detail(
+                rule_id="se_official_word_substitution_not_lowered",
+                phase="lowering",
+                family="unsupported_or_unresolved_action",
+                blocking=True,
+                clause_text=clause[:400],
+            ),
+        )
+    )
 
 
 def _build_se_official_effects_plan(intent: SEOfficialElaboratedIntent) -> SEOfficialEffectsPlan:
@@ -3451,6 +3620,22 @@ def _append_se_official_unclaimed_payload_adjudications(
         if item.kind == "insert_appendix"
     }
     diagnostics: list[dict[str, object]] = []
+    planned_section_labels = {
+        item.payload_label or item.target_label
+        for item in plan.planned_items
+        if item.kind in {"replace_section", "insert_section"}
+    }
+    for provision in payload_surface.provisions:
+        label = _label_norm(provision.label)
+        if label and label in planned_section_labels:
+            continue
+        diagnostics.append(
+            {
+                "payload_kind": "provision",
+                "payload_label": label,
+                "payload_text": _normalize_space(provision.text or "")[:400],
+            }
+        )
     for heading in payload_surface.inserted_headings:
         label = _label_norm(heading.before_label)
         if label and label in planned_heading_labels:
@@ -4009,11 +4194,7 @@ def _append_se_official_unsupported_span_residuals(
     clause: str,
     source_id: str,
 ) -> None:
-    """A balanced endpoint op list is not the span.
-
-    Payload rows for the endpoints still lower. The residual is what keeps
-    reconstruction from treating that list as the whole declared population.
-    """
+    """Record a span whose endpoints cannot authorize individual effects."""
 
     if adjudications_out is None:
         return
@@ -4034,6 +4215,7 @@ def _append_se_official_unsupported_span_residuals(
                     family="unsupported_or_unresolved_action",
                     blocking=True,
                     reason="unsupported section span",
+                    clause_text=_normalize_space(clause)[:400],
                     section_span=span,
                 ),
             )
@@ -4096,6 +4278,15 @@ def _lower_se_official_effects_plan(
             f"Sweden official act {sid} does not identify a base act "
             f"[{plan.frontier_classification or 'missing_base_act'}]",
         )
+    _append_se_official_unsupported_span_residuals(
+        adjudications_out,
+        clause=surface.enacting_clause,
+        source_id=sid,
+    )
+    _append_se_official_section_without_action_residuals(adjudications_out, plan=plan, source_id=sid)
+    _append_se_official_word_substitution_not_lowered(adjudications_out, plan=plan, source_id=sid)
+    _append_se_official_unclaimed_payload_adjudications(adjudications_out, plan=plan)
+
     if not plan.planned_items:
         _append_se_official_plan_adjudication(
             adjudications_out,
@@ -4118,13 +4309,6 @@ def _lower_se_official_effects_plan(
             f"Sweden official act {sid} has no planned canonical effects "
             f"[{plan.frontier_classification or 'empty_effect_plan_without_targets'}]",
         )
-
-    _append_se_official_unsupported_span_residuals(
-        adjudications_out,
-        clause=surface.enacting_clause,
-        source_id=sid,
-    )
-    _append_se_official_unclaimed_payload_adjudications(adjudications_out, plan=plan)
 
     source = OperationSource(
         statute_id=surface.sfs_id,
@@ -4180,18 +4364,11 @@ class SEOfficialActCompilation:
     planned_operation_count: int
 
 
-def compile_se_official_act_compilation(
+def _build_se_official_compilation_plan(
     payload: bytes | str | dict[str, Any],
-    source_id: str = "",
-    adjudications_out: list[CompileAdjudication] | None = None,
-) -> SEOfficialActCompilation:
-    """Compile official-act ops and retain the effect-plan lowering residuals.
-
-    The optional ``adjudications_out`` sink, when passed, is the same list the
-    lowerer appends to, including when lowering raises. A caller that does not
-    pass a sink still gets those residuals on the returned compilation.
-    """
-    residuals = adjudications_out if adjudications_out is not None else []
+    source_id: str,
+    residuals: list[CompileAdjudication],
+) -> SEOfficialEffectsPlan:
     payload_row_diagnostics: list[dict[str, Any]] = []
     act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
     _append_se_official_payload_row_adjudications(
@@ -4207,7 +4384,22 @@ def compile_se_official_act_compilation(
             source_id or act.sfs_id,
         ),
     )
-    plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
+    return _build_se_official_effects_plan(_build_se_official_elaboration(act))
+
+
+def compile_se_official_act_compilation(
+    payload: bytes | str | dict[str, Any],
+    source_id: str = "",
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> SEOfficialActCompilation:
+    """Compile official-act ops and retain the effect-plan lowering residuals.
+
+    The optional ``adjudications_out`` sink, when passed, is the same list the
+    lowerer appends to, including when lowering raises. A caller that does not
+    pass a sink still gets those residuals on the returned compilation.
+    """
+    residuals = adjudications_out if adjudications_out is not None else []
+    plan = _build_se_official_compilation_plan(payload, source_id, residuals)
     ops = _lower_se_official_effects_plan(plan, source_id=source_id, adjudications_out=residuals)
     return SEOfficialActCompilation(
         operations=tuple(ops),

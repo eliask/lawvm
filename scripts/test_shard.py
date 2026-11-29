@@ -1194,6 +1194,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_se_apply_raise_bucketing.py",
         # SE conserved apply wrapper fire-drill tests (AGENTS.md §1.8, §2.9).
         "test_se_apply_conserved.py",
+        # Official-act lowering needs an action phrase per planned effect.
+        "test_se_official_clause_action_witness.py",
+        # Unclaimed payload, and a word substitution beside another effect.
+        "test_se_unclaimed_payload_and_mixed_clause.py",
+        # Later-chain reverse renumber placeholder removal finding.
+        "test_se_later_chain_placeholder_removal.py",
         # §1.7 same-moment cross-act ambiguity pre-pass wired into apply_se_ops
         # through lawvm.core.cross_act_same_moment.
         "test_se_same_moment_ambiguity.py",

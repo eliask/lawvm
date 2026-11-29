@@ -56,6 +56,7 @@ _SE_RULE_SPECS: dict[str, str] = {
 
     # --- Later-chain reverse-patch exceptions --------------------------------------------
     "se_later_chain_reverse_op_exception": "A later-chain reverse-patch op that raises during apply is a typed frontier residual, the recovery lane is bounded, the residual surfaces as evidence.",
+    "se_later_chain_renumber_placeholder_removed": "A ``Har betecknats … genom lag (X)`` tombstone at the label a later act X's inverse renumber restores is removed so the moved section can return; the removal is a named lineage finding with the removed text, refused under strict.",
 
     # --- Official-act payload-surface coercion (rows skipped as typed residuals) ----------
     "se_official_act_payload_row_duplicate_label": "A duplicate-label provision in a cached official-act JSON that is NOT a cross-reference continuation is a typed schema-drift diagnostic, not a silent fold.",
@@ -83,6 +84,8 @@ _SE_RULE_SPECS: dict[str, str] = {
 
     # --- Effect-plan lowering (the canonical-effects-plan → ops waist) --------------------
     "se_official_effect_lowering_skipped": "A planned-effect that the lowering pass cannot emit is a typed lowering residual, not a silent drop.",
+    "se_official_clause_section_without_action": "A section an enacting clause without a ``ska ha följande lydelse`` list names under no action phrase is a typed lowering residual, not a default replacement.",
+    "se_official_word_substitution_not_lowered": "An enacting clause whose word-substitution phrase lowered to no text patch (for example beside replaced sections) is a typed lowering residual, not a silently dropped part.",
     "se_official_effect_payload_not_found": "A planned effect whose source provision is not in the payload surface is a typed lowering diagnostic, not a silent default.",
     "se_official_effect_plan_missing_base_act": "An official-effects-plan that has no amended-act SFS id is a typed frontier residual; the lowering raises ``NotImplementedError`` so the outcome can carry the fact.",
     "se_official_effect_plan_missing_elaboration": "An official-effects-plan whose elaboration is None is a typed lowering diagnostic, not a silent empty op list.",
@@ -124,6 +127,8 @@ _SE_RULE_SPECS: dict[str, str] = {
     # --- Replay outcome typed signals (§1.0 Mutation Boundary Invariant failures) ----------
     "se_replay_base_surface_contains_post_amendment_targets": "When the contaminated base current surface has post-amendment targets before the amending act's effective date and reverse-patching plateaued, the replay outcome is ``older_base_required`` (a typed frontier signal), not a silent replay.",
     "se_replay_classification_to_agreement_residual": "Each check_se_official_replay row classification is projected to a typed AgreementResidual carrying residual_id, family, status, missing_proofs — the evidence-plane dossier the CLI/aggregate dict is re-derived FROM (§2.10 projection plane). Closed-vocabulary classification→family mapping; an unknown class raises (§1.10 fail-loud), not a silent drop.",
+    "se_replay_cached_effects_source_missing": "Cached effects need the archived official act to verify the source of the operations before reconstruction or reverse replay.",
+    "se_replay_effect_population_unaccounted": "Blocking compilation residuals withhold replay of an amending act whose full effect population is unresolved.",
     "se_replay_destination_missing": "A RENUMBER op whose destination address is absent is a typed replay-skip adjudication, not a silent no-op.",
     "se_replay_noop": "A REPLACE (or section apply) whose payload is content-equal to the live target lands no write (I1-strong: object identity reports ``applied`` but the identity-pruned body diff is empty); it is a typed replay-skip adjudication that lands the op REJECTED, not an accepted-without-write no-op (#186).",
     "se_replay_payload_missing": "A REPLACE/INSERT op whose payload is missing or wrong-kind is a typed replay-skip adjudication, not a silent default.",

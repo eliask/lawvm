@@ -40,7 +40,7 @@
     "src/lawvm/new_zealand/dry_run.py": 1,
     "src/lawvm/new_zealand/operation_surface.py": 2,
     "src/lawvm/new_zealand/source_tree.py": 3,
-    "src/lawvm/norway/grafter.py": 6,
+    "src/lawvm/norway/grafter.py": 5,
     "src/lawvm/norway/sources.py": 1,
     "src/lawvm/norway/statsrad.py": 1,
     "src/lawvm/norway/verify.py": 3,

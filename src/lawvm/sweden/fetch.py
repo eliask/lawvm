@@ -57,7 +57,6 @@ from lawvm.sweden.grafter import (
     build_se_official_base_statute,
     canonicalize_se_table_section_text,
     compile_se_official_act_compilation,
-    compile_se_official_act_ops,
     enrich_se_source_record_with_doc_page,
     extract_se_current_section_texts,
     materialize_se_statute_as_of,
@@ -69,10 +68,7 @@ from lawvm.sweden.grafter import (
     se_heading_before_section_map,
     parse_se_official_act_text,
     parse_se_official_pdf_url,
-    _build_se_official_clause_surface,
-    _build_se_official_elaboration,
-    _build_se_official_effects_plan,
-    _build_se_official_payload_surface,
+    _build_se_official_compilation_plan,
     _infer_amended_act_sfs_id_from_clause,
     _coerce_official_act,
     _lower_se_official_effects_plan,
@@ -212,7 +208,6 @@ _SE_TABLE_ROW_SIGNATURE_RE = compile_classifier_regex(
     r"(?:^|\|\| )\d+:",
     classifier_id="se.fetch.table_row_signature",
 )
-_SE_LOWERING_SKIP_KIND = "se_official_effect_lowering_skipped"
 _SE_ZERO_EFFECT_KIND = "se_official_non_amending_act_ops_skipped"
 _PAGE_FURNITURE_RE = re.compile(r"^(Sida|Page)\s+\d+(\s+av\s+\d+)?$", re.IGNORECASE)
 _DIGIT_GARBAGE_RE = compile_classifier_regex(r"^[0-9:;.,()\-\s]{8,}$", classifier_id="sweden.fetch.module.218", enable_prefilter=True)
@@ -1979,11 +1974,12 @@ def compile_se_official_ops_to_archive(archive: _ArchiveLike, sfs_id: str) -> Js
     act = load_se_official_act_from_archive(archive, sfs_id)
     if act is None:
         raise FileNotFoundError(f"no archived official act surface for {sfs_id}")
-    act_surface = _coerce_official_act(act)
-    clause_surface = _build_se_official_clause_surface(act_surface)
-    payload_surface = _build_se_official_payload_surface(act_surface)
-    elaboration = _build_se_official_elaboration(act_surface)
-    effects_plan = _build_se_official_effects_plan(elaboration)
+    adjudications: list[CompileAdjudication] = []
+    effects_plan = _build_se_official_compilation_plan(act, sfs_id, adjudications)
+    elaboration = effects_plan.elaboration
+    assert elaboration is not None
+    clause_surface = elaboration.clause_surface
+    payload_surface = elaboration.payload_surface
     archive.store(
         se_official_clause_surface_locator(sfs_id),
         _json_bytes(_normalize_jsonable(se_official_clause_surface_to_dict(clause_surface))),
@@ -2004,7 +2000,6 @@ def compile_se_official_ops_to_archive(archive: _ArchiveLike, sfs_id: str) -> Js
         _json_bytes(_normalize_jsonable(se_official_effect_plan_to_dict(effects_plan))),
         storage_class="json",
     )
-    adjudications: list[CompileAdjudication] = []
     try:
         ops = _lower_se_official_effects_plan(effects_plan, source_id=sfs_id, adjudications_out=adjudications)
     except NotImplementedError:
@@ -2462,35 +2457,20 @@ def _reverse_patch_se_available_later_chain(
     statute = pre_statute
     reverse_adjudications: list[CompileAdjudication] = []
     for source in later_sources:
-        ops_json = load_se_official_ops_from_archive(archive, source)
-        if ops_json is None:
-            loaded_act = load_se_official_act_from_archive(archive, source)
-            if loaded_act is None:
-                _append_se_later_chain_gap(
-                    reverse_adjudications,
-                    kind="se_later_chain_reverse_act_missing",
-                    source=source,
-                    message=(
-                        "Sweden later-chain reverse could not load the later act "
-                        "and did not skip it silently."
-                    ),
-                )
-                continue
-            try:
-                # Persist typed waists/ops only when the archive accepts writes;
-                # the readonly-path branch inlines the compile via the pure
-                # ``compile_se_official_act_ops`` so coverage-scan workers
-                # (shared readonly Farchive) do not crash with
-                # ``sqlite3.OperationalError: attempt to write a readonly database``.
-                if _se_archive_is_writable(archive):
-                    ops_json = compile_se_official_ops_to_archive(archive, source)
-                else:
-                    ops_json = [
-                        se_legal_operation_to_dict(op)
-                        for op in compile_se_official_act_ops(loaded_act, source_id=source)
-                    ]
-            except (FileNotFoundError, NotImplementedError, ValueError):
-                ops_json = None
+        effects = _se_resolve_chain_step_effects(archive, source)
+        residuals = effects.residuals or ()
+        reverse_adjudications.extend(residuals)
+        if effects.failure_status is SeOpsStatus.MISSING_OFFICIAL_ACT:
+            _append_se_later_chain_gap(
+                reverse_adjudications,
+                kind="se_later_chain_reverse_act_missing",
+                source=source,
+                message="Sweden later-chain reverse could not load the later act.",
+            )
+            continue
+        if any(residual.blocking for residual in residuals):
+            continue
+        ops_json = effects.ops_json
         if not ops_json:
             _append_se_later_chain_gap(
                 reverse_adjudications,
@@ -2534,6 +2514,35 @@ def _reverse_patch_se_available_later_chain(
                             body=body,
                             supplements=list(statute.supplements),
                             metadata=dict(statute.metadata),
+                        )
+                        # The later act left a ``Har betecknats … genom lag
+                        # (later act)`` tombstone at the label its inverse
+                        # renumber restores; the tombstone section is removed so
+                        # the moved content can return to it.
+                        reverse_adjudications.append(
+                            CompileAdjudication(
+                                kind="se_later_chain_renumber_placeholder_removed",
+                                message=(
+                                    "Sweden later-chain reverse removed the renumber placeholder "
+                                    "section the later act left at the label its inverse renumber restores."
+                                ),
+                                source_statute=f"se/{source}",
+                                op_id=inverse_op.op_id,
+                                blocking=False,
+                                phase="replay",
+                                detail=diagnostic_detail(
+                                    rule_id="se_later_chain_renumber_placeholder_removed",
+                                    phase="replay",
+                                    family="migration_or_lineage",
+                                    blocking=False,
+                                    strict_disposition="block",
+                                    reverse_source_sfs_id=source,
+                                    section_label=destination_label,
+                                    removed_path="/".join(f"{kind}:{label}" for kind, label in placeholder_path),
+                                    before_text=" ".join(existing_text.split())[:400],
+                                    after_text="",
+                                ),
+                            )
                         )
             try:
                 before_adjudication_count = len(reverse_adjudications)
@@ -2579,7 +2588,7 @@ def _reverse_patch_se_available_later_chain(
     blocking_residuals = [
         adjudication
         for adjudication in reverse_adjudications
-        if adjudication.kind in _SE_LATER_CHAIN_BLOCKING_RESIDUAL_KINDS
+        if adjudication.blocking or adjudication.kind in _SE_LATER_CHAIN_BLOCKING_RESIDUAL_KINDS
     ]
     if blocking_residuals:
         metadata["later_chain_reverse_blocked"] = True
@@ -2624,25 +2633,7 @@ def _has_se_noninvertible_placeholder_blocker(
         if not source_sfs_id or _parse_se_sfs_sort_key(source_sfs_id) <= _parse_se_sfs_sort_key(amending_sfs_id):
             continue
         label = str(item.get("label") or "")
-        ops_json = load_se_official_ops_from_archive(archive, source_sfs_id)
-        if ops_json is None:
-            loaded_act = load_se_official_act_from_archive(archive, source_sfs_id)
-            if loaded_act is None:
-                continue
-            try:
-                # Same readonly-archive bridge as above: persist via the
-                # archive-mutating path only when the archive accepts writes,
-                # otherwise inline through ``compile_se_official_act_ops`` so
-                # readonly scan workers do not crash mid-stream.
-                if _se_archive_is_writable(archive):
-                    ops_json = compile_se_official_ops_to_archive(archive, source_sfs_id)
-                else:
-                    ops_json = [
-                        se_legal_operation_to_dict(op)
-                        for op in compile_se_official_act_ops(loaded_act, source_id=source_sfs_id)
-                    ]
-            except (FileNotFoundError, NotImplementedError, ValueError):
-                ops_json = None
+        ops_json = _se_resolve_chain_step_effects(archive, source_sfs_id).ops_json
         if not ops_json:
             continue
         later_ops = [se_legal_operation_from_dict(op) for op in ops_json]
@@ -2779,7 +2770,7 @@ def _build_se_replay_precondition_ancestry_hints(
         source_sfs_id = str(chain_hint.get("sfs_id") or "")
         if not source_sfs_id or not bool(chain_hint.get("official_act_available")):
             continue
-        ops_json = load_se_official_ops_from_archive(archive, source_sfs_id)
+        ops_json = _se_resolve_chain_step_effects(archive, source_sfs_id).ops_json
         if ops_json is None:
             continue
         later_ops = [se_legal_operation_from_dict(op) for op in ops_json]
@@ -2930,13 +2921,6 @@ def _se_adjudication_from_json(row: JsonObject) -> CompileAdjudication:
     )
 
 
-def _se_residual_signature(residuals: tuple[CompileAdjudication, ...] | None) -> str | None:
-    if residuals is None:
-        return None
-    payload = [se_compile_adjudication_to_dict(item) for item in residuals]
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
-
-
 def _se_planned_operation_count(plan: JsonObject | None) -> int | None:
     if not isinstance(plan, dict) or "planned_operation_count" not in plan:
         return None
@@ -2953,14 +2937,14 @@ def _se_population_gap(
 ) -> str:
     """Empty when the lowered ops are the whole effect-plan population.
 
-    A lowering skip is a loss even when another effect survived. Zero operations
+    A blocking residual is a loss even when another effect survived. Zero operations
     are a supported step only with the non-amending disposition. A missing
     residual record or a planned count that disagrees with the operations is
     not proof that nothing was lost.
     """
     if residuals is None:
         return "empty_without_disposition" if op_count == 0 else "lowering_residuals_absent"
-    if any(item.kind == _SE_LOWERING_SKIP_KIND for item in residuals):
+    if any(item.blocking for item in residuals):
         return "lowering_skipped"
     supported_zero = op_count == 0 and any(
         item.kind == _SE_ZERO_EFFECT_KIND and item.blocking is False for item in residuals
@@ -2983,6 +2967,7 @@ class _SEChainStepEffects:
     planned_operation_count: int | None
     failure_status: SeOpsStatus | None = None
     error: str = ""
+    capability_gap_code: str = ""
 
     def population_gap(self) -> str:
         if self.ops_json is None:
@@ -3011,74 +2996,70 @@ def _se_effects_from_compilation(compilation: SEOfficialActCompilation) -> _SECh
 
 
 def _se_resolve_chain_step_effects(archive: _ArchiveLike, sfs_id: str) -> _SEChainStepEffects:
-    """Load or compile one chain step without dropping lowering residuals.
-
-    A fresh compilation replaces a cache that disagrees with it. A compile
-    failure leaves a cached operation list in place. The read-only path keeps
-    the compilation's residuals in memory and does not store them.
-    """
-    cached = _se_load_cached_chain_effects(archive, sfs_id)
+    """Use the current source compilation when an official act is available."""
     act = load_se_official_act_from_archive(archive, sfs_id)
     if act is None:
+        cached = _se_load_cached_chain_effects(archive, sfs_id)
         if cached.ops_json is None:
             return _SEChainStepEffects(
                 ops_json=None,
                 residuals=None,
                 planned_operation_count=None,
                 failure_status=SeOpsStatus.MISSING_OFFICIAL_ACT,
-                error="",
             )
-        return cached
+        kind = "se_replay_cached_effects_source_missing"
+        finding = CompileAdjudication(
+            kind=kind,
+            message="Sweden replay requires the archived official act to verify its cached effects.",
+            source_statute=f"se/{sfs_id}",
+            blocking=True,
+            phase="replay",
+            detail=diagnostic_detail(
+                rule_id=kind,
+                phase="replay",
+                family="replay_conservation",
+                blocking=True,
+                cached_operation_count=len(cached.ops_json),
+                sfs_id=sfs_id,
+            ),
+        )
+        return _SEChainStepEffects(
+            ops_json=None,
+            residuals=(*(cached.residuals or ()), finding),
+            planned_operation_count=None,
+            failure_status=SeOpsStatus.LOWERING_RESIDUAL,
+            error=kind,
+        )
+    residuals: list[CompileAdjudication] = []
     try:
-        if cached.ops_json is None and _se_archive_is_writable(archive):
-            compile_se_official_ops_to_archive(archive, sfs_id)
-            return _se_load_cached_chain_effects(archive, sfs_id)
-        compilation = compile_se_official_act_compilation(act, source_id=sfs_id)
-        fresh = _se_effects_from_compilation(compilation)
-        cache_matches = (
-            cached.ops_json is not None
-            and fresh.ops_json == cached.ops_json
-            and _se_residual_signature(fresh.residuals) == _se_residual_signature(cached.residuals)
-            and fresh.planned_operation_count == cached.planned_operation_count
-        )
-        if cache_matches:
-            return cached
-        if _se_archive_is_writable(archive):
-            compile_se_official_ops_to_archive(archive, sfs_id)
-            stored = _se_load_cached_chain_effects(archive, sfs_id)
-            if stored.ops_json is not None:
-                return stored
-        return fresh
-    except FileNotFoundError as exc:
-        if cached.ops_json is not None:
-            return cached
+        compilation = compile_se_official_act_compilation(act, source_id=sfs_id, adjudications_out=residuals)
+    except SeCapabilityGap as exc:
         return _SEChainStepEffects(
             ops_json=None,
-            residuals=cached.residuals,
-            planned_operation_count=cached.planned_operation_count,
-            failure_status=SeOpsStatus.MISSING_OFFICIAL_ACT,
-            error=str(exc),
-        )
-    except NotImplementedError as exc:
-        if cached.ops_json is not None:
-            return cached
-        return _SEChainStepEffects(
-            ops_json=None,
-            residuals=cached.residuals,
-            planned_operation_count=cached.planned_operation_count,
+            residuals=tuple(residuals),
+            planned_operation_count=None,
             failure_status=SeOpsStatus.UNSUPPORTED,
-            error=str(exc),
+            error=exc.reason,
+            capability_gap_code=exc.gap_code,
         )
     except ValueError as exc:
-        if cached.ops_json is not None:
-            return cached
         return _SEChainStepEffects(
             ops_json=None,
-            residuals=cached.residuals,
-            planned_operation_count=cached.planned_operation_count,
+            residuals=tuple(residuals),
+            planned_operation_count=None,
             failure_status=SeOpsStatus.INVALID_OFFICIAL_ACT,
             error=str(exc),
         )
+    fresh = _se_effects_from_compilation(compilation)
+    if _se_archive_is_writable(archive):
+        cached = _se_load_cached_chain_effects(archive, sfs_id)
+        if (
+            fresh.ops_json != cached.ops_json
+            or fresh.residuals != cached.residuals
+            or fresh.planned_operation_count != cached.planned_operation_count
+        ):
+            compile_se_official_ops_to_archive(archive, sfs_id)
+    return fresh
 
 
 def _se_table_row_projection(text: str) -> str | None:
@@ -3254,11 +3235,13 @@ def plan_se_older_base_rebuild(
         ops_status = SeOpsStatus.MISSING_OFFICIAL_ACT
         op_count = 0
         error = ""
+        adjudications: list[JsonObject] = []
         if unresolved_date:
             ops_status = SeOpsStatus.UNRESOLVED_EFFECTIVE_DATE
             error = "unresolved effective date"
-        elif sfs_id and (official_act_available or load_se_official_ops_from_archive(archive, sfs_id) is not None):
+        elif sfs_id:
             effects = _se_resolve_chain_step_effects(archive, sfs_id)
+            adjudications = [se_compile_adjudication_to_dict(item) for item in effects.residuals or ()]
             if effects.ops_json is None and effects.failure_status is not None:
                 ops_status = effects.failure_status
                 error = effects.error
@@ -3281,6 +3264,8 @@ def plan_se_older_base_rebuild(
                 "error": error,
             }
         )
+        if adjudications:
+            chain_rows[-1]["adjudications"] = adjudications
         if probe_sources and ops_status is SeOpsStatus.MISSING_OFFICIAL_ACT:
             chain_rows[-1]["public_source_probe"] = probe_se_public_source_status(sfs_id)
 
@@ -3507,19 +3492,14 @@ def rebuild_se_older_base_from_official_chain(
                 f"{str(item.get('ops_status') or 'missing')!r}",
             )
         effects = _se_resolve_chain_step_effects(archive, sfs_id)
-        if effects.ops_json is None:
+        if effects.failure_status is SeOpsStatus.MISSING_OFFICIAL_ACT:
             raise FileNotFoundError(f"no archived official act surface for chain step {sfs_id}")
+        residuals = effects.residuals or ()
+        adjudications.extend(residuals)
         gap = effects.population_gap()
         if gap:
             population_incomplete = True
-            skips = tuple(
-                residual
-                for residual in (effects.residuals or ())
-                if residual.kind == _SE_LOWERING_SKIP_KIND
-            )
-            if skips:
-                adjudications.extend(skips)
-            else:
+            if not any(residual.blocking for residual in residuals):
                 adjudications.append(
                     CompileAdjudication(
                         kind="se_older_base_chain_population_unaccounted",
@@ -3540,14 +3520,7 @@ def rebuild_se_older_base_from_official_chain(
                         ),
                     )
                 )
-        elif effects.residuals:
-            adjudications.extend(
-                residual
-                for residual in effects.residuals
-                if residual.kind == _SE_ZERO_EFFECT_KIND and residual.blocking is False
-            )
-        ops_json = effects.ops_json
-        step_ops = [se_legal_operation_from_dict(op) for op in ops_json]
+        step_ops = [se_legal_operation_from_dict(op) for op in effects.ops_json or ()]
         usable, id_rejected, id_adjudications = _se_chain_ops_with_explicit_id_disposition(
             step_ops,
             source_sfs_id=sfs_id,
@@ -3743,126 +3716,16 @@ def analyze_se_official_replay_feasibility(
     if current_json is None:
         raise FileNotFoundError(f"no archived RK current JSON for base statute {resolved_base_sfs_id}")
 
-    ops_json = load_se_official_ops_from_archive(archive, amending_sfs_id)
-    # Cache-load then refresh-on-miss path. When the cached ops are missing OR
-    # detected stale (no source.effective while the official act carries an
-    # effective_clause), the canonical effects plan is rebuilt and the persistable
-    # waists/ops/adjudications refreshed. Persist only when the archive is
-    # writable (CLI compile / probe paths open writable): the read-only scan
-    # worker opens the shared Farchive in readonly mode, where an
-    # archive.store() would raise `sqlite3.OperationalError: attempt to write a
-    # readonly database` (previously crashed coverage-scan).
-    def _stale_cache_needs_refresh() -> bool:
-        if ops_json is None:
-            return True
-        if not as_of:
-            first_source = (ops_json[0].get("source") or {}) if ops_json else {}
-            if not str(first_source.get("effective") or "") and str(official_act.get("effective_clause") or ""):
-                return True
-        # Ghost-op staleness: a cached ops row may reference a section target
-        # that the coerced official_act's provisions do not enumerate — the
-        # classic signature of an archaeic cached ops payload built before
-        # the parser learned to fold wrapped cross-reference continuations
-        # back into their host section (real witness: 2001:416 §31 — the
-        # cached INSERT op reference an empty-payload §31 ghost that the
-        # runtime-coerced act no longer carries). Detecting this signature
-        # and forcing a fresh in-memory compile keeps the replay from
-        # applying a ghost INSERT that has no legitimate payload, and the
-        # fresh compile now (post-parser-fix) emits only the legitimate
-        # REPLACE op for the §11 target named in the enacting clause.
-        coerced_act = _coerce_official_act(official_act)
-        coerced_provision_labels = {p.label for p in coerced_act.provisions}
-        coerced_heading_labels = {h.before_label for h in coerced_act.inserted_headings}
-        coerced_appendix_labels = {a.label for a in coerced_act.appendices}
-        # Per-op coerced-text lookup: the cached op's payload text (sum of
-        # the section IRNode child texts, mirroring how the runtime
-        # ``_parse_se_official_provision_payload`` shapes the payload) MUST
-        # agree with the coerced official_act's provision text length within
-        # a small editorial tail allowance. A materially shorter payload
-        # means the cached op was built before the runtime coercion learned
-        # to fold wrapped cross-reference continuations back into the host
-        # section, so the cached §72 REPLACE carries the truncated half that
-        # the parser left before the wrap break (real witness: 2001:606 §72
-        # — cached payload child-text-len=148 vs coerced provision text-len=995).
-        coerced_provision_text_by_label = {p.label: p.text for p in coerced_act.provisions}
-        seen_target_keys: set[tuple[str, str]] = set()
-        for cached_op in ops_json:
-            target_path = cached_op.get("target", {}).get("path", []) if isinstance(cached_op, dict) else []
-            if not target_path:
-                continue
-            leaf = target_path[-1] if isinstance(target_path, list) and target_path else None
-            if not (isinstance(leaf, list) and len(leaf) >= 1):
-                continue
-            kind, label = str(leaf[0]), str(leaf[-1])
-            target_key = (kind, label)
-            # Duplicate-target cached ops: the current compiler no longer
-            # emits duplicate (kind, label) REPLACE/INSERT ops for a single
-            # amending act (the runtime coercion folds duplicate-label
-            # provisions into the prior host). Cached archaeic ops built
-            # before that fix can carry the same target twice — once for
-            # the legitimate provision and once for the wrap-leftover ghost
-            # (real witness: 2001:606 §64 — two REPLACE §64 cached ops).
-            # Either recompile fresh, or accept that one of the duplicates
-            # was a no-op ghost. Either way the staleness check fires here
-            # so the cached controller does not silently pick the wrong
-            # half of a split-section payload when the duplicate's second
-            # occurrence is rendered.
-            if target_key in seen_target_keys:
-                return True
-            seen_target_keys.add(target_key)
-            if kind == "section" and label and label not in coerced_provision_labels and label not in coerced_heading_labels:
-                return True
-            if kind == "appendix" and label and label not in coerced_appendix_labels:
-                return True
-            # Payload-text length staleness: if the cached op's section IRNode
-            # payload carries substantially less text than the coerced
-            # provision (more than a small drift threshold), the cached op
-            # was built from the pre-coercion truncated text. Recompile so
-            # the fresh compile uses the coerced (cross-ref-folded) act's
-            # provisions and produces the full-body payload.
-            if (
-                kind == "section"
-                and label in coerced_provision_text_by_label
-                and cached_op.get("action") in {"replace", "insert"}
-            ):
-                cached_text_len = 0
-                payload = cached_op.get("payload") if isinstance(cached_op, dict) else None
-                if isinstance(payload, dict):
-                    cached_text_len = sum(
-                        len(str(child.get("text") or ""))
-                        for child in payload.get("children", [])
-                        if isinstance(child, dict)
-                    )
-                coerced_text_len = len(coerced_provision_text_by_label[label])
-                # Editorially-trimmed trailing whitespace / wrapping could
-                # leave a small length offset; flag only a substantial
-                # material shortfall (the cached op is missing >25% of the
-                # coerced body text, with at least a 50-char absolute gap
-                # so a one-character artifact does not trigger a refresh).
-                if (
-                    coerced_text_len - cached_text_len > 50
-                    and cached_text_len < coerced_text_len * 0.75
-                ):
-                    return True
-        return False
-
-    if _stale_cache_needs_refresh():
-        if _se_archive_is_writable(archive):
-            ops_json = compile_se_official_ops_to_archive(archive, amending_sfs_id)
-        else:
-            # Read-only path: still answer the question with a freshly compiled
-            # in-memory ops set, surfaced as a typed adjudication so the cache-miss
-            # is observable downstream rather than silently substitution-curried.
-            ops_json = [
-                se_legal_operation_to_dict(op)
-                for op in compile_se_official_act_ops(official_act, source_id=amending_sfs_id)
-            ]
-
-    # After the refresh block ops_json is guaranteed non-None (the only None
-    # source is the cache load above; refresh fires whenever the cache yielded
-    # None). Narrow explicitly for the type checker and for readers — the
-    # downstream `ops` deserialization depends on it.
-    assert ops_json is not None
+    effects = _se_resolve_chain_step_effects(archive, amending_sfs_id)
+    if effects.ops_json is None:
+        if effects.capability_gap_code:
+            raise SeCapabilityGap(effects.capability_gap_code, effects.error, residuals=effects.residuals or ())
+        if effects.failure_status is SeOpsStatus.INVALID_OFFICIAL_ACT:
+            raise ValueError(effects.error)
+        raise FileNotFoundError(f"no archived official act surface for {amending_sfs_id}")
+    ops_json = effects.ops_json
+    population_gap = effects.population_gap()
+    compilation_adjudications = [se_compile_adjudication_to_dict(item) for item in effects.residuals or ()]
 
     effective_date = as_of
     if effective_date is None:
@@ -3875,12 +3738,14 @@ def analyze_se_official_replay_feasibility(
         # No ikraft date in the official text and no register ikraftDateTime.
         # published_date and issued_date are not entry into force, and the
         # publication-relative rule is not turned into a calendar date.
-        return _se_unresolved_effective_date_analysis(
+        unresolved = _se_unresolved_effective_date_analysis(
             amending_sfs_id=amending_sfs_id,
             base_sfs_id=resolved_base_sfs_id,
             ops_json=ops_json,
             official_act=official_act,
         )
+        unresolved["compilation_adjudications"] = compilation_adjudications
+        return unresolved
 
     try:
         pre_date = (date.fromisoformat(effective_date) - timedelta(days=1)).isoformat()
@@ -3961,16 +3826,17 @@ def analyze_se_official_replay_feasibility(
         "pre_date": pre_date,
         "op_count": len(ops),
         "ops_json": ops_json,
+        "population_gap": population_gap,
+        "compilation_adjudications": compilation_adjudications,
         "contamination": contamination,
-        "replay_feasible": not contamination,
+        "replay_feasible": not population_gap and not contamination,
         "self_reverse_feasible": not self_reverse_residual,
         "self_reverse_residual_contamination": self_reverse_residual,
         "later_chain_reverse_feasible": not later_reverse_residual,
         "later_chain_residual_contamination": later_reverse_residual,
         "recovery_mode": recovery_mode,
-        "replay_ready": not contamination and not replay_precondition_issues
-        if not contamination
-        else (not later_reverse_residual and not replay_precondition_issues),
+        "replay_ready": not population_gap and not later_reverse_residual and not replay_precondition_issues
+        and not later_reverse_pre_statute.metadata.get("later_chain_reverse_blocked"),
         "replay_precondition_issues": replay_precondition_issues,
         "replay_precondition_ancestry_hints": replay_precondition_ancestry_hints,
         "reverse_patchable_count": sum(
@@ -4243,7 +4109,9 @@ def check_se_official_replay(
         as_of=as_of,
     )
     if not str(analysis.get("effective_date") or ""):
-        return _se_check_unresolved_publication_relative_commencement(archive, analysis)
+        unresolved = _se_check_unresolved_publication_relative_commencement(archive, analysis)
+        unresolved["adjudications"] = analysis["compilation_adjudications"]
+        return unresolved
     resolved_base_sfs_id = str(analysis["base_sfs_id"])
     effective_date = str(analysis["effective_date"])
     pre_date = str(analysis["pre_date"])
@@ -4251,13 +4119,21 @@ def check_se_official_replay(
     assert official_act is not None
     current_json = archive.get(se_rk_current_json_locator(resolved_base_sfs_id))
     assert current_json is not None
-    # Reuse the ops an analyze() load-bearing step already computed (in-memory or
-    # cached) instead of re-fetching the archive cache — that was a read-only
-    # mismatch when the archive cache was empty (scan path).
-    ops_json = analysis.get("ops_json")
-    if ops_json is None:
-        ops_json = load_se_official_ops_from_archive(archive, amending_sfs_id)
-    assert ops_json is not None
+    if population_gap := str(analysis.get("population_gap") or ""):
+        unresolved = _se_replay_unresolved_outcome(
+            amending_sfs_id=amending_sfs_id,
+            base_sfs_id=resolved_base_sfs_id,
+            effective_date=effective_date,
+            pre_date=pre_date,
+            recovery_mode=str(analysis["recovery_mode"]),
+            outcome=SE_REPLAY_OUTCOME_PRECONDITION_ISSUES_BLOCKING,
+            reason_code="se_replay_effect_population_unaccounted",
+            message=f"Sweden official act {amending_sfs_id} has unresolved amendment effects.",
+            outcome_detail={"reason": population_gap},
+        )
+        unresolved["adjudications"] = analysis["compilation_adjudications"]
+        return unresolved
+    ops_json = analysis["ops_json"]
     base_current = parse_se_statute(current_json, statute_id=resolved_base_sfs_id)
     pre_statute = materialize_se_statute_as_of(base_current, pre_date)
     post_statute = materialize_se_statute_as_of(base_current, effective_date)
@@ -4477,7 +4353,9 @@ def check_se_official_replay(
     baseline_typed_invariant_messages = {
         violation.message for violation in se_statute_invariant_violation_records(replay_base_statute)
     }
-    replay_adjudications: list[CompileAdjudication] = []
+    replay_adjudications = [
+        _se_adjudication_from_json(row) for row in analysis["compilation_adjudications"]
+    ]
     # Route production through the conserved wrapper (AGENTS.md §1.8 + §2.9
     # guard-liveness). The bare ``apply_se_ops`` returned only the IRStatute
     # and shuttled skip-evidence through ``adjudications_out`` side-effect; the
@@ -4988,6 +4866,7 @@ def scan_se_official_replay_act(
             "reason_code": gap.gap_code,
             "gap_code": gap.gap_code,
             "billable": False,
+            "adjudications": [se_compile_adjudication_to_dict(item) for item in gap.residuals],
         }
     except (FileNotFoundError, ValueError, KeyError, AssertionError) as exc:
         return {
@@ -5063,6 +4942,7 @@ def scan_se_official_replay_act(
             "typed_outcome": typed_outcome,
             "reason_code": str(result.get("reason_code") or ""),
             "outcome_detail": dict(result.get("outcome_detail") or {}),
+            "adjudications": list(result.get("adjudications") or []),
             "base_sfs_id": str(result.get("base_sfs_id") or ""),
             "effective_date": str(result.get("effective_date") or ""),
             "recovery_mode": str(result.get("recovery_mode") or ""),

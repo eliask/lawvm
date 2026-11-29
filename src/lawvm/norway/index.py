@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.source_lane import (
     SourceLaneAttempt,
     SourceLaneSelectionEvidence,
@@ -496,7 +496,9 @@ def _no_index_parser_adjudication_diagnostic(
         archive=artifact.source_name,
         member_name=artifact.member_name,
     ))
-    diagnostic["detail"] = freeze_mapping(detail)
+    # The index is a JSON artifact: the adjudication detail crosses it as a
+    # JSON projection, not as the in-memory frozen carrier.
+    diagnostic["detail"] = to_wire_jsonable(adjudication.detail, path="NOAmendmentIndex.diagnostics.detail")
     return diagnostic
 
 

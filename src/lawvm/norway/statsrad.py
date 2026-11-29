@@ -35,11 +35,6 @@ _BASE_INDEX_URL = (
     "offisielt-fra-statsrad1/id30297/"
 )
 _MAX_INDEX_PAGES = 2000
-_INDEX_URL_RE = compile_classifier_regex(
-    r"^https://www\.regjeringen\.no/.+/id30297/\?page=(\d+)$",
-    classifier_id="norway.statsrad.INDEX_URL_RE",
-    enable_prefilter=False,
-)
 _ARTICLE_ID_RE = re.compile(r"/(id\d{5,})/?(?:\?.*)?$")
 _WS_RE = compile_classifier_regex(r"\s+", classifier_id="norway.statsrad.WS_RE", enable_prefilter=False)
 _DATE_RE = compile_classifier_regex(
@@ -62,19 +57,6 @@ _LOV_NR_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="norway.statsrad.LOV_NR_RE",
     enable_prefilter=True,
-)
-_COMMENCE_SENTENCE_RE = compile_classifier_regex(
-    r"([^.]{0,120}?\b(?:loven|loven §|lovvedtak|endringsloven)[^.]*?\b"
-    r"(?:trer i kraft|settes i kraft|delt ikrafttredelse)[^.]*\.)",
-    re.IGNORECASE,
-    classifier_id="norway.statsrad.COMMENCE_SENTENCE_RE",
-    enable_prefilter=False,
-)
-_SANCTION_SENTENCE_RE = compile_classifier_regex(
-    r"([^.]{0,120}?\bSanksjon av Stortingets vedtak[^.]*\.)",
-    re.IGNORECASE,
-    classifier_id="norway.statsrad.SANCTION_SENTENCE_RE",
-    enable_prefilter=False,
 )
 
 _MONTHS = {

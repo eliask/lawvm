@@ -687,50 +687,6 @@ def test_parse_no_amendment_ops_unstructured_supports_item_target_lead() -> None
     assert ops[0].payload.text == "overtrer plikter etter kapittel 2"
 
 
-def test_parse_no_amendment_ops_unstructured_supports_global_text_replace_clause() -> None:
-    amendment_xml = """<?xml version="1.0" encoding="utf-8"?>
-<html lang="nb">
-  <body>
-    <dd class="changesToDocuments">
-      <ul>
-        <li>lov/2003-07-04-84</li>
-        <li>lov/2003-12-12-108</li>
-      </ul>
-    </dd>
-    <main>
-      <section data-name="kapII">
-        <article class="legalP">
-          I følgende lover skal «friskolelova» erstattes med «privatskolelova» og
-          «frittstående skoler» med «skoler godkjent etter privatskolelova»:
-        </article>
-        <ul>
-          <li><article class="listArticle"><article class="legalP">lov 4. juli 2003 nr. 84 om frittståande skolar.</article></article></li>
-          <li><article class="listArticle"><article class="legalP">lov 12. desember 2003 nr. 108 om kompensasjon av merverdiavgift for kommuner.</article></article></li>
-        </ul>
-      </section>
-    </main>
-  </body>
-</html>
-""".encode()
-
-    ops = parse_no_amendment_ops(amendment_xml, "no/lovtid/2022-06-10-39")
-
-    text_ops = [op for op in ops if op.action is StructuralAction.TEXT_PATCH]
-    assert len(text_ops) == 4
-    assert {op.source.title for op in text_ops if op.source is not None} == {
-        "no/lov/2003-07-04-84",
-        "no/lov/2003-12-12-108",
-    }
-    patches = []
-    for op in text_ops:
-        assert op.text_patch is not None
-        patches.append(op.text_patch)
-    assert {patch.selector.match_text for patch in patches} == {
-        "friskolelova",
-        "frittstående skoler",
-    }
-
-
 def test_parse_no_amendment_ops_unstructured_flattens_nested_legal_article_children() -> None:
     amendment_xml = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">

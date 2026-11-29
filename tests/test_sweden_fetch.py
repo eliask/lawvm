@@ -93,6 +93,8 @@ from lawvm.sweden.fetch import (
     se_source_record_locator,
 )
 from lawvm.sweden.grafter import (
+    SEOfficialActCompilation,
+    SeCapabilityGap,
     compile_se_official_act_compilation,
     compile_se_official_act_ops,
     build_se_official_base_statute,
@@ -2148,7 +2150,8 @@ def test_compile_se_official_act_ops_records_non_amending_act_skip() -> None:
     assert adjudication.detail["strict_disposition"] == "record"
     assert adjudication.detail["quirks_disposition"] == "record"
     assert adjudication.detail["frontier_classification"] == "non_amending"
-    assert adjudication.detail["planned_operation_count"] == 1
+    # The act's own text is not a replacement: nothing is planned.
+    assert adjudication.detail["planned_operation_count"] == 0
 
 
 def test_compile_se_official_act_ops_records_malformed_payload_rows() -> None:
@@ -2825,7 +2828,9 @@ def test_build_se_official_effects_plan_recovers_section_word_substitution() -> 
     assert plan.frontier_detail == ""
 
 
-def test_build_se_official_effects_plan_recovers_point_word_substitution() -> None:
+def test_build_se_official_effects_plan_refuses_point_word_substitution() -> None:
+    # ``punkt 3 i ikraftträdande- och övergångsbestämmelserna`` is a transitional
+    # point, not section 3: the substitution names no plain section.
     text = """Svensk författningssamling
 Förordning
 om ändring i förordningen (1999:1424) om
@@ -2844,16 +2849,9 @@ ULRICA MESSING
     plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
 
     assert plan.sfs_id == "2000:1143"
-    assert plan.planned_operation_count == 1
-    assert [item.kind for item in plan.planned_items] == ["text_replace"]
-    assert [item.target_label for item in plan.planned_items] == ["3"]
-    assert all(item.text_patch is not None for item in plan.planned_items)
-    assert [item.text_patch.selector.match_text for item in plan.planned_items if item.text_patch] == ["NUTEK"]
-    assert [item.text_patch.replacement for item in plan.planned_items if item.text_patch] == [
-        "Verket för näringslivsutveckling"
-    ]
-    assert plan.frontier_classification == "supported"
-    assert plan.frontier_detail == ""
+    assert plan.planned_items == ()
+    assert plan.frontier_classification == "empty_effect_plan_with_clause_targets"
+    assert plan.frontier_detail == "word_substitution_sections_not_named"
 
 
 def test_parse_se_official_act_text_recovers_single_replace_label_payload_without_section_markers() -> None:
@@ -2973,13 +2971,17 @@ På regeringens vägnar
 
     act = parse_se_official_act_text(text, "2002:604")
     plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
-    ops = compile_se_official_act_ops(se_official_act_text_to_dict(act), source_id="2002:604")
+    compilation = compile_se_official_act_compilation(se_official_act_text_to_dict(act), source_id="2002:604")
 
+    # The source replaces point 23 and inserts point 24. Point 22 is context.
     assert [provision.label for provision in act.provisions] == ["22", "23", "24"]
-    assert plan.planned_operation_count == 3
-    assert plan.frontier_classification == "supported"
-    assert [op.action.value for op in ops] == ["replace", "replace", "insert"]
-    assert [op.target.leaf_label() for op in ops] == ["22", "23", "24"]
+    assert plan.planned_operation_count == 1
+    assert [(op.action.value, op.target.leaf_label()) for op in compilation.operations] == [("insert", "24")]
+    assert [
+        item.detail["payload_label"]
+        for item in compilation.residuals
+        if item.kind == "se_official_unclaimed_payload_skipped" and item.blocking
+    ] == ["22", "23"]
 
 
 def test_compile_se_official_act_ops_replays_word_substitution_sections() -> None:
@@ -3053,16 +3055,18 @@ På regeringens vägnar
 
     act = parse_se_official_act_text(text, "2002:1114")
     plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
-    ops = compile_se_official_act_ops(se_official_act_text_to_dict(act), source_id="2002:1114")
+    residuals: list[CompileAdjudication] = []
+    with pytest.raises(SeCapabilityGap, match="has no planned canonical effects"):
+        compile_se_official_act_compilation(
+            se_official_act_text_to_dict(act), source_id="2002:1114", adjudications_out=residuals
+        )
 
+    # The source says “punkten 21”. Its recovered payload does not name § 21.
     assert act.affected_section_labels == ("21",)
     assert [provision.label for provision in act.provisions] == ["21"]
     assert "homosexuellt förhållande" in act.provisions[0].text
-    assert plan.planned_operation_count == 1
-    assert plan.frontier_classification == "supported"
-    assert len(ops) == 1
-    assert ops[0].action is StructuralAction.REPLACE
-    assert ops[0].target.leaf_label() == "21"
+    assert plan.planned_items == ()
+    assert any(item.kind == "se_official_unclaimed_payload_skipped" and item.blocking for item in residuals)
 
 
 def test_compile_se_official_act_ops_supports_old_style_repeal_spelling() -> None:
@@ -5204,7 +5208,7 @@ def test_check_se_official_replay_regenerates_cached_ops_with_duplicate_target()
     assert section_rows[0]["classification"] != "content_mismatch", section_rows[0]
 
 
-def test_check_se_official_replay_collects_skipped_replay_ops_as_adjudications() -> None:
+def test_check_se_official_replay_collects_skipped_replay_ops_as_adjudications(monkeypatch) -> None:
     base_payload = {
         "beteckning": "2026:777",
         "rubrik": "Förordning (2026:777) om test",
@@ -5237,14 +5241,6 @@ def test_check_se_official_replay_collects_skipped_replay_ops_as_adjudications()
         "signatories": [],
         "footnotes": [],
     }
-    valid_op = LegalOperation(
-        op_id="se_official_replace_2",
-        sequence=1,
-        action=StructuralAction.REPLACE,
-        target=LegalAddress(path=(("section", "2"),)),
-        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="Ny lydelse."),
-        source=OperationSource(statute_id="2026:286", effective="2026-04-15"),
-    )
     unsupported_op = LegalOperation(
         op_id="unsupported-article",
         sequence=2,
@@ -5253,14 +5249,18 @@ def test_check_se_official_replay_collects_skipped_replay_ops_as_adjudications()
         payload=IRNode(kind=IRNodeKind.SECTION, label="10", text="Ingen effekt."),
         source=OperationSource(statute_id="2026:286", effective="2026-04-15"),
     )
+    compiled = compile_se_official_act_compilation(official_act, source_id="2026:286")
+
+    def compile_with_unsupported_target(*args, **kwargs) -> SEOfficialActCompilation:
+        return SEOfficialActCompilation((*compiled.operations, unsupported_op), (), 2)
+
+    # Inject at the compiler boundary to exercise the downstream apply guard.
+    monkeypatch.setattr("lawvm.sweden.fetch.compile_se_official_act_compilation", compile_with_unsupported_target)
     archive = _FakeArchive(
+        _readonly=True,
         stored={
             "se://sfs/2026:777/rk.current.json": json.dumps(base_payload, ensure_ascii=False).encode("utf-8"),
             "se://sfs/2026:286/official.act.json": json.dumps(official_act, ensure_ascii=False).encode("utf-8"),
-            "se://sfs/2026:286/official.ops.json": json.dumps(
-                [se_legal_operation_to_dict(op) for op in [valid_op, unsupported_op]],
-                ensure_ascii=False,
-            ).encode("utf-8"),
         }
     )
 
@@ -6533,26 +6533,13 @@ def test_analyze_se_official_replay_feasibility_detects_available_later_reverse_
 
 
 def test_later_chain_reverse_records_skipped_inverse_ops() -> None:
-    later_op = LegalOperation(
-        op_id="se_test_later_insert_99",
-        sequence=1,
-        action=StructuralAction.INSERT,
-        target=LegalAddress(path=(("section", "99"),)),
-        payload=IRNode(
-            kind=IRNodeKind.SECTION,
-            label="99",
-            children=(IRNode(kind=IRNodeKind.SUBSECTION, text="Later text."),),
-        ),
-        source=OperationSource(statute_id="se/2020:10", title="Later act"),
+    later_id = "2020:10"
+    act = _se_chain_act(
+        later_id,
+        "Regeringen föreskriver att det i förordningen (2015:284) om något ska införas en ny paragraf, 99 §, av följande lydelse.",
+        [{"label": "99", "text": "Later text."}],
     )
-    archive = _FakeArchive(
-        stored={
-            se_official_ops_locator("2020:10"): json.dumps(
-                [se_legal_operation_to_dict(later_op)],
-                ensure_ascii=False,
-            ).encode("utf-8"),
-        }
-    )
+    archive = _FakeArchive(stored={se_official_act_locator(later_id): json.dumps(act).encode()})
     statute = IRStatute(
         statute_id="se/2015:284",
         title="Base",
@@ -6572,7 +6559,7 @@ def test_later_chain_reverse_records_skipped_inverse_ops() -> None:
     adjudications = patched.metadata["later_chain_reverse_adjudications"]
     assert len(adjudications) == 1
     assert adjudications[0]["kind"] == "se_replay_target_not_found"
-    assert adjudications[0]["source_statute"] == "se/2020:10"
+    assert adjudications[0]["source_statute"] == later_id
     assert adjudications[0]["op_id"] == "se_reverse_insert_2020:10_99_1"
     assert adjudications[0]["detail"]["rule_id"] == "se_replay_target_not_found"
     assert adjudications[0]["detail"]["phase"] == "replay"
@@ -6581,6 +6568,51 @@ def test_later_chain_reverse_records_skipped_inverse_ops() -> None:
     assert adjudications[0]["detail"]["strict_disposition"] == "block"
     assert adjudications[0]["detail"]["quirks_disposition"] == "record"
     assert adjudications[0]["detail"]["reverse_source_sfs_id"] == "2020:10"
+
+
+def test_later_chain_reverse_ignores_cache_when_current_source_is_unsupported() -> None:
+    later_id = "2020:10"
+    cache_act = _se_chain_act(
+        later_id,
+        "Regeringen föreskriver att det i förordningen (2015:284) om något ska införas en ny paragraf, 99 §, av följande lydelse.",
+        [{"label": "99", "text": "Later text."}],
+    )
+    act_locator = se_official_act_locator(later_id)
+    archive = _FakeArchive(stored={act_locator: json.dumps(cache_act).encode()})
+    assert len(compile_se_official_ops_to_archive(archive, later_id)) == 1
+    statute = build_se_official_base_statute(
+        {
+            "sfs_id": "2015:284",
+            "title": "Förordning (2015:284) om något",
+            "provisions": [{"label": "99", "text": "Later text."}],
+        }
+    )
+    residual = [{"source_sfs_id": later_id}]
+    valid = _reverse_patch_se_available_later_chain(archive, statute, "2018:1381", residual)
+    assert "99" not in se_section_text_map(valid)
+
+    refused_act = _se_chain_act(
+        later_id,
+        "Regeringen föreskriver att 99-97 §§ förordningen (2015:284) om något ska ha följande lydelse.",
+        [{"label": "99", "text": "Later text."}],
+    )
+    archive.stored[act_locator] = json.dumps(refused_act).encode()
+    refused = _reverse_patch_se_available_later_chain(archive, statute, "2018:1381", residual)
+
+    assert se_section_text_map(refused)["99"] == "Later text."
+    assert refused.metadata["later_chain_reverse_blocked"] is True
+    assert any(
+        row["blocking"] and row["detail"].get("section_span") == "99-97"
+        for row in refused.metadata["later_chain_reverse_adjudications"]
+    )
+
+    del archive.stored[act_locator]
+    cache_only = _reverse_patch_se_available_later_chain(archive, statute, "2018:1381", residual)
+    assert se_section_text_map(cache_only)["99"] == "Later text."
+    assert cache_only.metadata["later_chain_reverse_blocked"] is True
+    [finding] = cache_only.metadata["later_chain_reverse_blocking_residuals"]
+    assert finding["kind"] == "se_replay_cached_effects_source_missing"
+
 
 
 def test_analyze_se_official_replay_feasibility_classifies_noninvertible_placeholder_blocker() -> None:
@@ -7161,25 +7193,10 @@ def test_rebuild_se_older_base_from_official_chain_applies_compiled_prior_ops() 
             "appendices": [],
         }
     )
-    prior_ops = compile_se_official_act_ops(
-        {
-            "sfs_id": "2016:13",
-            "title": "Förordning om ändring i förordningen (2015:284) om något",
-            "act_type": "förordning",
-            "amended_act_sfs_id": "2015:284",
-            "is_amending_act": True,
-            "published_date": "2016-02-10",
-            "issued_date": "2016-02-05",
-            "enacting_clause": "Regeringen föreskriver att 1 § förordningen (2015:284) om något ska ha följande lydelse.",
-            "effective_clause": "Denna förordning träder i kraft den 1 mars 2016.",
-            "affected_section_labels": ["1"],
-            "provisions": [{"label": "1", "text": "Kedjetext."}],
-            "inserted_headings": [],
-            "appendices": [],
-            "signatories": [],
-            "footnotes": [],
-        },
-        source_id="2016:13",
+    prior_act = _se_chain_act(
+        "2016:13",
+        "Regeringen föreskriver att 1 § förordningen (2015:284) om något ska ha följande lydelse.",
+        [{"label": "1", "text": "Kedjetext."}],
     )
     archive = _FakeArchive(
         stored={
@@ -7200,27 +7217,7 @@ def test_rebuild_se_older_base_from_official_chain_applies_compiled_prior_ops() 
                 "utf-8"
             ),
             "se://sfs/2018:1381/official.act.json": json.dumps(target_act, ensure_ascii=False).encode("utf-8"),
-            "se://sfs/2016:13/official.act.json": json.dumps(
-                {
-                    "sfs_id": "2016:13",
-                    "title": "Förordning om ändring i förordningen (2015:284) om något",
-                    "act_type": "förordning",
-                    "amended_act_sfs_id": "2015:284",
-                    "is_amending_act": True,
-                    "effective_clause": "Denna förordning träder i kraft den 1 mars 2016.",
-                    "provisions": [{"label": "1", "text": "Kedjetext."}],
-                    "affected_section_labels": ["1"],
-                },
-                ensure_ascii=False,
-            ).encode("utf-8"),
-            "se://sfs/2016:13/official.ops.json": json.dumps(
-                [se_legal_operation_to_dict(op) for op in prior_ops],
-                ensure_ascii=False,
-            ).encode("utf-8"),
-            "se://sfs/2016:13/official.ops.adjudications.json": b"[]",
-            "se://sfs/2016:13/official.effects.plan.json": json.dumps(
-                {"planned_operation_count": len(prior_ops)},
-            ).encode("utf-8"),
+            se_official_act_locator("2016:13"): json.dumps(prior_act, ensure_ascii=False).encode("utf-8"),
         }
     )
 
@@ -8015,7 +8012,7 @@ def test_older_base_empty_compiled_step_is_not_a_complete_reconstruction() -> No
     assert rebuilt.rejected == ()
     assert se_section_text_map(rebuilt.statute)["1"] == "Bas 1 §."
     assert [item.kind for item in rebuilt.adjudications] == [
-        "se_older_base_chain_population_unaccounted"
+        "se_replay_cached_effects_source_missing"
     ]
 
 
@@ -8078,8 +8075,12 @@ def test_older_base_keeps_a_lowering_residual_from_cache_fresh_and_readonly() ->
     from_cache = rebuild_se_older_base_from_official_chain(cached, "2018:1381", plan=ready)
 
     assert from_cache.complete is False
-    assert [item.kind for item in from_cache.adjudications] == ["se_official_effect_lowering_skipped"]
-    assert se_section_text_map(from_cache.statute)["1"] == "Ny 1 §."
+    assert [item.kind for item in from_cache.adjudications] == [
+        "se_official_effect_lowering_skipped",
+        "se_replay_cached_effects_source_missing",
+    ]
+    assert from_cache.accepted == ()
+    assert se_section_text_map(from_cache.statute)["1"] == "Bas 1 §."
     assert se_section_text_map(from_cache.statute)["2"] == "Bas 2 §."
 
     fresh = _FakeArchive(
@@ -8292,11 +8293,19 @@ def test_unsupported_plain_section_span_is_not_a_complete_endpoint_plan() -> Non
         )
         return json.dumps(statute.to_jsonable_dict(), ensure_ascii=False).encode("utf-8")
 
-    def drive(targets: str, provision_lines: list[str], base_provisions: list[dict[str, str]]):
+    def drive(targets: str, provision_lines: list[str], base_provisions: list[dict[str, str]], *, supported=True):
         act = parse_se_official_act_text(official_text(targets, provision_lines), "2016:13")
         payload = se_official_act_text_to_dict(act)
         intent = _build_se_official_elaboration(act)
-        compilation = compile_se_official_act_compilation(payload, source_id="2016:13")
+        residuals: list[CompileAdjudication] = []
+        if supported:
+            compilation = compile_se_official_act_compilation(
+                payload, source_id="2016:13", adjudications_out=residuals
+            )
+        else:
+            with pytest.raises(SeCapabilityGap, match="has no planned canonical effects"):
+                compile_se_official_act_compilation(payload, source_id="2016:13", adjudications_out=residuals)
+            compilation = None
         archive = _FakeArchive(
             stored={
                 se_official_base_ir_locator("2015:284"): base_statute(base_provisions),
@@ -8349,22 +8358,22 @@ def test_unsupported_plain_section_span_is_not_a_complete_endpoint_plan() -> Non
     assert [item.detail["target_label"] for item in missing_compilation.residuals] == ["2"]
 
     wide_base = [{"label": str(number), "text": f"Bas {number} §."} for number in range(1, 204)]
-    wide_act, wide_intent, wide_compilation, wide_rebuilt = drive(
+    wide_act, wide_intent, _, wide_rebuilt = drive(
         "1-203 §§",
         ["1 § Ny 1 §.", "203 § Ny 203 §."],
         wide_base,
+        supported=False,
     )
     wide_text = se_section_text_map(wide_rebuilt.statute)
-    wide_spans = [str(item.detail.get("section_span") or "") for item in wide_compilation.residuals]
+    wide_spans = [str(item.detail.get("section_span") or "") for item in wide_rebuilt.adjudications]
     assert wide_act.affected_section_labels == ()
     assert "2" not in wide_intent.clause_surface.replace_section_labels
-    assert wide_compilation.planned_operation_count == len(wide_compilation.operations) == 2
-    assert {op.target.path[-1][1] for op in wide_compilation.operations} == {"1", "203"}
+    assert wide_rebuilt.accepted == ()
     assert any(span == "1-203" for span in wide_spans)
     assert wide_rebuilt.complete is False
-    assert wide_text["1"] == "Ny 1 §."
+    assert wide_text["1"] == "Bas 1 §."
     assert wide_text["2"] == "Bas 2 §."
-    assert wide_text["203"] == "Ny 203 §."
+    assert wide_text["203"] == "Bas 203 §."
 
     letter_base = [
         {"label": "1", "text": "Bas 1 §."},
@@ -8393,24 +8402,24 @@ def test_unsupported_plain_section_span_is_not_a_complete_endpoint_plan() -> Non
     assert letter_text["1b"] == "Bas 1b §."
     assert letter_text["1c"] == "Ny 1c §."
 
-    reversed_act, reversed_intent, reversed_compilation, reversed_rebuilt = drive(
+    reversed_act, reversed_intent, _, reversed_rebuilt = drive(
         "3-1 §§",
         ["3 § Ny 3 §.", "1 § Ny 1 §."],
         small_base,
+        supported=False,
     )
     reversed_text = se_section_text_map(reversed_rebuilt.statute)
     reversed_spans = [
-        str(item.detail.get("section_span") or "") for item in reversed_compilation.residuals
+        str(item.detail.get("section_span") or "") for item in reversed_rebuilt.adjudications
     ]
     assert reversed_act.affected_section_labels == ()
     assert "2" not in reversed_intent.clause_surface.replace_section_labels
-    assert reversed_compilation.planned_operation_count == len(reversed_compilation.operations) == 2
-    assert {op.target.path[-1][1] for op in reversed_compilation.operations} == {"1", "3"}
+    assert reversed_rebuilt.accepted == ()
     assert any(span == "3-1" for span in reversed_spans)
     assert reversed_rebuilt.complete is False
-    assert reversed_text["1"] == "Ny 1 §."
+    assert reversed_text["1"] == "Bas 1 §."
     assert reversed_text["2"] == "Bas 2 §."
-    assert reversed_text["3"] == "Ny 3 §."
+    assert reversed_text["3"] == "Bas 3 §."
 
 
 def test_unparenthesized_sfs_serial_is_not_a_lydelse_section() -> None:
@@ -8598,6 +8607,71 @@ def _se_temporal_history_archive(*, date_2017: bool) -> _FakeArchive:
             se_official_act_locator("2017:4"): json.dumps(prior_9, ensure_ascii=False).encode("utf-8"),
         }
     )
+
+
+@pytest.mark.parametrize("readonly", [False, True])
+def test_replay_rechecks_a_stale_cache_against_current_clause(readonly: bool) -> None:
+    archive = _se_temporal_history_archive(date_2017=True)
+    sfs_id = "2016:13"
+    payloads = [{"label": "4", "text": "Ny 4 §."}, {"label": "9", "text": "Ny 9 §."}]
+    template = "Regeringen föreskriver att {} förordningen (2015:284) om något ska ha följande lydelse."
+    act_locator = se_official_act_locator(sfs_id)
+    archive.stored[act_locator] = json.dumps(_se_chain_act(sfs_id, template.format("4 och 9 §§"), payloads)).encode()
+    assert len(compile_se_official_ops_to_archive(archive, sfs_id)) == 2
+    old_cache = {
+        locator: archive.stored[locator]
+        for locator in (
+            se_official_ops_locator(sfs_id),
+            se_official_ops_adjudications_locator(sfs_id),
+            se_official_effects_plan_locator(sfs_id),
+        )
+    }
+    ready = plan_se_older_base_rebuild(archive, "2018:1381")
+    assert ready["rebuild_ready"] is True
+
+    archive._readonly = readonly
+    archive.stored[act_locator] = json.dumps(_se_chain_act(sfs_id, template.format("4 §"), payloads)).encode()
+    new_plan = plan_se_older_base_rebuild(archive, "2018:1381")
+    assert new_plan["rebuild_ready"] is False
+    first_step = new_plan["chain"][0]
+    assert first_step["ops_status"] == "lowering_residual"
+    [finding] = first_step["adjudications"]
+    assert finding["kind"] == "se_official_unclaimed_payload_skipped"
+    assert finding["detail"]["payload_label"] == "9"
+
+    archive.stored.update(old_cache)
+    partial = rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=ready)
+    assert partial.complete is False
+    assert [op.target.leaf_label() for op in partial.accepted] == ["4", "9"]
+    assert [item.detail["payload_label"] for item in partial.adjudications if item.blocking] == ["9"]
+
+    archive.stored.update(old_cache)
+    direct = scan_se_official_replay_act(archive, sfs_id)
+    assert direct["reason_code"] == "se_replay_effect_population_unaccounted"
+    assert direct["adjudications"] == [finding]
+
+    archive.stored.update(old_cache)
+    archive.stored[act_locator] = json.dumps(_se_chain_act(sfs_id, template.format("9-4 §§"), payloads)).encode()
+    unsupported = rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=ready)
+    assert unsupported.complete is False
+    assert se_section_text_map(unsupported.statute)["4"] == "Bas 4 §."
+    assert any(item.detail.get("section_span") == "9-4" and item.blocking for item in unsupported.adjudications)
+    refused = scan_se_official_replay_act(archive, sfs_id)
+    assert refused["reason_code"] == "se_capability_gap__effect_plan_empty"
+    assert any(item["detail"].get("section_span") == "9-4" for item in refused["adjudications"])
+
+    # The old cache is still available to inspection after the source disappears.
+    del archive.stored[act_locator]
+    archive.stored.update(old_cache)
+    assert len(load_se_official_ops_from_archive(archive, sfs_id) or ()) == 2
+    source_missing = rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=ready)
+    assert source_missing.complete is False
+    assert se_section_text_map(source_missing.statute)["4"] == "Bas 4 §."
+    [finding] = source_missing.adjudications
+    assert finding.kind == "se_replay_cached_effects_source_missing"
+    assert finding.detail["cached_operation_count"] == 2
+    assert finding.detail["strict_disposition"] == "block"
+
 
 
 def test_undated_affecting_act_withholds_older_base_completeness() -> None:

@@ -56,13 +56,7 @@ from lawvm.norway.sources import (
     resolve_no_source_path,
 )
 from lawvm.replay_adjudication import CompileAdjudication
-from lawvm.core.regex_safety import compile_classifier_regex
 
-_ISO_DATE_RE = compile_classifier_regex(
-    r"\b\d{4}-\d{2}-\d{2}\b",
-    classifier_id="norway.replay.ISO_DATE_RE",
-    enable_prefilter=False,
-)
 NO_REPLAY_MISSING_AMENDMENT_SOURCE = "no_replay_missing_amendment_source"
 NO_REPLAY_CONTINGENT_COMMENCEMENT_SKIPPED = "no_replay_contingent_commencement_skipped"
 NO_REPLAY_UNKNOWN_EFFECTIVE_SKIPPED = "no_replay_unknown_effective_skipped"

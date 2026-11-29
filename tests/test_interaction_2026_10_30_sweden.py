@@ -27,15 +27,13 @@ from lawvm.sweden.fetch import (
     rebuild_se_older_base_from_official_chain,
     se_official_act_locator,
     se_official_base_ir_locator,
-    se_official_effects_plan_locator,
-    se_official_ops_adjudications_locator,
     se_official_ops_locator,
     se_rk_current_json_locator,
 )
 from lawvm.sweden.grafter import (
+    SEOfficialActCompilation,
     apply_se_ops_conserved,
     build_se_official_base_statute,
-    se_legal_operation_to_dict,
 )
 
 
@@ -123,7 +121,7 @@ def _base_ir() -> IRStatute:
     )
 
 
-def _archive_with_ops(ops_by_sfs: dict[str, list[LegalOperation]]) -> _MemArchive:
+def _archive_with_lowered_ops(monkeypatch, ops_by_sfs: dict[str, list[LegalOperation]]) -> _MemArchive:
     base = _base_ir()
     stored = {
         se_official_base_ir_locator("2015:284"): json.dumps(
@@ -131,15 +129,15 @@ def _archive_with_ops(ops_by_sfs: dict[str, list[LegalOperation]]) -> _MemArchiv
             ensure_ascii=False,
         ).encode("utf-8"),
     }
-    for sfs_id, ops in ops_by_sfs.items():
-        stored[se_official_act_locator(sfs_id)] = json.dumps(
-            {"sfs_id": sfs_id, "is_amending_act": True},
-            ensure_ascii=False,
-        ).encode("utf-8")
-        stored[se_official_ops_locator(sfs_id)] = json.dumps(
-            [se_legal_operation_to_dict(op) for op in ops],
-            ensure_ascii=False,
-        ).encode("utf-8")
+    for sfs_id in ops_by_sfs:
+        stored[se_official_act_locator(sfs_id)] = b"{}"
+
+    def compile_fixture(act, *, source_id, adjudications_out):
+        operations = tuple(ops_by_sfs[source_id])
+        return SEOfficialActCompilation(operations, (), len(operations))
+
+    monkeypatch.setattr("lawvm.sweden.fetch.compile_se_official_act_compilation", compile_fixture)
+    monkeypatch.setattr("lawvm.sweden.fetch._se_archive_is_writable", lambda archive: False)
     return _MemArchive(stored=stored)
 
 
@@ -245,7 +243,7 @@ def test_unqualified_occurrence_refuses_when_the_phrase_is_not_unique() -> None:
     assert result.skipped_items[0].reason_code == "se_replay_text_replace_selection_mismatch"
 
 
-def test_chain_op_without_a_target_is_rejected_and_not_a_complete_rebuild() -> None:
+def test_chain_op_without_a_target_is_rejected_and_not_a_complete_rebuild(monkeypatch) -> None:
     op = LegalOperation(
         op_id="se_repeal_missing_99",
         sequence=1,
@@ -253,7 +251,7 @@ def test_chain_op_without_a_target_is_rejected_and_not_a_complete_rebuild() -> N
         target=_section_address("99"),
         source=_source("se/2016:13"),
     )
-    archive = _archive_with_ops({"2016:13": [op]})
+    archive = _archive_with_lowered_ops(monkeypatch, {"2016:13": [op]})
 
     rebuilt = rebuild_se_older_base_from_official_chain(
         archive,
@@ -270,13 +268,6 @@ def test_chain_op_without_a_target_is_rejected_and_not_a_complete_rebuild() -> N
 
 
 def test_check_does_not_publish_an_incomplete_older_base() -> None:
-    prior = LegalOperation(
-        op_id="se_repeal_missing_99",
-        sequence=1,
-        action=StructuralAction.REPEAL,
-        target=_section_address("99"),
-        source=_source("se/2016:13"),
-    )
     base_ir = _base_ir()
     current = {
         "beteckning": "2015:284",
@@ -334,16 +325,14 @@ def test_check_does_not_publish_an_incomplete_older_base() -> None:
             ).encode("utf-8"),
             se_official_act_locator("2018:1381"): json.dumps(amending, ensure_ascii=False).encode("utf-8"),
             se_official_act_locator("2016:13"): json.dumps(
-                {"sfs_id": "2016:13", "is_amending_act": True},
+                {
+                    "sfs_id": "2016:13",
+                    "amended_act_sfs_id": "2015:284",
+                    "is_amending_act": True,
+                    "enacting_clause": "Regeringen föreskriver att 99 § förordningen (2015:284) ska upphöra att gälla.",
+                    "effective_clause": "Denna förordning träder i kraft den 1 mars 2016.",
+                },
                 ensure_ascii=False,
-            ).encode("utf-8"),
-            se_official_ops_locator("2016:13"): json.dumps(
-                [se_legal_operation_to_dict(prior)],
-                ensure_ascii=False,
-            ).encode("utf-8"),
-            se_official_ops_adjudications_locator("2016:13"): b"[]",
-            se_official_effects_plan_locator("2016:13"): json.dumps(
-                {"planned_operation_count": 1},
             ).encode("utf-8"),
         }
     )
@@ -358,7 +347,7 @@ def test_check_does_not_publish_an_incomplete_older_base() -> None:
     assert any(row["kind"] == "se_replay_target_not_found" for row in result["adjudications"])
 
 
-def test_empty_and_duplicate_chain_op_ids_are_rejected_without_raising() -> None:
+def test_empty_and_duplicate_chain_op_ids_are_rejected_without_raising(monkeypatch) -> None:
     missing = LegalOperation(
         op_id="",
         sequence=1,
@@ -383,12 +372,12 @@ def test_empty_and_duplicate_chain_op_ids_are_rejected_without_raising() -> None
     )
 
     missing_rebuild = rebuild_se_older_base_from_official_chain(
-        _archive_with_ops({"2016:13": [missing]}),
+        _archive_with_lowered_ops(monkeypatch, {"2016:13": [missing]}),
         "2018:1381",
         plan=_ready_plan("2016:13"),
     )
     duplicate_rebuild = rebuild_se_older_base_from_official_chain(
-        _archive_with_ops({"2016:14": [first, second]}),
+        _archive_with_lowered_ops(monkeypatch, {"2016:14": [first, second]}),
         "2018:1381",
         plan=_ready_plan("2016:14"),
     )
@@ -425,7 +414,7 @@ def test_missing_later_act_is_a_blocking_residual() -> None:
     assert _direct_sections(patched) == [("1", "Unchanged.")]
 
 
-def test_missing_later_ops_payload_is_a_blocking_residual() -> None:
+def test_uncompilable_later_act_is_a_blocking_residual() -> None:
     archive = _MemArchive(
         stored={
             se_official_act_locator("2020:10"): json.dumps(
@@ -444,8 +433,7 @@ def test_missing_later_ops_payload_is_a_blocking_residual() -> None:
     )
 
     residuals = patched.metadata["later_chain_reverse_blocking_residuals"]
-    assert [row["kind"] for row in residuals] == ["se_later_chain_reverse_ops_missing"]
-    assert "se_later_chain_reverse_act_missing" not in {row["kind"] for row in residuals}
+    assert [row["kind"] for row in residuals] == ["se_official_effect_plan_unsupported"]
 
 
 def test_ambiguous_later_chain_placeholder_is_not_the_first_hit() -> None:
@@ -454,22 +442,14 @@ def test_ambiguous_later_chain_placeholder_is_not_the_first_hit() -> None:
         _section("16", placeholder + " Keep one."),
         _section("16", placeholder + " Keep two."),
     )
-    later = LegalOperation(
-        op_id="se_later_renumber",
-        sequence=1,
-        action=StructuralAction.RENUMBER,
-        target=_section_address("17"),
-        destination=_section_address("16"),
-        source=_source("se/2020:10"),
-    )
-    archive = _MemArchive(
-        stored={
-            se_official_ops_locator("2020:10"): json.dumps(
-                [se_legal_operation_to_dict(later)],
-                ensure_ascii=False,
-            ).encode("utf-8"),
-        }
-    )
+    archive = _MemArchive(stored={
+        se_official_act_locator("2020:10"): json.dumps({
+            "sfs_id": "2020:10",
+            "is_amending_act": True,
+            "amended_act_sfs_id": "2015:284",
+            "enacting_clause": "Regeringen föreskriver att nuvarande 17 § ska betecknas 16 §.",
+        }).encode()
+    })
 
     patched = _reverse_patch_se_available_later_chain(
         archive,

@@ -177,7 +177,7 @@ from lawvm.sweden.grafter import (
     _extract_repealed_section_labels_from_clause,
     _extract_section_renumber_pairs_from_clause,
     _section_renumber_arity_mismatch_diagnostics,
-    _extract_se_official_word_substitution_pair,
+    _admit_se_official_word_substitution,
 )
 
 
@@ -370,13 +370,19 @@ def test_se_renumber_arity_mismatch_adversarial_long_no_betecknas_is_fast() -> N
 
 
 def test_se_word_substitution_positive() -> None:
-    clause = 'ordet "transport" bytas ut mot "fordon"'
-    result = _extract_se_official_word_substitution_pair(clause)
-    assert result == ("transport", "fordon")
+    clause = 'Regeringen föreskriver att i 2 § förordningen (1999:1) ordet "transport" ska bytas ut mot "fordon".'
+    result = _admit_se_official_word_substitution(clause, ("2",))
+    assert result is not None
+    assert (result.old_text, result.new_text, result.section_labels, result.refusal) == (
+        "transport",
+        "fordon",
+        ("2",),
+        "",
+    )
 
 
 def test_se_word_substitution_no_keyword_returns_none() -> None:
-    assert _extract_se_official_word_substitution_pair("inga ändringar") is None
+    assert _admit_se_official_word_substitution("inga ändringar", ()) is None
 
 
 def test_se_word_substitution_adversarial_long_no_terminal_is_fast() -> None:
@@ -386,7 +392,7 @@ def test_se_word_substitution_adversarial_long_no_terminal_is_fast() -> None:
     """
     text = "ordet " + "x" * 9000 + " ska ändras"
     t0 = time.perf_counter()
-    result = _extract_se_official_word_substitution_pair(text)
+    result = _admit_se_official_word_substitution(text, ())
     elapsed_ms = (time.perf_counter() - t0) * 1000
     assert result is None
     assert elapsed_ms < _CEILING_MS, (

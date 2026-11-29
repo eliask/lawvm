@@ -186,10 +186,30 @@ _NO_RULE_SPECS: dict[str, str] = {
         "An unstructured Norway amendment lead looked operative but no base act "
         "could be resolved; recorded as a parse finding, not silently discarded."
     ),
+    "no_parse_unstructured_new_act_body_skipped": (
+        "Norway document text outside every amendment change group (no act "
+        "resolved) and without an amendment verb is the act's own body, owned "
+        "by the original-act lane; one declared skip per document names every "
+        "lead position."
+    ),
+    "no_parse_unstructured_lead_routing_withheld": (
+        "A Norway lead that follows an act opening no lowering reads has no "
+        "established act; it is a blocking residual, never routed to the act "
+        "named earlier."
+    ),
+    "no_parse_unstructured_lead_act_conflict": (
+        "The act named by an unstructured instruction or its opening conflicts "
+        "with the source's sole listed changed act. Its target remains unqualified."
+    ),
     "no_parse_unstructured_lead_unmatched": (
         "An unstructured Norway amendment lead looked operative but matched no "
         "supported lowering family; recorded as a parse finding, not silently "
         "discarded."
+    ),
+    "no_parse_unstructured_span_boundary_unresolved": (
+        "A Norway lead whose payload ends at an act opening no lowering reads "
+        "has an unestablished payload boundary; it is a blocking residual, not "
+        "a lowering from a possibly truncated payload."
     ),
     "no_parse_unstructured_payload_unresolved": (
         "An unstructured Norway heading-replacement lead resolved a target but no "
