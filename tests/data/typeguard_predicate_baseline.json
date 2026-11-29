@@ -13,13 +13,12 @@
     "src/lawvm/core/proof_transaction.py:_is_move_edit",
     "src/lawvm/core/proof_transaction.py:_is_relabel_edit",
     "src/lawvm/core/proof_transaction.py:_is_replace_edit",
-    "src/lawvm/core/temporal_scheduler.py:_is_timeline_break_like",
     "src/lawvm/core/timeline_output_verification.py:_is_exact_list",
     "src/lawvm/core/timeline_output_verification.py:_is_exact_mapping"
   ],
   "kind_counts": {
     "TypeGuard": 11,
-    "TypeIs": 4
+    "TypeIs": 3
   },
   "overclaimed_mapping_sites": [
     "src/lawvm/core/assessment_bundle.py:_is_int_mapping"
@@ -29,7 +28,6 @@
     "EXACT_TYPE_DISPATCH": 9,
     "MAPPING_ISINSTANCE": 2,
     "OVERCLAIMED_MAPPING_VALUE": 1,
-    "PROTOCOL_TYPEIS": 1,
     "RECURSIVE_JSON_SHAPE": 1
   },
   "schema_id": "lawvm.typeguard_predicate_baseline",
@@ -47,7 +45,6 @@
     "src/lawvm/core/proof_transaction.py:_is_move_edit": "TypeGuard[MoveTreeEdit] -> EXACT_TYPE_DISPATCH; impl='type(edit) is MoveTreeEdit'; reasons=['exact runtime type dispatch']",
     "src/lawvm/core/proof_transaction.py:_is_relabel_edit": "TypeGuard[RelabelTreeEdit] -> EXACT_TYPE_DISPATCH; impl='type(edit) is RelabelTreeEdit'; reasons=['exact runtime type dispatch']",
     "src/lawvm/core/proof_transaction.py:_is_replace_edit": "TypeGuard[ReplaceTreeEditLike] -> EXACT_TYPE_DISPATCH; impl='type(edit) in (ReplaceTreeEdit, ReplaceNodeFieldsEdit, ReplaceSameKindLabelEdit)'; reasons=['exact runtime type dispatch']",
-    "src/lawvm/core/temporal_scheduler.py:_is_timeline_break_like": "TypeIs[_TimelineBreakLike] -> PROTOCOL_TYPEIS; impl='isinstance(item, _TimelineBreakLike)'; reasons=['TypeIs on protocol/isinstance surface']",
     "src/lawvm/core/timeline_output_verification.py:_is_exact_list": "TypeIs[list[Primitive]] -> EXACT_TYPE_DISPATCH; impl='type(value) is list'; reasons=['exact runtime type dispatch']",
     "src/lawvm/core/timeline_output_verification.py:_is_exact_mapping": "TypeIs[dict[str, Primitive]] -> EXACT_TYPE_DISPATCH; impl='type(value) is dict'; reasons=['exact runtime type dispatch']"
   }

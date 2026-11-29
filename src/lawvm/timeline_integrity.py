@@ -176,12 +176,13 @@ def timeline_break_from_finding(
 ) -> TimelineBreak | None:
     """Project the retained finding at its exact scope, before lineage dating."""
     if kind == OCCUPANCY_VIOLATION_KIND:
-        if detail.get("allowed_non_primary"):
+        if detail.get("allowed_non_primary") is True:
             # Allowed-but-non-primary occupancy note: legitimate lane
             # (e.g. reenactment onto a tombstone), not a break.
             return None
         address = occupancy_address_from_detail(detail)
         target_section, target_chapter = occupancy_display_labels(detail, address)
+        named_source = detail.get("incoming_source_statute", source_statute)
         return TimelineBreak(
             amendment_id=source_statute,
             diagnostic_code=kind,
@@ -189,9 +190,16 @@ def timeline_break_from_finding(
             target_unit_kind="section",
             target_section=target_section,
             target_chapter=target_chapter,
+            effective=(
+                _finding_date(detail.get("incoming_effective"))
+                if named_source == source_statute else ""
+            ),
             reason=str(detail.get("current_occupancy") or ""),
             target_address=address,
-            op_id=_finding_operation_id(detail.get("op_id")),
+            op_id=(
+                _finding_operation_id(detail.get("op_id"))
+                if named_source == source_statute else ""
+            ),
             observed_action=str(detail.get("legacy_action") or ""),
         )
     elif kind == FAILED_OPERATION_KIND:
@@ -269,6 +277,8 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
 def attach_effective_dates(
     breaks: Iterable[TimelineBreak],
     lineage_records: Iterable[Mapping[str, Any]],
+    *,
+    date_unknown_occupancy_by_lineage: bool = True,
 ) -> tuple[TimelineBreak, ...]:
     """Fill each break's ``effective`` from replay lineage records."""
     effective_by_id = {
@@ -277,7 +287,9 @@ def attach_effective_dates(
     }
     return tuple(
         replace(item, effective=effective_by_id.get(item.amendment_id, ""))
-        if not item.effective and item.scope != "window"
+        if not item.effective and item.scope != "window" and (
+            date_unknown_occupancy_by_lineage or item.diagnostic_code != OCCUPANCY_VIOLATION_KIND
+        )
         else item
         for item in breaks
     )

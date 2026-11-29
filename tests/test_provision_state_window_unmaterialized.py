@@ -40,8 +40,9 @@ from lawvm.core.ir import LegalOperation
 from lawvm.tools.provision_state import build_provision_state_response
 from lawvm.tools.certificate_bundle import (
     BundleSelfCheckError,
-    _projection_status_matches_bundle_ledger,
-    _temporal_schedule_matches_bundle_finding,
+    _SeamRowWrapper,
+    _draft_timeline_evidence,
+    _verify_draft_timeline_projection,
     check_seam_row_state_payload,
     seam_payload_derived_state_hash,
 )
@@ -488,11 +489,19 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
         "diagnostic_code": owner.kind,
         "source_refs": ["fi.finlex.alkup.2020.900"],
         "detail": owner.detail,
+        "timeline_source_work_id": owner.source_statute,
+        "timeline_schedule_delta": deepcopy(delta),
     }
-    assert _temporal_schedule_matches_bundle_finding(payload, (finding,))
+    evidence = _draft_timeline_evidence((finding,))
+    row = _SeamRowWrapper(payload, {}, "confirmed", "chapter:1/section:1", ("2021-03-15", "2021-07-01"))
+    _verify_draft_timeline_projection(row, evidence)
     invalid = deepcopy(payload)
     invalid["temporal_schedule"]["deltas"][0]["occupant_op_id"] = "another_occupant"
-    assert not _temporal_schedule_matches_bundle_finding(invalid, (finding,))
+    with pytest.raises(BundleSelfCheckError, match="exact bundle-local materialization"):
+        _verify_draft_timeline_projection(replace(row, payload=invalid), evidence)
+    omitted = {key: value for key, value in payload.items() if key != "temporal_schedule"}
+    with pytest.raises(BundleSelfCheckError, match="exact bundle-local materialization"):
+        _verify_draft_timeline_projection(replace(row, payload=omitted), evidence)
     invalid["temporal_schedule"]["deltas"][0]["interval"]["target_address"]["ordinals"] = [[1, 2]]
     with pytest.raises(BundleSelfCheckError, match="target must equal the exact resolved section"):
         check_seam_row_state_payload(invalid)
@@ -655,6 +664,7 @@ def test_distinct_breaks_retain_exact_scope_and_op_ids_at_the_seam() -> None:
             "diagnostic_code": finding.kind,
             "source_refs": ["fi.finlex.alkup.2020.900"],
             "detail": finding.detail,
+            "timeline_source_work_id": finding.source_statute,
         }
         for finding in (first, other)
     ]
@@ -678,7 +688,7 @@ def test_distinct_breaks_retain_exact_scope_and_op_ids_at_the_seam() -> None:
         assert all(item["target_address"] == legal_address_wire(exact) for item in projected)
         assert all(item["window"]["occupant_op_id"] == "op_perm" for item in projected)
         check_seam_row_state_payload(payload)
-        assert _projection_status_matches_bundle_ledger(payload, finding_rows=evidence, residual_rows=())
+        assert _draft_timeline_evidence(evidence).breaks == findings
         observed.append(payload)
     assert observed[0] == observed[1]
 
@@ -686,7 +696,9 @@ def test_distinct_breaks_retain_exact_scope_and_op_ids_at_the_seam() -> None:
     forged["timeline_integrity"]["breaks"][1]["op_id"] = "third_operation"
     forged["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(forged)
     check_seam_row_state_payload(forged)
-    assert not _projection_status_matches_bundle_ledger(forged, finding_rows=evidence, residual_rows=())
+    row = _SeamRowWrapper(forged, {}, "blocked", str(exact), ("2021-03-15", "2021-07-01"))
+    with pytest.raises(BundleSelfCheckError, match="universe cannot bind an ordinal"):
+        _verify_draft_timeline_projection(row, _draft_timeline_evidence(evidence))
 
     forged["timeline_integrity"]["breaks"][1]["target_address"]["ordinals"] = [[1, 1]]
     forged["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(forged)

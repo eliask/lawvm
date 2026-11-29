@@ -7,7 +7,7 @@ status: draft
 # Provision-state 0.5 draft
 
 This version extends the [0.4 provision-state contract](SEAM_SPEC_PROVISION_STATE.md)
-at SHA-256 `0f77f5e5d89c792e5ecbd896aaeef95a1cd94e88a22d6ef5aee5b8b4433e3f19`.
+at SHA-256 `25da486512b1250902d32c93ee68f64caa326b040a8d996f355393bbcf034544`.
 The remaining 0.4 provisions apply. Adoption as an outward contract requires
 owner ratification. Readers choose the contract using the exact schema and
 version. Stored 0.4 results retain their original shape and hash rules.
@@ -25,6 +25,8 @@ Retained breaks sort by effective date, amendment ID, diagnostic code, and
 canonical JSON of the complete break. The first governing break is
 `broken_at`. If no break governs the requested date, the earliest break
 supplies the nonblocking warning.
+An occupancy refusal takes its effective date from the observed operation.
+A refusal with an unknown operation date governs every query in its scope.
 
 An exact `resolved_address` and the corresponding selection address may
 carry `root` and `ordinals` when present on the resolved address. Both
@@ -36,6 +38,17 @@ The selected temporary window's schedule carries a structured
 `interval.target_address` and the deferred `occupant_op_id`. Its write
 and scheduled version identifiers bind the structured address, operation
 and existing interval data. The schedule remains auxiliary evidence
-excluded from the derived state hash. A certificate checks the complete
-projected break or schedule against the separately committed finding.
-That check establishes inclusion in its own bundle ledger.
+excluded from the derived state hash.
+
+The experimental certificate reader recomputes each query's complete break
+population from the separately committed findings, including when the served
+row reports no breaks. Occupancy dates come from the observation. Other
+dated breaks retain the replay lineage date in the finding ledger. A
+materialized window retains its exact schedule delta there. Its claim must
+agree with the window and any original occupancy refusal it reconciles.
+Known refusal dates and window bounds inside the covered time scope are
+committed interval boundaries, even when the legal text did not change.
+The certificate universe currently identifies addresses by their display
+strings, so a resolved ordinal cannot be vouched for by that universe.
+The live query and its finding still retain the ordinal. The certificate
+check establishes consistency with the bundle's own ledger.

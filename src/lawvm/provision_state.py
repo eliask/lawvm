@@ -196,6 +196,7 @@ def compile_provision_state_runtime(
     timeline_breaks = attach_effective_dates(
         timeline_breaks_from_findings(getattr(master, "findings", ()) or ()),
         replay_meta.get("lineage") or (),
+        date_unknown_occupancy_by_lineage=False,
     )
     from lawvm.core.temporal_scheduler import materialize_temporal_write_windows
 

@@ -10,8 +10,8 @@ timeline-integrity break.
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from typing import Protocol, TypeIs, runtime_checkable
-from collections.abc import Iterable, Mapping
+from typing import Protocol, runtime_checkable
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue
 from lawvm.core.effect_lifecycle import legal_address_wire
@@ -32,7 +32,7 @@ type OccupancyObservationKey = tuple[LegalAddress, TemporalOperationSelectorKey]
 
 
 def occupancy_observation_key(
-    address: LegalAddress | None, source: str, op_id: object,
+    address: LegalAddress | None, source: str, op_id: str | None,
 ) -> OccupancyObservationKey | None:
     if address is None or not source or type(op_id) is not str or not op_id or op_id != op_id.strip():
         return None
@@ -136,6 +136,8 @@ class _TimelineBreakLike(Protocol):
     @property
     def observed_action(self) -> str: ...
     @property
+    def effective(self) -> str: ...
+    @property
     def occupant_address(self) -> LegalAddress | None: ...
     @property
     def occupant_op_id(self) -> str: ...
@@ -153,10 +155,6 @@ class _TimelineBreakLike(Protocol):
     def occupant_effective(self) -> str: ...
     @property
     def rule_id(self) -> str: ...
-
-
-def _is_timeline_break_like(item: object) -> TypeIs[_TimelineBreakLike]:
-    return isinstance(item, _TimelineBreakLike)
 
 
 def materialize_temporal_write_windows(
@@ -177,7 +175,7 @@ def materialize_temporal_write_windows(
     windows_by_address: dict[LegalAddress, list[_TimelineBreakLike]] = {}
     violations: dict[OccupancyObservationKey, list[_TimelineBreakLike]] = {}
     for item in breaks:
-        if not _is_timeline_break_like(item):
+        if not isinstance(item, _TimelineBreakLike):
             continue
         if item.scope == "window" and item.target_address is not None:
             windows_by_address.setdefault(item.target_address, []).append(item)
@@ -191,7 +189,7 @@ def materialize_temporal_write_windows(
     unresolved: list[_TimelineBreakLike] = []
     settled: set[OccupancyObservationKey] = set()
     for item in breaks:
-        if not _is_timeline_break_like(item) or item.scope != "window":
+        if not isinstance(item, _TimelineBreakLike) or item.scope != "window":
             unresolved.append(item)
             continue
         window = _interval_for_window(item, op_list)
@@ -203,17 +201,13 @@ def materialize_temporal_write_windows(
         timeline = next_timelines.get(target)
         key = occupancy_observation_key(target, item.amendment_id, item.op_id)
         original = violations.get(key, ()) if key is not None else ()
-        if item.reconciles_occupancy and (
-            len(original) != 1
-            or original[0].reason != "substantive"
-            or original[0].observed_action != "INSERT"
-        ):
+        if item.reconciles_occupancy and not matches_reconciled_occupancy(item, original):
             unresolved.append(item)
             continue
         if (
             timeline is None
             or timeline.address != target
-            or _competing_window(item, windows_by_address[target])
+            or has_competing_window(item, windows_by_address[target])
             or not _window_has_deferred_occupant(item, timeline, op_list)
         ):
             unresolved.append(item)
@@ -276,7 +270,18 @@ def materialize_temporal_write_windows(
     )
 
 
-def _competing_window(item: _TimelineBreakLike, claims: list[_TimelineBreakLike]) -> bool:
+def matches_reconciled_occupancy(
+    window: _TimelineBreakLike, originals: Sequence[_TimelineBreakLike],
+) -> bool:
+    return (
+        len(originals) == 1
+        and originals[0].reason == "substantive"
+        and originals[0].observed_action == "INSERT"
+        and originals[0].effective in ("", window.window_start)
+    )
+
+
+def has_competing_window(item: _TimelineBreakLike, claims: Sequence[_TimelineBreakLike]) -> bool:
     return any(
         other != item
         and (
