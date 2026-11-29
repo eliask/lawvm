@@ -25,7 +25,6 @@ from lawvm.finland.johtolause import source_expression_denominator as denominato
 from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
 from lawvm.finland.johtolause.grammar import parser as grammar_parser
 from lawvm.finland.johtolause.source_expression_denominator import (
-    GRAMMAR_SIDE_RESIDUAL_KINDS,
     MAX_RETAINED_ACTIONS,
     MAX_RETAINED_EXPRESSIONS,
     MAX_RETAINED_ORDINARY_RESIDUALS,
@@ -291,7 +290,7 @@ def test_r1_residual_units_beyond_the_ordinary_bound_overflow_but_parse_level_ki
             span=(index, index + 1),
         )
     account = _finish(
-        recorder, parser_lane="legacy_reference_fallback" if False else "grammar_owned", parse_error="lower_error: boom"
+        recorder, parser_lane="grammar_owned", parse_error="lower_error: boom"
     )
 
     kinds = _residual_kinds(account)
@@ -751,7 +750,9 @@ def test_r4_parity_every_curated_fixture_is_byte_identical_to_the_pre_change_gol
             "diagnostics": list(plain.diagnostics),
             "parse_error": plain.parse_error,
             "parser_lane": plain.parser_lane,
-            "grammar_decline_reason": plain.grammar_decline_reason,
+            "grammar_decline_reason": (
+                None if plain.grammar_decline_evidence is None else plain.grammar_decline_evidence.reason
+            ),
             "typed_diagnostic_ids": [d.diagnostic_id for d in plain.typed_diagnostics],
             "observed_clause_ast": _digest_repr(observed.clause_ast),
             "observed_diagnostics": list(observed.diagnostics),
@@ -794,22 +795,11 @@ def test_r6_account_is_non_authorizing_and_carries_no_forbidden_objects() -> Non
 # ---------------------------------------------------------------------------
 
 
-def test_r7_legacy_fallback_carries_exactly_one_parser_declined_residual() -> None:
+def test_r7_grammar_decline_carries_exactly_one_parser_declined_residual() -> None:
     account = _account(_DECLINED)
-    assert account.parser_lane is SourceExpressionParserLane.LEGACY_REFERENCE_FALLBACK
+    assert account.parser_lane is SourceExpressionParserLane.GRAMMAR_DECLINED
     assert _residual_kinds(account)[SourceExpressionResidualKind.PARSER_DECLINED] == 1
     assert account.expressions == ()
-
-
-def test_r7_old_parser_forced_carries_not_attempted_and_nothing_grammar_owned(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("LAWVM_FI_NEW_PARSER", "0")
-    account = _account(_EXACT_REPLACE)
-    assert account.parser_lane is SourceExpressionParserLane.OLD_PARSER_FORCED
-    assert account.actions == ()
-    assert account.expressions == ()
-    assert _residual_kinds(account) == {SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED: 1}
     assert type(check_source_expression_denominator(account)) is SourceExpressionDenominatorAgreement
 
 
@@ -819,23 +809,19 @@ def test_r7_rejects_lane_residual_combinations_that_cannot_occur() -> None:
     with pytest.raises(SourceExpressionDenominatorError, match="grammar-owned"):
         _finish(declined, parser_lane="grammar_owned")
     with pytest.raises(SourceExpressionDenominatorError, match="exactly one parser-declined"):
-        _finish(_recorder(), parser_lane="legacy_reference_fallback")
-    forced = _recorder()
-    forced.record_expression(_draft((1, 2), "3"), action=SourceVerb.MUUTTAA)
-    with pytest.raises(SourceExpressionDenominatorError, match="old-parser-forced"):
-        _finish(forced, parser_lane="old_parser_forced")
-    with pytest.raises(SourceExpressionDenominatorError, match="not a production parser lane"):
-        _finish(_recorder(), parser_lane="grammar_shadow")
+        _finish(_recorder(), parser_lane="grammar_declined")
+    for retired_lane in ("legacy_reference_fallback", "old_parser_forced", "grammar_shadow"):
+        with pytest.raises(SourceExpressionDenominatorError, match="not a production parser lane"):
+            _finish(_recorder(), parser_lane=retired_lane)
 
 
 def test_r7_freedom_each_lane_admits_its_proper_population() -> None:
     declined = _recorder()
     declined.record_verb_group(SourceVerb.MUUTTAA)
     declined.record_residual(SourceExpressionResidualKind.PARSER_DECLINED, "declined")
-    fallback = _finish(declined, parser_lane="legacy_reference_fallback")
-    forced = _finish(_recorder(), parser_lane="old_parser_forced", residual_kinds=("unconsumed_tokens",))
+    decline = _finish(declined, parser_lane="grammar_declined")
     owned = _finish(_recorder(), parser_lane="grammar_owned")
-    assert {fallback.parser_lane, forced.parser_lane, owned.parser_lane} == set(SourceExpressionParserLane)
+    assert {decline.parser_lane, owned.parser_lane} == set(SourceExpressionParserLane)
     assert decode_source_expression_parser_lane("grammar_owned") is SourceExpressionParserLane.GRAMMAR_OWNED
 
 
@@ -982,10 +968,12 @@ def test_parse_clause_fails_loud_when_the_independent_checker_disagrees(
         parse_clause(_EXACT_REPLACE)
 
 
-def test_grammar_side_and_parse_level_kind_sets_are_disjoint_from_api_kinds() -> None:
-    assert SourceExpressionResidualKind.PARSE_RESULT_RESIDUAL not in GRAMMAR_SIDE_RESIDUAL_KINDS
-    assert SourceExpressionResidualKind.PARSE_ERROR in PARSE_LEVEL_RESIDUAL_KINDS
-    assert PARSE_LEVEL_RESIDUAL_KINDS & GRAMMAR_SIDE_RESIDUAL_KINDS == {SourceExpressionResidualKind.PARSER_DECLINED}
+def test_parse_level_kind_set_excludes_api_residual_kinds() -> None:
+    assert SourceExpressionResidualKind.PARSE_RESULT_RESIDUAL not in PARSE_LEVEL_RESIDUAL_KINDS
+    assert PARSE_LEVEL_RESIDUAL_KINDS == {
+        SourceExpressionResidualKind.PARSER_DECLINED,
+        SourceExpressionResidualKind.PARSE_ERROR,
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -1,14 +1,14 @@
 """Byte-identity tests for the back-reference / anaphora recognizer family.
 
-The objective gate is byte-identity to the OLD parser (``surface_parse.parse``)
-on the shapes this family emits a ``SurfaceBackRef`` for.  A ``SurfaceBackRef`` is
+The objective gate is byte-identity to the retired surface parser's recorded
+output on the shapes this family emits a ``SurfaceBackRef`` for.  A ``SurfaceBackRef`` is
 only ever emitted as a CONTINUATION arm after a complete prior target batch (the
 old parser does not read a leading bare ``mainitun pykälän …`` as a target — such
 a clause parses to an empty verb group), so each test drives the recognizer from
 the ``BACKREF`` token the old parser reached *after* consuming the separator,
 folds that separator into the witness-span start exactly as the driver's
 ``_try_valiotsikko`` does, and compares the emitted node to the
-``SurfaceBackRef`` the OLD parser produced for the same clause — byte-identical
+``SurfaceBackRef`` the retired parser recorded for the same clause — byte-identical
 (arity, sub-refs, witness rule_id + span).
 
 A negative test confirms the recognizer DECLINES a plain section reference and a
@@ -19,7 +19,6 @@ from dataclasses import replace
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.finland.johtolause.grammar.backrefs import (
     BackRefForm,
     ParsedBackRef,
@@ -28,6 +27,7 @@ from lawvm.finland.johtolause.grammar.backrefs import (
     recognize_backref,
 )
 from lawvm.core.recognizer import Cursor, Span
+from lawvm.finland.johtolause.grammar.diff import canonicalize_surface_node
 from lawvm.finland.johtolause.grammar.sections import SubRef, _Scan
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
@@ -37,6 +37,7 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceBackRef,
     SurfaceSubRef,
 )
+from tests.fixtures.fi_retired_surface_parser import retired_value
 
 def _filtered(text: str):
     raw = tokenize(text)
@@ -48,19 +49,9 @@ def _scan_at(tokens, pos: int) -> _Scan:
     return _Scan(Cursor(tokens, pos))
 
 
-def _old_backref_node(text: str) -> SurfaceBackRef:
-    """The single ``SurfaceBackRef`` the OLD parser emits for ``text``."""
-    raw = tokenize(text)
-    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
-    clause = surface_parse.parse(tokens, jolloin_renumber_pairs=jolloin or None)
-    out = [
-        n
-        for vg in clause.verb_groups
-        for n in vg.nodes
-        if isinstance(n, SurfaceBackRef)
-    ]
-    assert len(out) == 1, f"expected exactly one SurfaceBackRef for {text!r}"
-    return out[0]
+def _old_backref_node(text: str):
+    """The canonical ``SurfaceBackRef`` the retired parser recorded for ``text``."""
+    return retired_value("backref_node", text)
 
 
 def _recognize_with_folded_sep(text: str) -> SurfaceBackRef:
@@ -116,7 +107,8 @@ def _recognize_with_folded_sep(text: str) -> SurfaceBackRef:
 def test_backref_recognizer_byte_identical_to_old_parser(text):
     node = _recognize_with_folded_sep(text)
     old = _old_backref_node(text)
-    assert node == old  # arity, sub_refs, witness rule_id + span all identical
+    # arity, sub_refs, witness rule_id + span all identical
+    assert canonicalize_surface_node(node) == old
 
 
 # ---------------------------------------------------------------------------

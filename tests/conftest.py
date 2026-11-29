@@ -56,9 +56,6 @@ _POST_GRAMMAR_MERGE_REPLAY_PIN_DRIFT_PREFIXES = (
     # 1868/31 section 46 stays under hcontainer — fold/reconcile divergence
     # on old-grain hcontainer orphan section reconciliation.
     "tests/test_fi_materialization_invariants.py::TestFoldHcontainerOrphanSectionReconcile::test_1868_31_section_46_stays_under_hcontainer",
-    # Curated shadow gate: structural delta still present vs shadow copy.
-    # Shadow-gate parity drift; keep marker visible until parity closes.
-    "tests/test_fi_parser_facade.py::test_curated_shadow_gate_no_structural_delta",
     # 1978/38 consumer-credit chapter 7 still mis-labelled as 12 — qualified
     # jolloin renumber resolves chapter 7 / chapter 12 mislabel still failing.
     "tests/test_fi_qualified_jolloin_renumber.py::test_1978_38_consumer_credit_chapter_7_not_mislabelled_as_12",

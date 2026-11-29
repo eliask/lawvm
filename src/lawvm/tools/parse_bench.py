@@ -8,7 +8,8 @@ CONSUMED every operative target of each amendment instruction into a produced op
 It dispatches on the global ``-j/--jurisdiction`` flag.  Two distinct metrics:
 
 * ``fi``/``ee`` — GRAMMAR coverage (free-text amendment grammars).  ``fi`` runs the
-  original token-witness coverage over the johtolause parser (``run_fi``); ``ee``
+  johtolause no-silent-drop totality predicate over the production parse
+  (``run_fi``); ``ee``
   runs LABEL coverage over the Estonian amendment parser (``run_ee`` /
   ``estonia.coverage_audit`` — the EE analog of FI's high-signal
   ``unmatched_section`` tier, since the EE parser is regex/char based with no token
@@ -50,7 +51,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from multiprocessing.context import BaseContext
 
-from lawvm.finland.johtolause.coverage_audit import classify_uncovered_spans
+from lawvm.finland.johtolause.totality import _predicate_with_parsed_ops
 from lawvm.core.regex_safety import compile_classifier_regex
 
 _AMENDMENT_VERB_PREFIXES = ("muute", "kumot", "lisät", "siirre", "korva")
@@ -135,12 +136,7 @@ def _scan_one(sid: str) -> _StatuteResult | None:
     try:
         parsed = parse_clause(johto, statute_id=sid)
         n_ops = len(parsed.parsed_ops or [])
-        spans = [
-            c
-            for c in classify_uncovered_spans(johto)
-            if c.position in ("interior", "trailing")
-            and c.tier in ("verb_no_op", "unmatched_section")
-        ]
+        drops, _ = _predicate_with_parsed_ops(johto, parsed.parsed_ops)
     except Exception as exc:
         return _StatuteResult(
             sid=sid,
@@ -156,9 +152,9 @@ def _scan_one(sid: str) -> _StatuteResult | None:
         sid=sid,
         is_amendment=is_amendment,
         n_ops=n_ops,
-        n_drop_spans=len(spans),
-        drop_shapes=tuple(tuple(c.span.token_cats[:8]) for c in spans),
-        drop_tiers=tuple(c.tier for c in spans),
+        n_drop_spans=len(drops),
+        drop_shapes=tuple((d.label.struct_cat, d.reason) for d in drops),
+        drop_tiers=tuple(d.reason for d in drops),
     )
 
 

@@ -510,17 +510,6 @@ class TestJolloiSectionRenumber:
             "M P L:6 71",
         ]
 
-    def test_stamp_default_witness_uses_typed_renumber_dest(self) -> None:
-        from lawvm.finland.johtolause.surface_model import SurfaceNode, SurfaceTargetRef, TargetKind
-        from lawvm.finland.johtolause.surface_parse import _stamp_default_witness
-
-        nodes: list[SurfaceNode] = [SurfaceTargetRef(kind=TargetKind.SECTION, label="10", renumber_dest="10a")]
-        _stamp_default_witness(nodes, 0, 1)
-
-        stamped = nodes[0]
-        assert stamped.witness is not None
-        assert stamped.witness.rule_id == "fi.section_renumber"
-
     def test_parse_clause_chapter_renumber_still_emits_kind_L(self):
         """parse_clause must still emit S L for jolloin chapter renumber."""
         from lawvm.finland.johtolause.api import parse_clause

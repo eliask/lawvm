@@ -2083,7 +2083,7 @@ def test_checked_subject_non_grammar_parser_frame_refuses_positive_handoff(
 
     fallback_parse_result = dataclasses.replace(
         capture.parse_result,
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
     )
     assert (
         fallback_parse_result.source_expression_denominator

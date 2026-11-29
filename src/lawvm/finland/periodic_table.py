@@ -174,7 +174,7 @@ def finland_periodic_table_cells() -> tuple[PeriodicTableCell, ...]:
             cell_status="filled",
             module="lawvm.finland.parser_facade",
             symbol="parse_tokens_production",
-            notes="Grammar-primary johtolause lane with legacy fallback; census column parser_facade_lane.",
+            notes="Grammar-only johtolause parse; a decline is a typed residual with its source witness.",
         ),
         PeriodicTableCell(
             cell_id="family_census",

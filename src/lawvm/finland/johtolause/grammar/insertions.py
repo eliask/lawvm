@@ -1,7 +1,7 @@
 """insertions — the insertion recognizer family (rewrite slice 2).
 
 The second real recognizer family of the combinator-based replacement for
-``surface_parse.py``. It recognizes the ``lisätään … uusi …`` shapes a Finnish
+the retired surface parser. It recognizes the ``lisätään … uusi …`` shapes a Finnish
 amendment verb group lists after its verb — clauses that ADD new structure:
 
     [N osan] [N luvun] DOC:ILL              uusi numlist (§ | luku | osa)
@@ -672,7 +672,7 @@ def recognize_bare_anaphoric_sub_target(
     The anaphoric determiner (``sanottuun`` / ``mainittuun`` / …) has ALREADY been
     consumed by the driver; the cursor sits on the structural-noun anaphor. A pure
     narrowing of the PYKALA / MOMENTTI branches of the old
-    ``_parse_anaphoric_determiner_insert`` (surface_parse 3965-4009):
+    ``_parse_anaphoric_determiner_insert``:
 
       * ``§:ILL [reinst] uusi <sub>``      — section anaphora (``sanottuun
         pykälään uusi 5 momentti``); host = prior section, momentti from the text.
@@ -797,7 +797,7 @@ def recognize_bare_anaphoric_chapter_insert(
     The anaphoric determiner (``mainittuun`` / ``samaan`` / …) has ALREADY been
     consumed by the driver; the cursor sits on a NUMBER-less ``LUKU:ILL`` — the
     ``said chapter``, whose number is the inherited running chapter. A pure
-    narrowing of the old Pattern E (surface_parse 2841-2877): an optional
+    narrowing of the old Pattern E: an optional
     reinstatement span and a ``<nums> §:GEN tilalle`` partial-reinstatement clause
     (taken only when tilalle-closed), then ``uusi numlist (§ | luku)`` — or, under
     ``LISATA``, the same number-list with the ``uusi`` left implicit.
@@ -916,7 +916,7 @@ def recognize_inverted_lukuun_chapter_insert_batch(
 class ParsedCrossVerbAnaphoricInsert:
     """A cross-verb-group anaphoric insert resolved against a *prior* group.
 
-    A pure narrowing of the old ``surface_parse._verb_group`` anaphoric fallback
+    A pure narrowing of the retired surface parser's ``_verb_group`` anaphoric fallback
     (sp:4942-5028): a LISATA verb group whose target is named only by reference to
     a section established in an EARLIER verb group::
 
@@ -956,7 +956,7 @@ def recognize_cross_verb_anaphoric_insert(
     The cursor sits at the group's post-sentinel first-target position. ``prev_mom``
     is the last-mentioned momentti from the cross-group context (used as the kohta
     host, ``prev_mom or 1``). Faithful port of the old ``_verb_group`` anaphoric
-    fallback (surface_parse 4942-5028): it skips a leading bare-WORD run (a
+    fallback: it skips a leading bare-WORD run (a
     determiner the lexer did not absorb into a sentinel span), then tries the two
     patterns in old order — ``MOMENTTI:ILL uusi <sub>`` first, then bare
     ``uusi <sub>``. Emits placeholder-section/chapter nodes for the driver to fill.
@@ -1117,7 +1117,7 @@ def _at_phrase_end(scan: _Scan) -> bool:
 
     The end is either past the last token, or on an ``END`` / ``END_SENTINEL_SPAN``
     marker (faithful to the old Pattern D ``pt.cat in {END, END_SENTINEL_SPAN}``
-    test at surface_parse 3111-3114 — including the case where the END_SENTINEL
+    test at the retired surface parser — including the case where the END_SENTINEL
     was the immediately-preceding token and ``s.peek()`` is now ``None``).
     """
     t = scan.peek()
@@ -1344,7 +1344,7 @@ def recognize_bare_uusi_whole_target(
     whose document anchor (``lakiin`` / ``asetukseen``) or authority / title lead-in
     has already been stripped to a sentinel span the driver consumed — so the
     operative phrase opens directly on ``uusi <numlist> …``. A pure narrowing of
-    the old Pattern D (surface_parse 3038-3115), restricted to the clean whole-target
+    the old Pattern D, restricted to the clean whole-target
     outcomes that ``_recognize_whole_target_list`` does NOT already own at a bare
     cursor:
 
@@ -1524,7 +1524,7 @@ def recognize_insertion(
 ) -> ParsedInsertion | None:
     """Recognize a clean insertion batch at the cursor.
 
-    Mirrors the in-scope arms of ``surface_parse._insertion`` (Patterns A, A-1,
+    Mirrors the in-scope arms of the retired surface parser's ``_insertion`` (Patterns A, A-1,
     A0/G, B2, B3, F, C, D), declining every out-of-scope feature. Returns a
     ``ParsedInsertion`` (the intermediate) or None (recoverable: the caller
     restores and treats the clause as out of scope).
@@ -1783,7 +1783,7 @@ def _skip_authority_nojalla_lead_in(
 
     The closer that reaches the ``uusi`` is a CITATION_SPAN or a COMMA that
     follows the authority list — faithful to the old
-    ``_target._skip_authority_nojalla_lead_in`` (surface_parse 2997-3068). The
+    ``_target._skip_authority_nojalla_lead_in``. The
     citation/comma fires only once the authority has been seen (an explicit
     ``nojalla`` WORD, or — when the group OPENS on a CITATION_SPAN, the old
     ``started_with_citation_span`` hint — any structural authority token). The old
@@ -1800,7 +1800,7 @@ def _skip_authority_nojalla_lead_in(
     # reinstatement annotation of THIS insertion arm, not an authority lead-in
     # (``[CITE] uusi 16 a § ja [CITE][REINST] uusi 17 §``). Skipping ahead would
     # jump over the current arm to the next ``uusi`` and silently drop it — the old
-    # parser's first guard (surface_parse 3013-3014). Bail.
+    # parser's first guard. Bail.
     if i < n and toks[i].cat == "UUSI":
         return False
 
@@ -1987,7 +1987,7 @@ def _dispatch(
     #
     # A NUMBER-less ``lukuun`` (the ``said chapter``) whose number is the inherited
     # running chapter — an in-batch continuation arm (``…, lukuun uusi 31 a … §``)
-    # the old parser owns via Pattern E (surface_parse 2841-2877). Dispatch before
+    # the old parser owns via Pattern E. Dispatch before
     # the broad structural-tail guard: a later zero-node heading residue belongs to
     # a later arm and must not block this clean chapter-scoped insertion.
     if _at_cat_case(scan, "LUKU", "ILL") and inherited_chapter:
@@ -2375,7 +2375,7 @@ def _try_section_gen_sub_target(
             if sec != sec_nums[-1]:
                 scan.goto(saved_sub)
         # Unlike the §:ILL Pattern A arm, the old §:GEN Patterns B2/B3
-        # (surface_parse lines 2520-2548) have NO anaphoric continuation loop: a
+        # have NO anaphoric continuation loop: a
         # following ``ja uusi N §`` / ``sekä uusi M momentti`` arm starts a fresh
         # ``_target`` batch (its own witness span), so it is NOT folded here —
         # the driver's separator loop owns it.
@@ -2479,7 +2479,7 @@ def _try_luku_scoped(
         return None
 
     if not _consume_uusi(scan):
-        # No-``uusi`` fallback (old Pattern F, surface_parse line 2600): under a
+        # No-``uusi`` fallback (old Pattern F, the retired surface parser): under a
         # ``lisätään`` verb the ``uusi`` may be implicit, so ``N lukuun numlist
         # (§ | luku)`` is still a chapter-scoped insert. Faithful to the old
         # ``elif`` arm: the cursor is NOT restored (it continues from after the
@@ -2670,7 +2670,7 @@ def _fold_doc_section_continuation(
     """Fold post-``§`` ``[sekä/ja] [DOC:ILL] [uusi] <nums> § (NOM)`` arms.
 
     Faithful to the in-scope subset of the old Pattern C continuation loop
-    (surface_parse lines 2726-2764): a plain whole-section continuation joined by
+   : a plain whole-section continuation joined by
     a separator extends the SAME batch. Each folded arm appends SECTION
     ``InsNode``s to ``out_nodes`` so they share the driver's batch witness span.
 
@@ -3000,7 +3000,7 @@ def _foldable_anaphoric_heading_arm_end(scan: _Scan, start: int) -> int | None:
 def _try_doc_ill_liite(scan: _Scan) -> list[InsNode] | None:
     """``DOC:ILL [,] uusi liite [numlist]`` — appendix (liite) insertion.
 
-    Faithful to the old appendix arm (surface_parse lines 2664-2670): after the
+    Faithful to the old appendix arm: after the
     DOC:ILL anchor and ``uusi``, a ``liite`` closes a whole-appendix insert.
     A trailing number list gives one APPENDIX node per appendix number; with no
     number the appendix is unlabelled (``label=""``). All appendix inserts return
@@ -3053,7 +3053,7 @@ def _try_doc_ill_liite(scan: _Scan) -> list[InsNode] | None:
 def _try_doc_ill_no_uusi(
     scan: _Scan, saved: int, verb: SourceVerb | None
 ) -> list[InsNode] | None:
-    """No-``uusi`` DOC:ILL insert fallback (old Pattern C, surface_parse 2828).
+    """No-``uusi`` DOC:ILL insert fallback (old Pattern C, the retired surface parser).
 
     ``lisätään … lakiin N §`` leaves the ``uusi`` implicit. Faithful to the old
     fallback: only under ``LISATA``; restore to the DOC:ILL anchor and re-consume
@@ -3106,7 +3106,7 @@ def _skip_doc_citation_residue(scan: _Scan) -> None:
 def _bare_doc_section_insert_is_closed(scan: _Scan) -> bool:
     """True when a bare ``uusi N [letter]`` arm is closed immediately.
 
-    This owns the old-parser historical family documented in ``surface_parse``:
+    This owns the old-parser historical family documented in the retired surface parser:
     ``päätökseen ... uusi 8 b seuraavasti:``. Without a closing structural noun
     (``§``), accept only the singular whole-section form and only when the next
     token is an end marker. We do not infer multi-target lists or sub-targets.
@@ -3138,7 +3138,7 @@ def _try_doc_ill(
     _optional_comma(scan)
 
     # Reinstatement preamble between the ``lakiin`` / ``asetukseen`` anchor and
-    # ``uusi`` (old Pattern C, surface_parse line 2651:
+    # ``uusi`` (old Pattern C:
     # ``s.skip_cats(_REINST_OR_CITE | {PROVENANCE_SPAN})``). The whole
     # ``siitä lailla X kumotun K §:n tilalle`` reinstatement clause collapses to a
     # single REINST_SPAN / CITATION_SPAN / PROVENANCE_SPAN run; the inserted
@@ -3172,7 +3172,7 @@ def _try_doc_ill(
         scan.goto(saved_pc)
 
     if not _consume_uusi(scan):
-        # No-``uusi`` fallback (old Pattern C, surface_parse line 2828): under a
+        # No-``uusi`` fallback (old Pattern C, the retired surface parser): under a
         # ``lisätään`` verb the ``uusi`` may be left implicit, so a bare
         # ``DOC:ILL numlist (§ | luku)`` is still an insertion. Reproduced ONLY
         # for LISATA, re-scanning from the DOC:ILL anchor with NO comma /

@@ -4923,96 +4923,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_inline_same_label_move_tail_semantics",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a parsed surface clause contains an inline same-label move tail over a section range",
-      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
-      "proposition": "both moved sections retain chapter 5 and the declared chapter move target kind",
-      "independence": "surface-owned move semantics are checked directly without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_direct_same_label_move_semantics",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a standalone same-label move clause is parsed through the surface waist",
-      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
-      "proposition": "the direct move retains section 85b and destination chapter 9 without a guessed relabel",
-      "independence": "the move carrier follows typed surface semantics without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_resolves_section_heading_insertion_to_otsikko",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a parsed insertion clause names headings on three sections with contextual legal text",
-      "source_or_reviewer": "E1 FI clause-surface heading-insertion review inspected by complexity-reduction/test-evidence",
-      "proposition": "each named section receives a heading-facet insert rather than a heading-before placement",
-      "independence": "facet and placement semantics follow typed surface ownership without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_mixed_batch_move_tail_for_2014_1429",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "the mixed repeal batch includes the corpus-shaped 29e move tail",
-      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
-      "proposition": "29e is retagged to chapter 5b with a declared chapter move target kind",
-      "independence": "the source-shaped move result follows typed surface semantics without oracle authority",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_leading_destination_chapter_on_same_clause_move",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a new destination chapter lead-in precedes a same-clause moved section",
-      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
-      "proposition": "the move retains the leading destination chapter as explicit surface context",
-      "independence": "destination context follows typed parser ownership without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_direct_section_relabel_semantics",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a direct section relabel clause is parsed and resolved through the surface model",
-      "source_or_reviewer": "E1 FI clause-surface relabel review inspected by complexity-reduction/test-evidence",
-      "proposition": "the resolved operation preserves relabel action and target identity rather than converting to insertion",
-      "independence": "action-family semantics follow typed lowering without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_old_move_destination_part_semantics",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a legacy move clause carries an explicit destination part through surface parsing",
-      "source_or_reviewer": "E1 FI clause-surface move review inspected by complexity-reduction/test-evidence",
-      "proposition": "destination part semantics remain explicit and are not collapsed into chapter scope",
-      "independence": "the part migration follows typed surface semantics without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_relative_move_to_part_tail_semantics",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a relative move-to-part tail follows a parsed target clause",
-      "source_or_reviewer": "E1 FI clause-surface move review inspected by complexity-reduction/test-evidence",
-      "proposition": "the relative destination part is retained as a typed move target",
-      "independence": "relative placement follows typed surface ownership without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_provenance_heavy_relative_move_to_part_tail",
-      "phase": "lowering",
-      "categories": ["independent_semantic"],
-      "basis": "a provenance-heavy relative move-to-part clause is resolved through the surface waist",
-      "source_or_reviewer": "E1 FI clause-surface provenance review inspected by complexity-reduction/test-evidence",
-      "proposition": "relative move destination and source witness remain attached through resolution",
-      "independence": "provenance threading follows typed surface semantics without oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_clauses_parses_basic_family",
       "phase": "lowering",
       "categories": ["independent_semantic"],
@@ -5193,16 +5103,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_clause_surface.py::TestLowerToAst::test_all_curated_cases_legal_op_equivalence",
-      "phase": "lowering",
-      "categories": ["independent_differential"],
-      "basis": "curated surface cases compare resolve/build_clause_ast operations with lower_to_ast operations",
-      "source_or_reviewer": "E1 FI clause-surface differential review inspected by complexity-reduction/test-evidence",
-      "proposition": "the new lowering path preserves legal-operation action and target equivalence across curated cases",
-      "independence": "the incumbent resolver/build path and the new lower_to_ast path are separate conversion lanes",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_clause_surface.py::TestLowerToAst::test_lower_preserves_source_order",
       "phase": "lowering",
       "categories": ["independent_semantic"],
@@ -5210,16 +5110,6 @@
       "source_or_reviewer": "E1 FI clause-surface ordering review inspected by complexity-reduction/test-evidence",
       "proposition": "lowering preserves all three verb groups and does not merge equal actions by accident",
       "independence": "the source-order result follows typed AST construction without Python-order authority",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_clause_surface.py::TestParseSurfaceRoundTrip::test_all_curated_cases",
-      "phase": "lowering",
-      "categories": ["independent_differential"],
-      "basis": "curated surface clauses compare direct parser operations with parse_surface plus resolve",
-      "source_or_reviewer": "E1 FI clause-surface differential review inspected by complexity-reduction/test-evidence",
-      "proposition": "surface parsing and resolution preserve direct parser operation count and codes for every curated case",
-      "independence": "direct parsing and surface-resolution paths are separate recognizers and the comparison is observation-only",
       "reviewed_on": "2026-08-14"
     },
     {
@@ -6809,42 +6699,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_resolver_runtime_error_surfaces_not_empty",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "the reviewed johtolause API fixture exercises parse to ops resolver runtime error surfaces not empty",
-      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
-      "proposition": "the typed API boundary preserves parse to ops resolver runtime error surfaces not empty and keeps failures or residuals visible",
-      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_lowerer_runtime_error_surfaces_not_empty",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "the reviewed johtolause API fixture exercises parse to ops lowerer runtime error surfaces not empty",
-      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
-      "proposition": "the typed API boundary preserves parse to ops lowerer runtime error surfaces not empty and keeps failures or residuals visible",
-      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_programming_bug_propagates",
-      "phase": "lowering",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "the reviewed johtolause API fixture exercises parse to ops programming bug propagates",
-      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
-      "proposition": "the typed API boundary preserves parse to ops programming bug propagates and keeps failures or residuals visible",
-      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_johtolause_api.py::test_failure_reason_grammar_mismatch_unchanged_for_real_grammar_failure",
       "phase": "lowering",
       "categories": [
@@ -7117,30 +6971,6 @@
       "basis": "the reviewed johtolause API fixture exercises extract legal ops move rider flows into amendment op",
       "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
       "proposition": "the typed API boundary preserves extract legal ops move rider flows into amendment op and keeps failures or residuals visible",
-      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_johtolause_api.py::test_legacy_reference_fallback_is_a_governed_finding",
-      "phase": "lowering",
-      "categories": [
-        "static_implementation_pin"
-      ],
-      "basis": "the reviewed johtolause API fixture exercises legacy reference fallback is a governed finding",
-      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
-      "proposition": "the typed API boundary preserves legacy reference fallback is a governed finding and keeps failures or residuals visible",
-      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_johtolause_api.py::test_grammar_owned_clause_has_no_legacy_fallback_finding",
-      "phase": "lowering",
-      "categories": [
-        "static_implementation_pin"
-      ],
-      "basis": "the reviewed johtolause API fixture exercises grammar owned clause has no legacy fallback finding",
-      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
-      "proposition": "the typed API boundary preserves grammar owned clause has no legacy fallback finding and keeps failures or residuals visible",
       "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
       "reviewed_on": "2026-08-14"
     },
@@ -26311,19 +26141,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_replay_conservation.py::test_fi_census_satisfies_the_shared_partition_law",
-      "phase": "apply",
-      "categories": [
-        "historical_corpus_witness",
-        "production_path_liveness"
-      ],
-      "basis": "bounded Finlex census spot-check drives the shared replay-conservation partition through the production accounting path",
-      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
-      "proposition": "the live Finland five-bucket census is a closed, total partition under the shared core conservation primitive",
-      "independence": "historical source witness plus production-path liveness; the census is not an independent consolidation oracle",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_replay_determinism.py::test_replay_twice_is_byte_identical",
       "phase": "timeline",
       "categories": [
@@ -32080,86 +31897,6 @@
       "source_or_reviewer": "synthetic authority-boundary fixture inspected by complexity-reduction/test-evidence",
       "proposition": "an overlay claim rejects relabelling as replay authority rather than accepting a confidence or flag-based promotion",
       "independence": "the invariant is asserted directly from the typed overlay contract, not from replay output or an oracle",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_reason_space_is_partitioned",
-      "phase": "source_pathology_authorization",
-      "categories": ["static_implementation_pin"],
-      "basis": "the fallback-residue registry is checked for disjoint ownership and complete reason coverage",
-      "source_or_reviewer": "registry fixture inspected by complexity-reduction/test-evidence",
-      "proposition": "every generalized fallback reason belongs to exactly one named residue class",
-      "independence": "the registry partition is asserted directly and does not use replay output, an oracle, or a rival parser",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_extraction_failure_is_a_typed_residue_audit_row",
-      "phase": "source_pathology_authorization",
-      "categories": ["production_path_liveness"],
-      "basis": "the real fallback-residue audit entrypoint is driven through a synthetic extraction failure and must retain a bounded source witness",
-      "source_or_reviewer": "production audit seam fixture inspected by complexity-reduction/test-evidence",
-      "proposition": "an extraction failure becomes a typed residual row with its source snippet instead of being dropped or guessed",
-      "independence": "production-path liveness only; the audit uses the canonical residual carrier and does not claim independent legal interpretation",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_class_ids_are_unique",
-      "phase": "source_pathology_authorization",
-      "categories": ["static_implementation_pin"],
-      "basis": "the closed fallback-residue catalog is checked for unique class identifiers",
-      "source_or_reviewer": "registry fixture inspected by complexity-reduction/test-evidence",
-      "proposition": "each registered fallback-residue class has one stable identifier",
-      "independence": "the identifier contract is checked directly without replay output or an oracle",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_classify_is_total_over_registered_and_none_over_unknown",
-      "phase": "source_pathology_authorization",
-      "categories": ["independent_semantic"],
-      "basis": "registered decline reasons and unknown inputs exercise the total classifier boundary",
-      "source_or_reviewer": "synthetic classifier fixture inspected by complexity-reduction/test-evidence",
-      "proposition": "known reasons classify to their registered residue class while unknown reasons remain unresolved rather than being bucketed by default",
-      "independence": "the expected total/unknown partition follows the typed classifier contract and does not use replay or an oracle",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_baselines_are_internally_consistent",
-      "phase": "source_pathology_authorization",
-      "categories": ["static_implementation_pin"],
-      "basis": "registered class counts, total baseline, future paths, and strict dispositions are cross-checked",
-      "source_or_reviewer": "registry fixture inspected by complexity-reduction/test-evidence",
-      "proposition": "the fallback-residue baseline is internally coherent and every class declares a reviewed future path and strict disposition",
-      "independence": "the assertion checks registry metadata directly, not replay output or oracle overlap",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_corpus_closed_set_every_reason_registered",
-      "phase": "source_pathology_authorization",
-      "categories": ["historical_corpus_witness", "production_path_liveness"],
-      "basis": "archive-gated corpus audit checks that every live generalized decline reason is registered",
-      "source_or_reviewer": "Finlex archive witness inspected by complexity-reduction/test-evidence",
-      "proposition": "the production fallback audit has no unregistered reason residual when the canonical archive is available",
-      "independence": "historical corpus and production-path evidence; this is not an independent parser or oracle comparison",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_corpus_total_declined_does_not_exceed_baseline",
-      "phase": "source_pathology_authorization",
-      "categories": ["historical_corpus_witness", "production_path_liveness"],
-      "basis": "archive-gated corpus audit checks that total fallback declines do not grow silently beyond the registered baseline",
-      "source_or_reviewer": "Finlex archive witness inspected by complexity-reduction/test-evidence",
-      "proposition": "the production fallback residual population remains within its explicitly reviewed total baseline",
-      "independence": "historical corpus and production-path evidence; the baseline is an accounting guard, not an oracle-derived expected text",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_fallback_residue_registry.py::test_corpus_per_class_counts_do_not_exceed_baseline",
-      "phase": "source_pathology_authorization",
-      "categories": ["historical_corpus_witness", "production_path_liveness"],
-      "basis": "archive-gated corpus audit checks per-class fallback residual counts against their reviewed baselines",
-      "source_or_reviewer": "Finlex archive witness inspected by complexity-reduction/test-evidence",
-      "proposition": "no named fallback-residue class grows beyond its pinned baseline without deliberate review",
-      "independence": "historical corpus and production-path evidence; this is a residual-accounting guard rather than oracle overlap",
       "reviewed_on": "2026-08-15"
     },
     {

@@ -1,17 +1,16 @@
-"""Parser lane selector for Finland johtolause surface parsing."""
+"""Production entry for Finland johtolause surface parsing.
 
-import os
+The grammar parser is the only surface parser. A clause it does not recognize is
+declined: the result carries an empty surface clause and a bounded source
+witness of the decline, and the caller accounts the clause as a residual. No
+other parser is tried.
+"""
+
 from dataclasses import dataclass
-from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal
 from collections.abc import Sequence
 
-from lawvm.finland.johtolause.grammar.diff import (
-    ParserDeltaReport,
-    compare_surface_models_structural,
-    compare_surface_parsers,
-    parse_text_with,
-)
+from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.surface_model import SurfaceClause
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -22,7 +21,9 @@ if TYPE_CHECKING:
         SourceExpressionParseObserver,
     )
 
-ParserLaneId = str  # grammar_owned | legacy_reference_fallback | old_parser_forced
+ParserLaneId = Literal["grammar_owned", "grammar_declined"]
+GRAMMAR_OWNED_LANE: ParserLaneId = "grammar_owned"
+GRAMMAR_DECLINED_LANE: ParserLaneId = "grammar_declined"
 
 _UNCONSUMED_TAIL_RE = compile_classifier_regex(
     r"^unconsumed tail at token (?P<index>[0-9]+) \((?P<category>[^)]{1,80})\)$",
@@ -34,10 +35,9 @@ _MAX_DECLINE_SNIPPET_CHARS = 400
 class GrammarDeclineEvidence:
     """Bounded source witness for one grammar-parser decline.
 
-    This is evidence only.  It never selects the legacy parser lane, authorizes
-    an operation, or changes the clause returned by the production facade.  The
-    source snippet is an exact bounded slice of the normalized parser input;
-    offsets, when available, refer to that same input.
+    This is evidence only; it never authorizes an operation. The source snippet
+    is an exact bounded slice of the normalized parser input; offsets, when
+    available, refer to that same input.
     """
 
     reason: str
@@ -125,160 +125,68 @@ def _grammar_decline_evidence(
 
 @dataclass(frozen=True, slots=True)
 class ProductionParseResult:
-    """Token-level parse outcome for the production johtolause path."""
+    """Token-level parse outcome for the production johtolause path.
+
+    ``decline`` is set exactly when the grammar declined the clause; ``clause``
+    is then empty (no verb groups, nothing consumed).
+    """
 
     clause: SurfaceClause
-    parser_lane: ParserLaneId
-    grammar_decline_reason: str | None = None
-    grammar_decline_evidence: GrammarDeclineEvidence | None = None
+    decline: GrammarDeclineEvidence | None = None
 
-
-def grammar_primary_enabled() -> bool:
-    """True when the grammar parser is production primary (default ON)."""
-    return os.environ.get("LAWVM_FI_NEW_PARSER", "1") not in ("0", "false", "off", "")
+    @property
+    def parser_lane(self) -> ParserLaneId:
+        return GRAMMAR_OWNED_LANE if self.decline is None else GRAMMAR_DECLINED_LANE
 
 
 def parse_tokens_production(
-    tokens: Any,
+    tokens: list[Token],
     *,
-    jolloin_renumber_pairs: Any = None,
+    jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     source_text: str | None = None,
     source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> ProductionParseResult:
-    """Grammar-primary parse with legacy fallback on ``OutOfScope``.
+    """Parse ``tokens`` with the grammar; a decline yields an empty clause.
 
-    ``source_text`` is the normalized text corresponding to ``tokens``.  The
-    production API supplies it so every fallback decline has a bounded source
-    witness; direct token-only callers still receive the typed reason and token
-    metadata when available.
+    ``source_text`` is the normalized text corresponding to ``tokens``. The
+    production API supplies it so every decline has a bounded source witness;
+    direct token-only callers still receive the typed reason and token metadata
+    when available.
     """
     from lawvm.finland.johtolause.grammar.parser import (
         OutOfScope as GrammarOutOfScope,
         parse as grammar_parse,
     )
 
-    jolloin_arg = jolloin_renumber_pairs if jolloin_renumber_pairs else None
-    if grammar_primary_enabled():
-        try:
-            clause = grammar_parse(
-                tokens,
-                jolloin_renumber_pairs=jolloin_arg,
-                source_expression_recorder=source_expression_recorder,
-            )
-            return ProductionParseResult(clause=clause, parser_lane="grammar_owned")
-        except GrammarOutOfScope as decline:
-            if source_expression_recorder is not None:
-                source_expression_recorder.record_parser_decline(
-                    str(decline) or "OutOfScope"
-                )
-            clause = _surface_parse(tokens, jolloin_renumber_pairs=jolloin_arg)
-            return ProductionParseResult(
-                clause=clause,
-                parser_lane="legacy_reference_fallback",
-                grammar_decline_reason=str(decline) or "OutOfScope",
-                grammar_decline_evidence=_grammar_decline_evidence(
-                    decline,
-                    tokens,
-                    source_text,
-                ),
-            )
-    clause = _surface_parse(tokens, jolloin_renumber_pairs=jolloin_arg)
-    return ProductionParseResult(clause=clause, parser_lane="old_parser_forced")
+    try:
+        clause = grammar_parse(
+            tokens,
+            jolloin_renumber_pairs=jolloin_renumber_pairs or None,
+            source_expression_recorder=source_expression_recorder,
+        )
+    except GrammarOutOfScope as decline:
+        evidence = _grammar_decline_evidence(decline, tokens, source_text)
+        if source_expression_recorder is not None:
+            source_expression_recorder.record_parser_decline(evidence.reason)
+        return ProductionParseResult(
+            clause=SurfaceClause(
+                verb_groups=(),
+                meta_clauses=(),
+                text_amend_clauses=(),
+                target_version_bindings=(),
+                source_text=" ".join(t.text for t in tokens if t.text),
+                consumed_count=0,
+            ),
+            decline=evidence,
+        )
+    return ProductionParseResult(clause=clause)
 
-
-class ParserLane(StrEnum):
-    """Owned parser lane for johtolause surface recognition."""
-
-    SURFACE_PARSE = "surface_parse"
-    GRAMMAR_SHADOW = "grammar_shadow"
-
-
-def _surface_parse(tokens, jolloin_renumber_pairs=None):
-    from lawvm.finland.johtolause import surface_parse
-
-    return surface_parse.parse(tokens, jolloin_renumber_pairs=jolloin_renumber_pairs)
-
-
-def _grammar_parse(tokens, jolloin_renumber_pairs=None):
-    from lawvm.finland.johtolause.grammar import parser as grammar_parser
-
-    return grammar_parser.parse(tokens, jolloin_renumber_pairs=jolloin_renumber_pairs)
-
-
-@dataclass(frozen=True, slots=True)
-class ParserFacade:
-    """Select surface_parse authority vs grammar shadow recognizer."""
-
-    lane: ParserLane = ParserLane.SURFACE_PARSE
-
-    def parse_text(self, text: str) -> SurfaceClause:
-        """Parse one johtolause clause on the selected lane."""
-        parser = _grammar_parse if self.lane is ParserLane.GRAMMAR_SHADOW else _surface_parse
-        return parse_text_with(text, parser)
-
-    @staticmethod
-    def shadow_diff(text: str) -> ParserDeltaReport:
-        """Diff grammar shadow against surface_parse authority."""
-        return compare_surface_parsers(text, _surface_parse, _grammar_parse)
-
-
-def run_curated_shadow_gate() -> dict[str, int]:
-    """Classify curated cases: 0-delta, OutOfScope decline, or genuine delta.
-
-    Witness-span-only disagreements (replay-neutral per
-    ``compare_surface_models_structural``) land in ``witness_span_normalized``,
-    not ``delta`` — matching the corpus census class G_witness_span_only.
-    """
-    from lawvm.finland.johtolause.curated_cases import CURATED_CASES
-    from lawvm.finland.johtolause.grammar import parser as grammar_parser
-
-    buckets = {
-        "zero_delta": 0,
-        "declined": 0,
-        "witness_span_normalized": 0,
-        "delta": 0,
-        "skipped": 0,
-    }
-    for case in CURATED_CASES:
-        if case.get("xfail"):
-            buckets["skipped"] += 1
-            continue
-        text = str(case.get("text") or "")
-        if not text:
-            buckets["skipped"] += 1
-            continue
-        try:
-            parse_text_with(text, _grammar_parse)
-        except grammar_parser.OutOfScope:
-            buckets["declined"] += 1
-            continue
-        # lawvm-failloud: shadow-gate parser crashes are retained as the typed
-        # ``delta`` bucket; this observation lane has no replay authority.
-        except Exception:  # lawvm-failloud: typed shadow delta bucket
-            buckets["delta"] += 1
-            continue
-        report = ParserFacade.shadow_diff(text)
-        if report.equal:
-            buckets["zero_delta"] += 1
-            continue
-        old_model = parse_text_with(text, _surface_parse)
-        new_model = parse_text_with(text, _grammar_parse)
-        if compare_surface_models_structural(old_model, new_model).equal:
-            buckets["witness_span_normalized"] += 1
-        else:
-            buckets["delta"] += 1
-    return buckets
-
-
-shadow_diff = ParserFacade.shadow_diff
 
 __all__ = [
-    "ParserFacade",
-    "ParserLane",
-    "ProductionParseResult",
+    "GRAMMAR_DECLINED_LANE",
+    "GRAMMAR_OWNED_LANE",
     "GrammarDeclineEvidence",
-    "grammar_primary_enabled",
+    "ParserLaneId",
+    "ProductionParseResult",
     "parse_tokens_production",
-    "run_curated_shadow_gate",
-    "shadow_diff",
 ]

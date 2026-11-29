@@ -27,8 +27,8 @@ def _install_characterize_stubs(monkeypatch, *, johto, parse_error: bool) -> Non
     cast(Any, api).parse_clause = lambda *args, **kwargs: (_ for _ in ()).throw(
         RuntimeError("parse fixture failure")
     ) if parse_error else None
-    coverage = types.ModuleType("lawvm.finland.johtolause.coverage_audit")
-    cast(Any, coverage).classify_uncovered_spans = lambda value: []
+    totality = types.ModuleType("lawvm.finland.johtolause.totality")
+    cast(Any, totality)._predicate_with_parsed_ops = lambda text, ops: ([], 0)
     farchive = types.ModuleType("farchive")
     cast(Any, farchive).Farchive = FakeArchive
     store = types.ModuleType("lawvm.finland.transparent_store")
@@ -37,7 +37,7 @@ def _install_characterize_stubs(monkeypatch, *, johto, parse_error: bool) -> Non
     monkeypatch.setitem(sys.modules, "lawvm.finland.transparent_store", store)
     monkeypatch.setitem(sys.modules, "lawvm.finland.metadata", metadata)
     monkeypatch.setitem(sys.modules, "lawvm.finland.johtolause.api", api)
-    monkeypatch.setitem(sys.modules, "lawvm.finland.johtolause.coverage_audit", coverage)
+    monkeypatch.setitem(sys.modules, "lawvm.finland.johtolause.totality", totality)
 
 
 def test_metadata_failure_is_typed_on_characterize_path(monkeypatch) -> None:
@@ -66,10 +66,10 @@ def test_metadata_failure_is_typed_on_characterize_path(monkeypatch) -> None:
     monkeypatch.setitem(sys.modules, "lawvm.finland.metadata", metadata)
     api = types.ModuleType("lawvm.finland.johtolause.api")
     cast(Any, api).parse_clause = lambda *args, **kwargs: None
-    coverage = types.ModuleType("lawvm.finland.johtolause.coverage_audit")
-    cast(Any, coverage).classify_uncovered_spans = lambda value: []
+    totality = types.ModuleType("lawvm.finland.johtolause.totality")
+    cast(Any, totality)._predicate_with_parsed_ops = lambda text, ops: ([], 0)
     monkeypatch.setitem(sys.modules, "lawvm.finland.johtolause.api", api)
-    monkeypatch.setitem(sys.modules, "lawvm.finland.johtolause.coverage_audit", coverage)
+    monkeypatch.setitem(sys.modules, "lawvm.finland.johtolause.totality", totality)
 
     result = parse_characterize._characterize_one("1990/1")
 

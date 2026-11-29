@@ -8,7 +8,7 @@
     "multiplicity_field": "multiplicity",
     "line_role": "diagnostic_only"
   },
-  "max_rows": 22,
+  "max_rows": 20,
   "rows": [
     {
       "file": "src/lawvm/core/projection_rows.py",
@@ -113,32 +113,6 @@
       "rationale": "Explicit cache/persistence projection for a typed verdict row; dynamic shape ends at the JSON store boundary.",
       "witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_wire_projection_adapters_are_executable",
       "deletion_trigger": "Delete when the verdict-row wire codec has a named JSON value carrier and preserves cache round-trip behavior."
-    },
-    {
-      "file": "src/lawvm/finland/johtolause/fallback_coverage_census.py",
-      "symbol": "FallbackParentReplayImpact.to_coverage_report_dict",
-      "line": 196,
-      "kind": "dict_str_object",
-      "fingerprint": "a6764eee8c54d5ba",
-      "multiplicity": 1,
-      "category": "wire_projection",
-      "semantic_owner": "finland.johtolause.fallback_coverage_census.FallbackParentReplayImpact",
-      "rationale": "Coverage census report projection deliberately emits JSON-compatible values; it is evidence/reporting, not replay input.",
-      "witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_wire_projection_adapters_are_executable",
-      "deletion_trigger": "Delete when the coverage report projection uses a named JSON value carrier and retains complete deterministic census rows."
-    },
-    {
-      "file": "src/lawvm/finland/johtolause/fallback_coverage_census.py",
-      "symbol": "FallbackReplayImpactRow.to_coverage_report_dict",
-      "line": 256,
-      "kind": "dict_str_object",
-      "fingerprint": "a6764eee8c54d5ba",
-      "multiplicity": 1,
-      "category": "wire_projection",
-      "semantic_owner": "finland.johtolause.fallback_coverage_census.FallbackReplayImpactRow",
-      "rationale": "Coverage census row projection deliberately emits JSON-compatible values and cannot authorize a replay mutation.",
-      "witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_wire_projection_adapters_are_executable",
-      "deletion_trigger": "Delete when this coverage row has a named JSON value carrier with deterministic complete-row evidence preserved."
     },
     {
       "file": "src/lawvm/finland/johtolause/grammar/diff.py",

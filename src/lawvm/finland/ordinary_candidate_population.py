@@ -2371,7 +2371,7 @@ def _source_members(
                 ),
             )
         )
-    if parse_result.used_legacy_fallback:
+    if parse_result.grammar_declined:
         residuals.append(
             _residual(
                 "FI_ORDINARY_SOURCE_PARSER_LANE_UNQUALIFIED",

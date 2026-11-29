@@ -44,11 +44,6 @@ from lawvm.finland.he_proposed_effect_reading import (
 )
 from lawvm.finland.he_johtolause_tagger import TagRow
 from lawvm.finland.he_payload_verdict_store import VerdictRow
-from lawvm.finland.johtolause.fallback_coverage_census import (
-    FallbackParentReplayImpact,
-    FallbackReplayImpactRow,
-    FallbackReplayImpactStatus,
-)
 from lawvm.finland.johtolause.grammar.diff import (
     surface_clause_wire_dict,
     surface_node_wire_dict,
@@ -98,10 +93,6 @@ def test_wire_projection_adapters_are_executable() -> None:
     verdict = VerdictRow("ORACLE_ARTIFACT", True, "test", "prompt", "schema", "0" * 64, "1" * 64, 1, 1, "2026-01-01")
     assert tag.to_wire()["tag"] == "JOHTOLAUSE"
     assert verdict.to_wire()["verdict"] == "ORACLE_ARTIFACT"
-    parent = FallbackParentReplayImpact("2026/1", "2020/1", FallbackReplayImpactStatus.NOT_INDEXED)
-    row = FallbackReplayImpactRow("2026/1", "witness", 0, FallbackReplayImpactStatus.NOT_INDEXED, (parent,))
-    assert parent.to_coverage_report_dict()["status"] == "NOT_INDEXED"
-    assert row.to_coverage_report_dict()["parent_impacts"]
     node = SurfaceTargetRef(kind=TargetKind.SECTION, label="1")
     clause = SurfaceClause(verb_groups=(SurfaceVerbGroup(verb=VerbKind.MUUTTAA, nodes=(node,)),))
     assert surface_node_wire_dict(node)["label"] == "1"

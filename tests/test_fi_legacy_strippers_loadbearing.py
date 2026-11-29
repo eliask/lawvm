@@ -8,8 +8,7 @@ The two comparison-only heading-prefix strippers in
 a full-corpus pass proves each performs real text mutations, in BOTH oracle modes
 (``official_consolidation`` and ``legal_pit``), on real corpus statutes — they are
 REQUIRED, load-bearing source-projection residue. This module is the committed
-evidence that justifies retaining them (mirroring the regenerable-guard pattern of
-:mod:`tests.test_fi_fallback_coverage_census`):
+evidence that justifies retaining them:
 
 * both strippers are *de-deprecated* (carry no ``__deprecated__`` marker) — the
   annotation was MISLABELED;

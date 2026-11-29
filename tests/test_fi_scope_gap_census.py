@@ -997,74 +997,65 @@ def test_real_roman_part_scope_normalization_is_evidence_only() -> None:
 
 
 def test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload() -> None:
-    """A nested continuation must not become a duplicate sibling operation.
+    """2025/303's mixed chapter insertion is a grammar decline, not a parser op.
 
-    ``2025/303`` has a mixed lead clause (new chapter ``2a`` plus a reference
-    to section ``262``).  The source body places that section under the new
-    chapter, so the chapter insertion owns it.  The grammar decline remains a
-    typed residual; promoting it to a second item operation would violate
-    payload ownership and mutation-boundary accounting.
+    The enacting clause adds chapter 2a to the Act on Transport Services
+    (320/2017) and item 6 to section 262. The grammar declines that
+    continuation. The production amendment compile records one grammar-decline
+    residual and emits no operation. The former chapter-2a insertion is not
+    re-pinned.
     """
-    from lawvm.finland._compile import compile_fi_facade
+    from lxml import etree
 
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        facade = compile_fi_facade("2017/320", replay_mode="legal_pit")
+    from lawvm.core.ir import IRNode, IRNodeKind
+    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.frontend_compile import normalize_and_compile_ops
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.statute import ReplayState
 
-    chapter_ops = [
-        op
-        for op in facade.bundle.structural_ops
-        if op.source.statute_id == "2025/303"
-    ]
-    assert len(chapter_ops) == 1
-    chapter_op = chapter_ops[0]
-    assert chapter_op.action == StructuralAction.INSERT
-    assert chapter_op.target.path[-1] == ("chapter", "2a")
-    assert not any(
-        path == (("chapter", "2a"), ("section", "262"))
-        for path in (op.target.path for op in chapter_ops)
+    store = get_corpus_store(readonly=True)
+    try:
+        xml = store.read_source("2025/303")
+    finally:
+        close = getattr(store, "close", None)
+        if close is not None:
+            close()
+    assert xml is not None
+    johto = get_johtolause(xml)
+    phase = normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=etree.fromstring(xml),
+        master=ReplayState(
+            ir=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.CHAPTER, label="2", children=()),),
+            )
+        ),
+        amendment_id="2025/303",
+        source_title="Laki liikenteen palveluista annetun lain muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="2017/320",
     )
 
+    assert phase.output == []
     grammar_declines = [
-        finding
-        for finding in facade.finding_ledger
-        if finding.source_statute == "2025/303"
-        and finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
-        and finding.detail.get("detail", finding.detail).get("diagnostic_id")
-        == "fi-johtolause-legacy-reference-fallback-used"
+        finding.detail
+        for finding in phase.finding_ledger
+        if finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
+        and finding.detail.get("diagnostic_id") == "fi-johtolause-grammar-decline"
     ]
     assert len(grammar_declines) == 1
-    assert (
-        grammar_declines[0].detail.get("detail", grammar_declines[0].detail)[
-            "diagnostic_detail"
-        ]["grammar_decline_reason"]
-        == "undecodable insertion continuation"
-    )
-
-    owned_candidates = [
-        finding
-        for finding in facade.finding_ledger
-        if finding.source_statute == "2025/303"
-        and finding.kind == "APPLY.UNCOVERED_BODY_CANDIDATE_AUDIT"
-        and finding.detail.get("detail", finding.detail).get("target_section")
-        == "262"
-    ]
-    assert len(owned_candidates) == 1
-    candidate_detail = owned_candidates[0].detail.get(
-        "detail", owned_candidates[0].detail
-    )
-    assert candidate_detail["target_chapter"] == "2a"
-    assert candidate_detail["disposition"] == "SKIP"
-    assert candidate_detail["reason"] == "chapter_payload_owned"
-
-    owned_findings = [
-        finding
-        for finding in facade.finding_ledger
-        if finding.source_statute == "2025/303"
-        and finding.kind == "APPLY.UNCOVERED_BODY_CHAPTER_PAYLOAD_OWNED"
-        and finding.detail.get("target_section") == "262"
-    ]
-    assert len(owned_findings) == 1
-    assert owned_findings[0].detail["target_chapter"] == "2a"
+    detail = grammar_declines[0]
+    assert detail["rule_id"] == "fi.johtolause.grammar_decline.v1"
+    assert detail["strict_disposition"] == "block"
+    evidence = detail["diagnostic_detail"]["grammar_decline_evidence"]
+    assert evidence["reason"] == "undecodable insertion continuation"
+    snippet = evidence["source_snippet"]
+    assert evidence["source_snippet_truncated"] is False
+    assert isinstance(snippet, str) and len(snippet) <= 400
+    assert "uusi 2 a luku" in snippet
+    assert "262 §:ään" in snippet
+    assert "uusi 6 kohta" in snippet
 
 
 def test_real_cross_verb_pykala_insert_lands_the_declared_new_subsection() -> None:

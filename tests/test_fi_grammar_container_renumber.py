@@ -11,9 +11,9 @@ declined before this slice:
   * chapter-backref resumption — ``mainitun luvun <section_ref>`` (resumes a
     previously-named chapter and names sections under it)
 
-The objective gate is byte-identity to the OLD parser (``surface_parse.parse``):
-each test recognizes the shape at its cursor, emits the nodes, and compares them
-to the nodes the old parser produced for the same clause (kind, label, scope,
+The objective gate is byte-identity to the retired surface parser's recorded
+output: each test recognizes the shape at its cursor, emits the nodes, and
+compares them to the nodes the old parser produced for the same clause (kind, label, scope,
 witness rule_id + span, notes, renumber_dest, sub_refs).  The recognizers are
 NOT wired into ``grammar/parser.py`` yet (that is the driver's job), so these
 tests drive the recognizers directly — no end-to-end pipeline needed.
@@ -21,13 +21,13 @@ tests drive the recognizers directly — no end-to-end pipeline needed.
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.finland.johtolause.grammar.backrefs import (
     ParsedChapterBackref,
     emit_chapter_backref_nodes,
     recognize_chapter_backref,
 )
 from lawvm.core.recognizer import Cursor
+from lawvm.finland.johtolause.grammar.diff import canonicalize_surface_node
 from lawvm.finland.johtolause.grammar.containers import (
     ContainerForm,
     emit_containers_nodes,
@@ -37,6 +37,7 @@ from lawvm.finland.johtolause.grammar.sections import _Scan
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 from lawvm.finland.johtolause.surface_model import SurfaceNode, SurfaceTargetRef, TargetKind
+from tests.fixtures.fi_retired_surface_parser import retired_value
 
 def _rule_id(node: SurfaceTargetRef) -> str:
     """The witness rule_id, asserting the witness is present (type-narrowing)."""
@@ -57,12 +58,15 @@ def _scan_after_verb(text: str) -> _Scan:
     return _Scan(Cursor(tokens, i))
 
 
-def _old_nodes(text: str) -> list[SurfaceNode]:
-    """All target nodes the OLD parser emits for ``text`` (flattened)."""
-    raw = tokenize(text)
-    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
-    clause = surface_parse.parse(tokens, jolloin_renumber_pairs=jolloin or None)
-    return [n for vg in clause.verb_groups for n in vg.nodes]
+def _old_nodes(text: str) -> list:
+    """All canonical target nodes the retired parser recorded for ``text``."""
+    nodes = retired_value("clause_nodes", text)
+    assert isinstance(nodes, list)
+    return nodes
+
+
+def _canonical(nodes: list[SurfaceNode]) -> list:
+    return [canonicalize_surface_node(node) for node in nodes]
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +89,7 @@ def test_renumber_recognizer_byte_identical_to_old(text: str, form: ContainerFor
     assert parsed is not None
     assert parsed.form is form
     nodes = emit_containers_nodes(parsed)
-    assert nodes == _old_nodes(text)
+    assert _canonical(nodes) == _old_nodes(text)
 
 
 def test_chapter_renumber_destination_shape() -> None:
@@ -142,7 +146,7 @@ def test_coordinated_heading_recognizer_byte_identical_to_old() -> None:
     assert parsed is not None
     assert parsed.form is ContainerForm.COORDINATED_HEADING
     nodes = emit_containers_nodes(parsed)
-    assert nodes == _old_nodes(text)
+    assert _canonical(nodes) == _old_nodes(text)
 
 
 def test_coordinated_heading_emits_part_then_chapter() -> None:
@@ -201,9 +205,9 @@ def test_chapter_backref_emits_section_scoped_to_resumed_chapter() -> None:
     old_section_nodes = [
         n
         for n in _old_nodes(text)
-        if isinstance(n, SurfaceTargetRef) and n.kind is TargetKind.SECTION and n.label == "6"
+        if "sub_refs" in n and n["kind"] == "TargetKind.SECTION" and n["label"] == "6"
     ]
-    assert nodes == old_section_nodes
+    assert _canonical(nodes) == old_section_nodes
     (node,) = nodes
     assert isinstance(node, SurfaceTargetRef)
     assert node.chapter == "3"  # resumed chapter scope applied

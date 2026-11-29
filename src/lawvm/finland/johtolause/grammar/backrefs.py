@@ -9,7 +9,7 @@ last-mentioned section(s) without re-naming them:
   * ``mainittujen pykälien [sub_ref ...]`` / ``mainitut pykälät`` — plural.
 
 It emits one frozen ``SurfaceBackRef`` byte-identically to the old
-``surface_parse`` driver's BACKREF continuation arm (the node-emitting site, NOT
+the retired surface parser driver's BACKREF continuation arm (the node-emitting site, NOT
 the inline ``§:n numero N:ksi ja mainitun pykälän …`` renumber-tail site, which
 the section family already reproduces as a ``renumber_backref_clause``
 ``SurfaceTargetRef``).  A ``SurfaceBackRef`` records the anaphor's arity and its
@@ -138,7 +138,7 @@ def backref_rule_id(parsed: ParsedBackRef) -> str:
 def recognize_backref(scan: _Scan, chapter: str = "", part: str = "") -> ParsedBackRef | None:
     """Recognize ``BACKREF PYKALA [sub_ref ...]`` — an anaphoric back-reference.
 
-    Faithful to ``surface_parse._parse_backref_continuation`` plus the driver's
+    Faithful to the retired surface parser's ``_parse_backref_continuation`` plus the driver's
     arity test: the BACKREF determiner fixes the arity (``mainitun`` /
     ``mainittu`` = singular, else plural), ``pykälän``/``pykälä``/``pykälien``/
     ``pykälät`` is consumed, then the trailing sub-references (with the same
@@ -232,7 +232,7 @@ class ParsedChapterBackref:
 def recognize_chapter_backref(scan: _Scan) -> ParsedChapterBackref | None:
     """Recognize ``BACKREF LUKU <section_ref>`` — a chapter-backref resumption.
 
-    Faithful to ``surface_parse._parse_chapter_backref_target``: consume the
+    Faithful to the retired surface parser's ``_parse_chapter_backref_target``: consume the
     anaphoric determiner (``mainitun``) and ``luvun``, then a section reference.
     The recognized chapter is the inherited (last-named) chapter, which the
     driver supplies at EMIT time (not stored here — the recognizer is pure over
@@ -322,7 +322,7 @@ class ParsedPartBackref:
 def recognize_part_backref(scan: _Scan, part: str = "") -> ParsedPartBackref | None:
     """Recognize ``BACKREF OSA <section_ref | chapter_ref>`` — a part resumption.
 
-    Faithful to ``surface_parse._parse_part_backref_target``: consume the
+    Faithful to the retired surface parser's ``_parse_part_backref_target``: consume the
     anaphoric determiner (``mainitun``) and ``osan``, then a section reference; on
     no section, a chapter reference. The resumed ``part`` is the inherited
     (last-named) part the driver supplies. It is applied to the *section* form at

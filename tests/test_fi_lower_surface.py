@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.lower_surface import lower_surface_clause_to_parsed_ops
-from lawvm.finland.johtolause.surface_parse import _surface_target_kind_for_pair_kind
+from lawvm.finland.johtolause.grammar.jolloin import _surface_target_kind_for_pair_kind
 from lawvm.finland.johtolause.surface_model import (
     ScopeKind,
     SurfaceClause,

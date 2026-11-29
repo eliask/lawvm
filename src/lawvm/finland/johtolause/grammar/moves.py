@@ -1,7 +1,7 @@
 """moves — the SIIRTAA (move / renumber) recognizer family of the rewrite.
 
 The move family covers the ``siirretään`` verb-group phenomena the old
-``surface_parse.py`` recognizes around a move verb:
+the retired surface parser recognizes around a move verb:
 
   * cross-verb move retarget — ``siirretään muutettu 85 b § 9 lukuun`` — a move
     that retargets a section established by a *preceding* verb group. The
@@ -176,7 +176,7 @@ def _section_label(scan: _Scan) -> str | None:
 def recognize_cross_verb_move_tail(scan: _Scan) -> ParsedMove | None:
     """Recognize ``[muutettu] N § [,] M lukuun`` (cross-verb move retarget).
 
-    Mirrors ``surface_parse._parse_cross_verb_move_tail``. Returns a
+    Mirrors the retired surface parser's ``_parse_cross_verb_move_tail``. Returns a
     ``ParsedMove`` (the intermediate) or None (rewinding ``scan``). Resolution
     of *which* prior section ``N`` denotes is deferred to the resolver.
     """
@@ -218,7 +218,7 @@ def recognize_cross_verb_move_tail(scan: _Scan) -> ParsedMove | None:
 def recognize_relabel_from_context(scan: _Scan) -> ParsedMove | None:
     """Recognize ``[N luvun] M §:ksi`` (direct relabel from context).
 
-    Mirrors ``surface_parse._parse_relabel_from_context``. The source section
+    Mirrors the retired surface parser's ``_parse_relabel_from_context``. The source section
     is the preceding context and is NOT read here (deferred to the resolver).
     """
     start = scan.pos
@@ -244,7 +244,7 @@ def recognize_relabel_from_context(scan: _Scan) -> ParsedMove | None:
 def recognize_leading_move_destination_part(scan: _Scan) -> ParsedMove | None:
     """Recognize a leading ``N osaan [,]`` move-group destination-part prefix.
 
-    Mirrors ``surface_parse._leading_move_destination_part``. Faithful quirk: a
+    Mirrors the retired surface parser's ``_leading_move_destination_part``. Faithful quirk: a
     single number that is NOT followed by ``osaan`` (OSA:ILL) leaves the scanner
     ADVANCED past the number list and returns None (the old helper returns ``""``
     after consuming the list and only rewinds when the OSA test fails); callers
@@ -400,7 +400,7 @@ def apply_leading_move_destination_chapter(
     nodes: list[SurfaceNode], dest_chapter: str
 ) -> list[SurfaceNode]:
     """Patch every SECTION ref in a leading-destination SIIRTAA group with the
-    destination chapter (old sp:5109-5131): ``chapter`` (when bare),
+    destination chapter (old): ``chapter`` (when bare),
     ``move_clause_target_unit_kind='chapter'`` and ``renumber_dest_chapter``.
     """
     if not dest_chapter:
@@ -421,7 +421,7 @@ def apply_leading_move_destination_part(
     nodes: list[SurfaceNode], dest_part: str
 ) -> list[SurfaceNode]:
     """Patch every target ref in a leading-destination SIIRTAA group with the
-    destination part (old sp:4921-4939): set ``renumber_dest_part`` on all target
+    destination part (old): set ``renumber_dest_part`` on all target
     refs, and for a bare PART target with no existing ``renumber_dest`` also seed
     ``renumber_dest`` with the destination part.
     """
@@ -443,7 +443,7 @@ def apply_leading_move_destination_part(
 def recognize_inline_move_tail(scan: _Scan) -> ParsedMove | None:
     """Recognize ``[,] [conj] jotka samalla siirretään [spans] N lukuun / N osaan``.
 
-    Mirrors ``surface_parse._inline_move_clause_tail_destination`` (the
+    Mirrors the retired surface parser's ``_inline_move_clause_tail_destination`` (the
     destination-carrier extraction; the batch retagging it performs is driver /
     emitter work applied to the preceding section batch). Returns a
     ``ParsedMove`` whose ``destination_chapter`` xor ``destination_part`` is set,
@@ -611,7 +611,7 @@ def emit_relabel_nodes(parsed: ParsedMove) -> list[SurfaceNode]:
 def _is_whole_section_target(node: SurfaceTargetRef) -> bool:
     """A whole-section target ref (no sub-ref / facet narrowing).
 
-    Mirrors ``surface_parse._is_whole_target`` for the section case: a section
+    Mirrors the retired surface parser's ``_is_whole_target`` for the section case: a section
     target with no sub-refs, or whose sub-refs are all whole-section markers.
     """
     if node.kind != TargetKind.SECTION:

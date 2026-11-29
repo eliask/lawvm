@@ -103,7 +103,7 @@ _APPROVED_REGISTRY_PATH = "tests/data/typed_carrier_boundary_approved_adapters.j
 _DEBT_REGISTRY_PATH = "tests/data/typed_carrier_boundary_semantic_debt.json"
 _WITNESS_MANIFEST_PATH = "tests/data/typed_carrier_boundary_witness_manifest.json"
 _SCAN_ROOTS = ("src/lawvm/core", "src/lawvm/finland")
-_APPROVED_REGISTRY_CAP = 22
+_APPROVED_REGISTRY_CAP = 20
 _DEBT_REGISTRY_CAP = 0
 _IDENTITY_SCHEMA = REGISTRY_IDENTITY_SPEC
 _APPROVED_IDENTITY_LOCK = frozenset(
@@ -116,8 +116,6 @@ _APPROVED_IDENTITY_LOCK = frozenset(
         ("src/lawvm/core/projection_rows.py", "require_typed_sequence", "bare_object", "ce472bdb3c9e94c4"),
         ("src/lawvm/finland/he_johtolause_tagger.py", "TagRow.to_wire", "dict_str_object", "a6764eee8c54d5ba"),
         ("src/lawvm/finland/he_payload_verdict_store.py", "VerdictRow.to_wire", "dict_str_object", "a6764eee8c54d5ba"),
-        ("src/lawvm/finland/johtolause/fallback_coverage_census.py", "FallbackParentReplayImpact.to_coverage_report_dict", "dict_str_object", "a6764eee8c54d5ba"),
-        ("src/lawvm/finland/johtolause/fallback_coverage_census.py", "FallbackReplayImpactRow.to_coverage_report_dict", "dict_str_object", "a6764eee8c54d5ba"),
         ("src/lawvm/finland/johtolause/grammar/diff.py", "surface_node_wire_dict", "dict_str_object", "a6764eee8c54d5ba"),
         ("src/lawvm/finland/johtolause/grammar/diff.py", "surface_clause_wire_dict", "dict_str_object", "a6764eee8c54d5ba"),
         ("src/lawvm/finland/oracle_classify_impl.py", "main", "getattr_call", "25ab1cc886b5cd1b"),

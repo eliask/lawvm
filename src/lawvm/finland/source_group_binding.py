@@ -454,7 +454,7 @@ def bind_fi_source_groups_to_canonical_stage(
                 clause_text=clause_text,
             )
         )
-    if parse_result.used_legacy_fallback:
+    if parse_result.grammar_declined:
         residuals.append(
             _residual(
                 kind="fi_source_group_parser_lane_unqualified",

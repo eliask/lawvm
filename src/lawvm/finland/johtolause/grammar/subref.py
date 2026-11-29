@@ -37,7 +37,7 @@ from lawvm.finland.johtolause.grammar.sections import (
 from lawvm.finland.johtolause.lexicon import Token
 
 # ---------------------------------------------------------------------------
-# Intermediate sub-reference (mirrors surface_parse.SubRef, recognizer-local).
+# Intermediate sub-reference (mirrors the retired surface parser's ``SubRef``, recognizer-local).
 # ---------------------------------------------------------------------------
 
 _INTRO_WORDS = frozenset({"johdanto", "johdannon"})
@@ -101,7 +101,7 @@ class SubRef:
 
 
 # ---------------------------------------------------------------------------
-# Label helper (faithful to surface_parse).
+# Label helper (faithful to the retired surface parser).
 # ---------------------------------------------------------------------------
 
 
@@ -573,7 +573,7 @@ def _sub_ref(scan: _Scan, allow_descriptor: bool = False) -> list[SubRef] | None
     # "N §:n edelle uusi väliotsikko" (allative "edelle" + "uusi") which the
     # caller backs out of. The change form binds the preceding section number as
     # a heading-amend target (HEADING facet) so the enclosing kumotaan/muutetaan
-    # list keeps going. Faithful to surface_parse._sub_ref.
+    # list keeps going. Faithful to the retired surface parser's ``_sub_ref``.
     if t and t.cat == "EDELLA" and (t.text or "").lower() == "edellä":
         # A multi-section heading-INSERT elsewhere in the clause is an
         # insertion-family shape the integrated pipeline does not yet expand

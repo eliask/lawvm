@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 469,
+    "module_count": 463,
     "post_snapshot_cold_additions": {
       "lawvm.finland.selected_legal_state_projection": {
         "reason": "Added 2026-11-15 as the public selected-value projection owner shared by replay_products and the CLI. replay-all does not call the projection; the tools layer does.",
@@ -781,16 +781,6 @@
       "exec": 394,
       "pct": 83.8
     },
-    "lawvm.finland.johtolause.census_accounting": {
-      "stmts": 170,
-      "exec": 0,
-      "pct": 0.0
-    },
-    "lawvm.finland.johtolause.census_adjudication": {
-      "stmts": 214,
-      "exec": 0,
-      "pct": 0.0
-    },
     "lawvm.finland.johtolause.clause_patterns": {
       "stmts": 187,
       "exec": 171,
@@ -801,11 +791,6 @@
       "exec": 90,
       "pct": 25.4
     },
-    "lawvm.finland.johtolause.coverage_audit": {
-      "stmts": 166,
-      "exec": 58,
-      "pct": 34.9
-    },
     "lawvm.finland.johtolause.curated_cases": {
       "stmts": 75,
       "exec": 0,
@@ -813,16 +798,6 @@
     },
     "lawvm.finland.johtolause.diagnostics": {
       "stmts": 57,
-      "exec": 0,
-      "pct": 0.0
-    },
-    "lawvm.finland.johtolause.fallback_coverage_census": {
-      "stmts": 147,
-      "exec": 0,
-      "pct": 0.0
-    },
-    "lawvm.finland.johtolause.fallback_residue": {
-      "stmts": 95,
       "exec": 0,
       "pct": 0.0
     },
@@ -955,11 +930,6 @@
       "stmts": 222,
       "exec": 187,
       "pct": 84.2
-    },
-    "lawvm.finland.johtolause.surface_parse": {
-      "stmts": 2906,
-      "exec": 2180,
-      "pct": 75.0
     },
     "lawvm.finland.johtolause.surface_resolve": {
       "stmts": 523,

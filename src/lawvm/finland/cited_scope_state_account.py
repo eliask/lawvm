@@ -27,7 +27,6 @@ StateReadDomain = Literal[
     "typed_operations",
 ]
 FallbackFamily = Literal[
-    "legacy_parser",
     "parse_error",
     "parse_residual",
     "typed_recursive_compiler",
@@ -44,7 +43,7 @@ _DOMAINS = frozenset(
     }
 )
 _FALLBACK_FAMILIES = frozenset(
-    {"legacy_parser", "parse_error", "parse_residual", "typed_recursive_compiler"}
+    {"parse_error", "parse_residual", "typed_recursive_compiler"}
 )
 
 

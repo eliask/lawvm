@@ -311,7 +311,7 @@ def test_parser_decline_and_source_request_mismatch_are_typed() -> None:
         selection=selection,
         parser_evidence=parsed.parser_evidence,
         source_expression_population=parsed.source_expression_population,
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
     )
     assert declined.observation_status is FinlandSourceCoordinateStatus.WITHHELD
     assert FinlandSourceCoordinateTerminalCode.PARSER_DECLINED in _codes(declined)

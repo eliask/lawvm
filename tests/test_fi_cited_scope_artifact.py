@@ -860,7 +860,7 @@ def test_direct_cited_scope_lane_reads_typed_address_without_shell_conversion(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(
@@ -902,7 +902,7 @@ def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(
@@ -963,8 +963,8 @@ def test_production_cited_scope_lane_projects_exact_legacy_subject(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=True,
-        residuals=({"kind": "legacy_reference_fallback"},),
+        grammar_declined=True,
+        residuals=({"kind": "grammar_decline"},),
     )
     legal_op = LegalOperation(
         op_id="replace-9",
@@ -1020,8 +1020,8 @@ def test_production_cited_scope_artifact_projects_legacy_live_unique_subject(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=True,
-        residuals=({"kind": "legacy_reference_fallback"},),
+        grammar_declined=True,
+        residuals=({"kind": "grammar_decline"},),
     )
     legal_op = LegalOperation(
         op_id="replace-9",
@@ -1084,7 +1084,7 @@ def test_production_recursive_cited_scope_emits_state_read_account(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
         parser_lane="grammar_owned",
     )
@@ -1176,7 +1176,7 @@ def test_production_cited_scope_lane_keeps_safe_fact_around_unsupported_section(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_ops = (
@@ -1262,7 +1262,7 @@ def test_production_cited_scope_lane_keeps_safe_fact_around_topology_residual(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_ops = (
@@ -1374,7 +1374,7 @@ def test_cited_scope_topology_residual_rejects_mixed_dependence_envelope(
     )
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     monkeypatch.setattr(
@@ -1408,7 +1408,7 @@ def test_complete_cited_scope_artifact_declines_missing_exact_subject(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(
@@ -1450,7 +1450,7 @@ def test_production_cited_scope_capture_retains_complete_query_product(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(
@@ -1869,7 +1869,7 @@ def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(
@@ -1939,7 +1939,7 @@ def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(
@@ -2215,7 +2215,7 @@ def test_partial_cited_scope_cache_is_subject_scoped_and_keeps_blocked_request_o
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
         parsed_ops=[SimpleNamespace(chapter="", part="")],
     )
@@ -2301,7 +2301,7 @@ def test_cited_scope_recursive_lane_reuses_typed_operation_product(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(
@@ -2396,7 +2396,7 @@ def test_cited_scope_reference_only_skips_candidate_lanes(
 
     parse_result = SimpleNamespace(
         parse_error=None,
-        used_legacy_fallback=False,
+        grammar_declined=False,
         residuals=(),
     )
     legal_op = LegalOperation(

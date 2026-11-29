@@ -6,7 +6,7 @@ This module owns:
   - derive_features()   — feature-tag derivation for curated test tracking
 
 Authority path:
-  tokens → surface_parse.parse() → SurfaceClause
+  tokens → grammar.parser.parse() → SurfaceClause (a decline: empty clause + residual)
     → surface_resolve.resolve_surface_clause() → ResolvedSurfaceClause
     → lower_clause_ast.lower_to_clause_ast() → ClauseAST
 
@@ -73,7 +73,7 @@ if TYPE_CHECKING:
         SurfaceNode as _SurfaceNodeType,
     )
     from lawvm.finland.johtolause.surface_resolve import ResolvedSurfaceClause as _ResolvedSurfaceClauseType
-    from lawvm.finland.parser_facade import GrammarDeclineEvidence
+    from lawvm.finland.parser_facade import GrammarDeclineEvidence, ParserLaneId
     from lawvm.finland.johtolause.source_expression_population import (
         SourceExpressionPopulation,
         SourceExpressionPopulationRequest,
@@ -474,7 +474,8 @@ class ClauseParseResult:
         clause_ast:              The ClauseAST produced by native lowering from
                                  ResolvedSurfaceClause.  This is the PRIMARY output.
         surface_clause:          The ORIGINAL parser-emitted SurfaceClause, exactly
-                                 as produced by surface_parse().  No post-parse
+                                 as produced by the grammar parser (empty when
+                                 the grammar declined the clause).  No post-parse
                                  enrichment (jolloin renumber, meta clauses, text
                                  amend clauses) has been applied.
         enriched_surface_clause: The SurfaceClause after all post-parse enrichment
@@ -518,6 +519,12 @@ class ClauseParseResult:
                                  ``parse_clause`` always emits it; a result
                                  constructed outside the maintained parse carries
                                  the typed ``SourceExpressionDenominatorAbsence``.
+        parser_lane:             ``grammar_owned``, or ``grammar_declined`` when
+                                 the grammar declined the clause.
+        grammar_decline_evidence:
+                                 Bounded source witness of that decline; the
+                                 same evidence is carried by the
+                                 ``grammar_decline`` residual row.
     """
 
     clause_ast: ClauseAST
@@ -540,8 +547,7 @@ class ClauseParseResult:
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF
     parse_totality_coverage: ParseTotalityCoverageRow | None = None
     parse_totality_residuals: tuple[ParseTotalityResidualRow, ...] = ()
-    parser_lane: str = "grammar_owned"
-    grammar_decline_reason: str | None = None
+    parser_lane: "ParserLaneId" = "grammar_owned"
     grammar_decline_evidence: "GrammarDeclineEvidence | None" = None
     # The parser-owned evidence tape is carried through the canonical parse
     # result so downstream frontend normalization can consume the exact tape
@@ -571,11 +577,10 @@ class ClauseParseResult:
         )
 
     @property
-    def used_legacy_fallback(self) -> bool:
-        """True when the new grammar parser declined and the OLD parser produced
-        this clause. Such output carries NONE of the new parser's no-silent-drop
-        guarantee — consumers must not treat it as grammar-owned."""
-        return self.parser_lane != "grammar_owned"
+    def grammar_declined(self) -> bool:
+        """True when the grammar declined the clause: it produced no surface
+        nodes and no operations, and the clause is a residual."""
+        return self.parser_lane == "grammar_declined"
 
     @property
     def is_failed(self) -> bool:
@@ -600,7 +605,7 @@ def parse_clause(
     Authority path:
         text
           -> tokenize + apply_annotations
-          -> surface_parse.parse()               -> SurfaceClause (real)
+          -> grammar.parser.parse()              -> SurfaceClause (real)
           -> resolve_surface_clause()             -> ResolvedSurfaceClause (real)
           -> lower_to_clause_ast()                -> ClauseAST (native)
           -> _derive_parsed_ops_from_ast()        -> list[ParsedOp] (compat)
@@ -641,27 +646,18 @@ def parse_clause(
 
     # -- Phase 1: Parse -> real SurfaceClause --
     # This is the ORIGINAL parser output — preserved unmodified, except that
-    # we correct source_text to be the verbatim original text passed to us.
-    # surface_parse() reconstructs source_text from filtered tokens which
-    # loses hidden spans, punctuation, and exact source identity (Pro audit d-#3).
+    # we correct source_text to be the verbatim original text passed to us
+    # (the parser reconstructs source_text from filtered tokens, which loses
+    # hidden spans, punctuation, and exact source identity).
     #
-    # Jolloin renumber pairs are passed natively to the parser (e-#1/#2 fix):
-    # when the parser encounters a JOLLOIN_MOVE sentinel with renumber data,
-    # it emits SurfaceTargetRef + SurfaceRenumberTail nodes directly in a
-    # SIIRTAA verb group, prepended to the clause's verb groups.
-    # Swap wiring: the rewritten grammar parser is the production PRIMARY. It
-    # returns the same SurfaceClause shape as the old surface_parse for the
-    # in-scope subset and raises OutOfScope for any clause outside its wired
-    # families; on OutOfScope we fall back to the old surface_parse so declined
-    # clauses stay byte-identical to the legacy behaviour.
+    # Jolloin renumber pairs are passed natively to the parser: when it meets a
+    # JOLLOIN_MOVE sentinel with renumber data it emits SurfaceTargetRef +
+    # SurfaceRenumberTail nodes in a SIIRTAA verb group prepended to the
+    # clause's verb groups.
     #
-    # Default is ON (new parser primary). Over the full corpus the new parser is
-    # byte-identical to the old on ~97% of amendment johtolauses and declines the
-    # remainder to the fallback; the new parser has no remaining silent drops
-    # (every shape it cannot model declines loudly rather than dropping content),
-    # the curated contract suite is green under both settings, and the FI replay
-    # bench is net-positive (smoke structural 96.18% -> 96.24%, Levenshtein flat).
-    # Set LAWVM_FI_NEW_PARSER=0 to force the old surface_parse as primary.
+    # The grammar is the only surface parser. A clause it declines yields an
+    # empty SurfaceClause; the decline becomes the ``grammar_decline`` residual
+    # below, carrying its bounded source witness.
     _jolloin_arg = _jolloin_pairs if _jolloin_pairs else None
     from lawvm.finland.johtolause.source_expression_population import (
         SourceExpressionPopulationRecorder,
@@ -694,8 +690,7 @@ def parse_clause(
     )
     _parsed = _production.clause
     parser_lane = _production.parser_lane
-    grammar_decline_reason = _production.grammar_decline_reason
-    grammar_decline_evidence = _production.grammar_decline_evidence
+    grammar_decline_evidence = _production.decline
     if _parsed.source_text != text:
         original_surface_clause = SurfaceClauseModel(
             verb_groups=_parsed.verb_groups,
@@ -723,11 +718,8 @@ def parse_clause(
     enriched = original_surface_clause
     was_enriched = False
 
-    # Phase 1b: Jolloin renumber pairs are now emitted natively by the parser
-    # (e-#1/#2 Pro audit fix).  surface_parse() receives the renumber pair map
-    # from apply_annotations_with_jolloin_pairs() and prepends a SIIRTAA verb
-    # group with SurfaceTargetRef + SurfaceRenumberTail nodes when it encounters
-    # a JOLLOIN_MOVE sentinel with renumber data.  No post-hoc enrichment needed.
+    # Phase 1b: Jolloin renumber pairs are emitted natively by the parser (see
+    # Phase 1 above).  No post-hoc enrichment needed.
 
     # Phase 1c: Set meta clauses on the SurfaceClause top-level field.
     # Meta clauses are supplementary — they are NOT part of any structural verb
@@ -819,10 +811,20 @@ def parse_clause(
 
     residuals: list[dict[str, Any]] = []
 
+    # -- A declined clause is one residual: every parser token, with the
+    # decline's bounded source witness. --
+    if grammar_decline_evidence is not None:
+        residuals.append(
+            {
+                "kind": "grammar_decline",
+                "evidence": grammar_decline_evidence,
+                "tokens": list(parser_tokens),
+            }
+        )
     # -- Collect token residuals (tokens beyond consumed_count) --
     # consumed_count is set on the ORIGINAL surface clause (not the enriched one,
     # which may have injected synthetic nodes that don't correspond to input tokens).
-    if original_surface_clause.consumed_count < len(parser_tokens):
+    elif original_surface_clause.consumed_count < len(parser_tokens):
         leftover_tokens = list(parser_tokens[original_surface_clause.consumed_count :])
         residuals.append({"kind": "unconsumed_tokens", "tokens": leftover_tokens})
 
@@ -1014,8 +1016,6 @@ def parse_clause(
         meta_clause_count=len(meta_nodes),
         text_amend_clause_count=len(text_amend_nodes),
         supplementary_clause_count=len(supplementary_nodes),
-        parser_lane=parser_lane,
-        grammar_decline_reason=grammar_decline_reason,
         grammar_decline_evidence=grammar_decline_evidence,
         parser_normalization_rule_ids=parser_normalization_rule_ids,
         parse_totality_coverage=totality_evaluation.coverage,
@@ -1057,7 +1057,6 @@ def parse_clause(
         parse_totality_coverage=totality_evaluation.coverage,
         parse_totality_residuals=totality_evaluation.residuals,
         parser_lane=parser_lane,
-        grammar_decline_reason=grammar_decline_reason,
         grammar_decline_evidence=grammar_decline_evidence,
         source_expression_population=source_expression_population,
         source_expression_denominator=source_expression_denominator,
@@ -1086,8 +1085,6 @@ def _build_finland_clause_phase_surface(
     meta_clause_count: int,
     text_amend_clause_count: int,
     supplementary_clause_count: int,
-    parser_lane: str,
-    grammar_decline_reason: str | None,
     grammar_decline_evidence: "GrammarDeclineEvidence | None",
     parser_normalization_rule_ids: tuple[str, ...],
     parse_totality_coverage: ParseTotalityCoverageRow,
@@ -1099,8 +1096,6 @@ def _build_finland_clause_phase_surface(
         parse_error=parse_error,
         internal_error_phase=internal_error_phase,
         lowering_diagnostics=lowering_diagnostics,
-        parser_lane=parser_lane,
-        grammar_decline_reason=grammar_decline_reason,
         grammar_decline_evidence=grammar_decline_evidence,
         parser_normalization_rule_ids=parser_normalization_rule_ids,
         parse_totality_coverage=parse_totality_coverage,
@@ -1410,8 +1405,6 @@ def _build_finland_frontend_diagnostics(
     parse_error: str | None,
     internal_error_phase: str | None,
     lowering_diagnostics: tuple[Any, ...],
-    parser_lane: str,
-    grammar_decline_reason: str | None,
     grammar_decline_evidence: "GrammarDeclineEvidence | None",
     parser_normalization_rule_ids: tuple[str, ...],
     parse_totality_coverage: ParseTotalityCoverageRow,
@@ -1473,58 +1466,33 @@ def _build_finland_frontend_diagnostics(
                 ),
             )
         )
-    # Parser-lane provenance: when the new grammar parser DECLINED and the old
-    # surface_parse produced this clause, surface a governed, non-blocking record
-    # so consumers cannot mistake a legacy-reference fallback for new-parser-owned
-    # output. Such output carries NONE of the new parser's no-silent-drop
-    # guarantee; the safe default is to NOT claim new-parser totality. The decline
-    # reason (the OutOfScope message) is carried in the payload so the record is
-    # self-evidencing. Only the legacy-reference fallback is a SILENT dependence —
-    # grammar_owned needs no record, and old_parser_forced is an explicit,
-    # operator-selected mode (LAWVM_FI_NEW_PARSER=0), not a silent fallback.
-    if parser_lane == "legacy_reference_fallback":
-        _decline = grammar_decline_reason or "OutOfScope"
-        decline_detail = (
-            grammar_decline_evidence.to_detail()
-            if grammar_decline_evidence is not None
-            else {
-                "reason": _decline,
-                "source_snippet": "",
-                "source_snippet_truncated": False,
-                "token_index": None,
-                "token_category": None,
-                "token_text": None,
-                "source_span": None,
-            }
-        )
+    # A grammar decline: the clause produced no surface nodes and no operations.
+    # The record carries the decline's bounded source witness so its reader sees
+    # the clause without reopening the source.
+    if grammar_decline_evidence is not None:
         out.append(
             FrontendDiagnostic(
-                diagnostic_id="fi-johtolause-legacy-reference-fallback-used",
+                diagnostic_id="fi-johtolause-grammar-decline",
                 jurisdiction="fi",
                 frontend=FINLAND_JOHTOLAUSE_FRONTEND_ID,
                 phase="surface_parse",
                 severity="warning",
-                rule_id="fi.johtolause.legacy_reference_fallback_used.v1",
+                rule_id="fi.johtolause.grammar_decline.v1",
                 message=(
-                    "New grammar parser declined; the legacy reference parser "
-                    f"produced this clause (decline reason: {_decline}). This "
-                    "output carries none of the new parser's no-silent-drop "
-                    "guarantee."
+                    "The johtolause grammar declined this clause "
+                    f"({grammar_decline_evidence.reason}); it produced no "
+                    f"operations. Clause: {grammar_decline_evidence.source_snippet}"
                 ),
                 blocking=False,
-                strict_disposition="record",
+                strict_disposition="block",
                 quirks_disposition=QuirksDisposition.RECORD,
-                safe_default="do_not_claim_new_parser_totality_for_legacy_fallback",
+                safe_default="account_declined_clause_as_residual_without_operations",
                 forbidden_shortcuts=(
-                    "treat_legacy_reference_fallback_as_grammar_owned",
-                    "claim_no_silent_drop_guarantee_for_legacy_fallback",
+                    "parse_declined_clause_with_another_parser",
+                    "treat_declined_clause_as_without_operative_content",
                 ),
                 detail=freeze_evidence_surface_detail(
-                    {
-                        "parser_lane": parser_lane,
-                        "grammar_decline_reason": _decline,
-                        "grammar_decline_evidence": decline_detail,
-                    },
+                    {"grammar_decline_evidence": grammar_decline_evidence.to_detail()},
                 ),
             )
         )
@@ -1924,47 +1892,6 @@ def _project_move_fields_from_resolved(
             )
         )
     return projected
-
-
-def parse_to_ops(tokens: list[Token]) -> list[ParsedOp]:
-    """Parse a filtered token stream into a flat ``ParsedOp`` list.
-
-    Backward-compatibility bridge for callers (chiefly the legacy-parser
-    reference tests) that already hold a token stream rather than raw text.
-    New callers should use :func:`parse_clause`, which takes text.
-
-    Path:
-        tokens -> surface_parse.parse() -> SurfaceClause
-        -> resolve_surface_clause() -> ResolvedSurfaceClause
-        -> lower_to_clause_ast() -> ClauseAST
-        -> _derive_parsed_ops_from_ast() -> list[ParsedOp]
-    """
-    from lawvm.finland.johtolause.surface_parse import parse as _parse
-    from lawvm.finland.johtolause.surface_resolve import resolve_surface_clause
-    from lawvm.finland.johtolause.lower_clause_ast import lower_to_clause_ast
-
-    surface_clause = _parse(tokens)
-    # Mirror the parse_clause() contract: a known-pipeline RuntimeError is
-    # surfaced as a self-evidencing error rather than degraded to empty output
-    # (an empty op list is indistinguishable from "nothing to parse" and would
-    # silently mask a resolve/lower divergence).  Programming bugs (TypeError,
-    # AttributeError, …) propagate untouched.  This is the backward-compat
-    # bridge; callers wanting a non-fatal residual channel use parse_clause().
-    try:
-        resolved = resolve_surface_clause(surface_clause)
-    except RuntimeError as exc:
-        raise RuntimeError(
-            f"parse_to_ops: surface_resolve failed: {type(exc).__name__}: {exc}"
-        ) from exc
-    try:
-        clause_ast = lower_to_clause_ast(resolved)
-    except RuntimeError as exc:
-        raise RuntimeError(
-            f"parse_to_ops: clause_ast lowering failed: {type(exc).__name__}: {exc}"
-        ) from exc
-    return _project_move_fields_from_resolved(
-        _derive_parsed_ops_from_ast(clause_ast), resolved
-    )
 
 
 # ═══════════════════════════════════════════════════════════════════════

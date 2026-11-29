@@ -794,7 +794,6 @@ def _runtime_module_access_sites(source: str) -> tuple[str, ...]:
 _PRODUCER_REENTRY_TRIPWIRES = (
     ("lawvm.finland.johtolause.api", "parse_clause"),
     ("lawvm.finland.johtolause.api", "prepare_clause_parser_evidence"),
-    ("lawvm.finland.johtolause.api", "parse_to_ops"),
     ("lawvm.finland.johtolause.api", "SourceExpressionDenominatorRecorder"),
     ("lawvm.finland.johtolause.api", "SourceExpressionParseObserver"),
     ("lawvm.finland.johtolause", "parse_clause"),

@@ -483,7 +483,7 @@ def _forge_source_order(_: pytest.MonkeyPatch) -> tuple[SourceExpressionDenomina
 
 def _forge_lane_relation(_: pytest.MonkeyPatch) -> tuple[SourceExpressionDenominatorAccount, str | None]:
     account = _parsed(_EXACT_REPLACE)
-    _set(account, parser_lane=SourceExpressionParserLane.LEGACY_REFERENCE_FALLBACK)
+    _set(account, parser_lane=SourceExpressionParserLane.GRAMMAR_DECLINED)
     _reroot(account)
     return account, None
 

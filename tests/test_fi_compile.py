@@ -69,7 +69,7 @@ from lawvm.finland.op_provenance import (
     serialized_provenance_from_bags,
 )
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
-from lawvm.finland.johtolause.api import ClauseParseResult
+from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
 from lawvm.finland.replay_products import FiSourceCompilationProduct, ReplayProducts
 from lawvm.finland.source_pathology import SourcePathology
 from lawvm.finland.replay_metadata import FiReplayCompileMetadata
@@ -6192,12 +6192,27 @@ def test_normalize_and_compile_ops_2014_120_2017_601_keeps_minus_range_subsectio
     )
 
 
-def test_normalize_and_compile_ops_1734_3_1973_390_keeps_chapter_reinsert_sections() -> None:
+@pytest.mark.parametrize("strict", [False, True], ids=["default", "strict"])
+def test_normalize_and_compile_ops_1734_3_1973_390_declined_clause_reaches_no_parser_op(
+    strict: bool,
+) -> None:
+    """1973/390's johtolause is a grammar decline.
+
+    Source reading: ``muutetaan kauppakaaren 12 luvun nimike ja 12 § ja
+    lisätään 9 lukuun ... kumotun 12 §:n sijaan uusi 12 § sekä uusi 13 §`` —
+    replace chapter 12's title and 12 §, insert 9:12 and 9:13. No parser op is
+    emitted for it. Without a strict profile the keyword-map extraction
+    recovery may still fire; every op it emits carries its recovery tag, and the
+    strict profile rejects them all.
+    """
+    from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
     corpus = get_corpus_store()
     xml = corpus.read_source("1973/390")
     assert xml is not None
     muutos_tree = etree.fromstring(xml)
     johto = get_johtolause(xml)
+    assert parse_clause(johto).grammar_declined
     master = ReplayState(
         ir=IRNode(
             kind=IRNodeKind.BODY,
@@ -6216,17 +6231,17 @@ def test_normalize_and_compile_ops_1734_3_1973_390_keeps_chapter_reinsert_sectio
         source_title="Laki kauppakaaren muuttamisesta",
         used_preamble_body_fallback=False,
         parent_id="1734/3-000",
-        strict_profile=None,
+        strict_profile=FINLAND_INGESTION_V1 if strict else None,
     )
 
-    assert [
-        (op.op_type, _target_unit_kind(op), _target_chapter(op), _target_section(op))
-        for op in phase2.output
-    ] == [
-        ("REPLACE", "chapter", None, "12"),
-        ("INSERT", "section", "9", "12"),
-        ("INSERT", "section", "9", "13"),
-    ]
+    if strict:
+        assert phase2.output == []
+    else:
+        assert phase2.output
+        assert all(
+            "extraction_fallback_heuristic" in op.extraction_provenance_tags
+            for op in phase2.output
+        )
 
 
 def test_normalize_and_compile_ops_2011_516_2011_582_keeps_short_operative_preamble() -> None:
@@ -8643,7 +8658,7 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
         ClauseParseResult,
         SimpleNamespace(
             parse_error=None,
-            used_legacy_fallback=False,
+            grammar_declined=False,
             residuals=(),
         ),
     )
@@ -8732,8 +8747,8 @@ def test_cited_scope_direct_lane_accepts_exact_legacy_subject_only(
         ClauseParseResult,
         SimpleNamespace(
             parse_error=None,
-            used_legacy_fallback=True,
-            residuals=({"kind": "legacy_reference_fallback"},),
+            grammar_declined=True,
+            residuals=({"kind": "grammar_decline"},),
         ),
     )
     monkeypatch.setattr(
@@ -8773,7 +8788,7 @@ def test_cited_scope_direct_lane_skips_unrelated_section_residual(
         ClauseParseResult,
         SimpleNamespace(
             parse_error=None,
-            used_legacy_fallback=False,
+            grammar_declined=False,
             residuals=(),
         ),
     )
@@ -8802,7 +8817,7 @@ def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
         ClauseParseResult,
         SimpleNamespace(
             parse_error=ValueError("force recursive source-model lane"),
-            used_legacy_fallback=False,
+            grammar_declined=False,
             residuals=(),
         ),
     )
@@ -8865,7 +8880,7 @@ def test_cited_scope_preflight_requires_typed_scope_or_body_witness(
         ClauseParseResult,
         SimpleNamespace(
             parse_error=None,
-            used_legacy_fallback=False,
+            grammar_declined=False,
             residuals=[],
             parsed_ops=[SimpleNamespace(chapter="", part="")],
         ),
@@ -8916,7 +8931,7 @@ def test_cited_scope_preflight_negative_is_typed_and_body_local(
         ClauseParseResult,
         SimpleNamespace(
             parse_error=None,
-            used_legacy_fallback=False,
+            grammar_declined=False,
             residuals=[],
             parsed_ops=[SimpleNamespace(chapter="", part="")],
         ),

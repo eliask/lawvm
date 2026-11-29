@@ -1,7 +1,7 @@
 """sections — the section-reference recognizer family (rewrite slice 1).
 
 The first real recognizer family of the combinator-based replacement for
-``surface_parse.py``. It recognizes the section-reference shapes a Finnish
+the retired surface parser. It recognizes the section-reference shapes a Finnish
 amendment verb group lists after its verb:
 
     [PART_ctx] [CHAPTER_ctx] number_list § [sub_ref ...]
@@ -171,7 +171,7 @@ class ParsedSection:
 
 
 # ---------------------------------------------------------------------------
-# Number / range helpers (faithful to surface_parse).
+# Number / range helpers (faithful to the retired surface parser).
 # ---------------------------------------------------------------------------
 
 
@@ -313,7 +313,7 @@ def _skip_sentinels(scan: _Scan) -> None:
 
 
 def _sep(scan: _Scan) -> Token | None:
-    """The list separator, a faithful port of ``surface_parse._sep``.
+    """The list separator, a faithful port of the retired surface parser's ``_sep``.
 
     Skips sentinel spans before the separator (a provenance/citation span may
     sit between two list items), then matches COMMA / CONJ clusters — absorbing
@@ -504,7 +504,7 @@ def _same_item_alakohta_continuation(scan: _Scan, subs: list[SubRef]) -> list[Su
 def recognize_section_ref(scan: _Scan) -> ParsedSection | None:
     """Recognize the suffix / renumber forms: [part][chapter] numlist § [sub].
 
-    Mirrors ``surface_parse._section_ref``. Returns a ``ParsedSection`` (the
+    Mirrors the retired surface parser's ``_section_ref``. Returns a ``ParsedSection`` (the
     intermediate) or None (recoverable: the caller restores and tries another
     form).
     """
@@ -613,7 +613,7 @@ def recognize_section_ref(scan: _Scan) -> ParsedSection | None:
 def _scan_last_sep_is_conj(tokens, pyk_pos: int) -> bool:
     """Backward scan from § over NUM/LETTER: True iff a CONJ precedes a COMMA.
 
-    Faithful to ``surface_parse._section_ref``'s parallel-pair test: starting
+    Faithful to the retired surface parser's ``_section_ref``'s parallel-pair test: starting
     just before §, skip NUM/LETTER tokens; the first CONJ found means the two
     numbers are a parallel pair (both scoped), the first COMMA means they are
     not (the leading number is whole-section). Anything else stops the scan.
@@ -710,7 +710,7 @@ def _renumber_target_list(scan: _Scan) -> list[NumSuffix] | None:
 def _parse_renumber_backref_continuation(scan: _Scan) -> list[SubRef] | None:
     """Consume a trailing ``[sep] mainitun pykälän [sub_ref …]`` after a renumber.
 
-    Faithful to ``surface_parse._parse_backref_continuation`` as invoked inline by
+    Faithful to the retired surface parser's ``_parse_backref_continuation`` as invoked inline by
     ``_section_ref``'s NUMERO branch: an optional list separator, then a BACKREF
     determiner, ``pykälä``/``pykälän``/``pykälien``/``pykälät``, then the trailing
     sub-references (an absent sub-ref becomes one whole-section ``SubRef()``).  The
@@ -752,7 +752,7 @@ def _parse_renumber_backref_continuation(scan: _Scan) -> list[SubRef] | None:
 def recognize_pykala_prefix_section_ref(scan: _Scan) -> ParsedSection | None:
     """Recognize ``pykälien <numlist>`` (genitive-plural prefix form).
 
-    Mirrors ``surface_parse._pykala_prefix_section_ref``.
+    Mirrors the retired surface parser's ``_pykala_prefix_section_ref``.
     """
     start = scan.pos
     t = scan.peek()
@@ -1508,7 +1508,7 @@ def _emit_pykala_prefix(parsed: ParsedSection, chapter: str, part: str) -> list[
 # one target batch to the next so a later bare section list ("... ja 13 ja
 # 14 §") inherits the preceding "30 luvun" scope. This is intra-group surface
 # structure, not cross-verb-group resolution: each is a faithful narrowing of
-# surface_parse._extract_chapter_from_nodes / _extract_part_from_nodes
+# the retired surface parser's ``_extract_chapter_from_nodes`` / _extract_part_from_nodes
 # restricted to the node types this family emits (SECTION targets, chapter/part
 # scope blocks, descendant coordinations). Whole-chapter / whole-part targets,
 # headings and insertions never occur in this subset, so their branches are
@@ -1542,7 +1542,7 @@ def _is_heading_only_target(node: SurfaceTargetRef) -> bool:
 def extract_part(nodes: list[SurfaceNode], current: str) -> str:
     """The part scope carried forward from a target batch.
 
-    A faithful narrowing of ``surface_parse._extract_part_from_nodes`` for the
+    A faithful narrowing of the retired surface parser's ``_extract_part_from_nodes`` for the
     node types the wired families pass through here: scope blocks, descendant
     coordinations, and SurfaceTargetRefs — including the whole-PART target a
     container batch emits (``III ja V osa``), whose *label* is the carried part

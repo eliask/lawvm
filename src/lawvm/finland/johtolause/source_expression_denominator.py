@@ -41,10 +41,7 @@ R6  Non-authorizing.  ``authorizes_mutation`` and ``replay_authorized`` are
     class constants fixed at ``False``; the account binds no work, decides no
     eligibility, and carries no ``ResolvedOp``/``LegalOperation``.
 R7  Parser lane <-> residual population.  ``GRAMMAR_OWNED`` carries no
-    ``PARSER_DECLINED`` / ``GRAMMAR_PARSE_NOT_ATTEMPTED`` unit;
-    ``LEGACY_REFERENCE_FALLBACK`` carries exactly one ``PARSER_DECLINED`` unit;
-    ``OLD_PARSER_FORCED`` carries exactly one ``GRAMMAR_PARSE_NOT_ATTEMPTED``
-    unit and no grammar-owned expression, action, or parser-side residual.
+    ``PARSER_DECLINED`` unit; ``GRAMMAR_DECLINED`` carries exactly one.
 
 Four-way field-freedom classification:
 
@@ -123,23 +120,20 @@ _SOURCE_HASH_HEX_LENGTH = 64
 _DIGEST_PREFIX = "sha256:"
 _HEX_DIGITS = frozenset("0123456789abcdef")
 _GRAMMAR_OWNED_LANE_ID = "grammar_owned"
-_LEGACY_REFERENCE_FALLBACK_LANE_ID = "legacy_reference_fallback"
-_OLD_PARSER_FORCED_LANE_ID = "old_parser_forced"
+_GRAMMAR_DECLINED_LANE_ID = "grammar_declined"
 
 
 class SourceExpressionParserLane(Enum):
     """Which parser lane produced the surface clause of this parse."""
 
     GRAMMAR_OWNED = "grammar_owned"
-    LEGACY_REFERENCE_FALLBACK = "legacy_reference_fallback"
-    OLD_PARSER_FORCED = "old_parser_forced"
+    GRAMMAR_DECLINED = "grammar_declined"
 
 
 class SourceExpressionResidualKind(Enum):
     """Closed parser/API residual species owned by the denominator."""
 
     PARSER_DECLINED = "parser_declined"
-    GRAMMAR_PARSE_NOT_ATTEMPTED = "grammar_parse_not_attempted"
     NO_EXPRESSION = "no_expression"
     NO_TYPED_ACTION = "no_typed_action"
     NON_SECTION_TARGET = "non_section_target"
@@ -168,19 +162,7 @@ class SourceExpressionDenominatorAbsence(Enum):
 PARSE_LEVEL_RESIDUAL_KINDS = frozenset(
     {
         SourceExpressionResidualKind.PARSER_DECLINED,
-        SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED,
         SourceExpressionResidualKind.PARSE_ERROR,
-    }
-)
-# Residual kinds emitted by the grammar parser itself (not by the API).
-GRAMMAR_SIDE_RESIDUAL_KINDS = frozenset(
-    {
-        SourceExpressionResidualKind.PARSER_DECLINED,
-        SourceExpressionResidualKind.NO_EXPRESSION,
-        SourceExpressionResidualKind.NO_TYPED_ACTION,
-        SourceExpressionResidualKind.NON_SECTION_TARGET,
-        SourceExpressionResidualKind.CONTINUATION_CONSUMED,
-        SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW,
     }
 )
 _RESIDUAL_KINDS_WITH_ACTION = frozenset(
@@ -265,10 +247,8 @@ def decode_source_expression_parser_lane(lane_id: str) -> SourceExpressionParser
         raise TypeError(f"parser lane id must be exactly str, got {type(lane_id).__name__}")
     if lane_id == _GRAMMAR_OWNED_LANE_ID:
         return SourceExpressionParserLane.GRAMMAR_OWNED
-    if lane_id == _LEGACY_REFERENCE_FALLBACK_LANE_ID:
-        return SourceExpressionParserLane.LEGACY_REFERENCE_FALLBACK
-    if lane_id == _OLD_PARSER_FORCED_LANE_ID:
-        return SourceExpressionParserLane.OLD_PARSER_FORCED
+    if lane_id == _GRAMMAR_DECLINED_LANE_ID:
+        return SourceExpressionParserLane.GRAMMAR_DECLINED
     raise SourceExpressionDenominatorError(f"parser lane id {lane_id!r} is not a production parser lane")
 
 
@@ -1051,9 +1031,6 @@ class SourceExpressionDenominatorAccount:
             kind_multiplicity[residual.kind] = kind_multiplicity.get(residual.kind, 0) + residual.multiplicity
         _validate_lane_relation(
             parser_lane=self.parser_lane,
-            actions=self.actions,
-            expressions=self.expressions,
-            overflows=self.overflows,
             kind_multiplicity=kind_multiplicity,
         )
         action_count = len(self.actions) + _omitted_count(self.overflows, SourceExpressionOverflowCategory.ACTIONS)
@@ -1090,44 +1067,20 @@ class SourceExpressionDenominatorAccount:
 def _validate_lane_relation(
     *,
     parser_lane: SourceExpressionParserLane,
-    actions: tuple[SourceVerb, ...],
-    expressions: tuple[SourceExpressionUnit, ...],
-    overflows: tuple[SourceExpressionDenominatorOverflow, ...],
     kind_multiplicity: dict[SourceExpressionResidualKind, int],
 ) -> None:
     """Enforce R7: the parser lane fixes the parse-level residual population."""
     declined = kind_multiplicity.get(SourceExpressionResidualKind.PARSER_DECLINED, 0)
-    not_attempted = kind_multiplicity.get(SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED, 0)
     match parser_lane:
         case SourceExpressionParserLane.GRAMMAR_OWNED:
-            if declined or not_attempted:
+            if declined:
                 raise SourceExpressionDenominatorError(
-                    "grammar-owned parse cannot carry a decline or not-attempted residual"
+                    "grammar-owned parse cannot carry a parser-declined residual"
                 )
-        case SourceExpressionParserLane.LEGACY_REFERENCE_FALLBACK:
-            if declined != 1 or not_attempted:
+        case SourceExpressionParserLane.GRAMMAR_DECLINED:
+            if declined != 1:
                 raise SourceExpressionDenominatorError(
-                    "legacy-fallback parse must carry exactly one parser-declined residual"
-                )
-        case SourceExpressionParserLane.OLD_PARSER_FORCED:
-            if not_attempted != 1 or declined:
-                raise SourceExpressionDenominatorError(
-                    "old-parser-forced parse must carry exactly one not-attempted residual"
-                )
-            if actions or expressions:
-                raise SourceExpressionDenominatorError(
-                    "old-parser-forced parse cannot carry grammar actions or expressions"
-                )
-            for kind in GRAMMAR_SIDE_RESIDUAL_KINDS:
-                if kind_multiplicity.get(kind, 0):
-                    raise SourceExpressionDenominatorError(
-                        "old-parser-forced parse cannot carry grammar-side residuals"
-                    )
-            if _overflow_for(overflows, SourceExpressionOverflowCategory.ACTIONS) is not None or (
-                _overflow_for(overflows, SourceExpressionOverflowCategory.EXPRESSIONS) is not None
-            ):
-                raise SourceExpressionDenominatorError(
-                    "old-parser-forced parse cannot carry action or expression overflow"
+                    "grammar-declined parse must carry exactly one parser-declined residual"
                 )
         case _:
             assert_never(parser_lane)
@@ -1407,13 +1360,6 @@ class SourceExpressionDenominatorRecorder:
                 raise TypeError(f"residual kinds[{index}] must be exactly str")
         # API-side events are recorded through the same ledger so they share the
         # bound, aggregation, and source-order accounting of parser events.
-        if lane is SourceExpressionParserLane.OLD_PARSER_FORCED:
-            self._record_residual(
-                SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED,
-                "parser_lane=" + parser_lane,
-                action=None,
-                span=None,
-            )
         if parse_error is not None:
             self._record_residual(
                 SourceExpressionResidualKind.PARSE_ERROR,

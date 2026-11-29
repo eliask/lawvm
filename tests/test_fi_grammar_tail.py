@@ -4,10 +4,10 @@ The tail rules (``fi.lukuun_ottamatta_exception`` /
 ``fi.insertion_section_postfix_chapter``) are rare and ENTANGLED — each fires
 inside a larger section / insert batch, with no standalone single-family clause.
 So these tests validate at the recognizer-HELPER level (per the rewrite guide's
-entangled-family note): drive the OLD ``surface_parse.parse`` over a real clause,
-extract the node(s) carrying the family's witness, then drive OUR recognizer +
-emitter at the same anchor position and assert the canonical node form is
-byte-identical to the OLD parser's.
+entangled-family note): the retired surface parser's node(s) carrying the
+family's witness were recorded for a real clause; these tests drive OUR
+recognizer + emitter at the same anchor position and assert the canonical node
+form is byte-identical to the recorded one.
 
 Where the OLD parser supplies an inherited chapter/part context from a preceding
 target batch in the verb-group loop (driver-level state, NOT recognizer state),
@@ -21,9 +21,8 @@ from typing import Any, Optional
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.core.recognizer import Cursor
-from lawvm.finland.johtolause.grammar.diff import _jsonify, parse_text_with
+from lawvm.finland.johtolause.grammar.diff import _jsonify
 from lawvm.finland.johtolause.grammar.sections import _Scan
 from lawvm.finland.johtolause.grammar.tail import (
     emit_exception_nodes,
@@ -33,7 +32,8 @@ from lawvm.finland.johtolause.grammar.tail import (
 )
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
-from lawvm.finland.johtolause.surface_model import SurfaceNode, SurfaceWitness
+from lawvm.finland.johtolause.surface_model import SurfaceNode
+from tests.fixtures.fi_retired_surface_parser import retired_value
 
 def _canon(node: SurfaceNode) -> Any:
     return _jsonify(asdict(node))
@@ -45,16 +45,18 @@ def _tokens(text: str):
     return tokens
 
 
-def _old_nodes(text: str, rule_id: str) -> list[SurfaceNode]:
-    """OLD-parser top-level nodes carrying ``rule_id`` (the ground truth)."""
-    model = parse_text_with(text, surface_parse.parse)
-    out: list[SurfaceNode] = []
-    for vg in model.verb_groups:
-        for node in vg.nodes:
-            w = getattr(node, "witness", None)
-            if w is not None and w.rule_id == rule_id:
-                out.append(node)
-    return out
+def _old_nodes(text: str, rule_id: str) -> list:
+    """Retired-parser top-level nodes carrying ``rule_id`` (canonical, recorded)."""
+    nodes = retired_value(f"tail_nodes:{rule_id}", text)
+    assert isinstance(nodes, list)
+    return nodes
+
+
+def _anchor(olds: list) -> int:
+    witness = olds[0]["witness"]
+    assert isinstance(witness, dict)
+    assert witness["source_span"] is not None
+    return witness["source_span"][0]
 
 
 def _our_exception(
@@ -101,13 +103,10 @@ def _our_postfix(
 def test_exception_byte_identical(text: str, inherited_chapter: str) -> None:
     olds = _old_nodes(text, "fi.lukuun_ottamatta_exception")
     assert olds, "fixture must trigger the exception witness in the OLD parser"
-    witness = olds[0].witness
-    assert isinstance(witness, SurfaceWitness)
-    assert witness.source_span is not None
-    anchor = witness.source_span[0]
+    anchor = _anchor(olds)
     ours = _our_exception(text, anchor, chapter=inherited_chapter)
     assert ours is not None, "recognizer declined an OLD-classified exception"
-    assert [_canon(n) for n in ours] == [_canon(n) for n in olds]
+    assert [_canon(n) for n in ours] == olds
 
 
 def test_exception_descendant_coordination_branch() -> None:
@@ -117,13 +116,10 @@ def test_exception_descendant_coordination_branch() -> None:
     text = "muutetaan 1-5 §, lukuun ottamatta 3 §:n 1 ja 2 momenttia"
     olds = _old_nodes(text, "fi.lukuun_ottamatta_exception")
     assert olds
-    witness = olds[0].witness
-    assert isinstance(witness, SurfaceWitness)
-    assert witness.source_span is not None
-    anchor = witness.source_span[0]
+    anchor = _anchor(olds)
     ours = _our_exception(text, anchor)
     assert ours is not None
-    assert [_canon(n) for n in ours] == [_canon(n) for n in olds]
+    assert [_canon(n) for n in ours] == olds
 
 
 def test_exception_declines_non_exception() -> None:
@@ -150,13 +146,10 @@ def test_exception_declines_non_exception() -> None:
 def test_postfix_insert_byte_identical(text: str) -> None:
     olds = _old_nodes(text, "fi.insertion_section_postfix_chapter")
     assert olds, "fixture must trigger the postfix-chapter witness in the OLD parser"
-    witness = olds[0].witness
-    assert isinstance(witness, SurfaceWitness)
-    assert witness.source_span is not None
-    anchor = witness.source_span[0]
+    anchor = _anchor(olds)
     ours = _our_postfix(text, anchor)
     assert ours is not None, "recognizer declined an OLD-classified postfix insert"
-    assert [_canon(n) for n in ours] == [_canon(n) for n in olds]
+    assert [_canon(n) for n in ours] == olds
 
 
 def test_postfix_insert_declines_plain_insert() -> None:

@@ -1,18 +1,17 @@
 """parser — the verb-group driver over the structural-target recognizer families.
 
-A driver that reproduces ``surface_parse.parse`` for the structural-target
-subset of the corpus, built on the per-family recognizers (``sections``,
-``insertions``, ``containers``, ``headings``, ``moves``). For any clause whose
-shape falls outside the wired families (cross-verb-group resolution, anaphora,
-meta / text-amend tails, jolloin, …) it raises :class:`OutOfScope` rather than
-guessing — the differential gate only requires 0-delta on the in-scope subsets.
+The production johtolause surface parser, built on the per-family recognizers
+(``sections``, ``insertions``, ``containers``, ``headings``, ``moves``). It was
+built to reproduce the retired hand-written surface parser on the clauses it
+owns. For any clause whose shape falls outside the wired families it raises
+:class:`OutOfScope` rather than guessing; production records that decline as a
+typed residual.
 
-Contract (the entry point the harness drives):
+Contract (the production entry point):
 
     parse(tokens, jolloin_renumber_pairs=None) -> SurfaceClause
 
-It produces a real frozen ``SurfaceClause`` whose canonical form is
-byte-identical to the old parser's on every in-scope clause:
+It produces a real frozen ``SurfaceClause``:
 
   * ``verb_groups``      — one per amendment verb, with the family's nodes
   * ``meta_clauses`` / ``text_amend_clauses`` / ``target_version_bindings`` — ()
@@ -147,7 +146,7 @@ FamilyKind = Literal["section", "insertion", "container", "heading", "move"]
 class VerbGroupContext:
     """The intra-/cross-verb-group discourse state the driver threads.
 
-    A faithful narrowing of the old ``surface_parse.VerbGroupContext``: the
+    A faithful narrowing of the retired surface parser's ``VerbGroupContext``: the
     anchors a later anaphoric arm (``sanottuun pykälään …`` / a ``jolloin``
     momentti renumber) resolves against. ``last_section`` / ``last_momentti`` are
     the last-mentioned section label and momentti number; ``last_section_chapter``
@@ -204,8 +203,8 @@ class OutOfScope(Exception):
     """Raised when a clause is not a pure structural-target clause.
 
     The driver handles only the wired structural-target families; it raises this
-    (rather than silently mis-parsing) for any other shape so the differential
-    gate can catch-and-skip it.
+    (rather than silently mis-parsing) for any other shape, and production
+    accounts the clause as a ``grammar_decline`` residual.
     """
 
 
@@ -484,7 +483,7 @@ _PROV_ANAPHOR_WORDS = frozenset({"näistä", "niistä"})
 # ``_parse_anaphoric_determiner_insert`` with a distinct
 # ``fi.anaphoric_determiner_insert`` witness, so the generic inline-statute-name
 # WORD-skip must NOT consume them. Faithful to
-# ``surface_parse._ANAPHORIC_INSERT_DETERMINERS``.
+# the retired surface parser's ``_ANAPHORIC_INSERT_DETERMINERS``.
 _ANAPHORIC_INSERT_DETERMINERS = frozenset(
     {
         "sanottuun",
@@ -526,7 +525,7 @@ def _has_prov_anaphor_continuation(scan: _Scan) -> bool:
 def _try_skip_provenance_anaphor_backref(scan: _Scan) -> bool:
     """Consume a ``näistä/niistä <ref> sellaisena kuin …`` provenance back-ref.
 
-    Faithful port of ``surface_parse._skip_provenance_anaphor_backref``. The old
+    Faithful port of the retired surface parser's ``_skip_provenance_anaphor_backref``. The old
     ``_target_list`` calls this after each list separator, BEFORE attempting a
     fresh target: a ``näistä/niistä <ref>`` that is *closed* by a provenance
     trigger (a collapsed CITATION_SPAN or an uncollapsed PROV span) is an
@@ -574,7 +573,7 @@ def _try_skip_provenance_anaphor_backref(scan: _Scan) -> bool:
             # An uncollapsed PROV span (the normal pipeline collapses provenance
             # to CITATION_SPAN, so this branch is only reached for raw token
             # streams); reuse the shared span-boundary helper from the neutral
-            # provenance_span module (no legacy surface_parse edge).
+            # provenance_span module .
             toks = list(scan.cur.tokens)
             scan.goto(_skip_prov_span(toks, scan.pos, len(toks)))
         else:
@@ -4060,7 +4059,7 @@ def _retry_target_after_word_skip(
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Skip a leading inline statute-name WORD run, then re-attempt the target.
 
-    Faithful to ``surface_parse._target_list`` sp:4679-4697: a continuation arm
+    Faithful to the retired surface parser's ``_target_list``: a continuation arm
     can open with a document/determiner WORD run the lexer leaves un-annotated
     mid-list (``…, työjärjestykseen uusi 52 d §`` / ``…, itse lakiin uusi 63 a
     §``). The old loop, when ``_target`` declines at the WORD, skips the whole
@@ -4226,7 +4225,7 @@ def _extract_chapter(
 ) -> str:
     """Chapter scope carried forward from a batch (all wired families).
 
-    A faithful narrowing of ``surface_parse._extract_chapter_from_nodes`` for the
+    A faithful narrowing of the retired surface parser's ``_extract_chapter_from_nodes`` for the
     node types these families emit: the section-family extractor handles scope
     blocks / coordination / section targets; an insertion's ``chapter`` field
     also propagates to a following bare batch in the same verb group; and a
@@ -4269,7 +4268,7 @@ def _update_context_from_nodes(
 ) -> VerbGroupContext:
     """Update the running :class:`VerbGroupContext` from a parsed batch.
 
-    A faithful narrowing of ``surface_parse._extract_section_context_from_nodes``
+    A faithful narrowing of the retired surface parser's ``_extract_section_context_from_nodes``
     to the node types the wired families emit. The running ``chapter`` / ``part``
     advance via the family extractors (``_extract_chapter`` / ``_extract_part``);
     the last-mentioned section anchor (``last_section`` / ``last_section_chapter``
@@ -4354,7 +4353,7 @@ def _update_context_from_nodes(
 def _extract_jolloin_section_context(nodes: list[SurfaceNode]) -> tuple[str, str]:
     """The anchor ``(section, chapter)`` for a JOLLOIN_MOVE momentti renumber.
 
-    A faithful narrowing of ``surface_parse._extract_section_context_from_nodes``
+    A faithful narrowing of the retired surface parser's ``_extract_section_context_from_nodes``
     to the node types the wired families emit: walk the batch in reverse and
     return the first SECTION-bearing node's ``(label, chapter)`` — for a plain
     section ref, an insertion section, a scope block (whose effective chapter is
@@ -4451,7 +4450,7 @@ def _skip_leading_nojalla_authority(scan: _Scan) -> bool:
     Returns ``True`` and leaves the cursor at the real target start on success;
     ``False`` (cursor unchanged) when the shape is not a clean leading-authority
     skip. Faithful narrowing of the old ``_skip_authority_nojalla_lead_in``
-    (surface_parse 2992-3063), restricted to the LEADING bare-name ``§``-list form.
+   , restricted to the LEADING bare-name ``§``-list form.
     A second ``nojalla`` (a deeper authority-INSERT shape, e.g. 1993/169 ``1, 4 ja
     7 §:n nojalla uuden 8 §``) bails so that genuinely fuzzy shape stays declined.
     """
@@ -4683,7 +4682,7 @@ def _insertion_tail_is_appendix_drop(scan: _Scan) -> bool:
     byte-identical to the legacy fallback rather than losing a node.
 
     The shape is a trailing ``… sekä/ja [uusi] [DOC/WORD] liite[N][–N]`` arm with
-    no decodable target node: the old ``surface_parse`` has no appendix-insert
+    no decodable target node: the retired surface parser has no appendix-insert
     family, so it emits NOTHING for this tail and the outer loop swallows it. The
     construction grammar likewise has no appendix node, so declining the WHOLE
     clause over a tail that contributes zero operative nodes is pure noise.
@@ -4791,8 +4790,7 @@ def parse(
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 
-    Mirrors ``surface_parse.parse`` for the in-scope subset, including the native
-    ``jolloin`` consequence-renumber group: when ``jolloin_renumber_pairs`` is
+    Includes the native ``jolloin`` consequence-renumber group: when ``jolloin_renumber_pairs`` is
     supplied, the ``JOLLOIN_MOVE`` positions consumed during parsing build a
     synthetic SIIRTAA verb group prepended at index 0. Raises :class:`OutOfScope`
     for any clause outside the wired families.
@@ -4848,7 +4846,7 @@ def parse(
         # entirely (``if nodes:`` at sp:5107) and the outer loop advances to the
         # next VERB. There must be a later verb whose group carries the operative
         # targets, else the whole clause is empty — out of scope. The verb-seeking
-        # skip below (mirroring sp:5137-5148) then reaches that next group.
+        # skip below (mirroring) then reaches that next group.
         if not _has_later_verb(scan):
             raise OutOfScope("empty first verb group")
     else:
@@ -4858,7 +4856,7 @@ def parse(
             and first_group.source_verb == SourceVerb.SIIRTAA
         ):
             # The leading-destination move group's sections take the inserted
-            # chapter as their move destination (old sp:5109-5131).
+            # chapter as their move destination (old).
             first_surface_groups = tuple(
                 SurfaceVerbGroup(
                     verb=surface_group.verb,

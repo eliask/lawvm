@@ -147,7 +147,6 @@ CATEGORY_MAP: dict[str, str] = {
     "src/lawvm/finland/johtolause/clause_patterns.py": "owning_parser",
     "src/lawvm/finland/johtolause/clause_surface.py": "owning_parser",
     "src/lawvm/finland/johtolause/affected_statute.py": "owning_parser",
-    "src/lawvm/finland/johtolause/surface_parse.py": "owning_parser",
     "src/lawvm/finland/johtolause/grammar/sections.py": "owning_parser",
     "src/lawvm/finland/johtolause_supplements.py": "owning_parser",
     "src/lawvm/finland/claim_kinds/inline_statute_resolution.py": "owning_parser",

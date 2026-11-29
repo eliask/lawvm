@@ -1,15 +1,15 @@
 """Byte-identity tests for the driver-level ``jolloin`` emission builder.
 
-``jolloin`` is driver-level: there is no recognizer to drive through the new
-``parser.parse`` (which still rejects ``jolloin_renumber_pairs``). So these tests
-validate the BUILDER directly against the old parser's prepended SIIRTAA group:
+``jolloin`` is driver-level, so these tests validate the BUILDER directly
+against the retired surface parser's prepended SIIRTAA group, recorded before
+that parser was deleted:
 
-  * feed a single jolloin-bearing clause through the OLD ``surface_parse.parse``,
-  * isolate the synthetic ``fi.jolloin_renumber`` group it prepends (index 0),
-  * drive ``build_jolloin_group`` with the EXACT consumed positions + per-position
-    contexts the old parser computed (captured via a Stream subclass that stashes
-    the live accumulator lists),
-  * assert the two groups are byte-identical via ``grammar.diff`` canonicalization.
+  * the recorded group is the synthetic ``fi.jolloin_renumber`` group the old
+    parser prepended (index 0) for a single jolloin-bearing clause,
+  * ``build_jolloin_group`` is driven with the EXACT consumed positions +
+    per-position contexts the old parser computed (recorded alongside),
+  * the two groups must be byte-identical via ``grammar.diff`` canonicalization,
+  * the whole grammar parse of each clause must match the recorded clause.
 
 Plus unit-level tests of the builder's construction rules on synthetic inputs
 (P/L kinds, M-kind with and without anchor), and a negative test (all-M with no
@@ -21,7 +21,6 @@ from typing import Any
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.finland.johtolause.grammar.diff import _jsonify
 from lawvm.finland.johtolause.grammar.jolloin import (
     build_jolloin_group,
@@ -38,69 +37,36 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
     VerbKind,
 )
-
-# ---------------------------------------------------------------------------
-# Old-parser parity harness (capture the live jolloin accumulators).
-# ---------------------------------------------------------------------------
-
-_OrigStream = surface_parse.Stream
-
-
-class _CapturingStream(_OrigStream):  # type: ignore[misc, valid-type]
-    """Stream subclass that records the real parse's jolloin accumulator lists."""
-
-    _last_positions: list[int] | None = None
-    _last_contexts: list[tuple[int, str, str]] | None = None
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        # Only the real parse Stream is built with these lists (the throwaway
-        # lead-in probe Stream gets None); capture only that one.
-        if self.consumed_jolloin_positions is not None:
-            type(self)._last_positions = self.consumed_jolloin_positions
-        if self.consumed_jolloin_contexts is not None:
-            type(self)._last_contexts = self.consumed_jolloin_contexts
-
-
-def _old_jolloin_group(model) -> SurfaceVerbGroup | None:
-    if not model.verb_groups:
-        return None
-    vg = model.verb_groups[0]
-    if vg.verb != VerbKind.SIIRTAA or not vg.nodes:
-        return None
-    for node in vg.nodes:
-        w = getattr(node, "witness", None)
-        if w is None or w.rule_id != "fi.jolloin_renumber":
-            return None
-    return vg
-
+from tests.fixtures.fi_retired_surface_parser import (
+    assert_matches_retired_clause,
+    retired_value,
+)
 
 def _canon(vg: SurfaceVerbGroup | None) -> Any:
     return None if vg is None else _jsonify(asdict(vg))
 
 
-def _old_group_and_builder_group(
-    text: str,
-) -> tuple[SurfaceVerbGroup | None, SurfaceVerbGroup | None]:
-    """Parse ``text`` with the old parser; return (old group, builder group)."""
+def _old_group_and_builder_group(text: str) -> tuple[Any, SurfaceVerbGroup | None]:
+    """The retired parser's recorded group, and the builder's group for ``text``."""
     raw = tokenize(text)
-    tokens, pairs = apply_annotations_with_jolloin_pairs(raw)
+    _tokens, pairs = apply_annotations_with_jolloin_pairs(raw)
     assert pairs, f"expected jolloin pairs for: {text!r}"
 
-    surface_parse.Stream = _CapturingStream  # type: ignore
-    _CapturingStream._last_positions = None
-    _CapturingStream._last_contexts = None
-    try:
-        old_model = surface_parse.parse(tokens, jolloin_renumber_pairs=pairs)
-    finally:
-        surface_parse.Stream = _OrigStream
-
-    positions = list(_CapturingStream._last_positions or [])
-    contexts = {pos: (sec, ch) for pos, sec, ch in (_CapturingStream._last_contexts or [])}
-
-    old_group = _old_jolloin_group(old_model)
-    builder_group = build_jolloin_group(positions, pairs, contexts)
-    return old_group, builder_group
+    recorded = retired_value("jolloin_group", text)
+    assert isinstance(recorded, dict)
+    positions = recorded["positions"]
+    contexts_rows = recorded["contexts"]
+    assert isinstance(positions, list) and isinstance(contexts_rows, list)
+    contexts = {}
+    for row in contexts_rows:
+        assert isinstance(row, list) and len(row) == 3
+        pos, sec, ch = row
+        assert isinstance(pos, int) and isinstance(sec, str) and isinstance(ch, str)
+        contexts[pos] = (sec, ch)
+    builder_group = build_jolloin_group(
+        [pos for pos in positions if isinstance(pos, int)], pairs, contexts
+    )
+    return recorded["group"], builder_group
 
 
 # Worked examples: real corpus-shaped jolloin clauses spanning the pair kinds.
@@ -133,11 +99,16 @@ def test_builder_byte_identical_to_old_prepended_group(text: str) -> None:
     # Both must exist (these examples all carry an emittable jolloin pair).
     assert old_group is not None, f"old parser emitted no jolloin group for: {text!r}"
     assert builder_group is not None, f"builder emitted no jolloin group for: {text!r}"
-    assert _canon(builder_group) == _canon(old_group), (
+    assert _canon(builder_group) == old_group, (
         f"builder/old jolloin group diverge for: {text!r}\n"
-        f"old     = {_canon(old_group)}\n"
+        f"old     = {old_group}\n"
         f"builder = {_canon(builder_group)}"
     )
+
+
+@pytest.mark.parametrize("text", _WORKED_EXAMPLES)
+def test_grammar_parse_matches_retired_clause(text: str) -> None:
+    assert_matches_retired_clause(text)
 
 
 # ---------------------------------------------------------------------------

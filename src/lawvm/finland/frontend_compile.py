@@ -4262,7 +4262,7 @@ def _cited_scope_preflight_has_candidate(
     parser: fallback/partial parses and non-section output stay conservative.
     """
 
-    if cited_parse_result.parse_error or cited_parse_result.used_legacy_fallback:
+    if cited_parse_result.parse_error or cited_parse_result.grammar_declined:
         return True
     if cited_parse_result.residuals:
         return True
@@ -4366,7 +4366,7 @@ def _direct_cited_section_scopes_from_parse_result(
     if required is not None and not required:
         return None
     if (
-        (parse_result.used_legacy_fallback or parse_result.residuals)
+        (parse_result.grammar_declined or parse_result.residuals)
         and required is None
     ):
         return None
@@ -4806,7 +4806,7 @@ def _cited_scope_artifact_projection(
     if parse_result.parse_error is not None:
         return None
     if (
-        (parse_result.used_legacy_fallback or parse_result.residuals)
+        (parse_result.grammar_declined or parse_result.residuals)
         and required_sections is None
     ):
         # The exact-subject lane below is a typed, state-validated projection;
@@ -5288,7 +5288,7 @@ def _compiled_cited_section_scopes(
     typed_legal_product: _LegalOperationProduct | None = None
     if (
         cited_parse_result.parse_error is None
-        and not cited_parse_result.used_legacy_fallback
+        and not cited_parse_result.grammar_declined
         and not cited_parse_result.residuals
     ):
         lowering_diagnostics: list[ClauseAstLoweringDiagnostic] = []
@@ -5527,8 +5527,6 @@ def _compiled_cited_section_scopes(
         fallback_family: FallbackFamily
         if cited_parse_result.parse_error is not None:
             fallback_family = "parse_error"
-        elif cited_parse_result.used_legacy_fallback:
-            fallback_family = "legacy_parser"
         elif cited_parse_result.residuals:
             fallback_family = "parse_residual"
         else:

@@ -1,6 +1,6 @@
-"""Tests for the canonical SurfaceClause serializer + parser differential harness.
+"""Tests for the canonical SurfaceClause serializer and its field-path diff.
 
-These pin the harness behaviour the rewrite is gated on: canonicalization is
+These pin the serializer behaviour the regression goldens rely on: canonicalization is
 identity-free and stable, it captures the WHOLE contract (verb codes, node
 fields, witness rule_ids + spans, source_text, consumed_count), and the diff
 reports field-path-qualified deltas so a divergence is never silent.
@@ -13,16 +13,15 @@ from lawvm.finland.johtolause.grammar.diff import (
     canonicalize_surface_model,
     compare_canonical,
     compare_surface_models,
-    compare_surface_parsers,
     parse_text_with,
 )
-from lawvm.finland.johtolause.surface_parse import parse as surface_parse
+from lawvm.finland.johtolause.grammar.parser import parse as grammar_parse
 
 _AMEND = "Muutetaan lain 5 §:n 1 momentti seuraavasti:"
 _REPEAL = "Kumotaan lain 7 §."
 
 def _canon(text: str) -> dict:
-    return canonicalize_surface_model(parse_text_with(text, surface_parse))
+    return canonicalize_surface_model(parse_text_with(text, grammar_parse))
 
 
 # --- canonicalization ---
@@ -55,15 +54,18 @@ def test_canonical_is_stable_across_reparse() -> None:
 
 
 # --- diff reporting ---
-def test_identical_parser_reports_no_delta() -> None:
-    rep = compare_surface_parsers(_AMEND, surface_parse, surface_parse)
+def test_identical_parse_reports_no_delta() -> None:
+    rep = compare_surface_models(
+        parse_text_with(_AMEND, grammar_parse),
+        parse_text_with(_AMEND, grammar_parse),
+    )
     assert rep.equal and rep.summary() == "no delta"
 
 
 def test_diff_reports_field_path_for_each_divergence() -> None:
     rep = compare_surface_models(
-        parse_text_with(_REPEAL, surface_parse),
-        parse_text_with(_AMEND, surface_parse),
+        parse_text_with(_REPEAL, grammar_parse),
+        parse_text_with(_AMEND, grammar_parse),
     )
     assert not rep.equal
     joined = "\n".join(rep.deltas)

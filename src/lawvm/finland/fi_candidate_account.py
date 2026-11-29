@@ -1421,7 +1421,7 @@ def _parser_output_root(
     parser_text = occurrence.extraction.canonical_text.strip()
     if parse_result.clause_ast.source_text != parser_text:
         raise FiCandidateAccountError("parse result source text differs from the pinned occurrence")
-    if parse_result.parser_lane != "grammar_owned" or parse_result.used_legacy_fallback:
+    if parse_result.parser_lane != "grammar_owned":
         raise FiCandidateAccountError("pilot candidate account requires the grammar-owned lane")
     if parse_result.parse_error is not None:
         raise FiCandidateAccountError("pilot parse result contains an internal parse error")

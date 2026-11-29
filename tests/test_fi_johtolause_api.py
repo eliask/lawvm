@@ -200,55 +200,6 @@ def test_totality_predicate_programming_bug_propagates() -> None:
             parse_clause("muutetaan 5 §", totality_policy=TOTALITY_ALWAYS)
 
 
-def test_parse_to_ops_resolver_runtime_error_surfaces_not_empty() -> None:
-    """parse_to_ops must surface a resolver RuntimeError as a self-evidencing
-    error rather than degrading to an empty op list (which would be
-    indistinguishable from 'nothing to parse')."""
-    from lawvm.finland.johtolause.api import parse_to_ops
-    from lawvm.finland.johtolause.lexer import tokenize
-    from lawvm.finland.johtolause.scan import apply_annotations
-
-    tokens = apply_annotations(tokenize("muutetaan 5 §"))
-    with patch(
-        "lawvm.finland.johtolause.surface_resolve.resolve_surface_clause",
-        side_effect=RuntimeError("synthetic resolver failure"),
-    ):
-        with pytest.raises(RuntimeError, match="surface_resolve failed"):
-            parse_to_ops(tokens)
-
-
-def test_parse_to_ops_lowerer_runtime_error_surfaces_not_empty() -> None:
-    """parse_to_ops must surface a lowerer RuntimeError as a self-evidencing
-    error rather than degrading to an empty-ClauseAST (zero ops)."""
-    from lawvm.finland.johtolause.api import parse_to_ops
-    from lawvm.finland.johtolause.lexer import tokenize
-    from lawvm.finland.johtolause.scan import apply_annotations
-
-    tokens = apply_annotations(tokenize("muutetaan 5 §"))
-    with patch(
-        "lawvm.finland.johtolause.lower_clause_ast.lower_to_clause_ast",
-        side_effect=RuntimeError("synthetic lowerer failure"),
-    ):
-        with pytest.raises(RuntimeError, match="clause_ast lowering failed"):
-            parse_to_ops(tokens)
-
-
-def test_parse_to_ops_programming_bug_propagates() -> None:
-    """A non-pipeline programming bug (TypeError) in parse_to_ops resolve must
-    propagate untouched, not be masked as an empty op list."""
-    from lawvm.finland.johtolause.api import parse_to_ops
-    from lawvm.finland.johtolause.lexer import tokenize
-    from lawvm.finland.johtolause.scan import apply_annotations
-
-    tokens = apply_annotations(tokenize("muutetaan 5 §"))
-    with patch(
-        "lawvm.finland.johtolause.surface_resolve.resolve_surface_clause",
-        side_effect=TypeError("synthetic programming bug"),
-    ):
-        with pytest.raises(TypeError):
-            parse_to_ops(tokens)
-
-
 def test_failure_reason_grammar_mismatch_unchanged_for_real_grammar_failure() -> None:
     """A genuine grammar mismatch (no crash) must still report GRAMMAR_MISMATCH."""
     from lawvm.finland.johtolause.diagnostics import extract_ops_diagnostic
@@ -557,8 +508,8 @@ def test_residuals_contains_unconsumed_tokens_entry() -> None:
     real_tokens = apply_annotations(tokenize(text))
     assert len(real_tokens) >= 2, "need at least 2 tokens to simulate unconsumed"
 
-    # Patch surface_parse to return a SurfaceClause that reports it consumed
-    # one fewer token than the real token list, simulating a partial parse.
+    # Patch the grammar parser to return a SurfaceClause that reports it
+    # consumed one fewer token than the real token list (a partial parse).
     real_surface = parse_clause(text).surface_clause
     assert real_surface is not None
 
@@ -568,19 +519,9 @@ def test_residuals_contains_unconsumed_tokens_entry() -> None:
         consumed_count=len(real_tokens) - 1,  # leave the last token unconsumed
     )
 
-    # Patch BOTH parser entry points so the simulated truncation is returned
-    # regardless of which parser ``parse_clause`` selects (the new grammar
-    # parser is primary under LAWVM_FI_NEW_PARSER=1; the old surface parser is
-    # the default and the OutOfScope fallback).
-    with (
-        patch(
-            "lawvm.finland.johtolause.surface_parse.parse",
-            return_value=truncated,
-        ),
-        patch(
-            "lawvm.finland.johtolause.grammar.parser.parse",
-            return_value=truncated,
-        ),
+    with patch(
+        "lawvm.finland.johtolause.grammar.parser.parse",
+        return_value=truncated,
     ):
         result = parse_clause(text)
 
@@ -627,7 +568,6 @@ def test_residuals_both_kinds_can_coexist() -> None:
     )
 
     with (
-        patch("lawvm.finland.johtolause.surface_parse.parse", return_value=truncated),
         patch("lawvm.finland.johtolause.grammar.parser.parse", return_value=truncated),
         patch(
             "lawvm.finland.johtolause.surface_resolve.resolve_surface_clause",
@@ -882,112 +822,91 @@ def test_amendment_op_from_lo_preserves_nested_target_path_projection() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Parser-lane provenance: legacy-reference-fallback governed finding
+# Grammar decline: a typed residual and a governed finding with the clause
 # ---------------------------------------------------------------------------
 
 
-def test_legacy_reference_fallback_is_a_governed_finding() -> None:
-    """A clause the new grammar parser DECLINES surfaces a governed,
-    self-evidencing legacy-fallback finding (not just an internal lane field).
-
-    The decline reason must be carried into the typed diagnostic / finding so
-    consumers are forced to see the legacy-reference dependence and cannot treat
-    the output as new-parser-owned (no-silent-drop) material.
-    """
+def test_grammar_decline_is_a_typed_residual_and_governed_finding() -> None:
+    """A clause the grammar DECLINES produces no surface nodes and no ops; the
+    decline is one typed ``grammar_decline`` residual carrying the bounded
+    source witness, and a governed, strict-blocking diagnostic naming it."""
     # An anaphoric ``sanottuun pykälään`` insert with NO preceding verb group:
-    # there is no antecedent section to resolve against, so the new parser
-    # correctly declines (it owns this shape only when a prior group supplies the
-    # antecedent) and falls back to the old parser.
+    # there is no antecedent section to resolve against, so the grammar declines.
     text = "lisätään sanottuun pykälään uusi 3 momentti seuraavasti:"
     result = parse_clause(text)
 
-    # The internal lane field still records the dependence.
-    assert result.parser_lane == "legacy_reference_fallback"
-    assert result.used_legacy_fallback is True
-    assert result.grammar_decline_reason
-    assert result.grammar_decline_evidence is not None
-    assert result.grammar_decline_evidence.reason == result.grammar_decline_reason
-    assert result.grammar_decline_evidence.source_snippet == text
-    assert result.grammar_decline_evidence.source_snippet_truncated is False
+    assert result.parser_lane == "grammar_declined"
+    assert result.grammar_declined is True
+    assert result.parsed_ops == []
+    assert result.surface_clause is not None
+    assert result.surface_clause.verb_groups == ()
+    evidence = result.grammar_decline_evidence
+    assert evidence is not None
+    assert evidence.reason
+    assert evidence.source_snippet == text
+    assert evidence.source_snippet_truncated is False
 
-    # And it is now VISIBLE on the typed proof surface as a non-blocking,
-    # self-evidencing diagnostic carrying the decline reason.
+    # Exactly one residual owns the whole clause: the decline, with every token.
+    assert [row["kind"] for row in result.residuals] == ["grammar_decline"]
+    (row,) = result.residuals
+    assert row["evidence"] is evidence
+    assert result.parser_evidence is not None
+    assert row["tokens"] and len(row["tokens"]) == len(result.parser_evidence.parser_tokens)
+
     typed = [
         d
         for d in result.typed_diagnostics
-        if d.diagnostic_id == "fi-johtolause-legacy-reference-fallback-used"
+        if d.diagnostic_id == "fi-johtolause-grammar-decline"
     ]
-    assert len(typed) == 1, "exactly one legacy-fallback diagnostic expected"
+    assert len(typed) == 1
     diag = typed[0]
     assert diag.severity == "warning"
     assert diag.blocking is False
-    assert diag.strict_disposition == "record"
-    assert diag.rule_id == "fi.johtolause.legacy_reference_fallback_used.v1"
+    assert diag.strict_disposition == "block"
+    assert diag.rule_id == "fi.johtolause.grammar_decline.v1"
     assert diag.phase == "surface_parse"
-    assert diag.detail["grammar_decline_reason"] == result.grammar_decline_reason
+    assert evidence.reason in diag.message
+    assert text in diag.message
     diag_evidence = cast(
         Mapping[str, Any], diag.detail["grammar_decline_evidence"]
     )
-    assert (
-        diag_evidence["source_snippet"] == text
-    )
-    assert result.grammar_decline_reason in diag.message
+    assert diag_evidence["source_snippet"] == text
+    assert diag_evidence["reason"] == evidence.reason
 
-    # It projects into the governed Finding ledger.
     finding_hits = [
         f
         for f in result.findings
-        if f.detail.get("diagnostic_id") == "fi-johtolause-legacy-reference-fallback-used"
+        if f.detail.get("diagnostic_id") == "fi-johtolause-grammar-decline"
     ]
     assert len(finding_hits) == 1
     finding = finding_hits[0]
-    assert finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
-    assert finding.role == "observation"
-    assert finding.blocking is False
-    finding_diagnostic_detail = cast(
-        Mapping[str, Any], finding.detail["diagnostic_detail"]
-    )
-    assert (
-        finding_diagnostic_detail["grammar_decline_reason"]
-        == result.grammar_decline_reason
-    )
+    assert finding.detail["strict_disposition"] == "block"
     finding_evidence = cast(
-        Mapping[str, Any], finding_diagnostic_detail["grammar_decline_evidence"]
+        Mapping[str, Any],
+        cast(Mapping[str, Any], finding.detail["diagnostic_detail"])["grammar_decline_evidence"],
     )
-    assert (
-        finding_evidence["source_snippet"] == text
-    )
+    assert finding_evidence["source_snippet"] == text
 
-    # The diagnostic id attaches to the surface_parse phase row.
     assert result.phase_surface is not None
     surface_parse_rows = [
         r for r in result.phase_surface.phase_rows if r.phase == "surface_parse"
     ]
     assert surface_parse_rows
-    assert (
-        "fi-johtolause-legacy-reference-fallback-used"
-        in surface_parse_rows[0].diagnostic_ids
-    )
+    assert "fi-johtolause-grammar-decline" in surface_parse_rows[0].diagnostic_ids
 
 
-def test_grammar_owned_clause_has_no_legacy_fallback_finding() -> None:
-    """A clause the new grammar parser OWNS does not emit the legacy-fallback
-    finding — the record is reserved for genuine silent legacy dependence."""
+def test_grammar_owned_clause_has_no_decline_finding() -> None:
     result = parse_clause("lisätään lakiin uusi 5 a § seuraavasti:")
 
     assert result.parser_lane == "grammar_owned"
-    assert result.used_legacy_fallback is False
-    assert result.grammar_decline_reason is None
-
+    assert result.grammar_declined is False
+    assert result.grammar_decline_evidence is None
+    assert result.parsed_ops
+    assert not [row for row in result.residuals if row["kind"] == "grammar_decline"]
     assert not [
         d
         for d in result.typed_diagnostics
-        if d.diagnostic_id == "fi-johtolause-legacy-reference-fallback-used"
-    ]
-    assert not [
-        f
-        for f in result.findings
-        if f.detail.get("diagnostic_id") == "fi-johtolause-legacy-reference-fallback-used"
+        if d.diagnostic_id == "fi-johtolause-grammar-decline"
     ]
 
 

@@ -1,10 +1,8 @@
-"""Differential tests for the slice-2 insertion recognizer family.
+"""Tests for the insertion recognizer family.
 
-Each test asserts the NEW parser (``grammar.parser.parse``) produces a
-``SurfaceClause`` byte-identical to the OLD authority (``surface_parse.parse``)
-via the differential harness — objective, not self-referential. The worked
-examples from the slice-2 briefing are the checklist; the corpus validation
-script proves coverage at scale.
+Each zero-delta test asserts the grammar parser (``grammar.parser.parse``)
+produces a ``SurfaceClause`` byte-identical to the output the retired surface
+parser recorded for the same text.
 
 The headline example is the kohta-into-momentti insert
 (``N §:n M momenttiin uusi K kohta``): the insertion recogniser must match it
@@ -17,12 +15,9 @@ import pytest
 
 from lawvm.corpus_store import get_corpus_store
 from lawvm.core.semantic_types import FacetKind
-from lawvm.finland.johtolause import parse_clause, surface_parse
+from lawvm.finland.johtolause import parse_clause
 from lawvm.finland.johtolause.grammar import parser as new_parser
-from lawvm.finland.johtolause.grammar.diff import (
-    compare_surface_parsers,
-    parse_text_with,
-)
+from lawvm.finland.johtolause.grammar.diff import parse_text_with
 from lawvm.finland.johtolause.grammar.parser import OutOfScope
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.johtolause.surface_model import (
@@ -34,6 +29,10 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceTargetRef,
     TargetKind,
     VerbKind,
+)
+from tests.fixtures.fi_retired_surface_parser import (
+    assert_matches_retired_clause,
+    retired_value,
 )
 
 def _as_insertion(node: SurfaceNode) -> SurfaceInsertion:
@@ -55,7 +54,7 @@ IN_SCOPE_EXAMPLES = [
     # Momentti sub-target insert into a section (Pattern A, §:ILL).
     "lisätään 5 §:ään uusi 3 momentti seuraavasti:",
     # NOTE: heading-plus-subsection inserts are intentionally NOT zero-delta examples:
-    # the incumbent surface_parse insertion arm leaves ``sub_target.special`` empty
+    # the retired surface parser's insertion arm leaves ``sub_target.special`` empty
     # for heading facets, but the grammar emitter preserves the legacy "otsikko" bridge
     # used by downstream FI replay/payload preservation. They are covered by dedicated
     # operational-shape tests below instead of byte parity.
@@ -72,8 +71,7 @@ IN_SCOPE_EXAMPLES = [
 
 @pytest.mark.parametrize("text", IN_SCOPE_EXAMPLES)
 def test_insertion_examples_are_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_malformed_section_luku_chapter_insert_is_typed_recovery() -> None:
@@ -81,18 +79,19 @@ def test_malformed_section_luku_chapter_insert_is_typed_recovery() -> None:
     # The incumbent parser's explicit repair emits a CHAPTER node; the grammar
     # owns the same structure under a distinct archaic/pathology witness.
     text = "lisätään lakiin uusi 7 a § luku"
-    old = parse_text_with(text, surface_parse.parse)
+    old = retired_value("clause", text)
+    assert isinstance(old, dict)
+    old_node = old["verb_groups"][0]["nodes"][0]
     new = parse_text_with(text, new_parser.parse)
-    old_node = _as_insertion(old.verb_groups[0].nodes[0])
     new_node = _as_insertion(new.verb_groups[0].nodes[0])
-    assert (new_node.kind, new_node.label, new_node.chapter, new_node.part) == (
-        old_node.kind,
-        old_node.label,
-        old_node.chapter,
-        old_node.part,
+    assert (str(new_node.kind), new_node.label, new_node.chapter, new_node.part) == (
+        old_node["kind"],
+        old_node["label"],
+        old_node["chapter"],
+        old_node["part"],
     )
-    assert old_node.witness is not None
-    assert old_node.witness.rule_id == "fi.insertion_chapter"
+    assert old_node["witness"] is not None
+    assert old_node["witness"]["rule_id"] == "fi.insertion_chapter"
     assert new_node.witness is not None
     assert new_node.witness.rule_id == "fi.insertion_malformed_section_luku_chapter"
 
@@ -185,8 +184,7 @@ def test_provenance_heading_residue_preserves_later_insertions_and_witnesses() -
         "lakiin uusi 38 a ja 46 a § ja viimeksi mainitun edelle uusi väliotsikko "
         "sekä lakiin uusi 46 b §, 8 a luku sekä 85 b, 85 c ja 86 b-86 d §"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_chapter_heading_residue_keeps_later_insertion_scope() -> None:
@@ -299,8 +297,7 @@ def test_conj_before_uusi_after_citation_is_owned() -> None:
     ],
 )
 def test_terminal_anaphoric_heading_co_insert_is_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 @pytest.mark.parametrize(
@@ -330,8 +327,7 @@ def test_terminal_anaphoric_heading_co_insert_is_zero_delta(text: str) -> None:
     ],
 )
 def test_terminal_no_uusi_anaphoric_heading_co_insert_is_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     (vg,) = model.verb_groups
     insertions = [n for n in vg.nodes if isinstance(n, SurfaceInsertion)]
@@ -442,8 +438,7 @@ def test_reinstated_doc_insert_chain_keeps_anaphoric_heading_witness_boundaries(
         "kumotun 133 r–133 y §:n tilalle uusi 133 r–133 y § ja niiden edelle "
         "uusi väliotsikko, lakiin uusi 133 z §"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_real_2021_387_reinstated_doc_insert_chain_is_zero_delta() -> None:
@@ -464,8 +459,7 @@ def test_real_2021_387_reinstated_doc_insert_chain_is_zero_delta() -> None:
     if not xml:
         pytest.skip("2021/387 is absent from the canonical Finland farchive")
     text = get_johtolause(xml)
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_real_2007_1464_named_document_insert_heading_chain_is_zero_delta() -> None:
@@ -486,8 +480,7 @@ def test_real_2007_1464_named_document_insert_heading_chain_is_zero_delta() -> N
     if not xml:
         pytest.skip("2007/1464 is absent from the canonical Finland farchive")
     text = get_johtolause(xml)
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_doc_insertion_drops_terminal_appendix_reinstatement_residue() -> None:
@@ -497,8 +490,7 @@ def test_doc_insertion_drops_terminal_appendix_reinstatement_residue() -> None:
         "asetuksesta mainitulla 16 päivänä kesäkuuta 1995 annetulla asetuksella "
         "kumotun C liitteen tilalle uusi C liite seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
     model = parse_text_with(text, new_parser.parse)
     labels = [
@@ -527,15 +519,13 @@ def test_real_1996_473_terminal_appendix_reinstatement_is_zero_delta() -> None:
     if not xml:
         pytest.skip("1996/473 is absent from the canonical Finland farchive")
     text = get_johtolause(xml)
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_terminal_uusi_liite_residue_preserves_prior_chapter_insert() -> None:
     """A dropped appendix tail must not hide preceding section/chapter inserts."""
     text = "lisätään lakiin uusi 29 a §, uusi 10 a luku ja uusi liite 4"
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_real_2018_1166_terminal_uusi_liite_residue_is_zero_delta() -> None:
@@ -556,8 +546,7 @@ def test_real_2018_1166_terminal_uusi_liite_residue_is_zero_delta() -> None:
     if not xml:
         pytest.skip("2018/1166 is absent from the canonical Finland farchive")
     text = get_johtolause(xml)
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_whole_section_insert_carries_section_witness() -> None:
@@ -608,8 +597,7 @@ CORPUS_REGRESSIONS = [
 
 @pytest.mark.parametrize("text", CORPUS_REGRESSIONS)
 def test_corpus_kohta_into_momentti_regressions_are_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 # Multi-arm chained insertion clauses the old parser threads across separators:
@@ -639,8 +627,7 @@ CHAINED_INSERTION_EXAMPLES = [
 
 @pytest.mark.parametrize("text", CHAINED_INSERTION_EXAMPLES)
 def test_chained_insertion_arms_are_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_doc_section_chain_shares_one_batch_witness_span() -> None:
@@ -711,8 +698,7 @@ def test_section_ill_sub_target_folds_trailing_whole_section() -> None:
     ],
 )
 def test_insertion_then_plain_section_arm_folds_in_one_group(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_bare_uusi_momentti_continuation_uses_prior_section_anchor() -> None:
@@ -725,8 +711,7 @@ def test_bare_uusi_momentti_continuation_uses_prior_section_anchor() -> None:
         "lisätään 5 §:ään uusi 9 kohta, pykälään uusi 11 ja 12 kohta "
         "sekä uusi 2 momentti seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     (vg,) = model.verb_groups
     final = _as_insertion(vg.nodes[-1])
@@ -764,8 +749,7 @@ def test_bare_uusi_momentti_continuation_uses_prior_section_anchor() -> None:
     ],
 )
 def test_inline_statute_name_word_before_insert_arm_is_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_inline_doc_word_skip_does_not_promote_genitive_reinstatement() -> None:
@@ -803,8 +787,7 @@ def test_momentin_tilalle_uusi_momentti_stays_section_ref() -> None:
         "momentti, lisätään 3 päivänä toukokuuta 1991 annetulla asetuksella "
         "(779/91) kumotun 1 §:n 2 momentin tilalle uusi 2 momentti, seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_bare_number_after_nojalla_lead_in_is_declined() -> None:
@@ -841,8 +824,7 @@ NAIN_KUULUVA_EXAMPLES = [
 
 @pytest.mark.parametrize("text", NAIN_KUULUVA_EXAMPLES)
 def test_nain_kuuluva_lead_in_is_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_nain_kuuluva_whole_section_label_and_witness() -> None:
@@ -875,12 +857,7 @@ def test_nain_kuuluva_comma_variant_emits_45a_insert() -> None:
 def test_gen_momentti_sub_target_after_uusi_is_zero_delta() -> None:
     # ``uusi N §:GEN M momentti`` — a §:GEN sub-target insert reached via the
     # whole-target dispatch (the genitive §:n carries a momentti/kohta sub-target).
-    report = compare_surface_parsers(
-        "lisätään lakiin uusi 5 §:n 2 momentti seuraavasti:",
-        surface_parse.parse,
-        new_parser.parse,
-    )
-    assert report.equal
+    assert_matches_retired_clause("lisätään lakiin uusi 5 §:n 2 momentti seuraavasti:")
 
 
 @pytest.mark.parametrize(
@@ -897,8 +874,7 @@ def test_gen_momentti_sub_target_after_uusi_is_zero_delta() -> None:
 def test_gen_plain_whole_section_is_recovered(text: str) -> None:
     # The genitive whole-section variant is now reproduced byte-identically to the
     # old parser (it was previously declined as out of scope).
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal
+    assert_matches_retired_clause(text)
 
 
 def test_terminal_inline_genitive_word_skip_is_zero_delta() -> None:
@@ -907,8 +883,7 @@ def test_terminal_inline_genitive_word_skip_is_zero_delta() -> None:
     # the complete ``uuden 4 a §:n`` identity; the word contributes neither
     # scope nor authority.
     text = "lisätään 4 §:ään uusi 2 momentti ja päätökseen uuden 4 a §:n seuraavasti:"
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     nodes = [node for group in model.verb_groups for node in group.nodes]
     insertions = [_as_insertion(node) for node in nodes]
@@ -924,7 +899,7 @@ def test_terminal_inline_genitive_word_skip_is_zero_delta() -> None:
     # identity and parser-lane ownership.
     production = parse_clause(text)
     assert production.parser_lane == "grammar_owned"
-    assert production.grammar_decline_reason is None
+    assert production.grammar_decline_evidence is None
     assert [op.code() for op in production.parsed_ops] == ["L P 4 2", "L P 4a"]
 
 
@@ -949,8 +924,7 @@ def test_terminal_inline_genitive_word_skip_does_not_promote_non_lisata() -> Non
     # The same surface tail under MUUTTAA is not an insertion production.  The
     # grammar and incumbent parser must stay byte-identical on that lane.
     text = "muutetaan 4 § ja päätökseen uuden 4 a §:n seuraavasti:"
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     assert all(getattr(node, "label", None) != "4a" for group in model.verb_groups for node in group.nodes)
 
@@ -975,8 +949,7 @@ def test_terminal_inline_genitive_word_skip_real_source_parity(amendment_id: str
     assert source is not None
     text = " ".join(get_johtolause(source).split())
     assert "päätökseen uuden" in text
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"{amendment_id}: {report.summary()}"
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     nodes = [node for group in model.verb_groups for node in group.nodes]
     assert any(
@@ -1014,8 +987,7 @@ def test_terminal_inline_genitive_word_skip_keeps_1990_707_declined() -> None:
     ],
 )
 def test_luku_scoped_reinstatement_preamble_is_recovered(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal
+    assert_matches_retired_clause(text)
 
 
 def test_luku_scoped_citation_provenance_does_not_misscope() -> None:
@@ -1030,8 +1002,7 @@ def test_luku_scoped_citation_provenance_does_not_misscope() -> None:
         "lisätään lain (610/2014) 3 lukuun, sellaisena kuin se on laissa 679/2003, "
         "uusi 96 a § seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta:\n{report.summary()}"
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     node = _as_insertion(model.verb_groups[0].nodes[0])
     assert node.label == "96a"
@@ -1093,8 +1064,7 @@ def test_luku_scoped_citation_provenance_boundary_still_declines() -> None:
         "lisätään lain (610/2014) 3 lukuun, sellaisena kuin se on laissa 679/2003, "
         "uusi 96 a § seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta:\n{report.summary()}"
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     node = _as_insertion(model.verb_groups[0].nodes[0])
     assert node.label == "96a"
@@ -1104,10 +1074,7 @@ def test_luku_scoped_citation_provenance_boundary_still_declines() -> None:
 def test_section_ref_kohta_without_uusi_is_not_an_insertion() -> None:
     # "12 §:n 2 momentin 3 kohta" (no "uusi") is a plain section reference, not an
     # insertion — the new parser must reproduce the old parser's SurfaceTargetRef.
-    report = compare_surface_parsers(
-        "muutetaan 12 §:n 2 momentin 3 kohta", surface_parse.parse, new_parser.parse
-    )
-    assert report.equal
+    assert_matches_retired_clause("muutetaan 12 §:n 2 momentin 3 kohta")
 
 
 def test_repeated_section_ill_targets_share_inserted_subsection() -> None:
@@ -1197,8 +1164,7 @@ CHAINED_CONTINUATION_WITH_DOWNSTREAM_PROV_EXAMPLES = [
 def test_chained_insertion_continuation_with_downstream_prov_is_zero_delta(
     text: str,
 ) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_multi_section_edelle_heading_after_insertion_is_declined() -> None:
@@ -1223,8 +1189,7 @@ def test_single_section_edelle_heading_after_insertion_is_zero_delta() -> None:
         "lisätään 16 §:ään uusi 11 kohta, 20 §:n edelle uusi väliotsikko "
         "seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_doc_insertion_heading_chain_preserves_later_inserts() -> None:
@@ -1240,8 +1205,7 @@ def test_doc_insertion_heading_chain_preserves_later_inserts() -> None:
         "lisätään lakiin uusi 123 a §, 126 a §:n edelle uusi väliotsikko, "
         "126 d §:n edelle uusi väliotsikko, lakiin uusi 126 e sekä 126 f §"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
     model = parse_text_with(text, new_parser.parse)
     nodes = model.verb_groups[0].nodes
@@ -1275,14 +1239,12 @@ def test_named_document_insertion_heading_chain_is_zero_delta() -> None:
         "lisätään työjärjestykseen uusi 4 a §, 16 §:n edelle uusi väliotsikko "
         "ja työjärjestykseen uusi 47 a §"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_doc_insertion_coordinated_number_list_without_repeated_uusi_is_zero_delta() -> None:
     text = "lisätään lakiin uusi 126 e sekä 126 f §"
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_doc_ill_reanchor_resets_inherited_chapter_scope() -> None:
@@ -1294,8 +1256,7 @@ def test_doc_ill_reanchor_resets_inherited_chapter_scope() -> None:
         "lisätään 3 lukuun uusi 21 a §, lakiin uusi 36 a §, "
         "56 §:ään uusi 3 momentti seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 @pytest.mark.parametrize(
@@ -1320,8 +1281,7 @@ def test_doc_ill_reinstatement_preamble_is_recovered(text: str) -> None:
     # Previously declined ("out-of-scope insertion shape (uusi anchor present)"):
     # the broad provenance guard caught the leading REINST_SPAN before the DOC:ILL
     # arm. Now the arm is dispatched ahead of the guard and consumes the preamble.
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_doc_ill_reinstatement_insert_is_statute_scoped_section() -> None:
@@ -1348,8 +1308,7 @@ def test_trailing_whole_part_carries_label_as_scope() -> None:
     # (``86 § ja 97 §``), exactly as a whole-chapter target's label carries the
     # chapter scope. The new ``extract_part`` was missing this branch.
     text = "kumotaan III ja V osa sekä 86 § ja 97 §"
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     (vg,) = model.verb_groups
     by_label = {n.label: n for n in vg.nodes if isinstance(n, SurfaceTargetRef)}
@@ -1384,8 +1343,7 @@ def test_naista_single_closed_arm_is_not_over_declined() -> None:
     # arm closed by a collapsed provenance span is amendment-history the old
     # section path DROPS (byte-identical to the new), so it must NOT be declined.
     text = "muutetaan 15 a, 15 b ja 16 §, näistä 15 a § sellaisena kuin se on laissa 303/1961"
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_later_naista_provenance_does_not_reject_intervening_section_targets() -> None:
@@ -1470,8 +1428,7 @@ LIITE_INSERT_EXAMPLES = [
 
 @pytest.mark.parametrize("text", LIITE_INSERT_EXAMPLES)
 def test_appendix_insert_is_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_unlabelled_appendix_insert_carries_other_witness() -> None:
@@ -1507,8 +1464,7 @@ def test_numbered_appendix_insert_carries_label() -> None:
 # target-list family rather than being rejected by the insertion recognizer.
 def test_plain_appendix_continuation_after_doc_insert_is_zero_delta() -> None:
     text = "lisätään lakiin uusi 9 a § sekä liite seuraavasti:"
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 # Real corpus johtolauses whose DOC:ILL appendix insert the old parser keeps as a
@@ -1527,8 +1483,7 @@ LIITE_CORPUS_REGRESSIONS = [
 
 @pytest.mark.parametrize("text", LIITE_CORPUS_REGRESSIONS)
 def test_appendix_insert_corpus_regressions_are_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_appendix_reinstatement_insert_still_declines() -> None:
@@ -1582,8 +1537,7 @@ CROSS_VERB_ANAPHORIC = [
 
 @pytest.mark.parametrize("text", CROSS_VERB_ANAPHORIC)
 def test_cross_verb_anaphoric_insert_is_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_cross_verb_anaphoric_insert_resolves_prior_section() -> None:
@@ -1624,8 +1578,9 @@ def test_cross_verb_explicit_pykala_ill_insert_resolves_prior_section() -> None:
     # The incumbent surface parser drops this second verb group; keeping that
     # witness here makes the motivating parser-gap boundary explicit rather than
     # allowing a future parity assertion to hide the source-faithful improvement.
-    incumbent = surface_parse.parse(_tokenize(text)[0])
-    assert len(incumbent.verb_groups) == 1
+    incumbent = retired_value("clause", text)
+    assert isinstance(incumbent, dict)
+    assert len(incumbent["verb_groups"]) == 1
 
 
 def test_cross_verb_whole_section_insert_is_not_claimed_as_anaphora() -> None:
@@ -1640,8 +1595,7 @@ def test_cross_verb_whole_section_insert_is_not_claimed_as_anaphora() -> None:
         "ja metsätalousministeriön asetuksen (658/2016) 15 ja 52 §, sekä lisätään "
         "työjärjestykseen uusi 50 a § ja sen edelle uusi väliotsikko seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     insert = _as_insertion(model.verb_groups[1].nodes[-1])
     assert insert.kind == TargetKind.SECTION
@@ -1686,8 +1640,7 @@ BARE_UUSI_WHOLE_TARGET_EXAMPLES = [
 
 @pytest.mark.parametrize("text", BARE_UUSI_WHOLE_TARGET_EXAMPLES)
 def test_bare_uusi_whole_target_examples_are_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_bare_uusi_end_terminated_section_emits_section_insertion() -> None:
@@ -1716,8 +1669,7 @@ def test_bare_uusi_recovery_owns_trailing_anaphoric_heading_residue() -> None:
         "muutetaan asetuksen (658/2016) 15 ja 52 §, sekä lisätään "
         "työjärjestykseen uusi 50 a § ja sen edelle uusi väliotsikko seuraavasti:"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_bare_uusi_recovery_keeps_repeated_anaphoric_heading_chain() -> None:
@@ -1730,8 +1682,7 @@ def test_bare_uusi_recovery_keeps_repeated_anaphoric_heading_chain() -> None:
         "ja sen edelle uusi väliotsikko, uusi 6 § ja sen edelle uusi väliotsikko "
         "sekä uusi 7 §"
     )
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}: {report.summary()}"
+    assert_matches_retired_clause(text)
     model = parse_text_with(text, new_parser.parse)
     labels = [
         node.label
@@ -1760,8 +1711,7 @@ def test_real_2005_795_repeated_anaphoric_heading_chain_is_zero_delta() -> None:
     if not xml:
         pytest.skip("2005/795 is absent from the canonical Finland farchive")
     text = get_johtolause(xml)
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_real_sentinel_bridged_plain_insertions_are_zero_delta() -> None:
@@ -1783,8 +1733,7 @@ def test_real_sentinel_bridged_plain_insertions_are_zero_delta() -> None:
         if not xml:
             pytest.skip(f"{statute_id} is absent from the canonical Finland farchive")
         text = get_johtolause(xml)
-        report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-        assert report.equal, f"{statute_id}: {report.summary()}"
+        assert_matches_retired_clause(text)
 
 
 def test_real_2017_198_terminal_end_marker_is_zero_delta() -> None:
@@ -1805,8 +1754,7 @@ def test_real_2017_198_terminal_end_marker_is_zero_delta() -> None:
     if not xml:
         pytest.skip("2017/198 is absent from the canonical Finland farchive")
     text = get_johtolause(xml)
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 @pytest.mark.parametrize(
@@ -1824,8 +1772,7 @@ def test_relative_move_destination_bridge_is_zero_delta(text: str) -> None:
     following typed SIIRTAA verb owns its own group, exactly as in the incumbent
     surface model.
     """
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text)
 
 
 def test_relative_move_destination_bridge_keeps_completed_past_tense_fail_closed() -> None:
@@ -1857,8 +1804,7 @@ def test_real_relative_move_destination_bridge_witnesses_are_zero_delta() -> Non
         if not xml:
             pytest.skip(f"{statute_id} is absent from the canonical Finland farchive")
         text = get_johtolause(xml)
-        report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-        assert report.equal, f"{statute_id}: {report.summary()}"
+        assert_matches_retired_clause(text)
 
 
 def test_sentinel_bridge_does_not_promote_group_item_shape() -> None:
@@ -1936,8 +1882,7 @@ SCOPE_ANCHOR_BEFORE_UUSI = [
 
 @pytest.mark.parametrize("text", SCOPE_ANCHOR_BEFORE_UUSI)
 def test_scope_anchor_before_uusi_is_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_chapter_scoped_reinstatement_insert_captures_section() -> None:
@@ -2016,15 +1961,9 @@ def test_terminal_seuraavasti_marker_after_plain_insert_is_zero_delta() -> None:
         "muutetaan 9 §:n 4 kohta seuraavasti sekä lisätään 9 §:ään "
         "uusi 5 kohta seuraavasti:"
     )
-    old = parse_text_with(text, surface_parse.parse)
+    assert_matches_retired_clause(text)
     new = parse_text_with(text, new_parser.parse)
-    assert compare_surface_parsers(
-        text, surface_parse.parse, new_parser.parse
-    ).equal
-    assert len(old.verb_groups) == len(new.verb_groups) == 2
-    assert [len(group.nodes) for group in old.verb_groups] == [
-        len(group.nodes) for group in new.verb_groups
-    ] == [1, 1]
+    assert [len(group.nodes) for group in new.verb_groups] == [1, 1]
     assert isinstance(new.verb_groups[1].nodes[0], SurfaceInsertion)
     insertion = new.verb_groups[1].nodes[0]
     assert insertion.label == "9"

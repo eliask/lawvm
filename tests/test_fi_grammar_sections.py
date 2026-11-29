@@ -1,26 +1,23 @@
-"""Differential tests for the slice-1 section-reference recognizer family.
+"""Tests for the section-reference recognizer family.
 
-Each test asserts the NEW parser (``grammar.parser.parse``) produces a
-``SurfaceClause`` byte-identical to the OLD authority (``surface_parse.parse``)
-via the differential harness — objective, not self-referential. The 16 worked
-examples from the slice-1 briefing are the checklist; the corpus validation
-script proves coverage at scale.
+Each zero-delta test asserts the grammar parser produces a ``SurfaceClause``
+byte-identical to what the retired surface parser recorded for the same text.
 """
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.finland.johtolause.grammar import parser as new_parser
-from lawvm.finland.johtolause.grammar.diff import (
-    compare_surface_parsers,
-    parse_text_with,
-)
+from lawvm.finland.johtolause.grammar.diff import parse_text_with
 from lawvm.finland.johtolause.grammar.parser import OutOfScope
 from lawvm.finland.johtolause.surface_model import (
     SurfaceDescendantCoordination,
     SurfaceNode,
     SurfaceScopeBlock,
     SurfaceTargetRef,
+)
+from tests.fixtures.fi_retired_surface_parser import (
+    assert_matches_retired_clause,
+    retired_value,
 )
 
 def _as_target(node: SurfaceNode) -> SurfaceTargetRef:
@@ -65,8 +62,7 @@ IN_SCOPE_EXAMPLES = [
 
 @pytest.mark.parametrize("text", IN_SCOPE_EXAMPLES)
 def test_section_ref_examples_are_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_label_keeps_suffix_only_when_not_a_range() -> None:
@@ -143,8 +139,9 @@ def test_degenerate_pykala_prefix_with_trailing_section_is_out_of_scope() -> Non
     # the old parser's prefix arm back out, yielding EMPTY verb_groups. The new
     # parser declares this out of scope (it is not a clean section-ref clause).
     text = "muutetaan pykälien 1, 9, 45 §"
-    old = parse_text_with(text, surface_parse.parse)
-    assert old.verb_groups == ()  # degenerate in the old parser too
+    old = retired_value("clause", text)
+    assert isinstance(old, dict)
+    assert old["verb_groups"] == []  # degenerate in the retired parser too
     with pytest.raises(OutOfScope):
         new_parser.parse(*_tokens_for(text))
 
@@ -182,8 +179,7 @@ def test_heading_change_sub_ref_is_zero_delta(text: str) -> None:
     # The "edellä oleva/olevien otsikko" heading-CHANGE arm is now owned by the
     # section recognizer (a section-level HEADING facet), byte-identical to the
     # old parser rather than declining to the surface fallback.
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    assert_matches_retired_clause(text)
 
 
 def test_heading_change_emits_section_heading_facet() -> None:

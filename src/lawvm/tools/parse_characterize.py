@@ -9,7 +9,8 @@ produces TODAY — bugs included — as a stable, comparable fingerprint:
 
 ``op.code()`` is the canonical op string the spec tests already assert
 (``"M P L:3 12 2"``), so the snapshot is exactly the granularity a rewrite must
-match.  ``clean`` is the parse-bench label (no interior/trailing silent drop).
+match.  ``clean`` is the parse-bench label (the totality predicate flags no
+silent drop).
 
 This is a CHARACTERIZATION snapshot, not a correctness oracle: it pins behavior
 so a candidate new parser can be diffed against it.  Every divergence is then
@@ -105,7 +106,7 @@ def _characterize_one(sid: str) -> CharRow | CharacterizationFailure | None:
     from lawvm.finland.transparent_store import TransparentCorpusStore
     from lawvm.finland.metadata import get_johtolause
     from lawvm.finland.johtolause.api import parse_clause
-    from lawvm.finland.johtolause.coverage_audit import classify_uncovered_spans
+    from lawvm.finland.johtolause.totality import _predicate_with_parsed_ops
 
     store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
     xb = store.read_source(sid) or store.read_amendment(sid)
@@ -132,12 +133,7 @@ def _characterize_one(sid: str) -> CharRow | CharacterizationFailure | None:
         rules = tuple(
             (o.witness.rule_id if o.witness else "") for o in (parsed.parsed_ops or [])
         )
-        drops = [
-            c
-            for c in classify_uncovered_spans(johto)
-            if c.position in ("interior", "trailing")
-            and c.tier in ("verb_no_op", "unmatched_section")
-        ]
+        drops, _ = _predicate_with_parsed_ops(johto, parsed.parsed_ops)
         clean = not drops
     except Exception as exc:
         return CharacterizationFailure(

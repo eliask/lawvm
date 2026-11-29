@@ -20,8 +20,6 @@ Discipline classes enforced (see ``notes/DISCIPLINE_GATES.md``):
                   not sum to the total.
 """
 
-import os
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -372,50 +370,3 @@ def test_partition_census_freezes_count_evidence() -> None:
     assert census.counts["owned"] == 1
     with pytest.raises(TypeError, match="immutable"):
         cast(Any, census.counts)["owned"] = 2
-
-
-# ---------------------------------------------------------------------------
-# Real-corpus spot-check: the Finland five-bucket census IS this partition law.
-# Gated on the canonical archive; skips loudly otherwise (never fakes data).
-# ---------------------------------------------------------------------------
-
-
-def _canonical_finlex_available() -> bool:
-    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-    if not root:
-        return False
-    return (Path(root) / "data" / "finlex.farchive").exists()
-
-
-@pytest.mark.skipif(
-    not _canonical_finlex_available(),
-    reason="canonical finlex.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
-)
-def test_fi_census_satisfies_the_shared_partition_law() -> None:
-    """The live FI five-bucket census is a clean partition under the core primitive.
-
-    This is the concrete witness that the jurisdiction-agnostic conservation
-    primitive describes the same property the FI census already enforces: every
-    amendment clause lands in exactly one of the five closed buckets, the buckets
-    sum to the total, and the closed-set breach bucket
-    (``legacy_fallback_unregistered``) is zero.
-    """
-    from lawvm.finland.johtolause.census_accounting import (
-        CENSUS_ACCOUNTING_BUCKETS,
-        census_accounting,
-    )
-
-    # A bounded slice keeps the spot-check fast; the partition property holds at
-    # any prefix (every clause is independently classified).
-    result = census_accounting(limit=400)
-    census = PartitionCensus(
-        total=result.total_amendment_clauses,
-        bucket_ids=CENSUS_ACCOUNTING_BUCKETS,
-        counts=result.buckets,
-        unaccounted_bucket_ids=("legacy_fallback_unregistered",),
-    )
-    assert partition_violations(census) == [], partition_violations(census)
-    check_partition(census)
-    # Sanity: the slice actually exercised some clauses (guard against a vacuous
-    # empty-archive pass).
-    assert result.total_amendment_clauses > 0

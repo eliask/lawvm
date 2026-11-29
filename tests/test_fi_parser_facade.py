@@ -1,85 +1,85 @@
-"""Tests for ParserFacade and curated shadow gate."""
+"""Tests for the production johtolause parse entry: the grammar, and a typed decline."""
+
+import subprocess
+import sys
+
 from lawvm.finland.parser_facade import (
     GrammarDeclineEvidence,
-    ParserFacade,
-    ParserLane,
-    grammar_primary_enabled,
     parse_tokens_production,
-    run_curated_shadow_gate,
 )
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 
-def test_parser_facade_surface_lane_matches_authority() -> None:
-    text = "Muutetaan lain 5 §:n 1 momentti seuraavasti:"
-    facade = ParserFacade(lane=ParserLane.SURFACE_PARSE)
-    assert facade.parse_text(text).consumed_count > 0
+_DECLINED = "lisätään sanottuun pykälään uusi 3 momentti seuraavasti:"
 
 
-def test_parser_facade_shadow_diff_self_zero_delta() -> None:
-    text = "Kumotaan lain 7 §."
-    report = ParserFacade.shadow_diff(text)
-    assert report is not None
+def _tokens(text: str):
+    tokens, jolloin = apply_annotations_with_jolloin_pairs(tokenize(text))
+    return tokens, jolloin or None
 
 
-def test_curated_shadow_gate_partition() -> None:
-    buckets = run_curated_shadow_gate()
-    assert buckets["zero_delta"] + buckets["declined"] + buckets["delta"] >= 0
-    assert "skipped" in buckets
-    assert "witness_span_normalized" in buckets
-
-
-def test_curated_shadow_gate_no_structural_delta() -> None:
-    buckets = run_curated_shadow_gate()
-    assert buckets["delta"] == 0
-    assert buckets["witness_span_normalized"] == 1
-
-
-def test_parse_tokens_production_grammar_owned_by_default() -> None:
-    assert grammar_primary_enabled()
-    raw = tokenize("Muutetaan 5 §.")
-    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
-    result = parse_tokens_production(tokens, jolloin_renumber_pairs=jolloin or None)
+def test_grammar_owned_clause_has_no_decline() -> None:
+    tokens, jolloin = _tokens("Muutetaan 5 §.")
+    result = parse_tokens_production(tokens, jolloin_renumber_pairs=jolloin)
     assert result.parser_lane == "grammar_owned"
+    assert result.decline is None
     assert result.clause.consumed_count > 0
 
 
-def test_parse_tokens_production_decline_carries_source_witness() -> None:
-    text = "lisätään sanottuun pykälään uusi 3 momentti seuraavasti:"
-    raw = tokenize(text)
-    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
+def test_decline_yields_empty_clause_and_source_witness() -> None:
+    tokens, jolloin = _tokens(_DECLINED)
 
     result = parse_tokens_production(
         tokens,
-        jolloin_renumber_pairs=jolloin or None,
-        source_text=text,
+        jolloin_renumber_pairs=jolloin,
+        source_text=_DECLINED,
     )
 
-    assert result.parser_lane == "legacy_reference_fallback"
-    assert result.grammar_decline_reason
-    evidence = result.grammar_decline_evidence
+    assert result.parser_lane == "grammar_declined"
+    assert result.clause.verb_groups == ()
+    assert result.clause.consumed_count == 0
+    evidence = result.decline
     assert isinstance(evidence, GrammarDeclineEvidence)
-    assert evidence.reason == result.grammar_decline_reason
-    assert evidence.source_snippet == text
+    assert evidence.reason
+    assert evidence.source_snippet == _DECLINED
     assert evidence.source_snippet_truncated is False
-    assert evidence.to_detail()["source_snippet"] == text
+    assert evidence.to_detail()["source_snippet"] == _DECLINED
 
 
 def test_decline_source_witness_is_bounded() -> None:
-    text = (
-        "lisätään sanottuun pykälään uusi 3 momentti seuraavasti: "
-        + ("pitkä lähdejatke " * 80)
-    )
-    raw = tokenize(text)
-    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
+    text = _DECLINED + " " + ("pitkä lähdejatke " * 80)
+    tokens, jolloin = _tokens(text)
 
     result = parse_tokens_production(
         tokens,
-        jolloin_renumber_pairs=jolloin or None,
+        jolloin_renumber_pairs=jolloin,
         source_text=text,
     )
 
-    evidence = result.grammar_decline_evidence
+    evidence = result.decline
     assert evidence is not None
     assert len(evidence.source_snippet) == 400
     assert evidence.source_snippet_truncated is True
+
+
+def test_production_parse_runs_with_no_second_surface_parser_module() -> None:
+    """The default entry reaches only the grammar: the retired surface parser
+    module cannot be imported, and parse_clause still owns and declines clauses."""
+    probe = """
+import importlib.util, sys
+assert importlib.util.find_spec("lawvm.finland.johtolause.surface_parse") is None
+from lawvm.finland.johtolause.api import parse_clause
+owned = parse_clause("Muutetaan 5 §.")
+assert owned.parser_lane == "grammar_owned" and owned.parsed_ops
+declined = parse_clause(%r)
+assert declined.parser_lane == "grammar_declined" and not declined.parsed_ops
+assert [row["kind"] for row in declined.residuals] == ["grammar_decline"]
+assert "lawvm.finland.johtolause.surface_parse" not in sys.modules
+""" % (_DECLINED,)
+    completed = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr

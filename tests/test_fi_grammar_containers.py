@@ -1,10 +1,9 @@
 """Worked-example tests for the container recognizer family.
 
-Each test asserts byte-identity to the OLD parser (``surface_parse.parse``) via
-``grammar.diff.compare_surface_parsers``: the comparison is objective, not
-self-referential — a single container clause is fed through both the old parser
-and a small local driver dispatching to ``recognize_containers`` /
-``emit_containers_nodes``, and the full canonical models are diffed.
+Each test asserts byte-identity to the retired surface parser's recorded output
+for the same clause: a single container clause is fed through a small local
+driver dispatching to ``recognize_containers`` / ``emit_containers_nodes``, and
+its full canonical model is diffed against the recorded one.
 
 A local driver lives here (mirroring ``grammar/parser.py``'s verb-group loop,
 narrowed to the container family) so the tests exercise the recognizer + emitter
@@ -15,13 +14,11 @@ from typing import Optional
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.core.recognizer import Cursor
 from lawvm.finland.johtolause.grammar.containers import (
     emit_containers_nodes,
     recognize_containers,
 )
-from lawvm.finland.johtolause.grammar.diff import compare_surface_parsers
 from lawvm.finland.johtolause.grammar.sections import _Scan, _sep, _skip_sentinels
 from lawvm.finland.johtolause.lexer import Token
 from lawvm.finland.johtolause.surface_model import (
@@ -32,6 +29,7 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from lawvm.finland.source_verb import SourceVerb
+from tests.fixtures.fi_retired_surface_parser import assert_matches_retired_clause
 
 class _OutOfScope(Exception):
     """The local test driver declines a non-container clause (fail-loud)."""
@@ -147,7 +145,7 @@ def _local_parse(
 
 
 # ---------------------------------------------------------------------------
-# Positive worked examples — each must be byte-identical to the old parser.
+# Positive worked examples — each must be byte-identical to the retired parser.
 # ---------------------------------------------------------------------------
 
 
@@ -168,8 +166,7 @@ def _local_parse(
     ],
 )
 def test_container_byte_identical_to_old(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, _local_parse)
-    assert report.equal, report.summary()
+    assert_matches_retired_clause(text, _local_parse)
 
 
 # ---------------------------------------------------------------------------

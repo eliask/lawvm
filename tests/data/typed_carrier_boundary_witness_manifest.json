@@ -30,8 +30,6 @@
     {"key": "src/lawvm/core/projection_rows.py|require_typed_sequence|bare_object|ce472bdb3c9e94c4", "group": "projection", "witness_target": "require_typed_sequence"},
     {"key": "src/lawvm/finland/he_johtolause_tagger.py|TagRow.to_wire|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_wire"},
     {"key": "src/lawvm/finland/he_payload_verdict_store.py|VerdictRow.to_wire|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_wire"},
-    {"key": "src/lawvm/finland/johtolause/fallback_coverage_census.py|FallbackParentReplayImpact.to_coverage_report_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_coverage_report_dict"},
-    {"key": "src/lawvm/finland/johtolause/fallback_coverage_census.py|FallbackReplayImpactRow.to_coverage_report_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "to_coverage_report_dict"},
     {"key": "src/lawvm/finland/johtolause/grammar/diff.py|surface_node_wire_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "surface_node_wire_dict"},
     {"key": "src/lawvm/finland/johtolause/grammar/diff.py|surface_clause_wire_dict|dict_str_object|a6764eee8c54d5ba", "group": "wire", "witness_target": "surface_clause_wire_dict"},
     {"key": "src/lawvm/finland/oracle_classify_impl.py|main|getattr_call|25ab1cc886b5cd1b", "group": "oracle_cli", "witness_target": "main"},

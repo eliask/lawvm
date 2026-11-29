@@ -7,11 +7,10 @@ it re-implements no parsing.
 
 What it dumps:
   1. The raw johtolause text (whitespace-normalized).
-  2. parser_lane + grammar_decline_reason and its bounded source witness (when
-     the grammar declined to legacy).
-  3. The OLD-vs-NEW surface-model comparison (equal, or the list of deltas).
-  4. The totality predicate result: n_ops + any flagged-drop labels with text.
-  5. (--ops) the parsed op codes.
+  2. Whether the grammar owned or declined the clause, and for a decline its
+     reason and bounded source witness.
+  3. The totality predicate result: n_ops + any flagged-drop labels with text.
+  4. (--ops) the parsed op codes.
 
 Usage:
     lawvm fi-parse-explain 2002/375
@@ -41,13 +40,6 @@ class ParseExplainSourceError(RuntimeError):
     def __init__(self, failure: ParseExplainFailure) -> None:
         self.failure = failure
         super().__init__(f"{failure.rule_id}: {failure.detail}")
-
-
-def _record_parse_explain_failure(
-    diff: dict[str, Any], key: str, exc: Exception
-) -> None:
-    """Retain a bounded old/new parser failure in the comparison projection."""
-    diff[key] = f"{type(exc).__name__}: {exc}"[:400]
 
 
 def _normalize_ws(text: str) -> str:
@@ -107,13 +99,7 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
     Returns a JSON-serializable dict. On a missing source / empty clause the
     record carries an ``error`` key and the rest is left absent.
     """
-    from lawvm.finland.johtolause import surface_parse
     from lawvm.finland.johtolause.api import parse_clause
-    from lawvm.finland.johtolause.grammar import parser as new_parser
-    from lawvm.finland.johtolause.grammar.diff import (
-        compare_surface_models,
-        parse_text_with,
-    )
     from lawvm.finland.johtolause.totality import predicate
 
     try:
@@ -133,11 +119,9 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
 
     record: dict[str, Any] = {"statute_id": sid, "johtolause": johto}
 
-    # (2) lane + decline reason — the canonical pipeline's own report.
+    # (2) grammar owned or declined — the canonical pipeline's own report.
     result = parse_clause(johto, statute_id=sid)
     record["parser_lane"] = result.parser_lane
-    record["used_legacy_fallback"] = result.used_legacy_fallback
-    record["grammar_decline_reason"] = result.grammar_decline_reason
     record["grammar_decline_evidence"] = (
         result.grammar_decline_evidence.to_detail()
         if result.grammar_decline_evidence is not None
@@ -145,25 +129,7 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
     )
     record["parse_error"] = result.parse_error
 
-    # (3) OLD-vs-NEW surface-model comparison on identical footing.
-    diff: dict[str, Any] = {}
-    try:
-        old_model = parse_text_with(johto, surface_parse.parse)
-    except Exception as exc:  # noqa: BLE001
-        _record_parse_explain_failure(diff, "old_parse_error", exc)
-    else:
-        try:
-            new_model = parse_text_with(johto, new_parser.parse)
-        except new_parser.OutOfScope as exc:
-            diff = {"new_declined": str(exc)}
-        except Exception as exc:  # noqa: BLE001
-            _record_parse_explain_failure(diff, "new_parse_error", exc)
-        else:
-            report = compare_surface_models(old_model, new_model)
-            diff = {"equal": report.equal, "deltas": list(report.deltas)}
-    record["old_vs_new"] = diff
-
-    # (4) totality predicate — n_ops + flagged silent-drop candidates.
+    # (3) totality predicate — n_ops + flagged silent-drop candidates.
     flagged, n_ops = predicate(johto)
     record["totality"] = {
         "n_ops": n_ops,
@@ -178,7 +144,7 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
         ],
     }
 
-    # (5) optional parsed op codes.
+    # (4) optional parsed op codes.
     if want_ops:
         record["parsed_ops"] = _ops_payload(result.parsed_ops)
 
@@ -200,34 +166,16 @@ def _print_human(record: dict[str, Any], *, want_ops: bool) -> None:
     print()
 
     print(f"parser_lane            : {record['parser_lane']}")
-    print(f"used_legacy_fallback   : {record['used_legacy_fallback']}")
-    if record.get("grammar_decline_reason"):
-        print(f"grammar_decline_reason : {record['grammar_decline_reason']}")
-        evidence = record.get("grammar_decline_evidence")
-        if evidence:
-            print(f"grammar_decline_source  : {evidence['source_snippet']!r}")
-            if evidence.get("source_snippet_truncated"):
-                print("grammar_decline_source  : (bounded to 400 characters)")
-            if evidence.get("source_span") is not None:
-                print(f"grammar_decline_span    : {evidence['source_span']}")
+    evidence = record.get("grammar_decline_evidence")
+    if evidence:
+        print(f"grammar_decline_reason : {evidence['reason']}")
+        print(f"grammar_decline_source : {evidence['source_snippet']!r}")
+        if evidence.get("source_snippet_truncated"):
+            print("grammar_decline_source : (bounded to 400 characters)")
+        if evidence.get("source_span") is not None:
+            print(f"grammar_decline_span   : {evidence['source_span']}")
     if record.get("parse_error"):
         print(f"parse_error            : {record['parse_error']}")
-    print()
-
-    diff = record["old_vs_new"]
-    print("OLD vs NEW surface model:")
-    if "old_parse_error" in diff:
-        print(f"  OLD parser crashed: {diff['old_parse_error']}")
-    elif "new_declined" in diff:
-        print(f"  NEW declined (OutOfScope): {diff['new_declined']}")
-    elif "new_parse_error" in diff:
-        print(f"  NEW parser crashed: {diff['new_parse_error']}")
-    elif diff.get("equal"):
-        print("  equal (byte-identical canonical model)")
-    else:
-        print(f"  {len(diff['deltas'])} delta(s):")
-        for d in diff["deltas"]:
-            print(f"    {d}")
     print()
 
     tot = record["totality"]

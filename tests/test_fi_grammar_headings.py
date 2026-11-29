@@ -1,22 +1,22 @@
 """Byte-identity tests for the heading recognizer family.
 
-The objective gate is byte-identity to the OLD parser (``surface_parse.parse``)
-on the heading-bearing subset.  The VALIOTSIKKO backref is exercised against the
-old parser directly (it is the heading shape the old parser actually emits in a
-fully-consumed clause).  The two heading-PLACEMENT shapes are exercised at the
+The objective gate is byte-identity to the retired surface parser's recorded
+output on the heading-bearing subset.  The VALIOTSIKKO backref is exercised
+against the node the retired parser recorded (it is the heading shape the old
+parser actually emits in a fully-consumed clause).  The two heading-PLACEMENT shapes are exercised at the
 recognizer + emitter level: the old parser DROPS a standalone ``N §:n edelle
 uusi väliotsikko`` clause (it emits an empty verb group and swallows the tail —
 the enumeration-truncation behaviour these recognizers were built to capture as a
 continuation arm), so a whole-clause differential would compare against nothing.
 Each placement test pins the exact node + witness span the corresponding old
 function (``_heading_placement_after_uusi`` / ``_trailing_heading_placement_arm``)
-constructs.
+constructed, as recorded.
 """
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.core.recognizer import Cursor, Span
+from lawvm.finland.johtolause.grammar.diff import canonicalize_surface_node
 from lawvm.finland.johtolause.grammar.headings import (
     HeadingForm,
     ParsedHeading,
@@ -37,6 +37,7 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceValiotsikkoRef,
     SurfaceWitness,
 )
+from tests.fixtures.fi_retired_surface_parser import retired_value
 
 def _filtered(text: str):
     raw = tokenize(text)
@@ -53,17 +54,11 @@ def _scan_at(tokens, pos: int) -> _Scan:
 # ---------------------------------------------------------------------------
 
 
-def _old_valiotsikko_nodes(text: str):
-    """The SurfaceValiotsikkoRef nodes the OLD parser emits for ``text``."""
-    raw = tokenize(text)
-    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
-    clause = surface_parse.parse(tokens, jolloin_renumber_pairs=jolloin or None)
-    out = []
-    for vg in clause.verb_groups:
-        for n in vg.nodes:
-            if isinstance(n, SurfaceValiotsikkoRef):
-                out.append(n)
-    return out
+def _old_valiotsikko_nodes(text: str) -> list:
+    """The canonical SurfaceValiotsikkoRef nodes the retired parser recorded."""
+    nodes = retired_value("valiotsikko_nodes", text)
+    assert isinstance(nodes, list)
+    return nodes
 
 
 def test_valiotsikko_ref_recognizer_matches_old_parser_node():
@@ -88,11 +83,11 @@ def test_valiotsikko_ref_recognizer_matches_old_parser_node():
     # confirm the old node exists with the sentinel inside its span.
     old_nodes = _old_valiotsikko_nodes(text)
     assert len(old_nodes) == 1
-    old = old_nodes[0]
-    assert old.witness is not None and node.witness is not None
-    assert node.witness.rule_id == old.witness.rule_id
-    assert old.witness.source_span is not None
-    assert old.witness.source_span[0] <= val_pos < old.witness.source_span[1]
+    old_witness = old_nodes[0]["witness"]
+    assert old_witness is not None and node.witness is not None
+    assert node.witness.rule_id == old_witness["rule_id"]
+    assert old_witness["source_span"] is not None
+    assert old_witness["source_span"][0] <= val_pos < old_witness["source_span"][1]
 
 
 def test_valiotsikko_ref_span_with_leading_separator_matches_old():
@@ -113,7 +108,9 @@ def test_valiotsikko_ref_span_with_leading_separator_matches_old():
     node = emit_headings_nodes(parsed)[0]
 
     old = _old_valiotsikko_nodes(text)[0]
-    assert node.witness == old.witness
+    new = canonicalize_surface_node(node)
+    assert isinstance(new, dict)
+    assert new["witness"] == old["witness"]
 
 
 # ---------------------------------------------------------------------------
@@ -125,13 +122,9 @@ def test_valiotsikko_ref_span_with_leading_separator_matches_old():
 def test_heading_after_uusi_matches_old_parser():
     text = "Lisätään lakiin uusi väliotsikko 5 §:n edelle seuraavasti:"
     tokens = _filtered(text)
-    raw = tokenize(text)
-    _, jolloin = apply_annotations_with_jolloin_pairs(raw)
-    old_clause = surface_parse.parse(tokens, jolloin_renumber_pairs=jolloin or None)
-    old_nodes = [n for vg in old_clause.verb_groups for n in vg.nodes]
-    assert len(old_nodes) == 1
+    old_nodes = retired_value("clause_nodes", text)
+    assert isinstance(old_nodes, list) and len(old_nodes) == 1
     old = old_nodes[0]
-    assert isinstance(old, SurfaceHeadingPlacement)
 
     # Drive the recognizer from the OTSIKKO (the driver consumes ``uusi`` first).
     otsikko_pos = next(i for i, t in enumerate(tokens) if t.cat == "OTSIKKO")
@@ -140,7 +133,9 @@ def test_heading_after_uusi_matches_old_parser():
     assert parsed is not None
     assert parsed.form is HeadingForm.AFTER_UUSI
     node = emit_headings_nodes(parsed)[0]
-    assert node == old  # byte-identical: target_section, span, rule_id, ctx
+    assert isinstance(node, SurfaceHeadingPlacement)
+    # byte-identical: target_section, span, rule_id, ctx
+    assert canonicalize_surface_node(node) == old
 
 
 # ---------------------------------------------------------------------------
@@ -210,16 +205,11 @@ def test_emit_carries_chapter_part_context():
 # ---------------------------------------------------------------------------
 
 
-def _old_heading_placement_nodes(text: str):
-    raw = tokenize(text)
-    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
-    clause = surface_parse.parse(tokens, jolloin_renumber_pairs=jolloin or None)
-    return [
-        n
-        for vg in clause.verb_groups
-        for n in vg.nodes
-        if isinstance(n, SurfaceHeadingPlacement)
-    ]
+def _old_heading_placement_nodes(text: str) -> list:
+    """The canonical SurfaceHeadingPlacement nodes the retired parser recorded."""
+    nodes = retired_value("heading_placement_nodes", text)
+    assert isinstance(nodes, list)
+    return nodes
 
 
 def _anchor_num_pos(tokens) -> int:
@@ -241,8 +231,8 @@ def test_heading_edelle_luvun_otsikko_matches_old_parser():
     old_nodes = _old_heading_placement_nodes(text)
     assert len(old_nodes) == 1
     old = old_nodes[0]
-    assert old.witness is not None
-    assert old.witness.rule_id == "fi.heading_edelle_luvun_otsikko"
+    assert old["witness"] is not None
+    assert old["witness"]["rule_id"] == "fi.heading_edelle_luvun_otsikko"
 
     entry = _anchor_num_pos(tokens)
     scan = _scan_at(tokens, entry)
@@ -251,9 +241,10 @@ def test_heading_edelle_luvun_otsikko_matches_old_parser():
     assert parsed.form is HeadingForm.LUVUN_OTSIKKO
     assert heading_rule_id(parsed) == "fi.heading_edelle_luvun_otsikko"
     node = emit_headings_nodes(parsed)[0]
-    assert node == old  # byte-identical: target_section, span, rule_id, ctx
+    # byte-identical: target_section, span, rule_id, ctx
+    assert canonicalize_surface_node(node) == old
     # Cursor advanced exactly to just past the matched OTSIKKO.
-    assert scan.pos == old.witness.source_span[1]
+    assert scan.pos == old["witness"]["source_span"][1]
 
 
 def test_heading_edelle_luvun_otsikko_anchor_letter_suffix():
@@ -267,7 +258,7 @@ def test_heading_edelle_luvun_otsikko_anchor_letter_suffix():
     node = emit_headings_nodes(parsed)[0]
     assert isinstance(node, SurfaceHeadingPlacement)
     assert node.target_section == "12a"
-    assert node == old
+    assert canonicalize_surface_node(node) == old
 
 
 def test_heading_edelle_luvun_otsikko_num_chapter_payload():
@@ -282,7 +273,7 @@ def test_heading_edelle_luvun_otsikko_num_chapter_payload():
     node = emit_headings_nodes(parsed)[0]
     assert isinstance(node, SurfaceHeadingPlacement)
     assert node.target_section == "4"
-    assert node == old
+    assert canonicalize_surface_node(node) == old
 
 
 # ---------------------------------------------------------------------------
@@ -292,16 +283,14 @@ def test_heading_edelle_luvun_otsikko_num_chapter_payload():
 # ---------------------------------------------------------------------------
 
 
-def _old_including_preceding_nodes(text: str):
-    from lawvm.finland.johtolause.surface_parse import (
-        Stream,
-        _consume_including_preceding_heading_target,
-    )
-
-    tokens = _filtered(text)
-    s = Stream(list(tokens))
-    nodes = _consume_including_preceding_heading_target(s, "", part="")
-    return s.pos, nodes
+def _old_including_preceding_nodes(text: str) -> tuple[int, list | None]:
+    """The retired ``_consume_including_preceding_heading_target`` result, recorded."""
+    recorded = retired_value("including_preceding_heading_target", text)
+    assert isinstance(recorded, list) and len(recorded) == 2
+    pos, nodes = recorded
+    assert isinstance(pos, int)
+    assert nodes is None or isinstance(nodes, list)
+    return pos, nodes
 
 
 def test_including_preceding_single_matches_old_helper():
@@ -319,7 +308,7 @@ def test_including_preceding_single_matches_old_helper():
     assert len(new_nodes) == 1
     node = new_nodes[0]
     assert isinstance(node, SurfaceTargetRef)
-    assert node == old_nodes[0]
+    assert canonicalize_surface_node(node) == old_nodes[0]
     assert scan.pos == old_pos
 
 
@@ -334,7 +323,7 @@ def test_including_preceding_range_expands_like_old_helper():
     assert parsed is not None
     new_nodes = emit_headings_nodes(parsed)
     assert [n.label for n in new_nodes if isinstance(n, SurfaceTargetRef)] == ["5", "6", "7"]
-    assert list(new_nodes) == list(old_nodes)
+    assert [canonicalize_surface_node(n) for n in new_nodes] == old_nodes
     assert scan.pos == old_pos
 
 
@@ -350,7 +339,7 @@ def test_including_preceding_letter_suffix_matches_old_helper():
     node = emit_headings_nodes(parsed)[0]
     assert isinstance(node, SurfaceTargetRef)
     assert node.label == "5a"
-    assert node == old_nodes[0]
+    assert canonicalize_surface_node(node) == old_nodes[0]
     assert scan.pos == old_pos
 
 

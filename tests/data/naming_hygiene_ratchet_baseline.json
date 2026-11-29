@@ -38,7 +38,6 @@
     "src/lawvm/finland/fi_fi_dossiers.py": 4,
     "src/lawvm/finland/finlex_api.py": 2,
     "src/lawvm/finland/johtolause/dotted_target_resolution.py": 2,
-    "src/lawvm/finland/johtolause/fallback_coverage_census.py": 4,
     "src/lawvm/finland/operation_account_qualification.py": 2,
     "src/lawvm/finland/payload_normalize.py": 2,
     "src/lawvm/finland/source_history_qualification.py": 4,

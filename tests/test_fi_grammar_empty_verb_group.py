@@ -1,23 +1,20 @@
-"""Differential tests for empty-verb-group recovery in the verb-group driver.
+"""Tests for empty-verb-group recovery in the verb-group driver.
 
 A multi-verb johtolause can name an un-modelled provision after a verb (e.g.
 ``soveltamissäännöksen N momentti`` / a free-text provision name) for which none
 of the wired structural-target families recognizes a target. The old parser
 yields an empty target list for that verb and DROPS the group, then continues to
-the next verb. These tests assert the NEW parser reproduces that grouping
-byte-identically — and that it still DECLINES (rather than silently dropping a
-real group) when the un-modelled span carries a structural anchor the old parser
-would have recognized.
+the next verb. These tests assert the grammar reproduces that grouping
+byte-identically to the retired parser's recorded output, and that it still
+DECLINES (rather than silently dropping a real group) when the un-modelled span
+carries a structural anchor the old parser would have recognized.
 """
 
-from lawvm.finland.johtolause import surface_parse
 from lawvm.finland.johtolause.grammar import parser as new_parser
-from lawvm.finland.johtolause.grammar.diff import compare_surface_parsers
 from lawvm.finland.johtolause.grammar.parser import OutOfScope
+from tests.fixtures.fi_retired_surface_parser import assert_matches_retired_clause
 
-def _assert_zero_delta(text: str) -> None:
-    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
-    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+_assert_zero_delta = assert_matches_retired_clause
 
 
 def test_empty_first_verb_group_is_dropped_and_next_groups_recovered() -> None:

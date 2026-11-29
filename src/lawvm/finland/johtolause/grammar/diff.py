@@ -1,9 +1,8 @@
-"""diff — canonical SurfaceClause serialization + the parser differential harness.
+"""diff — canonical SurfaceClause serialization and a field-path diff.
 
-The forcing function for the rewrite. A new recognizer family is "correct" only
-when ``compare_surface_parsers(text, surface_parse, candidate)`` reports no delta
-across the characterization golden corpus. This is the gate the old
-fallback-and-regex lane never had.
+The canonical form is what regression goldens record and compare: a recorded
+clause and a freshly parsed one are equal exactly when their canonical forms
+are.
 
 What it normalizes away vs. what it compares:
   * AWAY: Python object identity, the ``SurfaceWitness`` wrapper object, and any
@@ -16,10 +15,9 @@ What it normalizes away vs. what it compares:
 
 The canonical form is produced by explicit per-type wire builders (enums rendered
 as ``Type.NAME`` and tuples as lists) leaving a JSON-safe value comparable with
-``==`` and writable to the golden.
+``==`` and writable to a golden.
 
-See ``notes/FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md`` for the contract this
-harness enforces.
+See ``notes/FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md`` for the parser contract.
 """
 
 from collections.abc import Callable, Mapping
@@ -452,6 +450,11 @@ def canonicalize_surface_model(model: SurfaceClause) -> dict[str, WireValue]:
     return canonical
 
 
+def canonicalize_surface_node(node: SurfaceNode) -> WireValue:
+    """The same canonical form as :func:`canonicalize_surface_model`, for one node."""
+    return _jsonify(surface_node_wire_dict(node))
+
+
 # ---------------------------------------------------------------------------
 # Delta report.
 # ---------------------------------------------------------------------------
@@ -512,45 +515,16 @@ def compare_surface_models(a: SurfaceClause, b: SurfaceClause) -> ParserDeltaRep
     return compare_canonical(canonicalize_surface_model(a), canonicalize_surface_model(b))
 
 
-def _is_witness_span_delta(delta: str) -> bool:
-    """True iff a delta line is *only* a differing witness ``source_span`` endpoint.
-
-    Shape: ``model.verb_groups[2].nodes[5].witness.source_span[1]: 115 != 109``.
-    Such a delta means the two models attribute the same text to nodes with a
-    different per-node span boundary — replay-neutral when every other field
-    (labels, kinds, sub_targets, rule_ids, verb-group structure, consumed_count,
-    source_text) is identical.
-    """
-    return ".witness.source_span" in delta and " != " in delta
-
-
-def compare_surface_models_structural(a: SurfaceClause, b: SurfaceClause) -> ParserDeltaReport:
-    """Like :func:`compare_surface_models` but tolerant of *purely* witness
-    ``source_span`` endpoint differences.
-
-    Returns a report whose ``deltas`` exclude witness-span-only lines; if the two
-    models differ ONLY in witness spans, the returned report has ``equal == True``.
-    Use this to certify replay-neutral span-attribution differences as owned (see
-    the ``witness_span_normalized`` census class). All structural fields must
-    still match exactly for the result to be equal.
-    """
-    full = compare_surface_models(a, b)
-    if full.equal:
-        return full
-    structural = [d for d in full.deltas if not _is_witness_span_delta(d)]
-    return ParserDeltaReport(deltas=structural)
-
-
 # ---------------------------------------------------------------------------
-# Running a candidate parser on equal footing with the authority.
+# Running a parser on the production token footing.
 # ---------------------------------------------------------------------------
 def parse_text_with(text: str, parser: SurfaceParser) -> SurfaceClause:
     """Build the filtered token stream the contract requires, then run ``parser``.
 
     Mirrors ``api.parse_clause``'s front matter (``tokenize`` ->
     ``apply_annotations_with_jolloin_pairs``) and passes ``jolloin_renumber_pairs``
-    exactly as the authoritative path does, so a candidate recognizer is driven
-    over real corpus text on identical footing with ``surface_parse.parse``.
+    exactly as the production path does, so a recognizer is driven over real
+    corpus text on the footing production gives it.
     """
     from lawvm.finland.johtolause.lexer import tokenize
     from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
@@ -558,17 +532,3 @@ def parse_text_with(text: str, parser: SurfaceParser) -> SurfaceClause:
     raw = tokenize(text)
     tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
     return parser(tokens, jolloin_renumber_pairs=jolloin if jolloin else None)
-
-
-def compare_surface_parsers(
-    text: str, parse_a: SurfaceParser, parse_b: SurfaceParser
-) -> ParserDeltaReport:
-    """Run two parsers over the same filtered tokens; diff their canonical models.
-
-    Both parsers receive the identical token stream, so ``source_text``
-    (reconstructed from filtered tokens) matches by construction and any delta is
-    a genuine parser disagreement.
-    """
-    a = parse_text_with(text, parse_a)
-    b = parse_text_with(text, parse_b)
-    return compare_surface_models(a, b)

@@ -1,7 +1,7 @@
 """jolloin — the consequence-renumber (``jolloin``) emission family.
 
 A *driver-level* family of the combinator-based replacement for
-``surface_parse.py``. Unlike the structural-target families (``sections``,
+the retired surface parser. Unlike the structural-target families (``sections``,
 ``insertions``, …) there is no context-free recognizer here: the ``jolloin``
 data is not read off the cursor at all. It is pre-extracted by ``scan.py`` into
 the ``jolloin_renumber_pairs`` map and threaded into ``parse()`` as a side
@@ -58,7 +58,7 @@ JolloinContext = tuple[str, str]
 def _surface_target_kind_for_pair_kind(pair_kind: str) -> TargetKind:
     """Map the pair-kind code from scan annotations to a surface TargetKind.
 
-    Faithful port of ``surface_parse._surface_target_kind_for_pair_kind``: an
+    Faithful port of the retired surface parser's ``_surface_target_kind_for_pair_kind``: an
     unknown code falls back to SECTION (the dominant structural kind) rather than
     raising — the old parser is lenient here.
     """
@@ -76,7 +76,7 @@ def build_jolloin_nodes(
     """Build the ordered SurfaceTargetRef + SurfaceRenumberTail node list.
 
     The pure node-construction half of the prepended jolloin group, byte-identical
-    to ``surface_parse.parse``'s native-jolloin block. For each consumed
+    to the retired surface parser's native-jolloin block. For each consumed
     ``JOLLOIN_MOVE`` position (in driver-consumption order), each
     pair emits:
 

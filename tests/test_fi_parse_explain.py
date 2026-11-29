@@ -1,12 +1,12 @@
 """Tests for the ``lawvm fi-parse-explain`` one-clause parse diagnostic.
 
-Two layers, mirroring the census-accounting test gating:
+Two layers:
 
 * Structure (corpus-free, always run): the missing-source path returns a clean
   typed error record without touching the parser.
 
 * Corpus-gated: on a known statute id the diagnostic record carries every
-  contracted field (normalized text, parser_lane, OLD-vs-NEW comparison, the
+  contracted field (normalized text, parser_lane and any decline witness, the
   totality predicate, and — under --ops — the parsed op codes), and the JSON
   mode serializes. Skips cleanly when the canonical corpus is not linked.
 """
@@ -79,33 +79,19 @@ def test_record_carries_all_contract_fields() -> None:
     assert "\n" not in record["johtolause"]
     assert "  " not in record["johtolause"]
 
-    # (2) lane + decline reason fields present.
-    assert record["parser_lane"] in (
-        "grammar_owned",
-        "legacy_reference_fallback",
-        "old_parser_forced",
+    # (2) grammar owned or declined, with the decline witness when declined.
+    assert record["parser_lane"] in ("grammar_owned", "grammar_declined")
+    assert (record["grammar_decline_evidence"] is None) == (
+        record["parser_lane"] == "grammar_owned"
     )
-    assert "grammar_decline_reason" in record
-    assert "grammar_decline_evidence" in record
-    assert "used_legacy_fallback" in record
+    assert "old_vs_new" not in record
 
-    # (3) OLD-vs-NEW comparison present and well-formed.
-    diff = record["old_vs_new"]
-    assert isinstance(diff, dict)
-    # Either a clean compare (equal/deltas) or a typed parse-status key.
-    assert (
-        "equal" in diff
-        or "new_declined" in diff
-        or "new_parse_error" in diff
-        or "old_parse_error" in diff
-    )
-
-    # (4) totality predicate present.
+    # (3) totality predicate present.
     tot = record["totality"]
     assert isinstance(tot["n_ops"], int)
     assert isinstance(tot["flagged_drops"], list)
 
-    # (5) --ops dumped the op codes.
+    # (4) --ops dumped the op codes.
     assert "parsed_ops" in record
     assert isinstance(record["parsed_ops"], list)
 
@@ -129,6 +115,6 @@ def test_human_mode_prints_key_sections(capsys) -> None:
     out = capsys.readouterr().out
     assert "fi-parse-explain" in out
     assert "parser_lane" in out
-    assert "OLD vs NEW surface model" in out
+    assert "OLD vs NEW" not in out
     assert "totality predicate" in out
     assert "parsed ops" in out

@@ -1,18 +1,18 @@
 """Worked examples for the SIIRTAA (move / renumber) recognizer family.
 
-Each move recognizer is a faithful port of one context-free helper in
-``surface_parse.py`` (``_parse_cross_verb_move_tail``,
+Each move recognizer is a faithful port of one context-free helper in the
+retired surface parser (``_parse_cross_verb_move_tail``,
 ``_parse_relabel_from_context``, ``_leading_move_destination_part``,
-``_inline_move_clause_tail_destination``). The objective ground truth is the OLD
-helper's output run on the IDENTICAL filtered token stream: these tests assert
-the new recognizer + emitter reproduce the old helper's node fields AND its final
-cursor position (including its rewind-vs-advance behavior) byte-for-byte.
+``_inline_move_clause_tail_destination``). The objective ground truth is the old
+helper's output on the IDENTICAL filtered token stream, recorded before the
+parser was deleted: these tests assert the recognizer + emitter reproduce the
+old helper's node fields AND its final cursor position (including its
+rewind-vs-advance behavior) byte-for-byte.
 
 There is no standalone single-SIIRTAA-verb-group clause subset in the corpus
 (every move clause is entangled with the jolloin renumber path, cross-verb-group
 context, or sibling verb-group families), so the differential is asserted at the
-recognizer-helper level rather than via a full-clause ``compare_surface_parsers``
-— see ``.tmp/validate_moves.py`` for the corpus-level characterization.
+recognizer-helper level rather than via a full-clause comparison.
 """
 
 from dataclasses import asdict, is_dataclass
@@ -20,8 +20,8 @@ from typing import Optional
 
 import pytest
 
-from lawvm.finland.johtolause import surface_parse as sp
 from lawvm.finland.johtolause.grammar import moves
+from lawvm.finland.johtolause.grammar.diff import _jsonify
 from lawvm.core.recognizer import Cursor
 from lawvm.finland.johtolause.grammar.sections import _Scan
 from lawvm.finland.johtolause.lexer import tokenize
@@ -32,6 +32,7 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
 )
 from lawvm.finland.source_verb import SourceVerb
+from tests.fixtures.fi_retired_surface_parser import retired_value
 
 def _tokens(text: str):
     raw = tokenize(text)
@@ -47,7 +48,18 @@ def _node_fields(node: object) -> Optional[dict]:
     if node is None:
         return None
     assert is_dataclass(node) and not isinstance(node, type)
-    return asdict(node)
+    fields = _jsonify(asdict(node))
+    assert isinstance(fields, dict)
+    return fields
+
+
+def _old_helper(kind: str, text: str) -> tuple[int, object]:
+    """The retired helper's (final cursor position, result) for ``text``."""
+    recorded = retired_value(kind, text)
+    assert isinstance(recorded, list) and len(recorded) == 2
+    pos, value = recorded
+    assert isinstance(pos, int)
+    return pos, value
 
 
 # ---------------------------------------------------------------------------
@@ -65,8 +77,7 @@ def _node_fields(node: object) -> Optional[dict]:
     ],
 )
 def test_cross_verb_move_matches_old(text: str) -> None:
-    old_s = sp.Stream(_tokens(text))
-    old = sp._parse_cross_verb_move_tail(old_s)
+    old_pos, old = _old_helper("cross_verb_move_tail", text)
     assert old is not None
 
     scan = _scan(text)
@@ -75,8 +86,8 @@ def test_cross_verb_move_matches_old(text: str) -> None:
     new_nodes = moves.emit_cross_verb_move_nodes(parsed)
     assert len(new_nodes) == 1
 
-    assert _node_fields(new_nodes[0]) == _node_fields(old)
-    assert scan.pos == old_s.pos
+    assert _node_fields(new_nodes[0]) == old
+    assert scan.pos == old_pos
 
 
 # ---------------------------------------------------------------------------
@@ -93,8 +104,7 @@ def test_cross_verb_move_matches_old(text: str) -> None:
     ],
 )
 def test_relabel_matches_old(text: str) -> None:
-    old_s = sp.Stream(_tokens(text))
-    old = sp._parse_relabel_from_context(old_s)
+    old_pos, old = _old_helper("relabel_from_context", text)
     assert old is not None
 
     scan = _scan(text)
@@ -103,8 +113,8 @@ def test_relabel_matches_old(text: str) -> None:
     new_nodes = moves.emit_relabel_nodes(parsed)
     assert len(new_nodes) == 1
 
-    assert _node_fields(new_nodes[0]) == _node_fields(old)
-    assert scan.pos == old_s.pos
+    assert _node_fields(new_nodes[0]) == old
+    assert scan.pos == old_pos
 
 
 # ---------------------------------------------------------------------------
@@ -121,8 +131,7 @@ def test_relabel_matches_old(text: str) -> None:
     ],
 )
 def test_leading_move_part_matches_old(text: str, expected: str) -> None:
-    old_s = sp.Stream(_tokens(text))
-    old = sp._leading_move_destination_part(old_s)
+    old_pos, old = _old_helper("leading_move_destination_part", text)
 
     scan = _scan(text)
     parsed = moves.recognize_leading_move_destination_part(scan)
@@ -130,7 +139,7 @@ def test_leading_move_part_matches_old(text: str, expected: str) -> None:
     assert old == expected
     assert parsed is not None
     assert parsed.destination_part == old
-    assert scan.pos == old_s.pos
+    assert scan.pos == old_pos
 
 
 # ---------------------------------------------------------------------------
@@ -147,8 +156,9 @@ def test_leading_move_part_matches_old(text: str, expected: str) -> None:
     ],
 )
 def test_inline_move_tail_matches_old(text: str, expected: tuple[str, str]) -> None:
-    old_s = sp.Stream(_tokens(text))
-    old = sp._inline_move_clause_tail_destination(old_s, None, None)
+    old_pos, recorded = _old_helper("inline_move_tail_destination", text)
+    assert isinstance(recorded, list)
+    old = tuple(recorded)
 
     scan = _scan(text)
     parsed = moves.recognize_inline_move_tail(scan)
@@ -156,7 +166,7 @@ def test_inline_move_tail_matches_old(text: str, expected: tuple[str, str]) -> N
     assert old == expected
     assert parsed is not None
     assert (parsed.destination_chapter, parsed.destination_part) == old
-    assert scan.pos == old_s.pos
+    assert scan.pos == old_pos
 
 
 @pytest.mark.parametrize(

@@ -249,27 +249,6 @@ def test_parse_clause_chapter_heading_wording_and_number_keeps_later_part_contex
     ]
 
 
-def test_parse_clause_chapter_backref_targets_continue_across_verb_groups() -> None:
-    """Chapter context must survive into ``mainitun luvun`` after a prior verb group."""
-    result = parse_clause(
-        "kumotaan 25 luvun 5 §, "
-        "muutetaan mainitun luvun 1 §, 2 §:n 1 momentti, 3 §:n 1 ja 3 momentti, 4 § ja 6-9 §"
-    )
-
-    assert [op.code() for op in result.parsed_ops] == [
-        "K P L:25 5",
-        "M P L:25 1",
-        "M P L:25 2 1",
-        "M P L:25 3 1",
-        "M P L:25 3 3",
-        "M P L:25 4",
-        "M P L:25 6",
-        "M P L:25 7",
-        "M P L:25 8",
-        "M P L:25 9",
-    ]
-
-
 def test_parse_clause_reinsert_target_survives_after_jolloin_renumber() -> None:
     """A ``kumotun N §:n tilalle uusi N §`` reinsertion after a jolloin
     renumber tail must NOT be swallowed by the renumber span.
@@ -335,23 +314,6 @@ def test_parse_clause_multi_section_reinsert_mid_list_keeps_neighbours() -> None
     codes = [op.code() for op in result.parsed_ops]
     for expected in ("L P 63", "L P 65", "L P 80a"):
         assert expected in codes, codes
-
-
-def test_parse_clause_chapter_reinsert_with_descriptive_provenance_keeps_sections() -> None:
-    """``N lukuun <descriptive provenance> kumotun M §:n sijaan uusi M §``.
-
-    Regression for 1973/390: the chapter destination is followed by the title
-    of the repealed 1868 act before the reinstatement sentinel.  The provenance
-    is not a target; the inserts must land in the explicit chapter.
-    """
-    result = parse_clause(
-        "lisätään 9 lukuun määräajasta velkomisasioissa sekä julkisesta "
-        "haasteesta velkojille 9 päivänä marraskuuta 1868 annetulla "
-        "asetuksella kumotun 12 §:n sijaan uusi 12 § sekä uusi 13 § "
-        "seuraavasti:"
-    )
-
-    assert [op.code() for op in result.parsed_ops] == ["L P L:9 12", "L P L:9 13"]
 
 
 def test_parse_clause_historical_passive_preverbal_replace_keeps_section_list() -> None:
@@ -525,19 +487,17 @@ def test_totality_keeps_coordinated_heading_scope_local(
     assert (section_op.part, section_op.chapter, section_op.number) == ("", chapter, section)
 
 
-@pytest.mark.parametrize("grammar_primary", ["1", "0"])
 @pytest.mark.parametrize("section_scope", ["", "7 luvun ", "9 luvun "])
 def test_coordinated_headings_do_not_scope_independent_subsections(
-    monkeypatch: pytest.MonkeyPatch, grammar_primary: str, section_scope: str
+    section_scope: str,
 ) -> None:
-    from lawvm.core.semantic_types import FacetKind, StructuralAction
+    from lawvm.core.semantic_types import FacetKind
     from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
     from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
 
-    monkeypatch.setenv("LAWVM_FI_NEW_PARSER", grammar_primary)
     clause = f"muutetaan III osan ja 7 luvun otsikko, {section_scope}67 §:n 2 ja 3 momentti"
     result = parse_clause(clause, totality_policy=PARSE_TOTALITY_FULL)
-    assert result.parser_lane == ("grammar_owned" if grammar_primary == "1" else "old_parser_forced")
+    assert result.parser_lane == "grammar_owned"
     assert not result.parse_totality_residuals
     ops = extract_legal_ops_from_parse_result(result)
     prefix = (("chapter", section_scope[0]),) if section_scope else ()
@@ -1177,6 +1137,10 @@ def test_parse_clause_curated(tc):
 
     assert isinstance(result.clause_ast, ClauseAST), f"parse_clause({text!r}) returned non-ClauseAST clause_ast"
 
+    if tc.get("grammar_decline") is not None:
+        assert result.grammar_declined, f"grammar no longer declines {text!r}"
+        assert not result.clause_ast.verb_groups
+        return
     if expected:
         # Cases with expected ops: ClauseAST must be non-empty.
         assert result.clause_ast.verb_groups, (
@@ -1285,14 +1249,6 @@ def test_surface_clause_no_explicit_chapter_no_scope_block():
         assert isinstance(node, SurfaceTargetRef), f"Expected SurfaceTargetRef, got {type(node).__name__}"
 
 
-def test_surface_clause_chapter_scope_propagates_across_verb_groups():
-    """Chapter from SurfaceScopeBlock propagates to subsequent verb groups."""
-    result = parse_clause("muutetaan 3 luvun 12 § ja lisätään lukuun uusi 13 a §")
-    codes = [op.code() for op in result.parsed_ops]
-    # Chapter "3" must propagate from the muutetaan group to the lisätään group
-    assert codes == ["M P L:3 12", "L P L:3 13a"]
-
-
 # ---------------------------------------------------------------------------
 # Canonical public-API import surface
 # ---------------------------------------------------------------------------
@@ -1324,19 +1280,6 @@ def _all_target_refs(vg):
     return refs
 
 
-def test_lukuun_ottamatta_exception_places_section_in_muuttaa_group():
-    """'lukuun ottamatta' excepted section appears in the MUUTTAA verb group."""
-    text = "muutetaan 4-7 luku, lukuun ottamatta kuitenkaan 7 luvun 73 §:ää, joka siirretään 7 luvun 61 §:ksi,"
-    result = parse_clause(text)
-    sc = result.surface_clause
-    assert sc is not None
-
-    muuttaa_vg = next(vg for vg in sc.verb_groups if vg.verb.name == "MUUTTAA")
-    all_refs = _all_target_refs(muuttaa_vg)
-    labels = [n.label for n in all_refs]
-    assert "73" in labels, f"Expected section 73 in MUUTTAA group, got labels: {labels}"
-
-
 def test_lukuun_ottamatta_without_kuitenkaan():
     """'lukuun ottamatta' without optional 'kuitenkaan' is also recognized."""
     text = "muutetaan 4-7 luku, lukuun ottamatta 7 luvun 73 §:ää"
@@ -1348,23 +1291,6 @@ def test_lukuun_ottamatta_without_kuitenkaan():
     all_refs = _all_target_refs(muuttaa_vg)
     sec73 = [n for n in all_refs if n.label == "73"]
     assert len(sec73) == 1
-
-
-def test_lukuun_ottamatta_relabel_recovers_source_and_dest():
-    """Full lukuun-ottamatta + joka-siirretaan chain produces correct relabel."""
-    text = (
-        "kumotaan 12 päivänä heinäkuuta 1940 annetun perintö- ja lahjaverolain (378/40) 19 §:n 1 kohta, "
-        "muutetaan 16 ja 21 a § sekä 4-7 luku, lukuun ottamatta kuitenkaan 7 luvun 73 §:ää, "
-        "joka siirretään 7 luvun 61 §:ksi,"
-    )
-    # Verify via legal_ops that the relabel still works correctly
-    from lawvm.finland.johtolause import extract_legal_ops as extract_johtolause_legal_ops
-
-    legal_ops = extract_johtolause_legal_ops(text)
-    relabel = next(lo for lo in legal_ops if lo.action is StructuralAction.RENUMBER)
-    assert dict(relabel.target.path) == {"chapter": "7", "section": "73"}
-    assert relabel.destination is not None
-    assert dict(relabel.destination.path) == {"chapter": "7", "section": "61"}
 
 
 # ---------------------------------------------------------------------------
@@ -1653,27 +1579,6 @@ def test_anaphoric_pykala_ill_after_insertion_predecessor():
     assert "L P 49 2" in codes, f"Anaphoric 'pykälään' should resolve to section 49, got: {codes}"
 
 
-def test_cross_verb_anaphoric_after_scope_block():
-    """Cross-verb anaphoric 'momenttiin uusi N kohta' resolves section from SurfaceScopeBlock."""
-
-    text = "muutetaan 3 luvun 5 ja 7 § sekä lisätään momenttiin uusi 4 kohta"
-    result = parse_clause(text)
-    sc = result.surface_clause
-    assert sc is not None
-
-    # First verb group must have a SurfaceScopeBlock
-    muuttaa_vg = next(vg for vg in sc.verb_groups if vg.verb.name == "MUUTTAA")
-    assert any(isinstance(n, SurfaceScopeBlock) for n in muuttaa_vg.nodes), (
-        "MUUTTAA group should contain a SurfaceScopeBlock"
-    )
-
-    codes = [op.code() for op in result.parsed_ops]
-    # Anaphoric resolution should pick section 7 (last in scope block) with chapter 3
-    assert "L P L:3 7 1 4" in codes, (
-        f"Cross-verb anaphoric should resolve section 7 from SurfaceScopeBlock, got: {codes}"
-    )
-
-
 def test_cross_verb_anaphoric_after_descendant_coordination():
     """Cross-verb anaphoric 'momenttiin uusi N kohta' resolves section from SurfaceDescendantCoordination."""
 
@@ -1693,36 +1598,6 @@ def test_cross_verb_anaphoric_after_descendant_coordination():
     assert "L P 5 2 4" in codes, (
         f"Cross-verb anaphoric should resolve section 5 from SurfaceDescendantCoordination, got: {codes}"
     )
-
-
-def test_chapter_propagation_from_scope_block_to_next_verb_group():
-    """Chapter context from SurfaceScopeBlock propagates to the next verb group."""
-    text = "muutetaan 3 luvun 12 § ja lisätään lukuun uusi 13 a §"
-    result = parse_clause(text)
-    codes = [op.code() for op in result.parsed_ops]
-    # Chapter 3 must propagate from SurfaceScopeBlock to LISATA group
-    assert codes == ["M P L:3 12", "L P L:3 13a"], f"Chapter should propagate from SurfaceScopeBlock, got: {codes}"
-
-
-def test_section_context_extraction_from_scope_block():
-    """_extract_section_context_from_nodes correctly reads last section from SurfaceScopeBlock."""
-
-    text = "muutetaan 3 luvun 5 ja 7 § sekä lisätään lukuun uusi 8 §"
-    result = parse_clause(text)
-    sc = result.surface_clause
-    assert sc is not None
-
-    # Verify the SurfaceScopeBlock is present
-    muuttaa_vg = next(vg for vg in sc.verb_groups if vg.verb.name == "MUUTTAA")
-    scope_block = next(n for n in muuttaa_vg.nodes if isinstance(n, SurfaceScopeBlock))
-    assert scope_block.scope_label == "3"
-    targets = [target for target in scope_block.targets if isinstance(target, SurfaceTargetRef)]
-    assert len(targets) == len(scope_block.targets)
-    assert [target.label for target in targets] == ["5", "7"]
-
-    # The LISATA group should have inherited chapter 3
-    codes = [op.code() for op in result.parsed_ops]
-    assert "L P L:3 8" in codes, f"Chapter 3 should propagate to LISATA group, got: {codes}"
 
 
 def test_anaphoric_luvun_continuation_keeps_chapter_across_insert_chain():
@@ -2782,19 +2657,6 @@ def test_parse_clause_skips_nojalla_authority_reference_before_real_targets():
     ]
 
 
-def test_parse_clause_skips_nojalla_authority_chain_before_real_uusi_insert_target():
-    text = (
-        "lisätään 5 päivänä kesäkuuta 2002 annetun tonnistoverolain (476/2002) "
-        "34 §:n 2 momentin ja 35 §:n 1 momentin nojalla, ilmoittamisvelvollisuudesta "
-        "28 päivänä joulukuuta 1995 annettuun valtiovarainministeriön päätökseen "
-        "(1760/1995) uusi 8 b seuraavasti:"
-    )
-
-    ops = parse_clause(text).parsed_ops
-
-    assert [op.code() for op in ops] == ["L P 8b"]
-
-
 # ---------------------------------------------------------------------------
 # Bare-statute-name skip + leading-nojalla authority recovery (grammar-owned).
 #
@@ -3118,33 +2980,6 @@ def test_parse_clause_skips_temporal_modifier_before_insert_targets() -> None:
     assert "L P 31 3" not in codes
 
 
-def test_parse_clause_chapter_heading_insert_can_continue_to_section_range() -> None:
-    """``uusi N luvun otsikko ja M—P §`` must emit both heading and sections.
-
-    Regression for 1973/36 <- 2012/909: PEG stopped at ``uusi 3 luvun
-    otsikko`` and dropped the following ``15—18 §`` inserts.
-    """
-    text = (
-        "lisätään lakiin siitä lailla 698/1982 kumotun 3 luvun otsikon ja 15—18 §:n tilalle "
-        "uusi 3 luvun otsikko ja 15—18 §"
-    )
-
-    ops = parse_clause(text).parsed_ops
-    codes = [op.code() for op in ops]
-    heading_ops = [op for op in ops if op.facet is FacetKind.HEADING]
-
-    assert len(heading_ops) == 1
-    assert heading_ops[0].verb == "L"
-    assert heading_ops[0].kind == "L"
-    assert heading_ops[0].number == "3"
-    assert heading_ops[0].witness is not None
-    assert heading_ops[0].witness.rule_id == "fi.insertion_heading"
-    assert codes.count("L P L:3 15") == 1
-    assert codes.count("L P L:3 16") == 1
-    assert codes.count("L P L:3 17") == 1
-    assert codes.count("L P L:3 18") == 1
-
-
 def test_double_hyphen_section_range_does_not_truncate_the_list() -> None:
     """``21--23 §`` (doubled ASCII hyphen) must tokenize as a range, not a WORD.
 
@@ -3157,37 +2992,6 @@ def test_double_hyphen_section_range_does_not_truncate_the_list() -> None:
     """
     codes = [op.code() for op in parse_clause("muutetaan 19, 21--23 §, 24 §").parsed_ops]
     assert codes == ["M P 19", "M P 21", "M P 22", "M P 23", "M P 24"], codes
-
-
-def test_parse_clause_multi_target_heading_arm_does_not_truncate_enumeration() -> None:
-    """``<list/range> §:n edelle uusi väliotsikko`` must not abort the parse.
-
-    Regression for 2009/886 <- 1501/1993 (arvonlisäverolaki): the DOC:ILL
-    insert enumeration parsed ``lakiin uusi 69 a § ja 69 b–69 i §`` then hit
-    ``sekä 69 b–69 e ja 69 g–69 i §:n edelle uusi väliotsikko`` — a heading
-    placement whose target is a list/range — and silently dropped every
-    following clause (69 j, 69 k, and the trailing ``138 §`` reinstatement).
-    The arm is now parsed and the enumeration continues.
-    """
-    text = (
-        "lisätään lakiin uusi 69 a § ja 69 b–69 i § "
-        "sekä 69 b–69 e ja 69 g–69 i §:n edelle uusi väliotsikko, "
-        "lakiin uusi 69 j ja 69 k § "
-        "sekä lakiin siitä lailla 1218/1994 kumotun 138 §:n tilalle uusi 138 §"
-    )
-
-    ops = parse_clause(text).parsed_ops
-    numbers = [op.number for op in ops]
-
-    # The whole-section inserts before AND after the heading arm survive.
-    for sec in ("69a", "69b", "69i", "69j", "69k", "138"):
-        assert sec in numbers, f"{sec} dropped: {numbers}"
-
-    # The heading arm fired with the dedicated target-list witness rule.
-    heading_rule = "fi.heading_edelle_otsikko_target_list"
-    assert any(
-        op.witness is not None and op.witness.rule_id == heading_rule for op in ops
-    ), [op.witness.rule_id if op.witness else None for op in ops]
 
 
 def test_parse_clause_alakohta_continuation_does_not_block_later_section_targets() -> None:
@@ -3258,7 +3062,7 @@ def test_parse_clause_compound_replace_then_infinitive_insert_item() -> None:
     codes = [op.code() for op in result.parsed_ops]
 
     assert result.parser_lane == "grammar_owned"
-    assert result.grammar_decline_reason is None
+    assert result.grammar_decline_evidence is None
     assert "M P 2 2 1" in codes
     assert "L P 1 1 7" in codes
 
@@ -3284,7 +3088,7 @@ def test_parse_clause_1990_195_localizes_provenance_after_real_targets() -> None
     codes = [op.code() for op in result.parsed_ops]
 
     assert result.parser_lane == "grammar_owned"
-    assert result.grammar_decline_reason is None
+    assert result.grammar_decline_evidence is None
     assert codes.count("M P 164 2") == 1
     assert {"M P 50 1", "M P 55 1 3", "L P 162 4", "L P 162 5", "L P 162 6"} <= set(codes)
 
@@ -3301,7 +3105,7 @@ def test_parse_clause_1990_960_localizes_provenance_after_container_head() -> No
     result = parse_clause(text, statute_id="1990/960")
 
     assert result.parser_lane == "grammar_owned"
-    assert result.grammar_decline_reason is None
+    assert result.grammar_decline_evidence is None
     assert [op.code() for op in result.parsed_ops] == ["M N ", "M P 1", "M P 1a"]
 
 
@@ -3615,3 +3419,97 @@ def test_parse_clause_comma_flanked_citation_span_keeps_following_section() -> N
         "K P 37 2",
         "K P 45",
     ]
+
+
+# ---------------------------------------------------------------------------
+# Clauses the grammar declines: each is one typed ``grammar_decline`` residual
+# and yields no structural operation. ``source_reading`` is what the clause
+# says; a production that owns the shape must reach it.
+# ---------------------------------------------------------------------------
+
+_GRAMMAR_DECLINED_CLAUSES = (
+    (
+        "kumotaan 25 luvun 5 §, "
+        "muutetaan mainitun luvun 1 §, 2 §:n 1 momentti, 3 §:n 1 ja 3 momentti, 4 § ja 6-9 §",
+        "not a target at target position",
+        "K P L:25 5; M P L:25 1, 2 1, 3 1, 3 3, 4, 6, 7, 8, 9 (chapter 25 resumed by 'mainitun luvun')",
+    ),
+    (
+        "lisätään 9 lukuun määräajasta velkomisasioissa sekä julkisesta "
+        "haasteesta velkojille 9 päivänä marraskuuta 1868 annetulla "
+        "asetuksella kumotun 12 §:n sijaan uusi 12 § sekä uusi 13 § "
+        "seuraavasti:",
+        "not a target at target position",
+        "L P L:9 12; L P L:9 13 (1973/390)",
+    ),
+    (
+        "muutetaan 3 luvun 12 § ja lisätään lukuun uusi 13 a §",
+        "out-of-scope insertion shape (uusi anchor present)",
+        "M P L:3 12; L P L:3 13a",
+    ),
+    (
+        "muutetaan 3 luvun 5 ja 7 § sekä lisätään momenttiin uusi 4 kohta",
+        "out-of-scope insertion shape (uusi anchor present)",
+        "M P L:3 5; M P L:3 7; L P L:3 7 1 4",
+    ),
+    (
+        "muutetaan 3 luvun 5 ja 7 § sekä lisätään lukuun uusi 8 §",
+        "out-of-scope insertion shape (uusi anchor present)",
+        "M P L:3 5; M P L:3 7; L P L:3 8",
+    ),
+    (
+        "muutetaan 4-7 luku, lukuun ottamatta kuitenkaan 7 luvun 73 §:ää, "
+        "joka siirretään 7 luvun 61 §:ksi,",
+        "relabel from context (cross-verb-group resolution)",
+        "chapters 4-7 replaced except 7:73, which is renumbered to 7:61",
+    ),
+    (
+        "kumotaan 12 päivänä heinäkuuta 1940 annetun perintö- ja lahjaverolain (378/40) 19 §:n 1 kohta, "
+        "muutetaan 16 ja 21 a § sekä 4-7 luku, lukuun ottamatta kuitenkaan 7 luvun 73 §:ää, "
+        "joka siirretään 7 luvun 61 §:ksi,",
+        "relabel from context (cross-verb-group resolution)",
+        "K P 19 1 1; M P 16, 21a, chapters 4-7 except 7:73, which is renumbered to 7:61",
+    ),
+    (
+        "lisätään 5 päivänä kesäkuuta 2002 annetun tonnistoverolain (476/2002) "
+        "34 §:n 2 momentin ja 35 §:n 1 momentin nojalla, ilmoittamisvelvollisuudesta "
+        "28 päivänä joulukuuta 1995 annettuun valtiovarainministeriön päätökseen "
+        "(1760/1995) uusi 8 b seuraavasti:",
+        "out-of-scope authority insertion (bare-number insert after nojalla lead-in)",
+        "L P 8b (34 and 35 § are the enabling authority, not targets)",
+    ),
+    (
+        "lisätään lakiin siitä lailla 698/1982 kumotun 3 luvun otsikon ja 15—18 §:n tilalle "
+        "uusi 3 luvun otsikko ja 15—18 §",
+        "out-of-scope insertion shape (uusi anchor present)",
+        "L L 3 o; L P L:3 15, 16, 17, 18 (1973/36 <- 2012/909)",
+    ),
+    (
+        "lisätään lakiin uusi 69 a § ja 69 b–69 i § "
+        "sekä 69 b–69 e ja 69 g–69 i §:n edelle uusi väliotsikko, "
+        "lakiin uusi 69 j ja 69 k § "
+        "sekä lakiin siitä lailla 1218/1994 kumotun 138 §:n tilalle uusi 138 §",
+        "mixed insertion/non-insertion continuation in verb group",
+        "L P 69a-69k; headings before 69b-69e and 69g-69i; L P 138 (2009/886 <- 1501/1993)",
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "reason", "source_reading"),
+    _GRAMMAR_DECLINED_CLAUSES,
+    ids=[f"declined-{index}" for index in range(len(_GRAMMAR_DECLINED_CLAUSES))],
+)
+def test_grammar_declined_clause_is_a_typed_residual_without_operations(
+    text: str, reason: str, source_reading: str
+) -> None:
+    result = parse_clause(text)
+
+    assert result.grammar_declined, f"grammar now owns this clause; assert {source_reading!r}"
+    assert result.grammar_decline_evidence is not None
+    assert result.grammar_decline_evidence.reason == reason
+    assert result.parsed_ops == []
+    assert [row["kind"] for row in result.residuals] == ["grammar_decline"]
+    assert any(
+        d.rule_id == "fi.johtolause.grammar_decline.v1" for d in result.typed_diagnostics
+    )

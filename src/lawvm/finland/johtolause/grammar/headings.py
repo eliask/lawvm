@@ -5,7 +5,7 @@ lists: a heading placed before a section, and an unresolved heading backref.
 
 It recognizes three context-free shapes and emits the frozen ``Surface*`` nodes
 (``SurfaceHeadingPlacement`` / ``SurfaceValiotsikkoRef``) byte-identically to the
-old ``surface_parse`` heading paths:
+the retired surface parser heading paths:
 
   * ``uusi väliotsikko N §:n edelle``   — heading placement, ``uusi`` first.
     Recognizer entry is the ``OTSIKKO`` (after the driver consumed ``uusi``);
@@ -158,7 +158,7 @@ def recognize_heading_after_uusi(
 ) -> ParsedHeading | None:
     """Recognize ``väliotsikko N §:n edelle`` (``uusi`` already consumed).
 
-    Mirrors ``surface_parse._heading_placement_after_uusi``: the recognizer
+    Mirrors the retired surface parser's ``_heading_placement_after_uusi``: the recognizer
     entry is the ``OTSIKKO`` token (the caller/driver has consumed the leading
     ``uusi``), then a single-target number list, ``§:GEN``, ``edelle``.  The span
     starts at the ``OTSIKKO`` (the ``uusi`` is NOT included), matching the old
@@ -200,7 +200,7 @@ def recognize_trailing_heading_placement(
 ) -> ParsedHeading | None:
     """Recognize ``<num_list> §:n edelle [uusi] väliotsikko`` (target-first).
 
-    Mirrors ``surface_parse._trailing_heading_placement_arm``: a (possibly
+    Mirrors the retired surface parser's ``_trailing_heading_placement_arm``: a (possibly
     coordinated / em-dash range) section number list, ``§:GEN``, ``edelle``, an
     optional ``uusi``, then ``OTSIKKO``.  One ``SurfaceHeadingPlacement`` per
     expanded target section.  Span runs from the number list through ``OTSIKKO``.
@@ -247,7 +247,7 @@ def recognize_heading_edelle_luvun_otsikko(
 ) -> ParsedHeading | None:
     """Recognize the NUM-led ``<N> §:n edelle uusi [<M>] luvun otsikko`` arm.
 
-    Faithful port of the emitting case of ``surface_parse._target_list``'s heading
+    Faithful port of the emitting case of the retired surface parser's ``_target_list``'s heading
     look-ahead window (the ``fi.heading_edelle_luvun_otsikko`` branch).  The arm
     enters on a ``NUM`` (the anchor section ``N``); the window scans forward up to
     8 tokens for one of:
@@ -344,7 +344,7 @@ def recognize_including_preceding_heading_target(
 ) -> ParsedHeading | None:
     """Recognize ``mukaanluettuna <num_list> §:n edellä olevan väliotsikon``.
 
-    Faithful port of ``surface_parse._consume_including_preceding_heading_target``:
+    Faithful port of the retired surface parser's ``_consume_including_preceding_heading_target``:
     the literal word ``mukaanluettuna``, a section number list, ``§:GEN``,
     ``edellä``, the verb ``olla`` (any inflection — matched by lemma), then
     ``OTSIKKO``.  Emits one ``SurfaceTargetRef`` (SECTION kind, HEADING facet)

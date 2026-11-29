@@ -253,6 +253,9 @@ CURATED_CASES = [
     },
     {
         "name": "lisataan section list with postfix chapter destinations",
+        # The grammar declines this clause; "expected" is the source reading it
+        # should reach once a production owns the shape.
+        "grammar_decline": "undecodable insertion tail (no separator)",
         "text": (
             "lisätään asetukseen uusi 35 a § lukuun 5, 104 a § lukuun 6 "
             "ja 133 b § lukuun 7 seuraavasti"
@@ -776,6 +779,9 @@ CURATED_CASES = [
     },
     {
         "name": "statute_name_filter skip_statute_name fallback",
+        # The grammar declines this clause; "expected" is the source reading it
+        # should reach once a production owns the shape.
+        "grammar_decline": "cross-verb move retarget (cross-verb-group resolution)",
         # 'muutettu' before '85 b §' has no citation — handled by skip_statute_name
         "text": "siirretään muutettu 85 b § 9 lukuun",
         "expected": ["S P 85b"],
@@ -812,6 +818,9 @@ CURATED_CASES = [
     },
     {
         "name": "multi_verb_group anaphoric lukuun insert keeps chapter",
+        # The grammar declines this clause; "expected" is the source reading it
+        # should reach once a production owns the shape.
+        "grammar_decline": "out-of-scope insertion shape (uusi anchor present)",
         "text": "muutetaan 3 luvun 12 § ja lisätään lukuun uusi 13 a §",
         "expected": ["M P L:3 12", "L P L:3 13a"],
         "features": {
@@ -915,6 +924,9 @@ CURATED_CASES = [
     },
     {
         "name": "corpus_2020_575 verb_siirtaa multi_verb provenance",
+        # The grammar declines this clause; "expected" is the source reading it
+        # should reach once a production owns the shape.
+        "grammar_decline": "cross-verb move retarget (cross-verb-group resolution)",
         "text": (
             "muutetaan\n                         "
             "maksupalvelulain (290/2010) 85 b ja 85 c §, sellaisena kuin ne ovat "
@@ -1173,6 +1185,9 @@ CURATED_CASES = [
     },
     {
         "name": "provenance with mainitun lain (not backref)",
+        # The grammar declines this clause; "expected" is the source reading it
+        # should reach once a production owns the shape.
+        "grammar_decline": "empty first verb group",
         "text": (
             "kumotaan sellaisena kuin se on muutettuna laissa 100/2021 "
             "ja mainitun lain 5 § 3 momentti"
@@ -1607,6 +1622,9 @@ CURATED_CASES = [
         # The pattern "53 §:n edelle uusi luvun otsikko" produces a
         # heading insertion op for section 53 (the "edelle" anchor).
         "name": "edelle_luvun_otsikko_produces_heading_op",
+        # The grammar declines this clause; "expected" is the source reading it
+        # should reach once a production owns the shape.
+        "grammar_decline": "out-of-scope insertion shape (uusi anchor present)",
         "text": (
             "lisätään lakiin uusi 53 a § ja 53 §:n edelle uusi luvun otsikko"
         ),

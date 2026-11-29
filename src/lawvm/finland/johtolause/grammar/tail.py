@@ -20,7 +20,7 @@ the other five families landed):
     ``uusi 35 c § 5 lukuun``).  Emits one ``SurfaceInsertion`` (SECTION) per
     (section, chapter) pair.
 
-Both faithfully reproduce the old ``surface_parse`` helpers
+Both faithfully reproduce the retired surface parser helpers
 (``_lukuun_ottamatta_exception``, ``_postfix_chapter_section_inserts``); the diff
 harness arbitrates byte-identity.
 
@@ -71,7 +71,7 @@ _UUSI = cat("UUSI")
 # Rule: fi.lukuun_ottamatta_exception
 #
 # Pattern:  LUKU:ILL  WORD("ottamatta")  [WORD("kuitenkaan")]?  <section_ref>
-# Faithful port of surface_parse._lukuun_ottamatta_exception.  The excepted
+# Faithful port of the retired surface parser's ``_lukuun_ottamatta_exception``.  The excepted
 # section ref is recognized by the section family; the emitter re-stamps each
 # emitted node with is_exception=True, a trailing "exception" note, and the
 # exception witness (which spans the whole "lukuun ottamatta … §" clause).
@@ -91,7 +91,7 @@ def recognize_exception(
 ) -> ParsedException | None:
     """Recognize ``lukuun ottamatta (kuitenkaan)? <section_ref>``.
 
-    Mirrors ``surface_parse._lukuun_ottamatta_exception``: requires LUKU:ILL
+    Mirrors the retired surface parser's ``_lukuun_ottamatta_exception``: requires LUKU:ILL
     ("lukuun") then the literal word "ottamatta", an optional "kuitenkaan", then
     a section reference (recognized by the section family).  Returns None
     (rewinding ``scan``) on no match.  ``chapter`` / ``part`` are unused at
@@ -198,7 +198,7 @@ def emit_exception_nodes(
 # Pattern (one or more arms, sep + optional "uusi" between arms):
 #     number_list  §(non-GEN)  ( LUKU:ILL number_with_suffix      # § lukuun N
 #                              | number_with_suffix LUKU:ILL )     # § N lukuun
-# Faithful port of surface_parse._postfix_chapter_section_inserts.  Each arm is a
+# Faithful port of the retired surface parser's ``_postfix_chapter_section_inserts``.  Each arm is a
 # (possibly coordinated) section list sharing one postfix chapter; the emitter
 # yields one SurfaceInsertion(SECTION) per (section, chapter).
 # ===========================================================================
@@ -269,7 +269,7 @@ def _postfix_arm(scan: _Scan) -> list[tuple[str, str]] | None:
 def recognize_postfix_insert(scan: _Scan, part: str = "") -> ParsedPostfixInsert | None:
     """Recognize ``<num> § lukuun <chap> [, <num> § lukuun <chap>]…``.
 
-    Mirrors ``surface_parse._postfix_chapter_section_inserts``: at least one full
+    Mirrors the retired surface parser's ``_postfix_chapter_section_inserts``: at least one full
     arm must be present (else None, rewinding the stream, so the generic insert
     path keeps handling section inserts with no postfix chapter).  Arms are joined
     by a separator and an optional repeated ``uusi``.  ``part`` is unused at

@@ -1,7 +1,7 @@
 """containers — the non-section structural-target recognizer family.
 
 The container family of the combinator-based replacement for
-``surface_parse.py``. It recognizes the *non-section* structural targets a
+the retired surface parser. It recognizes the *non-section* structural targets a
 Finnish amendment verb group lists after its verb — chapters, parts, the statute
 title (nimike) and appendices (liite):
 
@@ -225,12 +225,12 @@ class ParsedContainer:
 
 
 # ---------------------------------------------------------------------------
-# Top-level container recognizers (faithful to surface_parse).
+# Top-level container recognizers (faithful to the retired surface parser).
 # ---------------------------------------------------------------------------
 
 
 def recognize_chapter_ref(scan: _Scan, part: str = "") -> ParsedContainer | None:
-    """Recognize a chapter reference, faithful to ``surface_parse._chapter_ref``.
+    """Recognize a chapter reference, faithful to the retired surface parser's ``_chapter_ref``.
 
     Forward form: ``[part_ctx] number_list LUKU [otsikko|johd]``.
     Reversed form: ``LUKU number_with_suffix`` (witness fi.chapter_ref_reversed),
@@ -314,7 +314,7 @@ def recognize_chapter_ref(scan: _Scan, part: str = "") -> ParsedContainer | None
 
     # The "luvun otsikko ja numero N:ksi" CONJ-then-numero quirk: a CONJ bridging
     # the heading facet and the renumber NUMERO is consumed so the renumber arm
-    # below sees the NUMERO (faithful to surface_parse._chapter_ref).
+    # below sees the NUMERO (faithful to the retired surface parser's ``_chapter_ref``).
     if facet is not None and (t := scan.peek()) and t.cat in {"JA", "CONJ"}:
         nxt = scan.peek(1)
         if nxt and nxt.cat == "NUMERO":
@@ -374,7 +374,7 @@ def recognize_chapter_scoped_subheading(
 
 
 def recognize_part_ref(scan: _Scan) -> ParsedContainer | None:
-    """Recognize a part reference, faithful to ``surface_parse._part_ref``.
+    """Recognize a part reference, faithful to the retired surface parser's ``_part_ref``.
 
     Whole-part form: ``number_list OSA [otsikko]`` → PART target(s).
     Part-as-context-prefix: ``N osan <chapter_ref>`` → delegate to the chapter
@@ -477,9 +477,9 @@ def recognize_nimike_ref(scan: _Scan) -> ParsedContainer | None:
     return ParsedContainer(form=ContainerForm.NIMIKE, span=Span(start, scan.pos))
 
 
-# Appendix sub-edit tail tuning (mirrors surface_parse._appendix_subpart_tail).
+# Appendix sub-edit tail tuning (mirrors the retired surface parser's ``_appendix_subpart_tail``).
 # A ``<num> osa`` part-selector / ``osa <letter>`` / coordinated ``<num> liitteen``
-# sibling the base appendix ref would otherwise drop. See surface_parse for the
+# sibling the base appendix ref would otherwise drop. See the retired surface parser for the
 # full shape catalog. Measure-faithful coverage extension: one APPENDIX label per
 # selector; intervening descriptive content (``maksutaulukon``, sub-item KOHTA) is
 # absorbed; STOPS at a clause boundary / fresh operative opener.
@@ -737,7 +737,7 @@ def _emit_part(parsed: ParsedContainer) -> list[SurfaceNode]:
 def _renumber_destinations(parsed: ParsedContainer) -> dict[str, str]:
     """Map each source label to its translative renumber destination.
 
-    Faithful to surface_parse._chapter_ref / _part_ref renumber bookkeeping: the
+    Faithful to the retired surface parser's ``_chapter_ref`` / _part_ref renumber bookkeeping: the
     source labels are the (already range-expanded) numbers, the destination
     labels are the renumber targets with any ``:ksi`` translative marker stripped.
     A length mismatch yields no mapping (the old parser's ``zip(strict=True)``

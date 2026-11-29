@@ -321,7 +321,7 @@ def _collect_emitted_rule_ids() -> set[str]:
     import re
 
     johtolause_dir = pathlib.Path(__file__).resolve().parent.parent / "src" / "lawvm" / "finland" / "johtolause"
-    py_files = sorted(johtolause_dir.glob("*.py"))
+    py_files = sorted(johtolause_dir.rglob("*.py"))
     rule_ids: set[str] = set(
         literal_rule_ids(py_files, witness_types=frozenset({"ParseWitness", "SurfaceWitness"}))
     )

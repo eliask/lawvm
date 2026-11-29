@@ -1796,7 +1796,7 @@ def _project_source_descendant_scope_targets(
     unresolved: set[LegalAddress] = set()
     facet_hosts: dict[LegalAddress, set[FacetKind]] = {}
     authority_blocked = bool(
-        parse_result.used_legacy_fallback
+        parse_result.grammar_declined
         or parse_result.is_failed
         or parse_result.residuals
         or parse_result.lowering_diagnostics

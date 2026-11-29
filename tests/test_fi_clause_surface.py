@@ -24,7 +24,6 @@ from lawvm.finland.johtolause.clause_surface import (
     SurfaceVerbGroup,
     resolve,
 )
-from lawvm.finland.johtolause.parsed_op_clause_ast import build_clause_ast
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
@@ -364,183 +363,6 @@ class TestResolveMultiVerbGroup:
         assert len(ops) == 4
         assert [op.number for op in ops] == ["1", "2", "2", "4"]
         assert ops[2].momentti == 3
-
-    def test_parse_surface_keeps_inline_same_label_move_tail_semantics(self):
-        """Inline same-label move tails should be owned natively by the surface."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = "muutetaan 31–34 §, joista 33 ja 34 § samalla siirretään 5 lukuun"
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        moved = [
-            op
-            for op in ops
-            if op.number in {"33", "34"}
-            and op.renumber_dest_chapter == "5"
-        ]
-
-        assert len(moved) == 4
-        assert [op.number for op in moved] == ["33", "34", "33", "34"]
-        assert all(op.move_clause_target_unit_kind == "chapter" for op in moved)
-
-    def test_parse_surface_keeps_direct_same_label_move_semantics(self):
-        """Standalone same-label move clauses should survive through the clause waist."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = "muutetaan 85 b §, siirretään muutettu 85 b § 9 lukuun"
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        assert len(ops) == 1
-        moved = ops[0]
-        assert moved.verb == "M"
-        assert moved.kind == "P"
-        assert moved.number == "85b"
-        assert moved.chapter == ""
-        assert moved.renumber_dest_chapter == "9"
-        assert moved.move_clause_target_unit_kind == "chapter"
-
-    def test_parse_surface_resolves_section_heading_insertion_to_otsikko(self):
-        """``lisätään N §:ään uusi otsikko`` is a section-heading insert.
-
-        The illative ``§:ään uusi otsikko`` adds the section's own heading, so it
-        must resolve to a heading-facet insert on each named section — not a
-        ``otsikko_edella`` heading-before-section placement.
-        """
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = (
-            "lisätään 3 §:ään uusi otsikko, 4 §:ään, sellaisena kuin se on "
-            "laissa 1305/2013, uusi otsikko ja 6 §:ään uusi otsikko"
-        )
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        heading_ops = [op for op in ops if op.facet == FacetKind.HEADING]
-        assert [op.number for op in heading_ops] == ["3", "4", "6"]
-        for op in heading_ops:
-            assert op.verb == "L"
-            assert op.kind == "P"
-            assert op.special == "otsikko"
-
-    def test_parse_surface_keeps_mixed_batch_move_tail_for_2014_1429(self):
-        """Mixed repeal batches must retag 29e into the destination chapter."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = (
-            "kumotaan 1–4 ja 6–8 §, 12 §, 5 luvun otsikko, 27–29 §, 5 a luvun otsikko, "
-            "29 a–29 d §, 29 e §, joka samalla siirretään 5 b lukuun, sekä 29 g ja 30–32 §"
-        )
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        moved_29e = [op for op in ops if op.number == "29e"]
-        assert len(moved_29e) == 1
-        assert moved_29e[0].chapter == "5a"
-        assert moved_29e[0].renumber_dest_chapter == "5b"
-        assert moved_29e[0].move_clause_target_unit_kind == "chapter"
-
-    def test_parse_surface_keeps_leading_destination_chapter_on_same_clause_move(self):
-        """'lakiin uusi 3 a luku, johon samalla siirretään muutettu 11 §' carries the chapter lead-in."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = "lakiin uusi 3 a luku, johon samalla siirretään muutettu 11 §"
-        clause = parse_surface(apply_annotations(tokenize(text)))
-
-        assert len(clause.verb_groups) == 1
-        batch = clause.verb_groups[0].nodes[0]
-        assert isinstance(batch, SurfaceTarget)
-        moved = batch.ops[0]
-        assert moved.kind == "P"
-        assert moved.number == "11"
-        assert moved.chapter == ""
-        assert moved.renumber_dest_chapter == "3a"
-        assert moved.move_clause_target_unit_kind == "chapter"
-
-    def test_parse_surface_keeps_direct_section_relabel_semantics(self):
-        """Direct section relabels should preserve full destination path at the clause waist."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = "muutetaan 7 luvun 73 §:ää, joka siirretään 61 §:ksi"
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        assert len(ops) == 2
-        replace_op, relabel_op = ops
-        assert replace_op.verb == "M"
-        assert replace_op.chapter == "7"
-        assert replace_op.number == "73"
-        assert relabel_op.verb == "S"
-        assert relabel_op.chapter == "7"
-        assert relabel_op.number == "73"
-        assert relabel_op.renumber_dest == "61"
-        assert relabel_op.renumber_dest_chapter == "7"
-
-    def test_parse_surface_keeps_old_move_destination_part_semantics(self):
-        """Old move continuations should carry destination part natively."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = "siirretään I osaan, II osan 4 luvun otsikko sekä 38-40 §"
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        assert [op.code() for op in ops] == [
-            "S L O:II 4 o",
-            "S P O:II L:4 38",
-            "S P O:II L:4 39",
-            "S P O:II L:4 40",
-        ]
-        assert all(op.renumber_dest_part == "I" for op in ops)
-
-    def test_parse_surface_keeps_relative_move_to_part_tail_semantics(self):
-        """Relative-clause move tails to a part should retarget prior section refs."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = "muutetaan I osa, 30 ja 31§, jotka samalla siirretään I osaan"
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        moved = [op for op in ops if op.kind == "P" and op.number in {"30", "31"}]
-
-        assert [op.number for op in moved] == ["30", "31"]
-        assert all(op.part == "I" for op in moved)
-        assert all(op.move_clause_target_unit_kind == "part" for op in moved)
-
-    def test_parse_surface_keeps_provenance_heavy_relative_move_to_part_tail(self):
-        """Provenance after a part ref should not swallow later moved sections."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        text = (
-            "muutetaan I osa, sellaisena kuin se on siihen myöhemmin tehtyine muutoksineen, "
-            "30 ja 31§, jotka samalla siirretään I osaan"
-        )
-        clause = parse_surface(apply_annotations(tokenize(text)))
-        ops = resolve(clause)
-
-        moved = [op for op in ops if op.kind == "P" and op.number in {"30", "31"}]
-
-        assert [op.number for op in moved] == ["30", "31"]
-        assert all(op.part == "I" for op in moved)
-        assert all(op.move_clause_target_unit_kind == "part" for op in moved)
 
 
 class TestItemShiftClauseParsing:
@@ -914,40 +736,6 @@ class TestNamedRowClauseParsing:
 class TestLowerToAst:
     """Verify lower_to_ast produces equivalent legal ops."""
 
-    def test_all_curated_cases_legal_op_equivalence(self):
-        """lower_to_ast legal ops == resolve + Finland ParsedOp bridge legal ops."""
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import (
-            parse_surface,
-            resolve,
-            lower_to_ast,
-        )
-        from lawvm.core.clause_ast import clause_ast_to_legal_ops
-        from lawvm.finland.johtolause.curated_cases import CURATED_CASES
-
-        failures = []
-        for case in CURATED_CASES:
-            text = case["text"]
-            assert isinstance(text, str)
-            tokens = tokenize(text)
-            filtered = apply_annotations(tokens)
-            clause = parse_surface(filtered)
-
-            # Bridge path: resolve → build_clause_ast → legal ops
-            resolved = resolve(clause)
-            ops_old = clause_ast_to_legal_ops(build_clause_ast(resolved, text))
-
-            # New path: lower_to_ast → legal ops
-            ops_new = clause_ast_to_legal_ops(lower_to_ast(clause))
-
-            codes_old = sorted((str(lo.action), str(lo.target)) for lo in ops_old)
-            codes_new = sorted((str(lo.action), str(lo.target)) for lo in ops_new)
-            if codes_old != codes_new:
-                failures.append(f"[{case['name']}] old={len(ops_old)} new={len(ops_new)}")
-
-        assert not failures, "Legal op mismatches:\n" + "\n".join(failures)
-
     def test_lower_preserves_source_order(self):
         """lower_to_ast preserves verb group source order (not merged by verb)."""
         from lawvm.finland.johtolause.clause_surface import lower_to_ast
@@ -965,41 +753,6 @@ class TestLowerToAst:
         assert ast.verb_groups[0].verb == StructuralAction.REPEAL
         assert ast.verb_groups[1].verb == StructuralAction.REPLACE
         assert ast.verb_groups[2].verb == StructuralAction.REPEAL
-
-
-class TestParseSurfaceRoundTrip:
-    """Verify parse_surface → resolve == parse for all curated cases."""
-
-    @staticmethod
-    def _round_trip_check(text: str) -> tuple[bool, str]:
-        from lawvm.finland.johtolause.api import parse_to_ops as parse
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
-        from lawvm.finland.johtolause.clause_surface import parse_surface
-
-        tokens = tokenize(text)
-        filtered = apply_annotations(tokens)
-        direct = parse(filtered)
-        clause = parse_surface(filtered)
-        resolved = resolve(clause)
-        if len(resolved) != len(direct):
-            return False, f"LEN {len(resolved)} vs {len(direct)}"
-        for i, (r, d) in enumerate(zip(resolved, direct, strict=True)):
-            if r.code() != d.code():
-                return False, f"TOK{i} {r.code()} vs {d.code()}"
-        return True, "OK"
-
-    def test_all_curated_cases(self):
-        from lawvm.finland.johtolause.curated_cases import CURATED_CASES
-
-        failures = []
-        for case in CURATED_CASES:
-            text = case["text"]
-            assert isinstance(text, str)
-            ok, msg = self._round_trip_check(text)
-            if not ok:
-                failures.append(f"[{case['name']}] {msg}")
-        assert not failures, "Round-trip failures:\n" + "\n".join(failures)
 
 
 class TestResolveRoundTrip:
@@ -1036,14 +789,10 @@ class TestResolveRoundTrip:
         assert ops[1].code() == "M P 7 2"
 
         # Cross-check with actual parser output
-        from lawvm.finland.johtolause.api import parse_to_ops as parse
-        from lawvm.finland.johtolause.lexer import tokenize
-        from lawvm.finland.johtolause.scan import apply_annotations
+        from lawvm.finland.johtolause.api import parse_clause
 
         text = "muutetaan 7 §, sellaisena kuin se on laissa 200/2022, ja mainitun pykälän 2 momentti"
-        tokens = tokenize(text)
-        filtered = apply_annotations(tokens)
-        parser_ops = parse(filtered)
+        parser_ops = parse_clause(text).parsed_ops
 
         assert len(parser_ops) == len(ops)
         for p, r in zip(parser_ops, ops, strict=True):

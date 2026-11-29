@@ -858,7 +858,7 @@ def test_residual_terminals_preserve_order_and_multiplicity() -> None:
     recorder = SourceExpressionPopulationRecorder(request)
 
     population = recorder.finish(
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
         statute_id=_STATUTE_ID,
         surface_clause=surface_clause,
         residual_kinds=("zeta", "alpha", "zeta"),
@@ -943,7 +943,7 @@ def test_terminal_detail_and_population_count_have_typed_overflow_metadata() -> 
             f"residual-{index}",
         )
     population = recorder.finish(
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
         statute_id=_STATUTE_ID,
         surface_clause=surface_clause,
     )
@@ -981,7 +981,7 @@ def test_terminal_overflow_digest_and_root_bind_omitted_suffix() -> None:
                 detail,
             )
         return recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=surface_clause,
         )
@@ -1028,7 +1028,7 @@ def test_omitted_section_digest_commits_semantic_draft_fields() -> None:
                 action=SourceVerb.MUUTTAA,
             )
         return recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=cast(Any, parsed.surface_clause),
         )
@@ -1057,7 +1057,7 @@ def test_omitted_action_digest_commits_action_value() -> None:
                 omitted_action if index == 64 else SourceVerb.MUUTTAA
             )
         return recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=cast(Any, parsed.surface_clause),
         )
@@ -1080,7 +1080,7 @@ def test_retained_action_population_order_is_committed_for_two_to_64_actions() -
         for action in actions:
             recorder.record_verb_group(action)
         return recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=cast(Any, parsed.surface_clause),
         )
@@ -1105,7 +1105,7 @@ def test_fourth_cardinality_category_stays_typed() -> None:
     recorder = SourceExpressionPopulationRecorder(request)
     recorder.record_cardinality_overflow("detached member shape overflow")
     population = recorder.finish(
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
         statute_id=_STATUTE_ID,
         surface_clause=cast(Any, parsed.surface_clause),
     )
@@ -1131,7 +1131,7 @@ def test_repeated_cardinality_reports_aggregate_by_category_in_order() -> None:
         for detail in details:
             recorder.record_cardinality_overflow(detail)
         return recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=cast(Any, parsed.surface_clause),
         )
@@ -1171,7 +1171,7 @@ def test_single_cardinality_report_preserves_truncation_metadata_and_root_bindin
     recorder = SourceExpressionPopulationRecorder(request)
     recorder.record_cardinality_overflow(detail)
     population = recorder.finish(
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
         statute_id=_STATUTE_ID,
         surface_clause=cast(Any, parsed.surface_clause),
     )
@@ -1266,14 +1266,14 @@ def test_recorder_finish_is_one_shot_and_recording_closes() -> None:
         raise AssertionError("exact fixture must produce a surface clause")
     recorder = SourceExpressionPopulationRecorder(request)
     first = recorder.finish(
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
         statute_id=_STATUTE_ID,
         surface_clause=cast(Any, parsed.surface_clause),
     )
     assert first.population_status is SourceExpressionPopulationStatus.WITHHELD
     with pytest.raises(ValueError, match="source-expression recorder is closed"):
         recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=cast(Any, parsed.surface_clause),
         )
@@ -1295,7 +1295,7 @@ def test_recorder_finish_failure_closes_without_committing_generated_terminals()
 
     with pytest.raises(TypeError, match="parser surface clause"):
         recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=None,  # ty: ignore[invalid-argument-type]
             parse_error="would otherwise become a terminal",
@@ -1303,7 +1303,7 @@ def test_recorder_finish_failure_closes_without_committing_generated_terminals()
     assert recorder._terminals.snapshot() == ()
     with pytest.raises(ValueError, match="source-expression recorder is closed"):
         recorder.finish(
-            parser_lane="legacy_reference_fallback",
+            parser_lane="grammar_declined",
             statute_id=_STATUTE_ID,
             surface_clause=cast(Any, parsed.surface_clause),
         )
@@ -1317,7 +1317,7 @@ def test_residual_kind_cardinality_and_detail_are_bounded() -> None:
     if parsed.surface_clause is None:
         raise AssertionError("exact fixture must produce a surface clause")
     population = SourceExpressionPopulationRecorder(request).finish(
-        parser_lane="legacy_reference_fallback",
+        parser_lane="grammar_declined",
         statute_id=_STATUTE_ID,
         surface_clause=cast(Any, parsed.surface_clause),
         residual_kinds=("r" * 1000,)

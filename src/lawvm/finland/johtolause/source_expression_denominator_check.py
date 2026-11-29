@@ -76,18 +76,7 @@ CHECK_MAX_EXPRESSION_LABEL_CHARS = 200
 _PARSE_LEVEL_KINDS = frozenset(
     {
         SourceExpressionResidualKind.PARSER_DECLINED,
-        SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED,
         SourceExpressionResidualKind.PARSE_ERROR,
-    }
-)
-_GRAMMAR_SIDE_KINDS = frozenset(
-    {
-        SourceExpressionResidualKind.PARSER_DECLINED,
-        SourceExpressionResidualKind.NO_EXPRESSION,
-        SourceExpressionResidualKind.NO_TYPED_ACTION,
-        SourceExpressionResidualKind.NON_SECTION_TARGET,
-        SourceExpressionResidualKind.CONTINUATION_CONSUMED,
-        SourceExpressionResidualKind.EXPRESSION_DETACH_OVERFLOW,
     }
 )
 _KINDS_WITH_ACTION = frozenset(
@@ -999,61 +988,24 @@ def _guard_lane_relation(admitted: _AdmittedAccount) -> tuple[SourceExpressionDe
         if type(residual.kind) is SourceExpressionResidualKind and type(residual.multiplicity) is int:
             kind_multiplicity[residual.kind] = kind_multiplicity.get(residual.kind, 0) + residual.multiplicity
     declined = kind_multiplicity.get(SourceExpressionResidualKind.PARSER_DECLINED, 0)
-    not_attempted = kind_multiplicity.get(SourceExpressionResidualKind.GRAMMAR_PARSE_NOT_ATTEMPTED, 0)
     subject = "account.parser_lane"
     match account.parser_lane:
         case SourceExpressionParserLane.GRAMMAR_OWNED:
-            if declined or not_attempted:
+            if declined:
                 return (
                     _finding(
                         code.PARSER_LANE_RELATION_VIOLATED,
                         subject,
-                        "grammar-owned parse carries a decline or not-attempted residual",
+                        "grammar-owned parse carries a parser-declined residual",
                     ),
                 )
-        case SourceExpressionParserLane.LEGACY_REFERENCE_FALLBACK:
-            if declined != 1 or not_attempted:
+        case SourceExpressionParserLane.GRAMMAR_DECLINED:
+            if declined != 1:
                 return (
                     _finding(
                         code.PARSER_LANE_RELATION_VIOLATED,
                         subject,
-                        "legacy-fallback parse lacks exactly one parser-declined residual",
-                    ),
-                )
-        case SourceExpressionParserLane.OLD_PARSER_FORCED:
-            if not_attempted != 1 or declined:
-                return (
-                    _finding(
-                        code.PARSER_LANE_RELATION_VIOLATED,
-                        subject,
-                        "old-parser-forced parse lacks exactly one not-attempted residual",
-                    ),
-                )
-            if admitted.actions or admitted.expressions:
-                return (
-                    _finding(
-                        code.PARSER_LANE_RELATION_VIOLATED,
-                        subject,
-                        "old-parser-forced parse carries grammar actions or expressions",
-                    ),
-                )
-            for kind in _GRAMMAR_SIDE_KINDS:
-                if kind_multiplicity.get(kind, 0):
-                    return (
-                        _finding(
-                            code.PARSER_LANE_RELATION_VIOLATED,
-                            subject,
-                            "old-parser-forced parse carries grammar-side residuals",
-                        ),
-                    )
-            if _omitted(admitted, SourceExpressionOverflowCategory.ACTIONS) or _omitted(
-                admitted, SourceExpressionOverflowCategory.EXPRESSIONS
-            ):
-                return (
-                    _finding(
-                        code.PARSER_LANE_RELATION_VIOLATED,
-                        subject,
-                        "old-parser-forced parse carries action or expression overflow",
+                        "grammar-declined parse lacks exactly one parser-declined residual",
                     ),
                 )
         case _:

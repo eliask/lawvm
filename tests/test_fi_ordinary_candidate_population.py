@@ -1401,7 +1401,7 @@ def test_parser_source_order_mismatch_is_residual_not_a_new_identity() -> None:
 
 
 def test_legacy_parser_lane_cannot_mint_grammar_owned_candidates() -> None:
-    parsed = replace(_parse(), parser_lane="legacy_reference_fallback")
+    parsed = replace(_parse(), parser_lane="grammar_declined")
     op_3 = _with_anchor(_resolved("3", (0, 2), "op_0"))
     op_4 = _with_anchor(_resolved("4", (2, 4), "op_1"))
     population = _population((op_3, op_4))
