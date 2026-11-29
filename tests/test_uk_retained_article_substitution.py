@@ -143,6 +143,7 @@ def test_unowned_retained_article_source_remains_blocked(source, defect):
 
 @pytest.mark.parametrize("defect", [
     "duplicate_before", "duplicate_after", "later_start", "narrow_extent", "different_revision",
+    "duplicate_printed_address", "duplicate_official_uri", "malformed_uri",
     "qualified_chapeau", "qualified_work_title", "foreign_root",
 ])
 def test_official_selector_requires_one_unqualified_enacted_instruction(source, defect):
@@ -154,6 +155,14 @@ def test_official_selector_requires_one_unqualified_enacted_instruction(source, 
         other = deepcopy(parents[4])
         (twin,) = other.xpath(".//*[@id=$id]", id=extracted.get("id"))
         twin[1][1][0][1][0].text = "An alternative quoted replacement."
+        if defect in {"duplicate_printed_address", "duplicate_official_uri"}:
+            attributes = ("id", "DocumentURI", "IdURI") if defect == "duplicate_printed_address" else ("id",)
+            for node in other.iter():
+                for attribute in attributes:
+                    if node.get(attribute):
+                        node.set(attribute, node.get(attribute) + "-alias")
+            if defect == "duplicate_official_uri":
+                other[1][0].text = "999"
         if defect == "duplicate_before":
             parents[4].addprevious(other)
         else:
@@ -168,6 +177,8 @@ def test_official_selector_requires_one_unqualified_enacted_instruction(source, 
         parents[4][0].set("RestrictExtent", "W")
     elif defect == "foreign_root":
         root.tag = "{urn:other}Legislation"
+    elif defect == "malformed_uri":
+        extracted.set("DocumentURI", "https://[unterminated")
     else:
         extracted.set("DocumentURI", extracted.get("DocumentURI").removesuffix("/enacted") + "/2030-01-01")
     with Farchive(str(_ARCHIVE), readonly=True) as archive:

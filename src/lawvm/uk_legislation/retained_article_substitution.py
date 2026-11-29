@@ -1,7 +1,6 @@
 """Read a quoted replacement for one paragraph of a retained EU regulation."""
 
 from dataclasses import dataclass, replace
-from urllib.parse import urlsplit
 
 from lxml import etree as ET
 
@@ -166,11 +165,20 @@ def retained_article_paragraph(
 
 
 def _official_uri_matches(uri: str | None, path: str) -> bool:
-    parts = urlsplit(uri or "")
-    return (
-        parts.scheme in {"http", "https"} and parts.netloc == "www.legislation.gov.uk"
-        and parts.path == path and not parts.query and not parts.fragment
-    )
+    return uri in (f"http://www.legislation.gov.uk{path}", f"https://www.legislation.gov.uk{path}")
+
+
+def _unique_enacted_regulation(body: ET._Element, regulation: ET._Element, label: str) -> bool:
+    """Printed regulation numbers identify provisions across the instrument's operative body."""
+    for candidate in body.iter(f"{{{_LEG_NS}}}P1"):
+        if candidate is regulation or any(
+            _tag(ancestor) in {"BlockAmendment", "InlineAmendment"} for ancestor in candidate.iterancestors()
+        ):
+            continue
+        numbers = candidate.iterfind(f"{{{_LEG_NS}}}Pnumber")
+        if any(" ".join("".join(number.itertext()).split()) == label for number in numbers):
+            return False
+    return True
 
 
 def _has_only_enacted_attributes(source: ET._Element, parents: tuple[ET._Element, ...]) -> bool:
@@ -268,7 +276,10 @@ def read_retained_article_substitution(
         or not _official_uri_matches(root.get("DocumentURI"), f"/{act}/enacted")
     ):
         return RetainedArticleSubstitutionUnread(reason="retained amendment work or locator does not agree with its source")
+    if not _unique_enacted_regulation(body, regulation, labels[0]):
+        return RetainedArticleSubstitutionUnread(reason="more than one enacted regulation has the printed number")
     buckets = _source_elements_by_id(root)
+    official_locators: dict[str, ET._Element] = {}
     for depth, owner in enumerate((regulation, article_carrier, source), 1):
         expected_id = "regulation-" + "-".join(labels[:depth])
         path = f"{act}/regulation/" + "/".join(labels[:depth])
@@ -278,6 +289,14 @@ def read_retained_article_substitution(
             or not _official_uri_matches(owner.get("DocumentURI"), f"/{path}/enacted")
         ):
             return RetainedArticleSubstitutionUnread(reason="the enacted operative provision is ambiguous or its identifiers disagree")
+        for prefix in ("http://www.legislation.gov.uk", "https://www.legislation.gov.uk"):
+            official_locators[f"{prefix}/id/{path}"] = owner
+            official_locators[f"{prefix}/{path}/enacted"] = owner
+    for element in root.iter():
+        for attribute in ("DocumentURI", "IdURI"):
+            owner = official_locators.get(element.get(attribute) or "")
+            if owner is not None and owner is not element:
+                return RetainedArticleSubstitutionUnread(reason="more than one element claims the enacted operative locator")
     block = source[1][1]
     if not _local_frame(block, "P1") or block.get("Format") != "double":
         return RetainedArticleSubstitutionUnread(reason="retained amendment quote does not have one owned paragraph")
