@@ -5179,9 +5179,9 @@ def test_extract_ee_ops_keeps_chapter_heading_replace_out_of_body_scope() -> Non
 
 
 def test_extract_ee_ops_repeals_plural_items_from_paragraph_sign_clause() -> None:
-    ops = extract_ee_ops(
+    ops = _parse_named_repeal(
+        "Rahuaja riigikaitse seadus",
         "Rahuaja riigikaitse seaduse § 5 lõike 2 punktid 15 ja 16 tunnistatakse kehtetuks.",
-        OperationSource(statute_id="ee/test", raw_text="test"),
     )
 
     assert [(op.action, op.target.path) for op in ops] == [

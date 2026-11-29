@@ -178,15 +178,8 @@ def test_fronted_restriction_does_not_become_a_work_wide_wording_change() -> Non
 ])
 def test_archived_repeal_requires_its_full_operative_clause(subject: str, lead: str, inside: str, tail: str) -> None:
     title = "Riigisaladuse ja salastatud välisteabe kaitse kord"
-    original = (
-        "<p><b>54)</b> &bdquo;Riigisaladuse ja salastatud v&auml;listeabe kaitse korra&rdquo; "
-        "lisa&#160;2 lisade loetelu punktis&#160;1\nasendatakse s&otilde;nad "
-        "&bdquo;taotleja ankeedi lisa&rdquo; s&otilde;nadega &bdquo;pikendaja ankeet&rdquo;;</p>"
-    )
     changed = f"{lead}{subject}{inside} tunnistatakse kehtetuks{tail}"
-    ops = _archived_clause("114012011006", title, changed, transfer=(
-        original, f"<p><b>54)</b> {changed}</p>",
-    ))
+    ops = _repeal_transfer_in_maintenance_act(title, changed)
     subsection = IRNode(kind=IRNodeKind.SUBSECTION, label="1", children=tuple(
         IRNode(kind=IRNodeKind.ITEM, label=str(number), text=f"Punkt {number}") for number in (1, 2)
     ))
@@ -207,3 +200,44 @@ def test_archived_repeal_requires_its_full_operative_clause(subject: str, lead: 
     assert len(ops) == 1
     assert not result.applied_ops and result.statute == base
     assert any(finding.blocking for finding in findings)
+
+
+
+def _repeal_transfer_in_maintenance_act(title: str, changed: str) -> list[LegalOperation]:
+    original = (
+        "<p><b>54)</b> &bdquo;Riigisaladuse ja salastatud v&auml;listeabe kaitse korra&rdquo; "
+        "lisa&#160;2 lisade loetelu punktis&#160;1\nasendatakse s&otilde;nad "
+        "&bdquo;taotleja ankeedi lisa&rdquo; s&otilde;nadega &bdquo;pikendaja ankeet&rdquo;;</p>"
+    )
+    return _archived_clause("114012011006", title, changed, transfer=(
+        original, f"<p><b>54)</b> {changed}</p>",
+    ))
+
+
+@pytest.mark.parametrize(("suffix", "effective"), [
+    ("", ""),
+    (" alates 2012. aasta 1. septembrist", "2012-09-01"),
+    (" alates 2012. aasta 1. detsembrist", "2012-12-01"),
+    (" alates 2012. aasta 31. veebruarist", None),
+    (" alates 2012. aasta 1. detsembrist ainult vormil", None),
+])
+def test_archive_repeal_binds_the_complete_local_calendar_date(suffix: str, effective: str | None) -> None:
+    title = "Riigisaladuse ja salastatud välisteabe kaitse kord"
+    wording = f"Paragrahvi 14 lõige 1 tunnistatakse kehtetuks{suffix}."
+    operation, = _repeal_transfer_in_maintenance_act(title, wording)
+    body = IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="14", children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Alles olev norm"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Iseseisev norm"),
+        )),
+    ))
+    base = IRStatute(statute_id="ee/proov", title=title, body=body)
+    findings = []
+    applied = apply_ee_ops_conserved(base, [operation], adjudications_out=findings)
+    assert operation.raw_text == wording
+    if effective is None:
+        assert applied.statute == base and not applied.applied_ops
+        assert any(finding.blocking for finding in findings)
+    else:
+        assert operation.source is not None and operation.source.effective == effective
+        assert [child.text for child in applied.statute.body.children[0].children] == ["", "Iseseisev norm"]

@@ -60,9 +60,18 @@ _EE_REGULATION_CITATION_RE = compile_classifier_regex(
 )
 
 _EE_DIRECT_TARGET_PREFIX_STRIP_RULE = "ee_direct_target_title_prefix_stripped_for_structural_repeal"
-_EE_BOUND_RT_PUBLICATION_PREFIX_RE = compile_classifier_regex(
-    r"\(RT I, [0-9]{2}\.[0-9]{2}\.[0-9]{4}, [0-9]{1,6}\) ",
-    classifier_id="estonia.target_resolution.bound_rt_publication_prefix",
+_EE_PRINTED_JOURNALS = (
+    "RT III", "RT II", "RT IV", "RT I", "RTL", "RT",
+    "ENSV Teataja", "ENSV ÜVT", "Eesti Vabariigi Teataja",
+)
+_EE_JOURNAL_DATE_RE = compile_classifier_regex(
+    r"[0-9]{2}\.[0-9]{2}\.[0-9]{4}",
+    classifier_id="estonia.target_resolution.published_journal_date",
+    enable_prefilter=False,
+)
+_EE_JOURNAL_ITEM_RE = compile_classifier_regex(
+    r"[0-9]{1,6}|[0-9]{1,6}[/–-][0-9]{1,6}",
+    classifier_id="estonia.target_resolution.published_journal_item",
     enable_prefilter=False,
 )
 _EE_OLD_FORMAT_DIRECT_TARGET_PREFIX_STRIP_BEFORE_CARRY_RULE = (
@@ -1286,7 +1295,7 @@ def new_format_lower_op_texts(
             effective = f"paragrahvi {last_sect_raw} {old_format_strip_item_label(effective)}"
         ops = extract_ops(effective, source, global_seq)
         sect = section_from_ops(ops)
-        if sect:
+        if sect or _incomplete_repeal_invalidates_section_carry(ops):
             last_section = sect
         tagged_ops: list[LegalOperation] = []
         for op in ops:
@@ -2070,12 +2079,41 @@ def _old_format_effective_has_section_ref(text: str) -> bool:
     return old_format_has_section_ref(text) or _old_format_has_title_prefixed_section_ref(text)
 
 
+def _is_printed_journal_citation(citation: str) -> bool:
+    for index, entry in enumerate(citation.split("; ")):
+        fields = entry.split(", ")
+        named_journal = next((journal for journal in _EE_PRINTED_JOURNALS
+                              if fields[0] == journal or fields[0].startswith(journal + " ")), "")
+        if named_journal and fields[0] == named_journal:
+            return len(fields) == 3 and index == 0 and ";" not in citation and bool(
+                _EE_JOURNAL_DATE_RE.fullmatch(fields[1])
+                and _EE_JOURNAL_ITEM_RE.fullmatch(fields[2])
+            )
+        if named_journal:
+            fields[0] = fields[0][len(named_journal) + 1:]
+        if index == 0 and (not named_journal or len(fields) != 3):
+            return False
+        if len(fields) == 3:
+            year = fields.pop(0)
+            if len(year) != 4 or not year.isascii() or not year.isdecimal():
+                return False
+        if len(fields) != 2 or not _EE_JOURNAL_ITEM_RE.fullmatch(fields[0]):
+            return False
+        article = fields[1]
+        if article != "õiend" and not all(
+            _EE_JOURNAL_ITEM_RE.fullmatch(value) for value in article.split(" ja ", 1)
+        ):
+            return False
+    return bool(citation)
+
+
 def _strip_bound_repeal_publication_citation(text: str) -> str:
-    match = _EE_BOUND_RT_PUBLICATION_PREFIX_RE.match(text)
-    if match is None:
+    if not text.startswith("("):
         return text
-    tail = text[match.end():]
-    return tail if _ee_generic_body_repeal_targets(tail) is not None else text
+    citation, separator, tail = text[1:].partition(") ")
+    if separator and _is_printed_journal_citation(citation) and _ee_generic_body_repeal_targets(tail) is not None:
+        return tail
+    return text
 
 
 def strip_direct_target_title_prefix(
@@ -2088,20 +2126,28 @@ def strip_direct_target_title_prefix(
     """Strip an explicit target-act lead-in before a structural target."""
     if not text or not (target_title or quoted_title_context):
         return text, False
-    # For an unquoted repeal chapeau, require the exact selected work in its
-    # published genitive and a completely read structural subject after it.
-    title = " ".join(target_title.casefold().split())
     normalized = " ".join(text.split())
-    for nominative, genitive in (
-        ("seadus", "seaduse"), ("seadustik", "seadustiku"), ("koodeks", "koodeksi"), ("määrus", "määruse"),
-    ):
-        if not title.endswith(nominative):
-            continue
-        prefix = title.removesuffix(nominative) + genitive
+    title = " ".join(target_title.casefold().split())
+    work_heading = " ".join(quoted_title_context.casefold().split())
+    genitives = {
+        title.removesuffix(nominative) + genitive
+        for nominative, genitive in (
+            ("seadus", "seaduse"), ("seadustik", "seadustiku"),
+            ("koodeks", "koodeksi"), ("määrus", "määruse"),
+        )
+        if title.endswith(nominative)
+    }
+    if not title and work_heading.endswith(" muutmine"):
+        governed_title = work_heading.removesuffix(" muutmine")
+        if is_specific_direct_target_fragment(governed_title):
+            genitives.add(governed_title)
+    for prefix in genitives:
         parts = normalized.split(" ", len(prefix.split()))
-        if " ".join(parts[:-1]).casefold() == prefix and _ee_generic_body_repeal_targets(parts[-1]) is not None:
-            return parts[-1], True
-        break
+        if len(parts) != len(prefix.split()) + 1 or " ".join(parts[:-1]).casefold() != prefix:
+            continue
+        operand = _strip_bound_repeal_publication_citation(parts[-1])
+        if _ee_generic_body_repeal_targets(operand) is not None:
+            return operand, True
     match = re.match(
         r"^[A-ZÜÕÖÄ].{0,360}?\b"
         r"(?:seaduse|seadustiku|koodeksi|määruse)\b"
@@ -2126,6 +2172,15 @@ def strip_direct_target_title_prefix(
     ):
         return text, False
     return tail, True
+
+
+def _incomplete_repeal_invalidates_section_carry(ops: Sequence[LegalOperation]) -> bool:
+    return any(
+        op.payload is not None
+        and _is_unparsed_operation_meta(op)
+        and op.payload.attrs.get("parser_action") == "repeal"
+        for op in ops
+    )
 
 
 def old_format_section_from_ops(ops: list[LegalOperation]) -> str | None:
@@ -2863,7 +2918,7 @@ def old_format_lower_op_texts(
         if out_of_body_appendix_or_note_clause:
             ops = [_mark_old_format_out_of_body_clause(op, effective) for op in ops]
         sect = old_format_section_from_ops(ops)
-        if sect:
+        if sect or _incomplete_repeal_invalidates_section_carry(ops):
             last_section = sect
         tagged_ops: list[LegalOperation] = []
         for op in ops:

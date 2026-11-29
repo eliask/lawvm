@@ -47,11 +47,11 @@ import re
 import sys
 import unicodedata
 from dataclasses import dataclass, replace
+from datetime import date
 from functools import lru_cache
 from itertools import pairwise
 
 from lawvm.core.provenance import compute_source_anchor
-from datetime import date
 
 from lawvm.core.ir import (
     TextPatchKindEnum,
@@ -1583,38 +1583,39 @@ def _classify_verb(text: str) -> str:
     return "unknown"
 
 
-_EE_MONTHS = {
-    "jaanuar": "01",
-    "veebruar": "02",
-    "märts": "03",
-    "aprill": "04",
-    "mai": "05",
-    "juuni": "06",
-    "juuli": "07",
-    "august": "08",
-    "september": "09",
-    "oktoober": "10",
-    "november": "11",
-    "detsember": "12",
+_EE_EFFECTIVE_MONTHS = {
+    "jaanuarist": "01",
+    "veebruarist": "02",
+    "märtsist": "03",
+    "aprillist": "04",
+    "maist": "05",
+    "juunist": "06",
+    "juulist": "07",
+    "augustist": "08",
+    "septembrist": "09",
+    "oktoobrist": "10",
+    "novembrist": "11",
+    "detsembrist": "12",
 }
+_EE_LOCAL_EFFECTIVE_DATE_RE = compile_classifier_regex(
+    r"\balates\s+(?P<year>[0-9]{4})\.\s*aasta\s+(?P<day>[0-9]{1,2})\.\s*"
+    r"(?P<month>" + "|".join(_EE_EFFECTIVE_MONTHS) + r")\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.clause_local_effective_date",
+    enable_prefilter=False,
+)
 
 
-def _extract_clause_local_effective_date(text: str) -> str:
-    """Extract one explicit clause-local effective date when the clause says `alates ...`."""
-    m = re.search(
-        r"\balates\s+(\d{4})\.\s*aasta\s+(\d{1,2})\.\s*([A-Za-zÕÄÖÜŠŽõäöüšž]+)",
-        text,
-        re.IGNORECASE,
-    )
-    if not m:
+def _extract_clause_local_effective_date(text: str, *, whole: bool = False) -> str:
+    """Read one calendar date from the authored `alates …` formula."""
+    match = _EE_LOCAL_EFFECTIVE_DATE_RE.fullmatch(text) if whole else _EE_LOCAL_EFFECTIVE_DATE_RE.search(text)
+    if match is None:
         return ""
-    year = m.group(1)
-    day = int(m.group(2))
-    month_token = m.group(3).lower()
-    for month_name, month_num in _EE_MONTHS.items():
-        if month_token.startswith(month_name):
-            return f"{year}-{month_num}-{day:02d}"
-    return ""
+    year, month, day = match.group("year", "month", "day")
+    try:
+        return date(int(year), int(_EE_EFFECTIVE_MONTHS[month.casefold()]), int(day)).isoformat()
+    except ValueError:
+        return ""
 
 
 # ---------------------------------------------------------------------------
@@ -3643,20 +3644,6 @@ def ee_has_appendix_subject(text: str) -> bool:
     return False
 
 
-def _ee_printed_subsection_repeal_is_complete(text: str) -> bool:
-    """A printed section heading is outside the enacted repeal of an enumerated subsection list."""
-    clause = " ".join(_normalize_ee_parse_text(text).casefold().split()).rstrip(".;")
-    subject, verb, remainder = clause.partition(" tunnistatakse kehtetuks")
-    if not verb or remainder:
-        return False
-    section = subject.removeprefix("paragrahvi ").removeprefix("paragrahv ").removeprefix("§").lstrip()
-    for noun in (" lõiked ", " lõige "):
-        number, separator, labels = section.partition(noun)
-        if separator:
-            return bool(_EE_EXCLUSION_LABEL_RE.fullmatch(number) and _parse_complete_ee_label_list(labels))
-    return bool(_EE_EXCLUSION_LABEL_RE.fullmatch(section))
-
-
 def _ee_unqualified_wording_pairs(text: str, *, cited_act: bool) -> list[tuple[str, str]]:
     """Consume the wording list and its modifiers before admitting a work-wide patch."""
     # lawvm-regex: owning_parser separates quoted operands from their complete instruction.
@@ -3723,14 +3710,14 @@ _EE_BODY_LEAD_RE = compile_classifier_regex(
     enable_prefilter=False,
 )
 _EE_BODY_REPEAL_MEMBER_RE = compile_classifier_regex(
-    r"(?:, | (?:ja|ning) )(?=(?:paragrahv|§|lõig|lõik|punkt|seaduse [0-9]|määruse [0-9]))",
+    r"(?:, | (?:ja|ning) )(?=(?:paragrahv|§|lõig|lõik|punkt|(?:seaduse |määruse )[0-9]{1,5}\. (?:peatükk|osa)$|(?:seaduse |määruse )?[0-9]{1,5}\. peatüki ))",
     re.IGNORECASE,
     classifier_id="estonia.peg.complete_body.repeal_member",
     enable_prefilter=False,
 )
 _EE_BODY_REPEAL_DIVISION_RE = compile_classifier_regex(
     r"(?:seaduse |määruse )?(?P<chapter>" + _EE_EXCLUSION_LABEL + r")\. peatüki "
-    r"(?P<division>" + _EE_EXCLUSION_LABEL + r")\. jagu",
+    r"(?P<divisions>[^a-zõäöü]{1,140}) jagu",
     classifier_id="estonia.peg.complete_body.repeal_division",
     enable_prefilter=False,
 )
@@ -3741,7 +3728,7 @@ _EE_BODY_REPEAL_SUBDIVISION_RE = compile_classifier_regex(
     enable_prefilter=False,
 )
 _EE_BODY_REPEAL_NUMBER_DOT_RE = compile_classifier_regex(
-    r"(?<=\d)\.(?= |[–-]|$)",
+    r"(?<=[\d¹²³⁴⁵⁶⁷⁸⁹⁰])\.(?= |[,–-]|$)",
     classifier_id="estonia.peg.complete_body.repeal_ordinal_dot",
     enable_prefilter=False,
 )
@@ -3750,41 +3737,62 @@ _EE_REPEAL_NUMBERED_CHILD_RE = compile_classifier_regex(
     classifier_id="estonia.peg.complete_body.repeal_numbered_child",
     enable_prefilter=False,
 )
-_EE_REPEAL_EFFECTIVE_DATE_RE = compile_classifier_regex(
-    r"[0-9]{4}\. aasta (?:[1-9]|[12][0-9]|3[01])\. "
-    r"(?:jaanuarist|veebruarist|märtsist|aprillist|maist|juunist|juulist|augustist)\b",
-    classifier_id="estonia.peg.complete_body.repeal_effective_date",
+_EE_INVERTED_REPEAL_RE = compile_classifier_regex(
+    r"(?P<section>(?:paragrahvist |§-st ?)" + _EE_EXCLUSION_LABEL + r") jäetakse välja (?P<member>lõige .{1,24})",
+    classifier_id="estonia.peg.inverted_section_repeal",
     enable_prefilter=False,
 )
 
 
-def _ee_complete_repeal_subject(text: str) -> str | None:
-    """Require a terminal structural-repeal verb and an owned date, if present."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _EERepealMember:
+    address: LegalAddress
+    sentence_indexes: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _EERepealSubject:
+    body_members: frozenset[_EERepealMember]
+    appendix_labels: tuple[str, ...]
+    effective: str
+
+
+_EE_REPEAL_SENTENCE_RE = compile_classifier_regex(
+    r"(?P<ordinal>esimene|teine|kolmas|neljas|viies|kuues|seitsmes|kaheksas|viimane) lause",
+    classifier_id="estonia.peg.repeal_sentence_member",
+    enable_prefilter=False,
+)
+
+
+def _ee_generic_body_repeal_targets(text: str) -> _EERepealSubject | None:
+    """Consume a full section-led repeal list, including inherited local parents."""
     normalized = " ".join(_normalize_ee_parse_text(text).casefold().split()).rstrip(".;")
+    effective = ""
     if " alates " in normalized:
-        head, _, effective = normalized.rpartition(" alates ")
-        if " alates " in head or _EE_REPEAL_EFFECTIVE_DATE_RE.fullmatch(effective) is None:
-            return None
-        try:
-            date.fromisoformat(_extract_clause_local_effective_date(normalized))
-        except ValueError:
+        head, _, date_text = normalized.rpartition(" alates ")
+        effective = _extract_clause_local_effective_date(f"alates {date_text}", whole=True)
+        if " alates " in head or not effective:
             return None
         normalized = head
-    for verb in (" tunnistatakse kehtetuks", " loetakse kehtetuks", " jäetakse välja", " lõpetatakse kehtivus"):
-        if normalized.endswith(verb):
-            subject = normalized.removesuffix(verb)
-            if not {"tunnistatakse", "loetakse", "jäetakse", "lõpetatakse"}.intersection(subject.split()):
-                return subject
-    return None
-
-
-def _ee_generic_body_repeal_targets(text: str) -> set[LegalAddress] | None:
-    """Consume a full section-led repeal list, including inherited local parents."""
-    subject = _ee_complete_repeal_subject(text)
-    if subject is None:
-        return None
-    subject = _normalize_section_symbol_case_suffixes(subject)
+    if (inverted := _EE_INVERTED_REPEAL_RE.fullmatch(normalized)) is not None:
+        subject = f"{inverted['section']} {inverted['member']}"
+    else:
+        for verb in (" tunnistatakse kehtetuks", " loetakse kehtetuks", " jäetakse välja", " lõpetatakse kehtivus"):
+            if normalized.endswith(verb):
+                subject = normalized.removesuffix(verb)
+                break
+        else:
+            return None
+    subject = _normalize_section_symbol_case_suffixes(subject).replace(" ,", ",")
+    appendix_labels: tuple[str, ...] = ()
+    if " ning määruse lisad " in subject:
+        subject, _, supplement = subject.rpartition(" ning määruse lisad ")
+        labels = _parse_complete_ee_label_list(supplement)
+        if labels is None or len(set(labels)) != len(labels):
+            return None
+        appendix_labels = tuple(labels)
     targets: list[LegalAddress] = []
+    sentence_members: list[_EERepealMember] = []
     section = ""
     subsection = ""
     parts = _EE_BODY_REPEAL_MEMBER_RE.split(subject)
@@ -3797,10 +3805,11 @@ def _ee_generic_body_repeal_targets(text: str) -> set[LegalAddress] | None:
             section = subsection = ""
             continue
         if (division := _EE_BODY_REPEAL_DIVISION_RE.fullmatch(part)) is not None:
-            targets.append(LegalAddress(path=(
-                ("chapter", _normalize_num(division.group("chapter"))),
-                ("division", _normalize_num(division.group("division"))),
-            )))
+            labels = _parse_complete_ee_label_list(_EE_BODY_REPEAL_NUMBER_DOT_RE.sub("", division["divisions"]))
+            if labels is None:
+                return None
+            parent = ("chapter", _normalize_num(division["chapter"]))
+            targets.extend(LegalAddress(path=(parent, ("division", label))) for label in labels)
             section = subsection = ""
             continue
         ordinal_text, _, noun = part.removeprefix("seaduse ").removeprefix("määruse ").rpartition(" ")
@@ -3843,7 +3852,16 @@ def _ee_generic_body_repeal_targets(text: str) -> set[LegalAddress] | None:
             if label is None:
                 return None
             subsection = _normalize_num(label.group())
-            noun, _, label_list = label_list[label.end():].strip().partition(" ")
+            operand = label_list[label.end():].strip()
+            if _EE_REPEAL_SENTENCE_RE.fullmatch(operand):
+                from lawvm.estonia.text_morphology import sentence_indexes_from_notes
+
+                sentence_members.append(_EERepealMember(
+                    address=LegalAddress(path=(*path, ("subsection", subsection))),
+                    sentence_indexes=tuple(sentence_indexes_from_notes(operand)),
+                ))
+                continue
+            noun, _, label_list = operand.partition(" ")
         if noun in {"lõige", "lõiked"}:
             kind = "subsection"
             subsection = ""
@@ -3857,8 +3875,11 @@ def _ee_generic_body_repeal_targets(text: str) -> set[LegalAddress] | None:
         if labels is None or (noun in {"lõige", "punkt"} and len(labels) != 1):
             return None
         targets.extend(LegalAddress(path=(*path, (kind, label))) for label in labels)
-    unique = set(targets)
-    return unique if unique and len(unique) == len(targets) else None
+    members = [_EERepealMember(address=address) for address in targets] + sentence_members
+    distinct = frozenset(members)
+    if not distinct or len(distinct) != len(members):
+        return None
+    return _EERepealSubject(body_members=distinct, appendix_labels=appendix_labels, effective=effective)
 
 
 def _extract_global_text_replace_exclusions(text: str) -> _EEGlobalTextReplaceExclusions:
@@ -4765,19 +4786,25 @@ def extract_ee_ops(
     per_op_clause_text = _ee_per_op_clause_text(op_text)
     clause = _ee_enacting_clause(per_op_clause_text)
     ops = _extract_ee_ops_inner(clause, source, seq_start)
-    repeal_targets = [
-        op.target for op in ops if op.action is StructuralAction.REPEAL
-        and op.witness_rule_id != _EE_UNPARSED_OPERATION_CLAUSE_RULE
-    ]
-    distinct_repeals = set(repeal_targets)
-    if repeal_targets and (
-        len(distinct_repeals) != len(repeal_targets)
-        or distinct_repeals != _ee_generic_body_repeal_targets(clause.operand or "")
-    ):
-        return [_ee_parse_residual_op(
-            per_op_clause_text, source, seq_start, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
-            parser_action="repeal", unconsumed=per_op_clause_text,
-        )]
+    has_structural_repeal = any(
+        op.action is StructuralAction.REPEAL and op.witness_rule_id != _EE_UNPARSED_OPERATION_CLAUSE_RULE
+        for op in ops
+    )
+    if has_structural_repeal:
+        repeal = _ee_generic_body_repeal_targets(clause.operand or "")
+        if repeal is None or not _ee_repeal_proposals_have_complete_subject(ops, repeal):
+            ops = [_ee_parse_residual_op(
+                per_op_clause_text, source, seq_start, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                parser_action="repeal", unconsumed=per_op_clause_text,
+            )]
+        else:
+            if repeal.effective:
+                ops = [replace(op, source=replace(op.source or source, effective=repeal.effective)) for op in ops]
+            if repeal.appendix_labels:
+                ops.append(_ee_parse_residual_op(
+                    per_op_clause_text, source, seq_start + len(ops), rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                    parser_action="repeal", unconsumed="määruse lisad " + ", ".join(repeal.appendix_labels),
+                ))
     clause_folded = per_op_clause_text.casefold()
     if ("alapunkt" in clause_folded or "alampunkt" in clause_folded) and any(
         op.action is not StructuralAction.META for op in ops
@@ -4797,6 +4824,26 @@ def extract_ee_ops(
                 )]
     return _fill_ee_op_provenance(ops, source=source, clause_text=per_op_clause_text)
 
+
+
+def _ee_repeal_proposals_have_complete_subject(ops: list[LegalOperation], source: _EERepealSubject) -> bool:
+    from lawvm.estonia.ee_instruction_waist import read_sentence_target_meta
+
+    members: set[_EERepealMember] = set()
+    for op in ops:
+        if op.action is StructuralAction.REPEAL and op.witness_rule_id != _EE_UNPARSED_OPERATION_CLAUSE_RULE:
+            member = _EERepealMember(address=op.target)
+        elif op.action is StructuralAction.REPLACE and op.payload is not None and not op.payload.text:
+            sentence = read_sentence_target_meta(op.payload)
+            if sentence is None or not sentence.sentence_indexes or op.payload.children:
+                return False
+            member = _EERepealMember(address=op.target, sentence_indexes=tuple(sentence.sentence_indexes))
+        else:
+            return False
+        if member in members:
+            return False
+        members.add(member)
+    return members == source.body_members
 
 def _ee_per_op_clause_text(op_text: str) -> str:
     """The per-op verbatim instruction text used as provenance footing.
@@ -4820,7 +4867,10 @@ class _EEEnactingClause:
 
 def _ee_enacting_clause(text: str) -> _EEEnactingClause:
     governed = _strip_leading_clause_wrapper(text)
-    printed = governed != text and _EE_SECTION_REF_RE.match(governed) is not None
+    printed = governed != text and (
+        _EE_SECTION_REF_RE.match(governed) is not None
+        or governed.casefold().startswith(("paragrahvid ", "§-d "))
+    )
     if printed:
         text = governed
     return _EEEnactingClause(
@@ -5068,7 +5118,7 @@ def _extract_ee_ops_inner(
             provenance_tags=(clean_before_act_ref_strip[:400], rule),
             witness_rule_id=rule,
         )]
-    if clause.printed_section_operand and action == "repeal" and not _ee_printed_subsection_repeal_is_complete(clean):
+    if clause.printed_section_operand and action == "repeal" and _ee_generic_body_repeal_targets(clean) is None:
         return [_ee_parse_residual_op(
             clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
             parser_action=action, unconsumed=clean,
