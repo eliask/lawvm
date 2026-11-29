@@ -665,3 +665,45 @@ def test_an_existing_point_cannot_contain_a_renumbered_subsection() -> None:
     assert _leaf(report, _RENUMBER).rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
     assert report.compilation is not None
     assert all(op.action != StructuralAction.RENUMBER for op in report.compilation.lowered.operations)
+
+
+def test_archived_compact_repeal_list_cannot_delete_just_its_first_article() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive, source_work_id="DU/1987/181", target_work_id="DU/1979/7", strict=True,
+        )
+    assert report.compilation is not None
+    assert report.compilation.replay.steps == ()
+    assert any(
+        row.rule_id == "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"
+        and "art. 16, 23, 26 i 29 skreśla się" in row.source_text
+        for row in report.compilation.program.residuals
+    )
+    chapter = next(node for node in report.compilation.replay.state.children if node.label == "3")
+    assert next(node for node in chapter.children if node.label == "16").text
+
+
+def test_archived_chapter_insertion_keeps_the_named_predecessor() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive, source_work_id="DU/1989/178", target_work_id="DU/1985/98", strict=True,
+        )
+    assert report.compilation is not None
+    step = next(
+        step for step in report.compilation.replay.steps
+        if "po rozdziale 4 dodaje się rozdział 4a" in step.operation.raw_text
+    )
+    assert step.result.applied
+    assert str(step.operation.anchor) == "chapter:4"
+    assert str(step.operation.target) == "chapter:4a"
+    chapters = report.compilation.replay.state.children
+    preceding = next(index for index, node in enumerate(chapters) if node.label == "4")
+    assert chapters[preceding + 1].label == "4a"

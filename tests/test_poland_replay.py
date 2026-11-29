@@ -457,9 +457,40 @@ def test_pipeline_preserves_parse_lower_dry_run_and_replay_accounts() -> None:
     [
         ("Nie uchyla się art. 5.", "POLAND.AST.NEGATED_AMENDMENT_MARKER"),
         ("Jeżeli warunek zostanie spełniony, uchyla się art. 5.",
-         "POLAND.AST.OPERATIVE_CONDITION_UNRESOLVED"),
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
         ("W art. 5, gdy upłynie termin, uchyla się ust. 1.",
-         "POLAND.AST.OPERATIVE_CONDITION_UNRESOLVED"),
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Po uzyskaniu zgody ministra uchyla się art. 5.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Uchyla się art. 5, jeżeli minister zatwierdzi wniosek.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Uchyla się art. 5 i art. 6 w przypadku wygaśnięcia pozwolenia.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Art. 5–6 uchyla się pod warunkiem zgody ministra.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Zdania pierwsze w art. 5–6 uchyla się.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Zdania pierwsze w art. 5 i art. 6 uchyla się.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Uchyla się art. 5–6.", "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Art. 5, 6 i 7 uchyla się.", "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Dodaje się, za zgodą ministra, art. 5a w brzmieniu: „Nowa norma.”",
+         "POLAND.AST.INSERT_PAYLOAD_MISSING"),
+        ("W zdaniu pierwszym art. 5 dodaje się ust. 1 w brzmieniu: „Nowy ustęp.”",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("W art. 5 kropkę zastępuje się przecinkiem, po uzyskaniu zgody, i dodaje się art. 5a: „Nowe.”",
+         "POLAND.AST.COMPOUND_PUNCTUATION_INSERT_INVALID"),
+        ("W art. 5 dotychczasową treść oznacza się jako ust. 1 i dodaje się ust. 2 "
+         "w brzmieniu: „2. Nowe.”, jeżeli wyda się pozwolenie.",
+         "POLAND.AST.COMPOUND_RENUMBER_INSERT_UNADMITTED"),
+        ("Zdania pierwsze art. 5 i art. 6 otrzymują brzmienie: 5) A; 6) B.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Art. 5–6 otrzymują brzmienie: 5) A; 6) B; uchyla się art. 7.",
+         "POLAND.AST.RANGE_REQUIRES_ENUMERATION"),
+        ("W art. 5 z wyjątkiem zdań warunkowych ust. 1 i 2 otrzymują brzmienie: „1. A.” „2. B.”",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
+        ("Dotychczasowy art. 5 po uzyskaniu zgody oznacza się jako art. 5a.",
+         "POLAND.AST.STRUCTURAL_FRAME_UNPROVED"),
         ("W art. 5 zdanie pierwsze otrzymuje brzmienie: „Nowe zdanie.”",
          "POLAND.AST.WHOLE_REPLACEMENT_SCOPE_UNPROVED"),
         ("Z wyjątkiem przepisów przejściowych art. 5 otrzymuje brzmienie: „Nowe.”",
@@ -530,6 +561,33 @@ def test_inserted_wording_cannot_change_the_action_on_a_sibling() -> None:
     assert {node.label: node.text for node in result.replay.state.children} == {
         "5": "old", "5a": wording, "6": "six",
     }
+
+
+def test_locative_container_does_not_replace_the_inserted_or_repealed_unit() -> None:
+    before = _body()
+    result = compile_poland_program(
+        before, [
+            PLSourceClause(
+                "DU/2025/28", "DU/2000/2",
+                "W art. 5 dodaje się nowy ust. 1 w brzmieniu: „1. Pierwszy.”",
+            ),
+            PLSourceClause(
+                "DU/2025/28", "DU/2000/2",
+                "W art. 5 uchyla się ust. 1.",
+            ),
+        ],
+        source_work_id="DU/2025/28", target_work_id="DU/2000/2", strict=True,
+    )
+    assert result.program.residuals == ()
+    assert [
+        (step.operation.action, str(step.operation.target), step.result.applied)
+        for step in result.replay.steps
+    ] == [
+        (StructuralAction.INSERT, "section:5/subsection:1", True),
+        (StructuralAction.REPEAL, "section:5/subsection:1", True),
+    ]
+    assert [(child.label, child.text) for child in result.replay.state.children] == [("5", "old"), ("6", "six")]
+    assert result.replay.state.children[0].children == ()
 
 
 def test_public_program_preserves_negation_in_the_replacement_words() -> None:
