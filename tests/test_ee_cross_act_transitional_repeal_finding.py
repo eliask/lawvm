@@ -141,7 +141,9 @@ def _base() -> IRStatute:
     [
         (_REPEAL_STEM + ", välja arvatud § 3.", "exception_in_governing_clause"),
         ("Välja arvatud § 3, " + _REPEAL_STEM + ".", "exception_in_governing_clause"),
-        ("Kui § 5 jõustub, " + _REPEAL_STEM + ".", "conditional_repeal_clause"),
+        ("Kui § 5 jõustub, " + _REPEAL_STEM + ".", "repeal_clause_prefix_unreadable"),
+        ("Alates 1. jaanuarist 2030 " + _REPEAL_STEM + ".", "repeal_clause_prefix_unreadable"),
+        ("Ainult juhul, kui § 5 jõustub, " + _REPEAL_STEM + ".", "repeal_clause_prefix_unreadable"),
         ("Näiteks: «" + _REPEAL_STEM + ".»", "quoted_or_payload_repeal"),
         ("Näiteks: «" + _REPEAL_STEM + ".", "quoted_or_payload_repeal"),
         (_TITLE_CITATION + " §-d 2–4, muud sätted ja 6 tunnistatakse kehtetuks.", "section_list_unreadable"),

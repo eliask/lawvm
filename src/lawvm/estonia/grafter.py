@@ -1694,7 +1694,7 @@ def _ee_cross_act_repeal_re(target_title: str) -> "re.Pattern[str] | None":
         return None
     return re.compile(
         r"(?<!\w)" + title_pattern
-        + r"[”\"']?\s+(?P<instruction>§\s*[" + _EE_DASH_CLASS + r"]d\s+"
+        + r"(?P<title_tail>[”\"']?\s+)(?P<instruction>§\s*[" + _EE_DASH_CLASS + r"]d\s+"
         + r"(?P<labels>.{1,1600}?)\s+(?P<verb>tunnistatakse\s+kehtetuks)\b)",
         re.IGNORECASE,
     )
@@ -1718,12 +1718,29 @@ _EE_CROSS_ACT_REPEAL_CHILD_MARKER_RE = compile_classifier_regex(
     classifier_id="estonia.grafter.cross_act_repeal.child_marker",
     enable_prefilter=False,
 )
-_EE_CROSS_ACT_REPEAL_CONDITION_RE = compile_classifier_regex(
-    r"(?:^|[.;]\s{0,3})kui\b|\btingimusel\s{1,3}et\b",
+# The citation must occupy the complete text before the quoted title.
+# Additional words can qualify the date or applicability of the repeal.
+_EE_REGULATION_CITATION_RE = compile_classifier_regex(
+    r"(?:Vabariigi Valitsuse|[a-zõäöüšž-]{1,48}ministri) "
+    r"(?:[12][0-9]|3[01]|[1-9])\. "
+    r"(?:jaanuari|veebruari|märtsi|aprilli|mai|juuni|juuli|augusti|septembri|oktoobri|novembri|detsembri) "
+    r"[0-9]{4}\. a määruse nr [0-9]{1,6} ",
     re.IGNORECASE,
-    classifier_id="estonia.grafter.cross_act_repeal.condition",
+    classifier_id="estonia.grafter.cross_act_repeal.regulation_citation",
     enable_prefilter=False,
 )
+
+
+def _ee_has_complete_repeal_citation(prefix: str, after_title: str) -> bool:
+    """Bind the supplied title to the entire citation before a repeal list."""
+    if not prefix:
+        return not after_title.strip()
+    opening = prefix[-1]
+    if opening not in ('„', '"') or after_title.strip() != {'„': '”', '"': '"'}[opening]:
+        return False
+    citation = prefix[:-1]
+    # lawvm-regex: owning_parser — consume the regulation citation ending at the opening title quote.
+    return not citation or _EE_REGULATION_CITATION_RE.fullmatch(citation) is not None
 
 
 def _ee_cross_act_repeal_targets(text: str) -> tuple[LegalAddress, ...]:
@@ -1830,9 +1847,8 @@ def _parse_cross_act_transitional_section_repeals(
                         if _ee_exception_gate_residual(labels_surface, source, 1, "repeal") is not None
                         else "exception_in_governing_clause"
                     )
-                # lawvm-regex: owning_parser — a conditional preamble cannot authorize immediate repeal.
-                elif _EE_CROSS_ACT_REPEAL_CONDITION_RE.search(prefix):
-                    reason = "conditional_repeal_clause"
+                elif not _ee_has_complete_repeal_citation(witness[:match.start()], match["title_tail"]):
+                    reason = "repeal_clause_prefix_unreadable"
                 elif witness[match.end():].strip(" .;"):
                     reason = "repeal_clause_tail_unreadable"
                 else:
