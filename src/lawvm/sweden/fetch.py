@@ -1934,21 +1934,19 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     raw_pdf_text = _load_se_official_pdf_text(archive, sfs_id)
     if raw_pdf_text is None:
         return archived
-    heading = raw_pdf_text.lstrip().split("\n", 24)[:24]
+    heading = raw_pdf_text.lstrip().partition("\f")[0].splitlines()
     if not heading or heading[0].strip().casefold() != "svensk författningssamling":
         return archived
     mastheads: dict[str, None] = {}
+    printed_issuer = False
     for line in heading:
         line = " ".join(line.split())
-        if line.casefold().startswith("utfärdad den ") or _SE_REPLACEMENT_ISSUER_RE.match(line):
+        if _SE_REPLACEMENT_ISSUER_RE.match(line):
+            printed_issuer = True
             break
         if _SFS_HEADER_RE.fullmatch(line):
             mastheads[line.upper()] = None
-    if not mastheads:
-        return archived
-    if not _SE_REPLACEMENT_ISSUER_RE.match(old_clause) and not any(
-        _SE_REPLACEMENT_ISSUER_RE.match(" ".join(line.split())) for line in heading
-    ):
+    if not printed_issuer and not _SE_REPLACEMENT_ISSUER_RE.match(old_clause):
         return archived
     cleaned_pdf_text = clean_se_pdf_text(raw_pdf_text)
     parsed = parse_se_official_act_text(cleaned_pdf_text, sfs_id, recover_wrapped=True)
@@ -1961,7 +1959,9 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     # A printed day may fill that gap, but must agree with any recorded day.
     mismatch = ""
     known_mastheads = ", ".join(mastheads)
-    if tuple(mastheads) != (f"SFS {sfs_id}",):
+    if not mastheads:
+        mismatch = "The archived PDF header has no printed SFS serial before the enacting clause."
+    elif tuple(mastheads) != (f"SFS {sfs_id}",):
         mismatch = f"The archived PDF header identifies {known_mastheads}. The requested amendment is SFS {sfs_id}."
     elif (
         parsed.truncated_enacting_clause and act.get("is_amending_act")

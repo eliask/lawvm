@@ -8131,7 +8131,8 @@ def _se_chain_act(sfs_id: str, clause: str, provisions: list[dict[str, str]]) ->
     "chapter_body", "appendix_body", "two_instruments", "two_instruments_one_citation",
     "publication_disagrees", "cached_base_disagrees", "cached_other_formula",
     "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
-    "repeated_masthead", "conflicting_mastheads",
+    "repeated_masthead", "conflicting_mastheads", "late_conflicting_masthead",
+    "missing_masthead_with_complete_cache", "body_sfs_citation",
 ])
 def test_wrapped_replacement_source_controls_older_base_replay(source_defect: str | None) -> None:
     amender = "2016:13"
@@ -8140,7 +8141,7 @@ def test_wrapped_replacement_source_controls_older_base_replay(source_defect: st
         "chapter_body", "appendix_body", "two_instruments", "two_instruments_one_citation",
         "publication_disagrees", "cached_base_disagrees", "cached_other_formula",
         "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
-        "conflicting_mastheads",
+        "conflicting_mastheads", "late_conflicting_masthead", "missing_masthead_with_complete_cache",
     }
     base = "2015:285" if foreign_receiver or source_defect == "cached_base_disagrees" else "2015:284"
     base_ir = build_se_official_base_statute({
@@ -8172,6 +8173,11 @@ Denna förordning träder i kraft den 1 mars 2016.
         "wrong_sfs_with_complete_cache": ("SFS 2016:13", "SFS 2016:14"),
         "repeated_masthead": ("SFS 2016:13", "SFS 2016:13\nSFS 2016:13"),
         "conflicting_mastheads": ("SFS 2016:13", "SFS 2016:13\nSFS 2016:14"),
+        "late_conflicting_masthead": ("Utfärdad den 5 februari 2016", "Utfärdad den 5 februari 2016\nSFS 2016:14"),
+        "missing_masthead_with_complete_cache": ("SFS 2016:13\n", ""),
+        "body_sfs_citation": (
+            "Ny lydelse i den första paragrafen.", "Första paragrafen hänvisar till SFS 2016:14.",
+        ),
         "wrong_instrument": ("2 §§ förordningen (2015:284)", "2 §§ förordningen (2014:284)"),
         "different_split": ("att 1 och\n2 §§", "att 1, 2 och\n3 §§"),
         "chapter": ("att 1 och", "att 4 kap. 1 och"),
@@ -8197,7 +8203,10 @@ Denna förordning träder i kraft den 1 mars 2016.
     cached_clause = f"{old_clause} 2 §§ förordningen (2015:284) om något ska ha följande lydelse."
     if source_defect == "cached_base_disagrees":
         old_act.update(amended_act_sfs_id=base, enacting_clause=cached_clause)
-    if source_defect in {"wrong_sfs_with_complete_cache", "conflicting_mastheads"}:
+    if source_defect in {
+        "wrong_sfs_with_complete_cache", "conflicting_mastheads", "late_conflicting_masthead",
+        "missing_masthead_with_complete_cache",
+    }:
         old_act["enacting_clause"] = cached_clause
     if source_defect == "cached_other_formula":
         old_act["enacting_clause"] = cached_clause.replace("Regeringen föreskriver att", "Härigenom föreskrivs dels att")
@@ -8238,9 +8247,13 @@ Denna förordning träder i kraft den 1 mars 2016.
     rebuilt = rebuild_se_older_base_from_official_chain(archive, "2017:10", plan=plan)
 
     assert se_section_text_map(rebuilt.statute)["3"] == "Äldre lydelse 3."
-    if source_defect in {None, "repeated_masthead"}:
+    if source_defect in {None, "repeated_masthead", "body_sfs_citation"}:
         assert rebuilt.complete
-        assert se_section_text_map(rebuilt.statute)["1"] == "Ny lydelse i den första paragrafen."
+        first_text = (
+            "Första paragrafen hänvisar till SFS 2016:14."
+            if source_defect == "body_sfs_citation" else "Ny lydelse i den första paragrafen."
+        )
+        assert se_section_text_map(rebuilt.statute)["1"] == first_text
         assert se_section_text_map(rebuilt.statute)["2"] == "Ny lydelse i den andra paragrafen."
     else:
         assert not rebuilt.complete
@@ -8259,8 +8272,11 @@ Denna förordning träder i kraft den 1 mars 2016.
             assert "ska ha följande lydelse." in findings[0]["detail"]["source_excerpt"]
             if source_defect == "wrong_sfs_with_complete_cache":
                 assert findings[0]["detail"]["printed_masthead"] == "SFS 2016:14"
-            if source_defect == "conflicting_mastheads":
+            if source_defect in {"conflicting_mastheads", "late_conflicting_masthead"}:
                 assert findings[0]["detail"]["printed_masthead"] == "SFS 2016:13, SFS 2016:14"
+            if source_defect == "missing_masthead_with_complete_cache":
+                assert findings[0]["detail"]["printed_masthead"] == ""
+                assert "no printed SFS serial" in findings[0]["message"]
             writable = _FakeArchive(stored=dict(stored))
             with pytest.raises(SeCapabilityGap) as excinfo:
                 compile_se_official_ops_to_archive(writable, amender)
