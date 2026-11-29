@@ -1706,6 +1706,73 @@ def test_archive_mode_refuses_same_valid_date_for_a_different_article(tmp_path, 
         replay.close()
 
 
+@pytest.mark.parametrize(("original", "changed"), [
+    (b"732/2008, with effect from", b"732/2008 on condition that approval is obtained, with effect from"),
+    (b"732/2008, with effect from", b"732/2008 pending confirmation by the Council, with effect from"),
+    (b"Cape Verde shall be removed", b"Cape Verde Pending Confirmation shall be removed"),
+    (b"Cape Verde shall be removed", b"Maldives shall be removed"),
+    (
+        b'with effect from <DATE ISO="20120101">',
+        b'with effect from <DATE ISO="20120101" CONDITION="Council confirmation">',
+    ),
+    (b'<QUOT.S LEVEL="1">', b'<QUOT.S LEVEL="1" CONDITION="Council confirmation">'),
+])
+def test_archived_quote_requires_the_entire_unqualified_removal(
+    tmp_path, archive_mode_refuses_network, original, changed,
+) -> None:
+    archive = _require_archive(_eu_cellar_archive_path())
+    base, amender = "32007R1547", "32010R1126"
+    source = _archived_witness(archive, amender, "fmx4")
+    assert source.count(original) == 1
+    path = _write_archive(tmp_path / "qualified-quote.farchive", {
+        _enacted_locator(base, "fmx4"): _archived_witness(archive, base, "fmx4"),
+        _enacted_locator(base, "notice"): _archived_witness(archive, base, "notice"),
+        _enacted_locator(amender, "fmx4"): source.replace(original, changed),
+    })
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=path)
+    try:
+        result = replay.replay_statute(base, cutoff_date="2012-01-01")
+        _assert_archive_date_refused(result, f"{amender}-1", "operative_date_missing")
+    finally:
+        replay.close()
+
+
+def test_archived_notice_cannot_claim_an_article_without_an_admitted_operation(
+    tmp_path, archive_mode_refuses_network,
+) -> None:
+    from copy import deepcopy
+
+    from lxml import etree
+    from lawvm.core.xml_parse import parse_corpus_xml
+
+    archive = _require_archive(_eu_cellar_archive_path())
+    base, amender = "32007R1547", "32010R1126"
+    notice = parse_corpus_xml(_archived_witness(archive, base, "notice"))
+    (row,) = [
+        element for element in notice.iter("RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL")
+        if element.findtext("SAMEAS/URI[TYPE='celex']/IDENTIFIER") == amender
+    ]
+    additional = deepcopy(row)
+    location = additional.find("ANNOTATION/REFERENCE_TO_MODIFIED_LOCATION")
+    assert location is not None and location.text is not None and location.text.endswith(" 1")
+    location.text = location.text.removesuffix(" 1") + " 2"
+    parent = row.getparent()
+    assert parent is not None
+    parent.append(additional)
+    path = _write_archive(tmp_path / "extra-location.farchive", {
+        _enacted_locator(base, "fmx4"): _archived_witness(archive, base, "fmx4"),
+        _enacted_locator(base, "notice"): etree.tostring(notice, encoding="utf-8"),
+        _enacted_locator(amender, "fmx4"): _archived_witness(archive, amender, "fmx4"),
+    })
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=path)
+    try:
+        result = replay.replay_statute(base, cutoff_date="2012-01-01")
+        _assert_archive_date_refused(result, f"{amender}-1", "modified_location_mismatch")
+        assert len(_archive_date_decision(result).detail["detail"]["notice_rows"]) == 2
+    finally:
+        replay.close()
+
+
 def test_cli_refuses_same_valid_date_attached_to_article_2(tmp_path: Path) -> None:
     """Ordinary eu-replay must exit nonzero, name the checked refusal, and print no article."""
     archive_path = _require_archive(_eu_cellar_archive_path())
@@ -1786,11 +1853,13 @@ _FIXTURE_OP = f"{_FIXTURE_AMENDER}-1"
 _FIXTURE_BASE_FORMEX = b"""<ACT><ENACTING.TERMS>
   <ARTICLE><TI.ART>Article 3</TI.ART><ALINEA>The list covers all three islands.</ALINEA></ARTICLE>
 </ENACTING.TERMS></ACT>"""
-_FIXTURE_AMENDING_FORMEX = b"""<ACT><ENACTING.TERMS>
+_FIXTURE_AMENDING_FORMEX = b"""<ACT>
+<TITLE><TI><P>Amending the transitional period for withdrawing the Republic of North Reach from the list of beneficiary countries of the special arrangement for least developed countries</P></TI></TITLE>
+<ENACTING.TERMS>
   <ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>
     <P>Article 3 of Regulation (EU) 2019/42 is replaced by the following:</P>
     <QUOT.S><ARTICLE><TI.ART><QUOT.START/>Article 3</TI.ART>
-      <ALINEA>The three islands shall be removed from the protected territories, with effect from <DATE ISO="20240201">1 February 2024</DATE>.<QUOT.END/></ALINEA>
+      <ALINEA>The Republic of North Reach shall be removed from the list of beneficiaries of the special arrangement for least-developed countries in Annex II to Regulation (EU) 2022/77, with effect from <DATE ISO="20240201">1 February 2024</DATE>.<QUOT.END/></ALINEA>
     </ARTICLE></QUOT.S>
   </ALINEA></ARTICLE>
   <ARTICLE><TI.ART>Article 2</TI.ART><ALINEA>
@@ -1911,10 +1980,10 @@ def test_archive_mode_refuses_uncorroborated_operation_date(
     elif change == "date_outside_quote":
         amender = amender.replace(b', with effect from <DATE ISO="20240201">1 February 2024</DATE>', b"", 1)
     elif change == "nested_effect_date":
-        amender = amender.replace(b"<ALINEA>The three", b"<ALINEA><P>The three", 1)
+        amender = amender.replace(b"<ALINEA>The Republic", b"<ALINEA><P>The Republic", 1)
         amender = amender.replace(b".<QUOT.END/></ALINEA>", b".<QUOT.END/></P></ALINEA>", 1)
     elif change == "conditional_effect":
-        amender = amender.replace(b"protected territories,", b"protected territories unless the Council objects,", 1)
+        amender = amender.replace(b"2022/77,", b"2022/77 unless the Council objects,", 1)
     elif change == "visible_date_conflicts":
         amender = amender.replace(b"1 February 2024", b"2 February 2024", 1)
     elif change == "operative_date_conflicts":
@@ -1948,7 +2017,9 @@ def test_archive_mode_rechecks_witnesses_on_a_warm_cache_and_keeps_caller_events
         accepted = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
         assert accepted.error is None and accepted.replayed is not None
         assert _normalized_article(accepted.replayed, "3") == (
-            "The three islands shall be removed from the protected territories, with effect from 1 February 2024."
+            "The Republic of North Reach shall be removed from the list of beneficiaries of the special "
+            "arrangement for least-developed countries in Annex II to Regulation (EU) 2022/77, "
+            "with effect from 1 February 2024."
         )
         (generated,) = accepted.temporal_events
         assert generated.target_operation == explicit.target_operation
