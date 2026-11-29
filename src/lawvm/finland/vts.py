@@ -17,6 +17,7 @@ from lawvm.contracts import WireValue
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.stage_result import PartitionResult, Residual
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -533,26 +534,39 @@ _VTS_REPEAL_LIST_MARKER_RE = re.compile(
 )
 _CHAPTER_MARKER_RE = re.compile(r'(\d{1,4}\s{1,4}[a-z]|\d{1,4})\s{1,8}luvun\b', re.IGNORECASE)
 # ``lukuun ottamatta`` / ``lukuunottamatta`` ("except") marks a saving exception.
-_VTS_SAVING_EXCEPTION_MARK_RE = re.compile(r"\blukuun\s*ottamatta\b", re.IGNORECASE)
+_VTS_SAVING_EXCEPTION_MARK_RE = compile_classifier_regex(
+    r"\blukuun\s*ottamatta\b", re.IGNORECASE,
+    classifier_id="fi.vts.saving_exception_marker",
+)
 # Qualifiers that save, defer or condition part of a repeal sentence:
 # ``kuitenkin siten, että …``, ``paitsi``, ``mikäli``, ``siltä osin``,
 # ``edelleen``, ``… jää voimaan``, ``pysyy voimassa``, ``on voimassa``,
 # ``… kumoaminen tulee voimaan``. These are prefilters: a qualifier that no
 # production consumed withholds the clause; it never mints a target.
-_VTS_SAVING_QUALIFIER_RE = re.compile(
+_VTS_SAVING_QUALIFIER_RE = compile_classifier_regex(
     r"\blukuun\s*ottamatta\b|\bkuitenkin\b|\bkuitenkaan\b|\bpaitsi\b|\bmikäli\b"
     r"|\bsiltä\s+osin\b|\bedelleen\b|\bjää(?:vät)?\b|\bpysy(?:y|vät)\b|\bvoimassa\b"
     r"|\bkumoaminen\b",
     re.IGNORECASE,
+    classifier_id="fi.vts.saving_qualifier",
+    enable_prefilter=False,  # Stream bounded sentence matches without copying a match population.
 )
 # A following sentence that keeps a named provision in force.
-_VTS_RETENTION_RE = re.compile(
+_VTS_RETENTION_RE = compile_classifier_regex(
     r"\bjää(?:vät)?\b[^.]{0,200}?\bvoimaan\b|\bpysy(?:y|vät)\s+voimassa\b|\b(?:on|ovat)\b[^.]{0,80}?\bvoimassa\b",
     re.IGNORECASE,
+    classifier_id="fi.vts.retention",
 )
-_VTS_PROVISION_ADDRESS_RE = re.compile(r"\d{1,4}\s?[a-z]?\s?(?:§|luku|luvun)", re.IGNORECASE)
+_VTS_PROVISION_ADDRESS_RE = compile_classifier_regex(
+    r"\d{1,4}\s?[a-z]?\s?(?:§|luku|luvun)", re.IGNORECASE,
+    classifier_id="fi.vts.provision_address",
+)
 # A period that ends a sentence: not one inside a date or number such as ``1.1.2005``.
-_VTS_SENTENCE_END_RE = re.compile(r"\.(?=\s|$)")
+_VTS_SENTENCE_END_RE = compile_classifier_regex(
+    r"\.(?=\s|$)",
+    classifier_id="fi.vts.sentence_end",
+    enable_prefilter=False,  # The caller streams all preceding punctuation in a bounded window.
+)
 _VTS_RETAIN_EXCEPT_RE = re.compile(
     r"\bjää(?:vät)?\s+(?:sen|niiden|lain|asetuksen|päätöksen)?\s*(.+?)\s+lukuun\s+ottamatta\s+voimaan\b",
     re.IGNORECASE,
