@@ -200,7 +200,10 @@ def _position_part_archive() -> _Archive:
         "<div id='pint_1'>" + clause + "</div></div>"
     ).encode("utf-8")
     target_html = _publication_html(
-        _printed_part(1, "Treść rozporządzenia", "<div id='para_1'>§ 1.</div>"),
+        _printed_part(1, "Treść rozporządzenia", (
+            "<div id='para_1'>§ 1. Wprowadza się zakaz stosowania materiału siewnego odmian kukurydzy MON 810, "
+            "wymienionych w załączniku do rozporządzenia.</div>"
+        )),
         _printed_part(2, "Załącznik", "<div id='pass_13'>13. old</div>"),
     )
     source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
@@ -1420,10 +1423,10 @@ def test_editorial_link_must_identify_one_matching_printed_note(
                    and "wyłącznie w tabeli." in r.snippet for r in report.residuals)
 
 
-def _body_article_checkpoint(archive: _Archive) -> PLCheckpointStructuralComparison:
+def _body_article_checkpoint(archive: _Archive, text: str = "Art. 2. Existing.") -> PLCheckpointStructuralComparison:
     locator = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
     original = IRNode(kind=IRNodeKind.BODY, children=(
-        IRNode(kind=IRNodeKind.SECTION, label="2", text="Art. 2. Existing."),
+        IRNode(kind=IRNodeKind.SECTION, label="2", text=text),
     ))
     return compare_poland_checkpoint_structural_archive(
         original, archive, checkpoint_id="DU/2000/718", legal_as_of="2024-01-03",
@@ -1487,6 +1490,57 @@ def test_target_needs_its_own_numbered_wording(declared_id: str, leaf: str) -> N
     assert any(row.blocking and row.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" for row in report.residuals)
     compare = _body_article_checkpoint(archive)
     assert compare.residual is not None and compare.residual.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+
+
+@pytest.mark.parametrize(("wording", "expected"), [
+    ("<h3>Art. 2.</h3>Existing.", "Art. 2. Existing."),
+    ("Art. 2. Existing.", "Art. 2. Existing."),
+    ("Existing.", "Existing."),
+    ("Art. 2. Art. 7 stanowi podstawę.", "Art. 2. Art. 7 stanowi podstawę."),
+    ("<h3>Art. 7.</h3>Existing.", None),
+    ("Art. 7. Existing.", None),
+    ("Art. <span>7</span>. Existing.", None),
+    ("§ 2. Existing.", None),
+    ("Art. 2<sup>1</sup>. Existing.", None),
+    ("Art. 2.1. Existing.", None),
+    ("<h3>Art. 2.</h3>Art. 7. Existing.", None),
+    ("Art. 2. Art. 7. Existing.", None),
+    ("Art. 2.", None),
+    ("Art. 2", None),
+])
+def test_printed_article_number_binds_replay_and_checkpoint(wording: str, expected: str | None) -> None:
+    archive = _archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2000/718/text.html"
+    archive.payloads[locator] = f"<div id='arti_2'>{wording}</div>".encode()
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    comparison = _body_article_checkpoint(archive, expected or "Art. 2. Existing.")
+    if expected is not None:
+        assert report.compilation is not None and report.replay_applied_count == 1
+        assert [(node.label, node.text.strip()) for node in report.compilation.replay.state.children] == [
+            ("2", expected), ("2a", "Art. 2a. inserted"),
+        ]
+        assert comparison.disposition is PLCheckpointStructuralDisposition.MATCH
+    else:
+        assert report.compilation is None and report.replay_applied_count == 0
+        assert any(row.blocking and row.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+                   and row.locator == locator for row in report.residuals)
+        assert comparison.residual is not None
+        assert comparison.residual.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+
+
+@pytest.mark.parametrize("prefix", ["<h3>Art. 7.</h3>", "Art. 7. "])
+def test_contradicted_amendment_article_cannot_govern_its_children(prefix: str) -> None:
+    archive = _archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    archive.payloads[locator] = archive.payloads[locator].replace(b"Art. 1. ", prefix.encode(), 1)
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.operation_count == report.replay_applied_count == 0
+    assert any(row.blocking and row.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+               and row.locator == locator and "Art. 7." in row.reason for row in report.residuals)
 
 
 def test_amendment_source_heading_must_agree_with_the_declared_operand() -> None:

@@ -28,6 +28,10 @@ POLAND_HTML_UNIT_OUTSIDE_BODY: Final[str] = "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE
 POLAND_HTML_UNIT_REFUSALS = frozenset({POLAND_HTML_AMBIGUOUS_UNIT, POLAND_HTML_UNIT_OUTSIDE_BODY})
 _SPACE_RE = re.compile(r"\s+")
 _NUMBERED_UNIT_TYPES = frozenset({"arti", "para", "none", "pass", "pint", "lett", "slet"})
+_PROVISION_MARKERS = {"arti": "Art.", "para": "§"}
+_RAISED_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+_RAISE_DIGITS = str.maketrans("0123456789", _RAISED_DIGITS)
+_LOWER_DIGITS = str.maketrans(_RAISED_DIGITS, "0123456789")
 
 
 class PLStructureParseError(ValueError):
@@ -268,22 +272,25 @@ class _DeclaredHtmlUnit:
 
 def _element_text(
     element: etree._Element, excluded: frozenset[etree._Element] = frozenset(),
+    *, printed_number: bool = False,
 ) -> str:
-    if not excluded:
+    if not excluded and not printed_number:
         return _SPACE_RE.sub(" ", " ".join(str(value) for value in element.itertext())).strip()
     pieces: list[str] = []
 
-    def visit(node: etree._Element) -> None:
+    def visit(node: etree._Element, *, raised: bool = False) -> None:
         if isinstance(node.tag, str) and node not in excluded:
+            raised = raised or (printed_number and node.tag == "sup")
             if node.text:
-                pieces.append(node.text)
+                pieces.append(node.text.translate(_RAISE_DIGITS) if raised else node.text)
             for child in node:
-                visit(child)
+                visit(child, raised=raised)
                 if child.tail:
-                    pieces.append(child.tail)
+                    pieces.append(child.tail.translate(_RAISE_DIGITS) if raised else child.tail)
 
     visit(element)
-    return _SPACE_RE.sub(" ", " ".join(pieces)).strip()
+    separator = "" if printed_number else " "
+    return _SPACE_RE.sub(" ", separator.join(pieces)).strip()
 
 
 def _publication_part(section: etree._Element | None) -> bool:
@@ -511,6 +518,7 @@ _WORDING_TAGS = frozenset({
     "div", "section", "article", "p", "span", "a", "b", "i", "u", "sup", "sub", "br",
     "h1", "h2", "h3", "ul", "li", "table", "col", "colgroup", "thead", "tbody", "tr", "td", "th",
 })
+_WORDING_BLOCKS = frozenset({"article", "br", "div", "li", "p", "section", "table", "td", "th"})
 _WORDING_CLASSES = frozenset({
     "part", "parts", "block", "unit", "unit-inner", "false", "with-title", "enum", "b", "i", "u",
     "pro-text", "pro-title-unit", "pro-align-padding-right", "pro-align-right", "pro-none",
@@ -556,6 +564,39 @@ def _publication_note(node: etree._Element, excluded: frozenset[etree._Element])
     }
 
 
+@dataclass(frozen=True, slots=True)
+class _PrintedProvisionNumber:
+    kind: str
+    label: str | None
+    after: str
+
+
+def _printed_provision_number(text: str) -> _PrintedProvisionNumber | None:
+    """Recognize a closed printed article or section number at the start of its own wording."""
+    text = text.lstrip()
+    for kind, prefix in _PROVISION_MARKERS.items():
+        if text.startswith(prefix):
+            break
+    else:
+        return None
+    numeral, _, after = text[len(prefix):].partition(".")
+    numeral = numeral.strip()
+    raised_at = next((index for index, char in enumerate(numeral) if char in _RAISED_DIGITS), len(numeral))
+    base = numeral[:raised_at].rstrip()
+    raised = numeral[raised_at:]
+    if not base.isalnum() or len(base) > 16:
+        return None
+    label: str | None = base
+    if raised:
+        label = (
+            f"{base}_{raised.translate(_LOWER_DIGITS)}"
+            if base.isdecimal() and len(raised) <= 16 and all(char in _RAISED_DIGITS for char in raised)
+            else None
+        )
+    # An attached numeric continuation leaves the marker's boundary unproved.
+    return _PrintedProvisionNumber(kind=kind, label=None if after[:1].isdecimal() else label, after=after)
+
+
 def _unbound_html_wording(
     element: etree._Element, child_ids: set[str], excluded: frozenset[etree._Element],
     declared: Mapping[str, _DeclaredHtmlUnit],
@@ -564,6 +605,18 @@ def _unbound_html_wording(
     has_quotation = False
     has_apparatus = False
     body_wording = False
+    unit = declared[element.get("id", "")]
+    provision_fragments: list[str] = []
+    leading = unit.kind in _PROVISION_MARKERS
+
+    def record(text: str | None, *, raised: bool) -> None:
+        nonlocal body_wording
+        if not text:
+            return
+        if leading:
+            provision_fragments.append(text.translate(_RAISE_DIGITS) if raised else text)
+        elif not body_wording:
+            body_wording = any(char.isalnum() for char in text)
 
     def has_own_text(node: etree._Element) -> bool:
         if not isinstance(node.tag, str) or node.get("id") in child_ids:
@@ -572,9 +625,14 @@ def _unbound_html_wording(
             has_own_text(child) or (child.tail or "").strip() for child in node
         )
 
-    def visit(node: etree._Element, *, inside_quotation: bool = False, heading: bool = False) -> str:
-        nonlocal has_quotation, has_apparatus, body_wording
-        if not isinstance(node.tag, str) or (node is not element and node.get("id") in child_ids):
+    def visit(
+        node: etree._Element, *, inside_quotation: bool = False, heading: bool = False, raised: bool = False,
+    ) -> str:
+        nonlocal has_quotation, has_apparatus, leading
+        if not isinstance(node.tag, str):
+            return ""
+        if node is not element and node.get("id") in child_ids:
+            leading = False
             return ""
         if node in excluded:
             has_apparatus = True
@@ -610,6 +668,7 @@ def _unbound_html_wording(
         if _has_class(node, "cite-box"):
             if _quoted_body(node) is None:
                 return "undelimited quotation"
+            leading = False
             has_quotation = inside_quotation = True
         if _has_class(node, "cite-body"):
             box = node.getparent()
@@ -617,22 +676,39 @@ def _unbound_html_wording(
                 return "detached quotation"
         heading = heading or node.tag in {"h1", "h2", "h3"}
         owns_text = not heading and not inside_quotation
-        if owns_text and any(char.isalnum() for char in node.text or ""):
-            body_wording = True
+        raised = raised or node.tag == "sup"
+        block = owns_text and node is not element and node.tag in _WORDING_BLOCKS
+        if block and leading:
+            provision_fragments.append(" ")
+        if owns_text:
+            record(node.text, raised=raised)
         for child in node:
-            if reason := visit(child, inside_quotation=inside_quotation, heading=heading):
+            if reason := visit(child, inside_quotation=inside_quotation, heading=heading, raised=raised):
                 return reason
-            if owns_text and any(char.isalnum() for char in child.tail or ""):
-                body_wording = True
+            if owns_text:
+                record(child.tail, raised=raised)
+        if block and leading:
+            provision_fragments.append(" ")
         return ""
 
-    reason = visit(element)
-    unit = declared[element.get("id", "")]
+    if reason := visit(element):
+        return reason
+    if provision_fragments:
+        text = "".join(provision_fragments)
+        if printed := _printed_provision_number(text):
+            if printed.label is None:
+                return "the leading printed provision number has an unproved boundary"
+            if printed.kind != unit.kind or printed.label != unit.label:
+                return "the leading printed provision number contradicts the declared type or label"
+            text = printed.after
+            if _printed_provision_number(text) is not None:
+                return "the provision has two leading printed numbers"
+        body_wording = body_wording or any(char.isalnum() for char in text)
     if (has_quotation or has_apparatus or unit.kind in _NUMBERED_UNIT_TYPES) and (
-        not body_wording and not child_ids and not reason
+        not body_wording and not child_ids
     ):
         return "no operative wording outside the quotation or publisher annotation"
-    return reason
+    return ""
 
 
 def _quoted_paragraph_spans(element: etree._Element, text: str) -> tuple[PLSourceSpan, ...]:
@@ -697,20 +773,15 @@ def _label_heading(
         return False
     if unit is not None and (unit.kind != kind or unit.label != label):
         return False
-    prefix = {"arti": "Art.", "para": "§"}.get(kind)
-    if len(heading) == 1 and heading[0].tag == "sup" and not len(heading[0]):
-        base, sep, ordinal = label.partition("_")
-        return bool(
-            prefix and sep and base.isdecimal() and ordinal.isdecimal()
-            and " ".join((heading.text or "").split()) == f"{prefix} {base}"
-            and heading[0].text == ordinal and (heading[0].tail or "").strip() == "."
+    if kind in _PROVISION_MARKERS:
+        number = _printed_provision_number(_element_text(heading, excluded, printed_number=True))
+        return (
+            number is not None and number.kind == kind and number.label == label and not number.after.strip()
         )
     if kind == "none" and "." in label:
         return len(label) <= 16 and text == f"{label}." and all(part.isdecimal() for part in label.split("."))
     if kind not in _NUMBERED_UNIT_TYPES or len(label) > 16 or not label.removeprefix("(").isalnum():
         return False
-    if prefix is not None:
-        return text.removesuffix(".") == f"{prefix} {label}"
     if label.startswith("("):
         return text == f"{label})"
     return text in {label, f"{label}.", f"{label})"}
