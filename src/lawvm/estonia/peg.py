@@ -78,10 +78,12 @@ _EE_TARGET_SECTION_MISSING_RULE = "ee_target_section_missing"
 _EE_TARGET_SECTION_OUTSIDE_PREAMBLE_RULE = "ee_target_section_outside_preamble"
 _EE_TARGET_SUBITEM_SCOPE_UNREAD_RULE = "ee_target_subitem_scope_unread"
 _EE_SECTIONLESS_CHILD_RE = compile_classifier_regex(
-    r"^(?:määruse |seaduse )?(?:l[oõ]i(?:ke|ge)\w{0,4}|punkt\w{0,5})\s{1,5}\d"
-    r"|\btäiendatakse\s{1,5}punktiga\s{1,5}\d",
+    r"^(?:(?:määruse |seaduse )?(?:l[oõ]i(?:ke|ge)\w{0,4}|(?:alapunkt|alampunkt|punkt)\w{0,5})\s{1,5}\d"
+    r"|(?:sama |käesoleva )?paragrahvi(?:s|st)?\s{1,5}(?=[a-zõäöü])"
+    r"|muudetakse\s{1,5}\d{1,4}\.\s{1,5}l[oõ]ige\b)"
+    r"|\btäiendatakse\s{1,5}(?:l[oõ]i(?:kega|getega)|punkti(?:ga|dega))\s{1,5}\d",
     re.IGNORECASE,
-    classifier_id="estonia.peg.target.sectionless_child",
+    classifier_id="estonia.peg.target.relative_section_instruction",
     enable_prefilter=False,
 )
 _EE_SECTION_REF_RE = compile_classifier_regex(
@@ -305,6 +307,12 @@ def _instruction_preamble(text: str, *, mask_quoted: bool = False) -> str:
         if 0 <= idx < preamble_end:
             preamble_end = idx
     return surface[:preamble_end]
+
+
+def _ee_has_relative_section_target(instruction_scope: str) -> bool:
+    """Recognize the source forms that need a section from their own frame."""
+    # lawvm-regex: owning_parser identifies the as-written relative target.
+    return _EE_SECTIONLESS_CHILD_RE.match(instruction_scope.lstrip()) is not None
 
 
 def _strip_embedded_reference_wrapper(text: str) -> str:

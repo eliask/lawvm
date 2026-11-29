@@ -36,6 +36,7 @@ from lawvm.estonia.act_identity_registry import (
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
+    _ee_has_relative_section_target,
     _ee_mask_quoted_spans,
     _extract_quoted_content,
     _instruction_preamble,
@@ -55,6 +56,18 @@ _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RE = compile_classifier_regex(
     r"(?: ?| tehakse järgmised muudatused):",
     re.IGNORECASE,
     classifier_id="estonia.target_resolution.explicit_section_block",
+    enable_prefilter=False,
+)
+_EE_RELATIVE_SECTION_TEXT_RE = compile_classifier_regex(
+    r"(?:pealkir(?:i|jas?|jast)|senine tekst|tekstis|sissejuhata\w{1,6} lauseosa)\b",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.relative_section_text",
+    enable_prefilter=False,
+)
+_EE_SECTION_BLOCK_TEXT_CHANGE_RE = compile_classifier_regex(
+    r"(?:asendatakse|jäetakse välja)\s{1,5}(?:sõna(?:d|ga)?|tekstiosa|arv(?:ud)?)\b",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.section_block_text_change",
     enable_prefilter=False,
 )
 _EE_OLD_FORMAT_WRAPPER_SCOPE_INHERITED_RULE = "ee_old_format_wrapper_scope_inherited"
@@ -239,6 +252,17 @@ def _is_out_of_body_appendix_or_note_clause(text: str) -> bool:
 def _is_preamble_clause_non_body(text: str) -> bool:
     stripped = _strip_old_format_item_prefix(text).lower()
     return bool(re.match(r"^(?:määruse|seaduse)\s+preambul(?:is|ist|it)?\b", stripped))
+
+
+def _is_relative_section_instruction(text: str, *, section_block: bool = False) -> bool:
+    preamble = _instruction_preamble(old_format_strip_item_label(text), mask_quoted=True).lstrip()
+    return (
+        _ee_has_relative_section_target(preamble)
+        # lawvm-regex: owning_parser recognizes section-level subjects before lowering.
+        or _EE_RELATIVE_SECTION_TEXT_RE.match(preamble) is not None
+        # lawvm-regex: owning_parser a bare text edit is relative only in an explicit block.
+        or (section_block and _EE_SECTION_BLOCK_TEXT_CHANGE_RE.match(preamble) is not None)
+    )
 
 
 def _is_title_clause_non_body(text: str) -> bool:
@@ -1235,10 +1259,9 @@ def new_format_lower_op_texts(
             target_title,
             title_matcher=title_matcher,
         )
-        if last_section and not has_section_ref(original_op_text) and not _is_out_of_body_appendix_or_note_clause(original_op_text):
+        if last_section and not has_section_ref(original_op_text) and _is_relative_section_instruction(effective):
             last_sect_raw = last_section.replace("_", " ")
-            carried_text = re.sub(r"^\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\)\s*", "", original_op_text)
-            effective = f"paragrahvi {last_sect_raw} {carried_text}"
+            effective = f"paragrahvi {last_sect_raw} {old_format_strip_item_label(effective)}"
         ops = extract_ops(effective, source, global_seq)
         sect = section_from_ops(ops)
         if sect:
@@ -1909,8 +1932,9 @@ def split_old_format_wrapper_blocks(section_html: str) -> list[str]:
         enable_prefilter=True,
     )
 
-    def _current_has_unclosed_payload_quote() -> bool:
-        text = "\n".join(strip_old_format_html_text(para) for para in current or prefix)
+    def _current_has_unclosed_payload_quote(explicit_section: str | None) -> bool:
+        preceding_paragraphs = current or (prefix if explicit_section is not None else ())
+        text = "\n".join(strip_old_format_html_text(para) for para in preceding_paragraphs)
         return _has_unclosed_payload_quote_after_formula(text)
 
     blocks: list[str] = []
@@ -1921,7 +1945,7 @@ def split_old_format_wrapper_blocks(section_html: str) -> list[str]:
     for para in paras:
         plain = strip_old_format_html_text(para)
         explicit_section = _old_format_explicit_section_block(plain)
-        if (wrapper_pat.match(plain) or explicit_section) and not _current_has_unclosed_payload_quote():
+        if (wrapper_pat.match(plain) or explicit_section) and not _current_has_unclosed_payload_quote(explicit_section):
             if current:
                 blocks.append("\n".join(current))
             current = [para]
@@ -2318,13 +2342,7 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
     if plain_text.startswith("§") and "\x01" in plain_text:
         plain_text = plain_text.split("\x01", 1)[1].strip()
 
-    plain_preamble_end = len(plain_text)
-    for marker in ("\u201e", "\u00ab", "järgmises sõnastuses:", "järgmiselt:"):
-        idx = plain_text.find(marker)
-        if 0 <= idx < plain_preamble_end:
-            plain_preamble_end = idx
-    plain_preamble = plain_text[:plain_preamble_end]
-
+    plain_preamble = _instruction_preamble(plain_text, mask_quoted=True)
     plain_has_instruction = bool(plain_preamble) and any(
         kw in plain_preamble.lower()
         for kw in (
@@ -2332,6 +2350,7 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
             "täiendatakse",
             "tunnistatakse",
             "asendatakse",
+            "sõnastatakse",
             "jäetakse välja",
             "lisatakse",
         )
@@ -2720,6 +2739,7 @@ def old_format_lower_op_texts(
             section
             and (block_section is None or amendment_item_label is not None)
             and not explicit_target
+            and _is_relative_section_instruction(effective, section_block=block_section is not None)
             and not is_container_heading_relabel
             and not is_container_heading_target
             and not out_of_body_appendix_or_note_clause

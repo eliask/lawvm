@@ -162,6 +162,37 @@ def test_archived_regulation_preamble_targets_are_not_section_targets() -> None:
     assert "§ 5 lõike 5" in _payload(ops[0]).text
 
 
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+def test_archived_preamble_amendments_do_not_take_the_preceding_items_section() -> None:
+    archive_id = "108112012003"
+    ops = parse_ee_amendment_ops(
+        fetch_rt_xml(archive_id, archive=open_rt_archive(readonly=True)), f"ee/{archive_id}",
+    )
+    for index, op in enumerate(ops, start=1):
+        if index == 3:
+            assert (op.action, op.target.path) == (StructuralAction.TEXT_PATCH, (("section", "1"),))
+            assert op.text_patch is not None
+            assert op.text_patch.replacement == "§ 15 lõike 5 punkti 4"
+        else:
+            assert (op.action, op.target.path, op.witness_rule_id) == (
+                StructuralAction.META, (), "ee_target_section_outside_preamble",
+            )
+    assert len(ops) == 9
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja archive absent")
+def test_archived_amendment_section_heading_is_not_a_preamble_target() -> None:
+    archive_id = "111022016002"
+    ops = parse_ee_amendment_ops(
+        fetch_rt_xml(archive_id, archive=open_rt_archive(readonly=True)), f"ee/{archive_id}",
+    )
+    [op] = [op for op in ops if "old_format_amendment_section:5" in op.provenance_tags]
+    assert (op.action, op.target.path, op.witness_rule_id) == (
+        StructuralAction.META, (), "ee_target_section_outside_preamble",
+    )
+    assert "preambul sõnastatakse" in _payload(op).text
+
+
 def test_extract_old_format_commencement_effects_handles_retroactive_application_clause() -> None:
     archive = open_rt_archive(readonly=True)
     root = ET.fromstring(fetch_rt_xml("118022016001", archive))
