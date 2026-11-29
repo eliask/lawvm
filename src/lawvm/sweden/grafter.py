@@ -58,7 +58,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote, urljoin
 
 from lawvm.contracts import WireValue
@@ -93,6 +93,7 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
     ScopePredicate,
+    TextOccurrenceSelection,
     TextPatchSpec,
     TextSelector,
 )
@@ -436,6 +437,9 @@ class SEOfficialActText:
     truncated_enacting_clause: str = ""
     printed_wrapped_replacement_clause: str = ""
     wrapped_body_needs_layout: bool = False
+    printed_chapter_heading_target: LegalAddress | None = None
+    printed_independent_insertions: tuple[LegalAddress, ...] = ()
+    printed_appendix_labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -465,6 +469,7 @@ class SEOfficialClauseSurface:
     replace_section_ranges: tuple[_SEOfficialReplacementRange, ...] = ()
     inserted_section_labels: tuple[str, ...] = ()
     inserted_appendix_labels: tuple[str, ...] = ()
+    replaced_appendix_labels: tuple[str, ...] = ()
     effective_date: str = ""
 
 
@@ -489,6 +494,10 @@ class SEOfficialElaboratedIntent:
     inserted_heading_labels: tuple[str, ...] = ()
     appendix_labels: tuple[str, ...] = ()
     interstitial_replacements: tuple[_SEOfficialInterstitialReplacement, ...] = ()
+    printed_chapter_heading_target: LegalAddress | None = None
+    printed_independent_insertions: tuple[LegalAddress, ...] = ()
+    archived_appendix_labels: tuple[str, ...] = ()
+    chapter_insert_range: tuple[LegalAddress, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -524,6 +533,8 @@ class SEOfficialEffectPlanItem:
     is_temporal_expiry: bool = False
     expiry_boundary_date: str = ""
     interstitial_replacement: _SEOfficialInterstitialReplacement | None = None
+    target_address: LegalAddress | None = None
+    heading_scope_unproved: bool = False
 
 
 @dataclass(frozen=True)
@@ -1060,22 +1071,134 @@ def _extract_inserted_section_labels_from_clause(clause: str) -> tuple[str, ...]
     return tuple(out)
 
 
-# ``bilaga 2015:284`` is an act serial, not appendix 2015. ``bilaga 2`` still is.
-_SE_INSERTED_APPENDIX_LABEL_RE = compile_classifier_regex(
-    r"ny\s+bilaga,\s*bilaga\s+(\d+[a-z]?|[A-Z])\b(?!:)",
-    re.IGNORECASE,
-    classifier_id="sweden.grafter.module.986",
-    enable_prefilter=True,
+# The insertion verb governs the complete authored list. Appendix numbers
+# elsewhere in the clause can belong to replacements or quoted language.
+_SE_APPENDIX_INSERT_COUNTS = {"en ny bilaga": 1, "två nya bilagor": 2, "tre nya bilagor": 3, "fyra nya bilagor": 4}
+_SE_APPENDIX_NAMED_LABEL_RE = compile_classifier_regex(
+    r"bilaga (?P<label>[0-9]{1,5}[a-z]?|[a-z])",
+    classifier_id="sweden.grafter.appendix_named_label",
+    enable_prefilter=False,
+)
+_SE_SECTION_AND_APPENDIX_INSERT_RE = compile_classifier_regex(
+    r"en ny paragraf, [0-9]{1,4} ?[a-z]? §, och en ny bilaga, bilaga (?P<appendix>[0-9]{1,5}[a-z]?|[a-z]),",
+    classifier_id="sweden.grafter.section_and_appendix_insert",
+    enable_prefilter=False,
+)
+_SE_APPENDIX_WITH_SECTION_INSERT_RE = compile_classifier_regex(
+    r"en ny paragraf, (?P<section>[0-9]{1,4} ?[a-z]?) §, "
+    r"en ny bilaga, bilaga (?P<appendix>[0-9]{1,5}[a-z]?|[a-z]), "
+    r"och närmast före (?P<anchor>[0-9]{1,4} ?[a-z]?) § en ny rubrik",
+    classifier_id="sweden.grafter.appendix_insert_with_section",
+    enable_prefilter=False,
 )
 
 
-def _extract_inserted_appendix_labels_from_clause(clause: str) -> tuple[str, ...]:
-    out: list[str] = []
-    for match in _SE_INSERTED_APPENDIX_LABEL_RE.finditer(clause):
-        label = _label_norm(match.group(1))
-        if label and label not in out:
-            out.append(label)
-    return tuple(out)
+_SE_COORDINATED_ISSUER_RE = compile_classifier_regex(
+    r"(?:enligt riksdagens beslut[0-9]{0,2} föreskrivs[0-9]{0,2}|regeringen föreskriver[0-9]{0,2})",
+    classifier_id="sweden.grafter.coordinated_issuer",
+    enable_prefilter=False,
+)
+
+
+def _se_published_amendment_work(act: SEOfficialActText) -> str:
+    title = _normalize_space(act.title).casefold().removeprefix(f"sfs {act.sfs_id} ")
+    return title.partition(" utkom från trycket ")[0].partition(" om ändring i ")[2].removesuffix(";")
+
+
+def _se_named_appendix_list(text: str) -> tuple[str, ...]:
+    if len(text) > 80 or text.count(" och ") > 1 or ", och " in text:
+        return ()
+    initial, conjunction, last = text.rpartition(" och ")
+    if conjunction and "," in last:
+        return ()
+    terms = initial.split(", ") + [last] if conjunction else [text]
+    matches = tuple(_SE_APPENDIX_NAMED_LABEL_RE.fullmatch(term) for term in terms)
+    return tuple(match["label"] for match in matches if match is not None) if all(matches) else ()
+
+
+@dataclass(frozen=True)
+class _SEAppendixClauses:
+    inserted: tuple[str, ...] = ()
+    replaced: tuple[str, ...] = ()
+
+
+def _extract_appendix_clauses(act: SEOfficialActText) -> _SEAppendixClauses:
+    if len(act.enacting_clause) > 1200:
+        return _SEAppendixClauses()
+    clause = _normalize_space(act.enacting_clause).casefold().removesuffix(".")
+    if " bilaga" not in clause:
+        return _SEAppendixClauses()
+    coordinated = " dels att " in clause
+    published = _se_published_amendment_work(act)
+    if not published or not act.amended_act_sfs_id or _SE_SFS_ID_RE.findall(published) != [act.amended_act_sfs_id]:
+        return _SEAppendixClauses()
+    if coordinated:
+        if (
+            _SE_COORDINATED_ISSUER_RE.fullmatch(clause.partition(" i fråga om ")[0]) is None
+            or not _se_declared_work_matches_published_title(act)
+        ):
+            return _SEAppendixClauses()
+        clauses = clause.partition(" dels att ")[2].split(", dels att ")
+    else:
+        issuer = _SE_REPLACEMENT_ISSUER_RE.match(clause)
+        if issuer is None:
+            return _SEAppendixClauses()
+        clauses = [clause[issuer.end():]]
+    permitted_works = {f"i {published}"}
+    if coordinated:
+        permitted_works.add("")
+        work_kind = {"lag": "lagen", "förordning": "förordningen", "kungörelse": "kungörelsen"}.get(act.act_type)
+        if work_kind and published.split(" ", 1)[0].endswith(work_kind):
+            permitted_works.add(f"i {work_kind}")
+    inserted: list[str] = []
+    replaced: list[str] = []
+    unresolved_sibling = False
+    for instruction in clauses:
+        replacement = next((terminal for terminal in _SE_REPLACEMENT_TERMINALS if
+            instruction.endswith(terminal.removesuffix("."))), "")
+        if replacement:
+            subject = instruction.removesuffix(replacement.removesuffix("."))
+            if coordinated:
+                section_labels, section_mark, tail = subject.partition(" §")
+                if section_mark and tail in {"", "§"} and all(
+                    _SE_CLOSED_REPLACEMENT_TERM_RE.fullmatch(term)
+                    for term in section_labels.replace(" och ", ", ").split(", ")
+                ):
+                    continue
+            else:
+                subject, binding, work = subject.partition(" till ")
+                if not binding or work != published:
+                    subject = ""
+            if labels := _se_named_appendix_list(subject):
+                replaced.extend(labels)
+                continue
+        subject, verb, body = instruction.partition(" införas ")
+        items, terminal, rest = body.partition(" av följande lydelse")
+        if verb and terminal and not rest and subject.startswith("det "):
+            work, _, modal = subject.removeprefix("det ").rpartition(" ")
+            if modal in {"ska", "skall"} and work in permitted_works:
+                count_text, _, list_text = items.partition(", ")
+                if count := _SE_APPENDIX_INSERT_COUNTS.get(count_text):
+                    labels = _se_named_appendix_list(list_text.removesuffix(","))
+                    if len(labels) == count:
+                        inserted.extend(labels)
+                        continue
+                elif (match := _SE_APPENDIX_WITH_SECTION_INSERT_RE.fullmatch(items)) and (
+                    _label_norm(match["section"]) == _label_norm(match["anchor"])
+                ):
+                    inserted.append(_label_norm(match["appendix"]))
+                    continue
+                elif match := _SE_SECTION_AND_APPENDIX_INSERT_RE.fullmatch(items):
+                    inserted.append(_label_norm(match["appendix"]))
+                    continue
+        unresolved_sibling = True
+    if unresolved_sibling:
+        inserted.clear()
+    counts = Counter(inserted)
+    return _SEAppendixClauses(
+        inserted=tuple(label for label in counts if counts[label] == 1 and label not in replaced),
+        replaced=tuple(dict.fromkeys(replaced)),
+    )
 
 
 def _extract_inserted_point_labels_from_clause(clause: str) -> tuple[str, ...]:
@@ -1451,12 +1574,22 @@ def _se_official_appendix_text_to_dict(item: SEOfficialAppendixText) -> dict[str
 
 
 def _se_text_patch_spec_to_dict(text_patch: TextPatchSpec) -> dict[str, Any]:
+    selector = text_patch.selector
+    selection: dict[str, WireValue] = {
+        "match_text": selector.match_text,
+        "occurrence": selector.occurrence,
+    }
+    if selector.end_match_text is not None:
+        selection["end_match_text"] = selector.end_match_text
+    if selector.end_occurrence:
+        selection["end_occurrence"] = selector.end_occurrence
+    if selector.occurrence_mode != "Auto":
+        selection["occurrence_mode"] = selector.occurrence_mode
+    if selector.selection is not None:
+        selection["selection"] = selector.selection.value
     return {
-        "kind": str(text_patch.kind),
-        "selector": {
-            "match_text": text_patch.selector.match_text,
-            "occurrence": text_patch.selector.occurrence,
-        },
+        "kind": text_patch.kind.value,
+        "selector": selection,
         "replacement": text_patch.replacement,
     }
 
@@ -1501,6 +1634,7 @@ def se_official_clause_surface_to_dict(clause_surface: SEOfficialClauseSurface) 
         "replace_section_labels": list(clause_surface.replace_section_labels),
         "inserted_section_labels": list(clause_surface.inserted_section_labels),
         "inserted_appendix_labels": list(clause_surface.inserted_appendix_labels),
+        "replaced_appendix_labels": list(clause_surface.replaced_appendix_labels),
         "effective_date": clause_surface.effective_date,
     }
 
@@ -1552,6 +1686,10 @@ def _se_official_effect_plan_item_to_dict(item: SEOfficialEffectPlanItem) -> dic
             "last_section": str(proof.span.last),
             "prior_sfs_id": proof.prior_sfs_id,
         }
+    if item.target_address is not None:
+        row["target_path"] = [list(step) for step in item.target_address.path]
+    if item.heading_scope_unproved:
+        row["heading_scope_unproved"] = True
     return row
 
 
@@ -1650,47 +1788,53 @@ def _record_se_official_act_payload_row_diagnostic(
     )
 
 
+def _se_legal_address_to_dict(address: LegalAddress | None) -> dict[str, WireValue] | None:
+    if address is None:
+        return None
+    row: dict[str, WireValue] = {
+        "path": [list(step) for step in address.path],
+        "special": address.special.value if address.special else None,
+    }
+    if address.ordinals:
+        row["ordinals"] = [list(frame) for frame in address.ordinals]
+    if address.root is not None:
+        row["root"] = address.root
+    return row
+
+
+def _se_legal_address_from_dict(row: dict[str, Any]) -> LegalAddress:
+    return LegalAddress(
+        path=tuple((str(kind), str(label)) for kind, label in row.get("path", [])),
+        special=FacetKind(row["special"]) if row.get("special") else None,
+        ordinals=tuple((index, ordinal) for index, ordinal in row.get("ordinals", [])),
+        root=row.get("root"),
+    )
+
+
 def se_legal_operation_to_dict(op: LegalOperation) -> dict[str, Any]:
     patch = op.text_patch
     data = {
         "op_id": op.op_id,
         "sequence": op.sequence,
         "action": op.action.value,
-        "target": {
-            "path": [list(step) for step in op.target.path],
-            "special": op.target.special.value if op.target.special else None,
-        },
+        "target": _se_legal_address_to_dict(op.target),
         "payload": op.payload.to_jsonable_dict() if op.payload is not None else None,
-        "anchor": (
-            {"path": [list(step) for step in op.anchor.path], "special": op.anchor.special}
-            if op.anchor is not None
-            else None
-        ),
-        "destination": (
-            {"path": [list(step) for step in op.destination.path], "special": op.destination.special}
-            if op.destination is not None
-            else None
-        ),
+        "anchor": _se_legal_address_to_dict(op.anchor),
+        "destination": _se_legal_address_to_dict(op.destination),
         "source": _se_operation_source_to_dict(op.source) if op.source is not None else None,
         "applicability": [
             _se_scope_predicate_to_dict(predicate) for predicate in op.applicability
         ],
         "provenance_tags": list(op.provenance_tags),
         "group_id": op.group_id,
-        "text_patch": (
-            {
-                "kind": str(patch.kind),
-                "selector": {
-                    "match_text": patch.selector.match_text,
-                    "occurrence": patch.selector.occurrence,
-                },
-                "replacement": patch.replacement,
-            }
-            if patch is not None
-            else None
-        ),
+        "text_patch": _se_text_patch_spec_to_dict(patch) if patch is not None else None,
     }
     return data
+
+
+# Earlier Sweden rows serialized Python Enum display names. Keep that exact
+# wire spelling readable alongside the current values and older flat rows.
+_SE_HISTORICAL_TEXT_PATCH_KINDS = {str(kind): kind.value for kind in TextPatchKindEnum}
 
 
 def se_legal_operation_from_dict(data: dict[str, Any]) -> LegalOperation:
@@ -1699,29 +1843,15 @@ def se_legal_operation_from_dict(data: dict[str, Any]) -> LegalOperation:
     # collapse (§2.1 O6) — action strings "text_replace" / "text_repeal" — still
     # round-trip; both alias to StructuralAction.TEXT_PATCH.
     action = structural_action_from_str(action_str)
-    target_dict = data.get("target") or {}
-    target = LegalAddress(
-        path=tuple((str(kind), str(label)) for kind, label in target_dict.get("path", [])),
-        special=target_dict.get("special"),
-    )
+    target = _se_legal_address_from_dict(data.get("target") or {})
     payload = irnode_from_dict(data["payload"]) if isinstance(data.get("payload"), dict) else None
     source = OperationSource(**data["source"]) if isinstance(data.get("source"), dict) else None
-    anchor_dict = data.get("anchor") or {}
-    anchor = (
-        LegalAddress(
-            path=tuple((str(kind), str(label)) for kind, label in anchor_dict.get("path", [])),
-            special=anchor_dict.get("special"),
-        )
-        if isinstance(anchor_dict, dict) and anchor_dict.get("path")
-        else None
-    )
-    destination_dict = data.get("destination") or {}
+    anchor_dict = data.get("anchor")
+    anchor = _se_legal_address_from_dict(anchor_dict) if isinstance(anchor_dict, dict) and anchor_dict else None
+    destination_dict = data.get("destination")
     destination = (
-        LegalAddress(
-            path=tuple((str(kind), str(label)) for kind, label in destination_dict.get("path", [])),
-            special=destination_dict.get("special"),
-        )
-        if isinstance(destination_dict, dict) and destination_dict.get("path")
+        _se_legal_address_from_dict(destination_dict)
+        if isinstance(destination_dict, dict) and destination_dict
         else None
     )
     text_patch_data = data.get("text_patch")
@@ -1731,17 +1861,20 @@ def se_legal_operation_from_dict(data: dict[str, Any]) -> LegalOperation:
         selector_data = selector_raw if isinstance(selector_raw, dict) else {}
         match_text = str(selector_data.get("match_text") or "")
         if match_text:
-            kind = str(text_patch_data.get("kind") or "replace")
-            replacement = text_patch_data.get("replacement")
-            if kind == "delete":
-                replacement = None
+            stored_kind = str(text_patch_data.get("kind") or "replace")
+            kind = TextPatchKindEnum(_SE_HISTORICAL_TEXT_PATCH_KINDS.get(stored_kind, stored_kind))
+            stored_selection = selector_data.get("selection")
             text_patch = TextPatchSpec(
-                kind=cast(Any, kind),
+                kind=kind,
                 selector=TextSelector(
                     match_text=match_text,
                     occurrence=int(selector_data.get("occurrence") or 0),
+                    end_match_text=selector_data.get("end_match_text"),
+                    end_occurrence=int(selector_data.get("end_occurrence") or 0),
+                    occurrence_mode=selector_data.get("occurrence_mode", "Auto"),
+                    selection=TextOccurrenceSelection(stored_selection) if stored_selection is not None else None,
                 ),
-                replacement=replacement,
+                replacement=None if kind is TextPatchKindEnum.DELETE else text_patch_data.get("replacement"),
             )
     if text_patch is None:
         legacy_match = str(data.get("text_match") or "")
@@ -2267,6 +2400,8 @@ def _se_admitted_match_indexes(
     is not that selection. A positive ``occurrence`` is 1-based and admits
     that one hit, or the inclusive range through ``end_occurrence`` when set.
     """
+    if selector.selection is not None or selector.end_match_text is not None:
+        return "selection_mismatch", ()
     if match_count <= 0:
         return "no_match", ()
     if selector.occurrence_mode == "First":
@@ -2776,6 +2911,141 @@ def _se_proves_closed_section_wording(
     return needs_layout if tuple(printed_labels) == labels else None
 
 
+_SE_SINGLE_CHAPTER_HEADING_INSERT_RE = compile_classifier_regex(
+    r"(?:Regeringen föreskriver[0-9]{0,2}|Enligt riksdagens beslut[0-9]{0,2} föreskrivs[0-9]{0,2})"
+    r" att det i (?P<work>[a-zåäö][a-zåäö -]{0,119} \([0-9]{4}:[0-9]{1,5}\))"
+    r" (?:ska|skall) införas en ny paragraf, (?P<chapter>[0-9]{1,3} ?[a-z]?) kap\."
+    r" (?P<section>[0-9]{1,3} ?[a-z]?) §,? (?:och|samt) närmast före "
+    r"(?P<heading_chapter>[0-9]{1,3} ?[a-z]?) kap\. (?P<heading_section>[0-9]{1,3} ?[a-z]?)"
+    r" § en ny rubrik av följande lydelse\.",
+    re.IGNORECASE,
+    classifier_id="sweden.grafter.single_chapter_heading_insert",
+    enable_prefilter=False,
+)
+
+
+def _se_has_chapter_heading_context(clause: str) -> bool:
+    normalized = clause.casefold()
+    return "rubrik" in normalized and any(word in normalized for word in ("kap.", "kapitel", "kapitl"))
+
+
+_SE_INDEPENDENT_UNSCOPED_INSERT_RE = compile_classifier_regex(
+    r"det i förordningen (?:ska|skall) införas (?P<count>två|tre|fyra|fem) nya paragrafer, "
+    r"(?P<labels>[0-9a-zåäö, –-]{1,80}) §§,? av följande lydelse",
+    classifier_id="sweden.grafter.independent_unscoped_insert",
+    enable_prefilter=False,
+)
+
+
+def _se_independent_unscoped_insert_labels(act: SEOfficialActText, original_heading: str) -> tuple[str, ...]:
+    """Recognize a flat insertion bounded by equally ranked enacting clauses."""
+    # A separately announced instrument title may follow the enacting
+    # sentence. Only the coordinated operative clauses name insertions.
+    formula = _normalize_space(act.enacting_clause.partition("\n\n")[0]).casefold().removesuffix(".")
+    opening, sep, coordinated = formula.partition(" dels att ")
+    if not sep or not opening.startswith("regeringen föreskriver i fråga om förordningen ("):
+        return ()
+    base_title = act.title.casefold().partition(" om ändring i ")[2].removesuffix(";")
+    declared_work = opening.removeprefix("regeringen föreskriver i fråga om ")
+    if not base_title.startswith(f"förordningen ({act.amended_act_sfs_id}) "):
+        return ()
+    if declared_work != base_title:
+        title_citation = declared_work.removeprefix(base_title)
+        if (
+            " enligt " not in base_title
+            or _TITLE_BASE_SFS_RE.fullmatch(title_citation.strip()) is None
+            or f" om ändring i {declared_work};" not in original_heading
+        ):
+            return ()
+    clauses = coordinated.split(", dels att ")
+    if not any(replacement in clauses for replacement in (
+        "förordningens rubrik skall ha följande lydelse", "förordningens rubrik ska ha följande lydelse",
+    )):
+        return ()
+    # A chapter in the work's title is a reference in that title. A chapter
+    # outside it could qualify an amendment operand, so do not admit these
+    # as independent body-root insertions.
+    if any("kap." in clause or "kapit" in clause or "närmast " in clause for clause in clauses):
+        return ()
+    matches = [match for clause in clauses if (match := _SE_INDEPENDENT_UNSCOPED_INSERT_RE.fullmatch(clause))]
+    if len(matches) != 1:
+        return ()
+    (match,) = matches
+    operands = match["labels"].replace(" och ", ", ").split(", ")
+    if not all(_SE_CLOSED_REPLACEMENT_TERM_RE.fullmatch(term) for term in operands):
+        return ()
+    labels = _extract_labels_from_label_list(match["labels"])
+    return labels if len(labels) == {"två": 2, "tre": 3, "fyra": 4, "fem": 5}[match["count"]] else ()
+
+
+_SE_INDEPENDENT_CHAPTER_INSERT_RE = compile_classifier_regex(
+    r"det i lagen (?:ska|skall) införas (?P<count>tre|fyra|fem) nya paragrafer, "
+    r"(?P<chapter>[0-9]{1,3}) kap\. (?P<first>[0-9]{1,3})[–-](?P<last>[0-9]{1,3}) §§,? "
+    r"samt närmast före (?P<anchor_chapter>[0-9]{1,3}) kap\. (?P<anchor>[0-9]{1,3}) § en ny rubrik av följande lydelse",
+    classifier_id="sweden.grafter.independent_chapter_insert",
+    enable_prefilter=False,
+)
+
+
+def _se_independent_chapter_insertions(clause: str) -> tuple[LegalAddress, ...]:
+    """Read the expressly named members and first-section heading anchor."""
+    opening, sep, instruction = _normalize_space(clause).casefold().removesuffix(".").rpartition(" dels att ")
+    if not sep or not (opening.startswith("enligt riksdagens beslut") and " i fråga om " in opening):
+        return ()
+    match = _SE_INDEPENDENT_CHAPTER_INSERT_RE.fullmatch(instruction)
+    if match is None or match["chapter"] != match["anchor_chapter"] or match["first"] != match["anchor"]:
+        return ()
+    first, last = int(match["first"]), int(match["last"])
+    if last - first + 1 != {"tre": 3, "fyra": 4, "fem": 5}[match["count"]]:
+        return ()
+    return tuple(
+        LegalAddress(path=(("chapter", match["chapter"]), ("section", str(label))))
+        for label in range(first, last + 1)
+    )
+
+
+def _se_declared_work_matches_published_title(act: SEOfficialActText) -> bool:
+    opening = _normalize_space(act.enacting_clause).casefold()
+    declared = opening.partition(" i fråga om ")[2].partition(" dels att ")[0]
+    published = _se_published_amendment_work(act)
+    note = declared.removeprefix(published)
+    return (
+        bool(published) and _SE_SFS_ID_RE.findall(published) == [act.amended_act_sfs_id]
+        and (not note or (len(note) <= 2 and note.isascii() and note.isdecimal()))
+    )
+
+
+def _se_printed_chapter_heading_target(
+    clause: str,
+    title: str,
+    body_lines: list[str],
+    provisions: list[SEOfficialProvisionText],
+    headings: list[SEOfficialHeadingText],
+) -> LegalAddress | None:
+    """Bind a complete single section-and-heading formula to its printed opening."""
+    if len(provisions) != 1 or len(headings) != 1 or not _se_has_chapter_heading_context(clause):
+        return None
+    match = _SE_SINGLE_CHAPTER_HEADING_INSERT_RE.fullmatch(_normalize_space(clause))
+    if match is None or title.casefold().partition(" om ändring i ")[2].removesuffix(";") != match["work"].casefold():
+        return None
+    chapter, section = _label_norm(match["chapter"]), _label_norm(match["section"])
+    if _label_norm(match["heading_chapter"]) != chapter or _label_norm(match["heading_section"]) != section:
+        return None
+    opening = [line for line in body_lines if line][:3]
+    if len(opening) != 3:
+        return None
+    printed_chapter = _CHAPTER_RE.fullmatch(opening[0])
+    printed_section = _SECTION_RE.match(opening[2])
+    if (
+        printed_chapter is None or printed_chapter["title"] or _label_norm(printed_chapter["label"]) != chapter
+        or printed_section is None or _label_norm(printed_section["label"]) != section
+        or headings[0] != SEOfficialHeadingText(before_label=section, text=opening[1])
+        or provisions[0].label != section or not provisions[0].text
+    ):
+        return None
+    return LegalAddress(path=(("chapter", chapter), ("section", section)))
+
+
 def parse_se_official_act_text(
     text: str, sfs_id: str, *, recover_wrapped: bool = False,
 ) -> SEOfficialActText:
@@ -3084,6 +3354,10 @@ def parse_se_official_act_text(
         truncated_enacting_clause=truncated_enacting_clause,
         printed_wrapped_replacement_clause=printed_wrapped_replacement_clause,
         wrapped_body_needs_layout=wrapped_body_needs_layout,
+        printed_chapter_heading_target=(
+            _se_printed_chapter_heading_target(enacting_clause, title, provision_lines, provisions, inserted_headings)
+            if not appendices else None
+        ),
     )
 
 
@@ -3266,6 +3540,7 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
         if label:
             inserted_section_label_list.append(label)
     inserted_section_labels = tuple(sorted(dict.fromkeys(inserted_section_label_list), key=_se_label_sort_key))
+    appendix_clauses = _extract_appendix_clauses(act)
     # A section is replaced only where a ``följande lydelse`` clause names it.
     # A label the clause mentions without any action phrase is not a replace.
     return SEOfficialClauseSurface(
@@ -3281,7 +3556,8 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
         replace_section_labels=replace_labels,
         replace_section_ranges=replace_ranges,
         inserted_section_labels=inserted_section_labels,
-        inserted_appendix_labels=_extract_inserted_appendix_labels_from_clause(enacting_clause),
+        inserted_appendix_labels=appendix_clauses.inserted,
+        replaced_appendix_labels=appendix_clauses.replaced,
         effective_date=_parse_swedish_date_text(act.effective_clause) if act.effective_clause else "",
     )
 
@@ -3411,9 +3687,15 @@ def _prove_se_interstitial_replacements(
 
 def _build_se_official_elaboration(
     act: SEOfficialActText, load_official_text: Callable[[str], str | None] | None = None,
+    printed_act: SEOfficialActText | None = None,
 ) -> SEOfficialElaboratedIntent:
     """Combine the clause and payload waists into a typed elaboration object."""
     clause_surface = _build_se_official_clause_surface(act)
+    chapter_insert_range = _se_independent_chapter_insertions(clause_surface.enacting_clause)
+    if chapter_insert_range:
+        clause_surface = replace(
+            clause_surface, inserted_section_labels=tuple(target.leaf_label() for target in chapter_insert_range),
+        )
     payload_surface = _build_se_official_payload_surface(act)
     provision_labels = tuple(
         _label_norm(provision.label) for provision in payload_surface.provisions if _label_norm(provision.label)
@@ -3431,6 +3713,40 @@ def _build_se_official_elaboration(
     appendix_labels = tuple(
         _label_norm(appendix.label) for appendix in payload_surface.appendices if _label_norm(appendix.label)
     )
+    chapter_heading = None
+    independent_insertions: tuple[LegalAddress, ...] = ()
+    archived_appendix_labels: tuple[str, ...] = ()
+    if (
+        printed_act is not None and printed_act.sfs_id == act.sfs_id
+        and printed_act.amended_act_sfs_id == clause_surface.amended_act_sfs_id
+        and _normalize_space(printed_act.enacting_clause) == _normalize_space(act.enacting_clause)
+        and _normalize_space(printed_act.effective_clause) == _normalize_space(act.effective_clause)
+    ):
+        archived_appendix_labels = tuple(
+            label for label in printed_act.printed_appendix_labels
+            if tuple(p for p in printed_act.appendices if _label_norm(p.label) == label)
+            == tuple(p for p in payload_surface.appendices if _label_norm(p.label) == label)
+        )
+        independent: list[LegalAddress] = []
+        for target in printed_act.printed_independent_insertions:
+            label = target.leaf_label()
+            printed = tuple(provision for provision in printed_act.provisions if provision.label == label)
+            retained = tuple(provision for provision in payload_surface.provisions if provision.label == label)
+            if len(printed) == 1 and printed == retained:
+                independent.append(target)
+        independent_insertions = tuple(independent)
+        if (
+            printed_act.printed_chapter_heading_target is not None
+            and printed_act.provisions == payload_surface.provisions
+            and printed_act.inserted_headings == payload_surface.inserted_headings
+            and not payload_surface.appendices
+        ):
+            chapter_heading = printed_act.printed_chapter_heading_target
+            # The complete clause names one inserted section twice, once for
+            # its text and once as the heading anchor.
+            label = chapter_heading.leaf_label()
+            clause_surface = replace(clause_surface, affected_section_labels=(label,), inserted_section_labels=(label,))
+            supported_section_labels = (label,)
     return SEOfficialElaboratedIntent(
         clause_surface=clause_surface,
         payload_surface=payload_surface,
@@ -3440,6 +3756,10 @@ def _build_se_official_elaboration(
         inserted_heading_labels=inserted_heading_labels,
         appendix_labels=appendix_labels,
         interstitial_replacements=interstitial_replacements,
+        printed_chapter_heading_target=chapter_heading,
+        printed_independent_insertions=independent_insertions,
+        chapter_insert_range=chapter_insert_range,
+        archived_appendix_labels=archived_appendix_labels,
     )
 
 
@@ -3477,6 +3797,12 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
         )
     replace_labels = set(surface.replace_section_labels)
     inserted_section_labels = set(surface.inserted_section_labels)
+    chapter_heading = intent.printed_chapter_heading_target
+    independent_insertions = {
+        target.leaf_label(): target for target in intent.printed_independent_insertions
+    }
+    unresolved_heading_scope = _se_has_chapter_heading_context(surface.enacting_clause) and chapter_heading is None
+    compound_chapter = intent.chapter_insert_range
     interstitial_replacements = {item.label: item for item in intent.interstitial_replacements}
     for provision in payload_surface.provisions:
         label = _label_norm(provision.label)
@@ -3494,6 +3820,13 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
                 target_label=label,
                 payload_label=label,
                 interstitial_replacement=interstitial_replacements.get(label),
+                target_address=(
+                    (chapter_heading or independent_insertions.get(label)) if kind == "insert_section" else None
+                ),
+                heading_scope_unproved=(
+                    (kind == "insert_section" and unresolved_heading_scope and label not in independent_insertions)
+                    or (kind == "replace_section" and bool(compound_chapter))
+                ),
             )
         )
     for heading in payload_surface.inserted_headings:
@@ -3505,18 +3838,29 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
                 kind="insert_heading",
                 target_label=label,
                 payload_label=label,
+                target_address=chapter_heading,
+                heading_scope_unproved=unresolved_heading_scope,
             )
         )
-    unlabeled_appendix_count = sum(1 for appendix in payload_surface.appendices if not _label_norm(appendix.label))
-    inferred_appendix_label = ""
-    if unlabeled_appendix_count == 1 and len(surface.inserted_appendix_labels) == 1:
-        inferred_appendix_label = surface.inserted_appendix_labels[0]
-    for appendix in payload_surface.appendices:
-        label = _label_norm(appendix.label)
-        if not label and inferred_appendix_label:
-            label = inferred_appendix_label
-        if not label:
-            continue
+    if compound_chapter:
+        existing_insertions = {item.target_label for item in items if item.kind == "insert_section"}
+        for address in compound_chapter:
+            label = address.leaf_label()
+            if label not in existing_insertions:
+                items.append(SEOfficialEffectPlanItem(
+                    kind="insert_section", target_label=label, payload_label=label, target_address=address,
+                    heading_scope_unproved=True,
+                ))
+        anchor = compound_chapter[0]
+        label = anchor.leaf_label()
+        if not any(item.kind == "insert_heading" and item.target_label == label for item in items):
+            items.append(SEOfficialEffectPlanItem(
+                kind="insert_heading", target_label=label, payload_label=label, target_address=anchor,
+                heading_scope_unproved=True,
+            ))
+    for label in surface.replaced_appendix_labels:
+        items.append(SEOfficialEffectPlanItem(kind="replace_appendix", target_label=label, payload_label=label))
+    for label in surface.inserted_appendix_labels:
         items.append(SEOfficialEffectPlanItem(kind="insert_appendix", target_label=label, payload_label=label))
     # A typed lydelse or insert target stays planned when a sibling section
     # already has a payload and this member's payload is absent. The clause
@@ -3548,7 +3892,7 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
             covered_section_labels.add(normalized_label)
     # A word substitution lowers only as the clause's sole effect; beside
     # other effects or payload it is accounted as not lowered.
-    if not items and not payload_surface.provisions:
+    if not items and not (payload_surface.provisions or payload_surface.appendices):
         word_substitution = _admit_se_official_word_substitution(
             surface.enacting_clause, surface.affected_section_labels
         )
@@ -3856,6 +4200,20 @@ def _append_se_official_lowering_adjudication(
     """Record a planned Sweden effect that could not be lowered to an op."""
     if adjudications_out is None:
         return
+    detail = diagnostic_detail(
+        rule_id=reason_code,
+        phase="lowering",
+        family="unsupported_or_unresolved_action",
+        blocking=True,
+        item_kind=item.kind,
+        target_label=item.target_label,
+        destination_label=item.destination_label,
+        payload_label=item.payload_label,
+        frontier_classification=plan.frontier_classification,
+        frontier_detail=plan.frontier_detail,
+    )
+    if item.heading_scope_unproved or item.kind in {"insert_appendix", "replace_appendix"}:
+        detail["clause_text"] = _normalize_space(plan.enacting_clause)[:400]
     adjudications_out.append(
         CompileAdjudication(
             kind="se_official_effect_lowering_skipped",
@@ -3863,18 +4221,7 @@ def _append_se_official_lowering_adjudication(
             source_statute=plan.sfs_id,
             blocking=True,
             phase="lowering",
-            detail=diagnostic_detail(
-                rule_id=reason_code,
-                phase="lowering",
-                family="unsupported_or_unresolved_action",
-                blocking=True,
-                item_kind=item.kind,
-                target_label=item.target_label,
-                destination_label=item.destination_label,
-                payload_label=item.payload_label,
-                frontier_classification=plan.frontier_classification,
-                frontier_detail=plan.frontier_detail,
-            ),
+            detail=detail,
         )
     )
 
@@ -3974,7 +4321,7 @@ def _append_se_official_unclaimed_payload_adjudications(
     planned_appendix_labels = {
         item.payload_label or item.target_label
         for item in plan.planned_items
-        if item.kind == "insert_appendix"
+        if item.kind in {"insert_appendix", "replace_appendix"}
     }
     diagnostics: list[dict[str, object]] = []
     planned_section_labels = {
@@ -4004,17 +4351,14 @@ def _append_se_official_unclaimed_payload_adjudications(
                 "payload_text": _normalize_space(heading.text),
             }
         )
-    unlabeled_appendix_count = sum(1 for appendix in payload_surface.appendices if not _label_norm(appendix.label))
-    inferred_appendix_label = ""
-    if unlabeled_appendix_count == 1 and len(intent.clause_surface.inserted_appendix_labels) == 1:
-        inferred_appendix_label = intent.clause_surface.inserted_appendix_labels[0]
     for appendix in payload_surface.appendices:
-        label = _label_norm(appendix.label) or inferred_appendix_label
+        label = _label_norm(appendix.label)
         if label and label in planned_appendix_labels:
             continue
         diagnostics.append(
             {
                 "payload_kind": "appendix",
+                "clause_text": _normalize_space(plan.enacting_clause)[:400],
                 "payload_label": label,
                 "payload_text": _normalize_space(appendix.title or appendix.text),
             }
@@ -4077,6 +4421,13 @@ def _lower_se_official_effect_plan_item(
         return [], sequence
     surface = intent.clause_surface
     payload_surface = intent.payload_surface
+    if item.heading_scope_unproved:
+        _append_se_official_lowering_adjudication(
+            adjudications_out, plan=plan, item=item,
+            reason_code="se_official_effect_plan_unsupported",
+            message="Sweden official wording does not establish this effect's complete text and placement.",
+        )
+        return [], sequence
     if item.kind == "repeal":
         label = item.target_label
         # §2.1/§6.4: an "upphöra att gälla" item is a TEMPORAL EXPIRY, tagged so
@@ -4161,7 +4512,7 @@ def _lower_se_official_effect_plan_item(
             op_id=f"se_official_{action_str}_{surface.sfs_id}_{label}",
             sequence=sequence,
             action=action_kind,
-            target=LegalAddress(path=(("section", label),)),
+            target=item.target_address or LegalAddress(path=(("section", label),)),
             payload=_parse_se_official_provision_payload(provision),
             source=_se_op_source_with_clause(source, provision.text or ""),
             provenance_tags=(
@@ -4194,11 +4545,13 @@ def _lower_se_official_effect_plan_item(
             )
             return [], sequence
         label = _label_norm(heading.before_label)
+        anchor = item.target_address or LegalAddress(path=(("section", label),))
         op = LegalOperation(
             op_id=f"se_official_insert_heading_{surface.sfs_id}_{label}",
             sequence=sequence,
             action=StructuralAction.INSERT,
-            target=LegalAddress(path=(("section", label),), special=FacetKind.HEADING),
+            target=replace(anchor, special=FacetKind.HEADING),
+            anchor=anchor,
             payload=IRNode(kind=IRNodeKind.HEADING, text=_normalize_space(heading.text)),
             source=_se_op_source_with_clause(source, heading.text or ""),
             provenance_tags=(
@@ -4209,33 +4562,28 @@ def _lower_se_official_effect_plan_item(
             group_id=f"se_official_act::{surface.sfs_id}",
         )
         return [op], sequence + 1
-    if item.kind == "insert_appendix":
-        appendix = next(
-            (
-                appendix
-                for appendix in payload_surface.appendices
-                if _label_norm(appendix.label) == item.payload_label or _label_norm(appendix.label) == item.target_label
-            ),
-            None,
+    if item.kind == "replace_appendix":
+        _append_se_official_lowering_adjudication(
+            adjudications_out, plan=plan, item=item, reason_code="se_official_effect_plan_unsupported",
+            message="Sweden official appendix replacement could not be lowered.",
         )
-        if appendix is None:
-            unlabeled_appendices = [
-                appendix for appendix in payload_surface.appendices if not _label_norm(appendix.label)
-            ]
-            if len(unlabeled_appendices) == 1 and (item.payload_label or item.target_label):
-                appendix = unlabeled_appendices[0]
-        if appendix is None:
+        return [], sequence
+    if item.kind == "insert_appendix":
+        label = item.target_label
+        candidates = tuple(appendix for appendix in payload_surface.appendices if _label_norm(appendix.label) == label)
+        if (
+            label not in intent.archived_appendix_labels or len(candidates) != 1
+            or not (candidates[0].text.strip() or candidates[0].title.strip())
+        ):
             _append_se_official_lowering_adjudication(
                 adjudications_out,
                 plan=plan,
                 item=item,
                 reason_code="se_official_effect_payload_not_found",
-                message="Sweden official-act lowering skipped planned appendix insert: appendix payload not found.",
+                message="Sweden appendix insertion has no uniquely verified wording at the named label.",
             )
             return [], sequence
-        label = _label_norm(appendix.label)
-        if not label:
-            label = item.payload_label or item.target_label
+        (appendix,) = candidates
         op = LegalOperation(
             op_id=f"se_official_insert_appendix_{surface.sfs_id}_{label}",
             sequence=sequence,
@@ -4741,6 +5089,7 @@ def _build_se_official_compilation_plan(
     residuals: list[CompileAdjudication],
     *,
     load_official_text: Callable[[str], str | None] | None = None,
+    printed_act: SEOfficialActText | None = None,
 ) -> SEOfficialEffectsPlan:
     payload_row_diagnostics: list[dict[str, Any]] = []
     act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
@@ -4758,7 +5107,9 @@ def _build_se_official_compilation_plan(
             source_id,
         ),
     )
-    return _build_se_official_effects_plan(_build_se_official_elaboration(act, load_official_text))
+    return _build_se_official_effects_plan(_build_se_official_elaboration(
+        act, load_official_text, printed_act,
+    ))
 
 
 def compile_se_official_act_compilation(
@@ -4775,7 +5126,15 @@ def compile_se_official_act_compilation(
     pass a sink still gets those residuals on the returned compilation.
     """
     residuals = adjudications_out if adjudications_out is not None else []
-    plan = _build_se_official_compilation_plan(payload, source_id, residuals, load_official_text=load_official_text)
+    plan = _build_se_official_compilation_plan(
+        payload, source_id, residuals, load_official_text=load_official_text,
+    )
+    return _compile_se_official_effects_plan(plan, source_id, residuals)
+
+
+def _compile_se_official_effects_plan(
+    plan: SEOfficialEffectsPlan, source_id: str, residuals: list[CompileAdjudication],
+) -> SEOfficialActCompilation:
     ops = _lower_se_official_effects_plan(plan, source_id=source_id, adjudications_out=residuals)
     return SEOfficialActCompilation(
         operations=tuple(ops),
@@ -4795,7 +5154,7 @@ def compile_se_official_act_ops(
     - whole-section replacements named in the enacting clause
     - inserted sections named as `ny paragraf`
     - inserted heading payloads that sit immediately before an inserted section
-    - inserted appendices named as `ny bilaga`
+    - proposed appendix labels are accounted for, with exact printed wording required at archive compilation
 
     Architectural note:
     this is intentionally narrow. Sweden routes official-act compilation
@@ -5054,64 +5413,57 @@ def _find_se_section_parent_path(body: IRNode, section_label: str) -> tuple[tupl
     return candidates[0][0]
 
 
-def _insert_se_heading_before_section(body: IRNode, section_label: str, heading: IRNode) -> IRNode:
-    parent_path = _find_se_section_parent_path(body, section_label)
-    container = tree_ops.resolve(body, list(parent_path)) if parent_path else body
-    if container is None:
-        raise LookupError(f"could not resolve container for Sweden heading before section {section_label}")
-    children = list(container.children)
-    insert_at = next(
-        (
-            idx
-            for idx, child in enumerate(children)
-            if child.kind is IRNodeKind.SECTION and _label_norm(child.label or "") == _label_norm(section_label)
-        ),
-        None,
-    )
-    if insert_at is None:
-        raise LookupError(f"section {section_label} not found for Sweden heading insertion")
-    new_children = children[:insert_at] + [heading] + children[insert_at:]
-    replacement = IRNode(
-        kind=container.kind,
-        label=container.label,
-        text=container.text,
-        attrs=dict(container.attrs),
-        children=tuple(new_children),
-    )
-    if not parent_path:
-        return replacement
-    return tree_ops.replace_at(body, list(parent_path), replacement)
+@dataclass(frozen=True, slots=True)
+class _SESectionPlacement:
+    parent_path: tree_ops.Path
+    parent: IRNode
+    section_index: int | None
+
+    @property
+    def section(self) -> IRNode | None:
+        return self.parent.children[self.section_index] if self.section_index is not None else None
+
+    @property
+    def preceding_heading(self) -> IRNode | None:
+        if self.section_index:
+            previous = self.parent.children[self.section_index - 1]
+            if previous.kind is IRNodeKind.HEADING:
+                return previous
+        return None
 
 
-def _remove_se_heading_before_section(body: IRNode, section_label: str) -> IRNode:
-    parent_path = _find_se_section_parent_path(body, section_label)
-    container = tree_ops.resolve(body, list(parent_path)) if parent_path else body
-    if container is None:
-        raise LookupError(f"could not resolve container for Sweden heading before section {section_label}")
-    children = list(container.children)
-    section_index = next(
-        (
-            idx
-            for idx, child in enumerate(children)
-            if child.kind is IRNodeKind.SECTION and _label_norm(child.label or "") == _label_norm(section_label)
-        ),
-        None,
-    )
-    if section_index is None:
-        raise LookupError(f"section {section_label} not found for Sweden heading repeal")
-    if section_index == 0 or children[section_index - 1].kind is not IRNodeKind.HEADING:
-        raise LookupError(f"heading before section {section_label} not found in Sweden statute")
-    new_children = children[: section_index - 1] + children[section_index:]
-    replacement = IRNode(
-        kind=container.kind,
-        label=container.label,
-        text=container.text,
-        attrs=dict(container.attrs),
-        children=tuple(new_children),
-    )
-    if not parent_path:
-        return replacement
-    return tree_ops.replace_at(body, list(parent_path), replacement)
+def _bind_se_section_placement(body: IRNode, target: LegalAddress) -> _SESectionPlacement:
+    """Bind a named container or an unscoped citation with one existing anchor."""
+    if target.root is not None or target.ordinals or not target.leaf_label():
+        raise tree_ops.MissingPathError(f"Unsupported Sweden section coordinate {target}")
+    scope = target.path[:-1]
+    if scope:
+        if any(kind not in {"part", "chapter"} or not label for kind, label in scope):
+            raise tree_ops.MissingPathError(f"Unsupported Sweden section scope {target}")
+        paths = [
+            path for path in tree_ops.find_all(body, *scope[-1])
+            if path[-len(scope):] == scope
+        ]
+        if not paths:
+            raise tree_ops.MissingPathError(f"No container for Sweden section {target}")
+        if len(paths) != 1:
+            raise tree_ops.AmbiguousLookupError(f"Several containers for Sweden section {target}")
+        (parent_path,) = paths
+        if parent_path != scope:
+            raise tree_ops.MissingPathError(f"Unstated enclosing container for Sweden section {target}")
+    else:
+        section_path = tree_ops.find_unique(body, "section", target.leaf_label())
+        if section_path is None:
+            raise tree_ops.MissingPathError(f"No anchor for Sweden section {target}")
+        parent_path = section_path[:-1]
+    parent = tree_ops.resolve_unique_raw_occurrence(body, parent_path)
+    indexes = [
+        index for index, child in enumerate(parent.children)
+        if child.kind is IRNodeKind.SECTION and _label_norm(child.label or "") == _label_norm(target.leaf_label())
+    ]
+    if len(indexes) > 1:
+        raise tree_ops.AmbiguousLookupError(f"Several anchors for Sweden section {target}")
+    return _SESectionPlacement(parent_path, parent, indexes[0] if indexes else None)
 
 
 def _insert_se_appendix_sorted(supplements: list[IRNode], appendix: IRNode) -> list[IRNode]:
@@ -5318,6 +5670,8 @@ def apply_se_ops(
     ops: list[LegalOperation],
     adjudications_out: list[CompileAdjudication] | None = None,
     seam_observations_out: list[Finding] | None = None,
+    *,
+    write_receipts_out: list[WriteReceipt] | None = None,
 ) -> IRStatute:
     """Apply the currently supported Sweden op subset to an IRStatute."""
     # Unified ordering kernel (Wave 0). ``order_ops`` composes the temporal +
@@ -5339,6 +5693,7 @@ def apply_se_ops(
     body = statute.body
     supplements = list(statute.supplements)
     applied_op_count = 0
+    inserted_anchors: dict[tuple[str, str | None, LegalAddress], IRNode] = {}
     # §2.9 per-op mutation-boundary observation: the seam (``core/apply_seam
     # .apply_op``) is the UNIVERSAL always-on LS-01 observer — it runs the core
     # ``audit_op_mutation_boundary`` on every landed write and routes the witness
@@ -5400,14 +5755,14 @@ def apply_se_ops(
             nonlocal supplements
 
             appendix_label = _label_norm(op.target.leaf_label())
-            existing_index = next(
-                (
-                    idx
-                    for idx, supplement in enumerate(supplements)
-                    if supplement.kind is IRNodeKind.APPENDIX and _label_norm(supplement.label or "") == appendix_label
-                ),
-                None,
-            )
+            matches = [
+                index for index, supplement in enumerate(supplements)
+                if supplement.kind is IRNodeKind.APPENDIX and _label_norm(supplement.label or "") == appendix_label
+            ]
+            if len(matches) > 1:
+                _refuse_placement("se_replay_target_ambiguous", "Sweden appendix placement is ambiguous.")
+                return
+            existing_index = matches[0] if matches else None
             if op.action is StructuralAction.REPEAL:
                 if existing_index is None:
                     _append_se_replay_adjudication(
@@ -5421,11 +5776,14 @@ def apply_se_ops(
                 supplements.pop(existing_index)
                 _mark_applied()
                 return
-            if op.payload is None or op.payload.kind is not IRNodeKind.APPENDIX:
+            if (
+                op.payload is None or op.payload.kind is not IRNodeKind.APPENDIX
+                or _label_norm(op.payload.label or "") != appendix_label
+            ):
                 _append_se_replay_adjudication(
                     adjudications_out,
                     kind="se_replay_payload_missing",
-                    message="Sweden appendix replay skipped: payload missing or wrong kind.",
+                    message="Sweden appendix replay requires payload for the named appendix.",
                     op=op,
                     detail={"action": op.action, "target": appendix_label},
                 )
@@ -5474,56 +5832,36 @@ def apply_se_ops(
             purely control-flow; the mutation semantics are byte-identical."""
             nonlocal body, supplements, applied_op_count, _se_op_applied
 
-            # ── Compartment-root dispatch (§5.3 / §7 delta #6). ──────────────
-            # WHICH address root the op targets is a property of the ADDRESS
-            # (``op.target.root_kind()``), not a leaf-kind sniff. A
-            # ``supplements``-rooted op resolves against the ``supplements``
-            # compartment (SE bilaga); everything else resolves against the
-            # statute ``body``. This retires the former inline
-            # ``leaf_kind == "appendix"`` grafter branch that re-derived the
-            # compartment from the target's kind string — annex REPLACE/INSERT/
-            # REPEAL is now ordinary root-selected resolution. Byte-identical:
-            # the only ``supplements``-rooted ops SE mints are the appendix ops
-            # (``root="supplements"`` at the mint site), and the only
-            # body-rooted ops carry ``root=None``, so the op→lane partition is
-            # exactly as before.
-            if op.target.root_kind() == "supplements":
+            root = op.target.root_kind()
+            if any(address.ordinals for address in (op.target, op.anchor, op.destination) if address is not None):
+                _refuse_placement("se_replay_target_not_found", "Sweden replay cannot resolve an ordinal address.")
+                return
+            if (
+                root not in {None, "supplements"}
+                or any(address.root is not None for address in (op.anchor, op.destination) if address is not None)
+            ):
+                _refuse_placement(
+                    "se_replay_unsupported_target_kind", "Sweden replay cannot place this operation in its named compartment.",
+                )
+                return
+            if root == "supplements":
+                if (
+                    op.target.depth() != 1 or op.target.leaf_kind() != "appendix"
+                    or not op.target.leaf_label() or op.target.special is not None
+                ):
+                    _refuse_placement(
+                        "se_replay_unsupported_target_kind", "Sweden supplements replay requires a whole named appendix.",
+                    )
+                    return
                 _dispatch_supplements()
                 return
             leaf_kind = op.target.leaf_kind()
             if leaf_kind == "section":
                 if op.target.special is FacetKind.HEADING:
-                    if op.action is StructuralAction.INSERT:
-                        heading = op.payload
-                        if heading is None or heading.kind is not IRNodeKind.HEADING:
-                            # θ: (INSERT, payload_missing) — the table is the
-                            # source of the strict Reject code (§2.3).
-                            disposition = SE_TOTALIZATION_TABLE.lookup(
-                                StructuralAction.INSERT, FailureClass.PAYLOAD_MISSING
-                            )
-                            assert isinstance(disposition, Reject)
-                            _append_se_replay_adjudication(
-                                adjudications_out,
-                                kind=disposition.code,
-                                message="Sweden heading insert skipped: payload missing or wrong kind.",
-                                op=op,
-                                detail={"action": op.action, "target": op.target.leaf_label()},
-                            )
-                            return
-                        body = _insert_se_heading_before_section(body, op.target.leaf_label(), heading)
-                        _mark_applied()
-                        return
-                    if op.action is StructuralAction.REPEAL:
-                        body = _remove_se_heading_before_section(body, op.target.leaf_label())
-                        _mark_applied()
-                        return
-                    _append_se_replay_adjudication(
-                        adjudications_out,
-                        kind="se_replay_unsupported_action",
-                        message="Sweden heading replay skipped: unsupported action.",
-                        op=op,
-                        detail={"action": op.action, "target": op.target.leaf_label()},
-                    )
+                    _dispatch_heading()
+                    return
+                if len(op.target.path) > 1 and op.action in {StructuralAction.INSERT, StructuralAction.REPEAL}:
+                    _dispatch_scoped_section()
                     return
                 if op.action is StructuralAction.RENUMBER:
                     section_label = op.target.leaf_label()
@@ -5738,6 +6076,8 @@ def apply_se_ops(
                                 "occurrence": patch.selector.occurrence,
                                 "end_occurrence": patch.selector.end_occurrence,
                                 "occurrence_mode": patch.selector.occurrence_mode,
+                                "selection": patch.selector.selection.value if patch.selector.selection is not None else None,
+                                "end_match_text": patch.selector.end_match_text,
                             },
                         )
                         return
@@ -5846,6 +6186,77 @@ def apply_se_ops(
                 op=op,
                 detail={"target_kind": leaf_kind, "target": op.target.leaf_label(), "action": op.action},
             )
+
+        def _refuse_placement(kind: str, reason: str) -> None:
+            _append_se_replay_adjudication(
+                adjudications_out, kind=kind, message=reason, op=op,
+                detail={
+                    "action": op.action, "target": op.target.leaf_label(),
+                    "target_path": str(op.target), "clause_text": (op.source.raw_text if op.source else "")[:400],
+                },
+            )
+
+        def _placement() -> _SESectionPlacement | None:
+            try:
+                return _bind_se_section_placement(body, op.target)
+            except tree_ops.AmbiguousLookupError:
+                _refuse_placement("se_replay_target_ambiguous", "Sweden section or heading placement is ambiguous.")
+            except tree_ops.MissingPathError:
+                _refuse_placement("se_replay_target_not_found", "Sweden section or heading placement could not be found.")
+            return None
+
+        def _dispatch_heading() -> None:
+            nonlocal body
+            is_insert = op.action is StructuralAction.INSERT
+            if not is_insert and op.action is not StructuralAction.REPEAL:
+                _refuse_placement("se_replay_unsupported_action", "Sweden heading replay skipped: unsupported action.")
+                return
+            heading = op.payload
+            if is_insert and (heading is None or heading.kind is not IRNodeKind.HEADING):
+                _refuse_placement("se_replay_payload_missing", "Sweden heading insert skipped: payload missing or wrong kind.")
+                return
+            placement = _placement()
+            if placement is None:
+                return
+            index = placement.section_index
+            if index is None or (not is_insert and placement.preceding_heading is None):
+                _refuse_placement("se_replay_target_not_found", "Sweden heading or its anchor section could not be found.")
+                return
+            if op.anchor is not None and is_insert:
+                key = (op.source.statute_id if op.source else "", op.group_id, op.anchor)
+                if op.anchor != replace(op.target, special=None) or placement.section is not inserted_anchors.get(key):
+                    _refuse_placement("se_replay_target_not_found", "Sweden heading requires the section inserted by its paired instruction.")
+                    return
+            children = placement.parent.children
+            if is_insert:
+                assert heading is not None
+                new_children = (*children[:index], heading, *children[index:])
+            else:
+                new_children = (*children[:index - 1], *children[index:])
+            parent = tree_ops.with_children(placement.parent, new_children)
+            body = tree_ops.replace_at_required(body, placement.parent_path, parent) if placement.parent_path else parent
+            _mark_applied()
+
+        def _dispatch_scoped_section() -> None:
+            nonlocal body
+            placement = _placement()
+            if placement is None:
+                return
+            if op.action is StructuralAction.REPEAL:
+                if placement.section is None:
+                    _refuse_placement("se_replay_target_not_found", "Sweden scoped section repeal skipped: target not found.")
+                    return
+                path = (*placement.parent_path, ("section", placement.section.label or ""))
+                body = tree_ops.remove_at(body, path)
+            else:
+                if placement.section is not None:
+                    _refuse_placement("se_replay_unsupported_action", "Sweden scoped section insert skipped: section already exists.")
+                    return
+                if op.payload is None or op.payload.kind is not IRNodeKind.SECTION or op.payload.label != op.target.leaf_label():
+                    _refuse_placement("se_replay_payload_missing", "Sweden scoped section insert requires the named section's payload.")
+                    return
+                body = tree_ops.insert_sorted(body, placement.parent_path, op.payload, sort_key_fn=_se_label_sort_key)
+            _mark_applied()
 
         _dispatch()
 
@@ -5958,6 +6369,7 @@ def apply_se_ops(
     # owns the (here-disabled) receipt/coverage outputs and the boundary gate.
     # ────────────────────────────────────────────────────────────────────────
     for op in ops:
+        before_body = body
         applied_result: AppliedOp[IRNode] = apply_op(
             body,
             op,
@@ -5966,6 +6378,15 @@ def apply_se_ops(
             source_statute=statute.statute_id,
         )
         body = applied_result.new_state
+        if write_receipts_out is not None and applied_result.applied:
+            receipt = _se_emit_one_op_receipt(before_body, body, op)
+            if receipt is not None:
+                write_receipts_out.append(receipt)
+        if (
+            applied_result.applied and op.action is StructuralAction.INSERT and op.target.leaf_kind() == "section"
+            and op.target.special is None and op.source is not None and op.payload is not None
+        ):
+            inserted_anchors[(op.source.statute_id, op.group_id, op.target)] = op.payload
 
         # ── I1-strong conservation: derive the applied signal from the CONTENT
         # footprint, not object identity (#186, mirroring EE #185). ────────────
@@ -6227,7 +6648,10 @@ def apply_se_ops_conserved(
     adjudications: list[CompileAdjudication] = (
         adjudications_out if adjudications_out is not None else []
     )
-    applied = apply_se_ops(statute, ops_list, adjudications_out=adjudications)
+    write_receipts: list[WriteReceipt] | None = [] if emit_receipts else None
+    applied = apply_se_ops(
+        statute, ops_list, adjudications_out=adjudications, write_receipts_out=write_receipts,
+    )
     # Partition: an op is REJECTED iff its op_id appears on a per-op SKIP
     # adjudication of a kind in ``_SE_SKIP_ADJUDICATION_KINDS``. Today the kind
     # filter is a no-op (every per-op adjudication SE emits IS a genuine skip,
@@ -6264,18 +6688,6 @@ def apply_se_ops_conserved(
     # silently dropped bare-apply's partial adjudication witness when bare
     # apply raised mid-fold (the §1.0 evidence-loss failure); routing the
     # caller's list directly closes that hole. Mirrors the EE/NO/EU wrappers.
-    write_receipts: tuple[WriteReceipt, ...] = ()
-    if emit_receipts:
-        # Re-apply one op at a time to snapshot before/after body trees for
-        # per-op WriteReceipt construction (§2.3 receipt contract). The final
-        # statute from this per-op apply matches ``applied`` for Sweden's
-        # REPLACE/INSERT/REPEAL/RENUMBER op families — they are
-        # order-preserving and have no multi-op invariants that branch on
-        # metadata state. The per-op fold is the same algorithm
-        # :func:`se_replay_write_receipts` already runs in tests; routing it
-        # through the conserved wrapper here makes the receipt lane reachable
-        # from production (the §2.9 fix).
-        _, write_receipts = se_replay_write_receipts(statute, ops_list)
     filter_result = FilterResult(
         accepted_items=tuple(accepted), rejected_items=tuple(rejected)
     )
@@ -6283,7 +6695,7 @@ def apply_se_ops_conserved(
         statute=applied,
         filter_result=filter_result,
         conservation_report=assert_filter_result_conservation(ops_list, filter_result),
-        write_receipts=write_receipts,
+        write_receipts=tuple(write_receipts or ()),
     )
 
 
@@ -6385,18 +6797,8 @@ def se_observed_replay_audit(
 # ---------------------------------------------------------------------------
 # Per-op WriteReceipt emission (AGENTS.md §2.3 — receipt contract, second step).
 #
-# An opt-in wrapper around `apply_se_ops` that applies ops one at a time,
-# snapshots the before/after body trees, and synthesizes a `WriteReceipt`
-# per *applied* op (skipped ops emit no receipt). The receipt carries the
-# full §2.3 contract shape:
-#   - op_id / helper / action / bound_target_path / landed_primary_path
-#   - categorized mutation footprint (created/replaced/removed/renumbered)
-#   - pre/post structural subtree hashes for the covering region
-#
-# A consumer that wants both the conserved FilterResult AND per-op receipts
-# calls `apply_se_ops_with_receipts` (a thin wrapper that runs both passively).
-# The default `apply_se_ops_conserved` stays receipt-free so existing callers
-# do not pay the per-op-replay overhead.
+# When requested, the normal apply fold records each applied operation's
+# actual before/after trees. Skipped operations emit no write receipt.
 # ---------------------------------------------------------------------------
 
 
@@ -6555,34 +6957,7 @@ def se_replay_write_receipts(
     statute: IRStatute,
     ops: list[LegalOperation] | tuple[LegalOperation, ...],
 ) -> tuple[IRStatute, tuple[WriteReceipt, ...]]:
-    """Apply ops one at a time and emit per-op :class:`WriteReceipt` records (§2.3).
-
-    For each op, applies it via :func:`apply_se_ops` to a single-op list,
-    snapshots the before/after body trees, and synthesizes a
-    :class:`WriteReceipt` using core's identity-pruned diff +
-    :func:`structural_subtree_hash`. Skipped ops (those that resulted in no
-    tree change — the adjudication ledger recorded the skip) emit no receipt.
-
-    The final statute matches the result of :func:`apply_se_ops` applied to
-    the full op list (the per-op apply is associative and order-preserving
-    for Sweden's REPLACE/INSERT/REPEAL/RENUMBER op families, assuming the
-    replay fold does not branch on multi-op invariants).
-
-    Returns ``(final_statute, receipts_tuple)``. Consumers that want both the
-    typed FilterResult conservation receipt (§1.8) AND per-op write receipts
-    (§2.3) call this; callers that only need the apply fold itself keep using
-    the cheaper :func:`apply_se_ops_conserved`.
-    """
-    current = statute
+    """Return the SE apply result and receipts from those same writes."""
     receipts: list[WriteReceipt] = []
-    for op in ops:
-        adjudications: list[CompileAdjudication] = []
-        next_statute = apply_se_ops(current, [op], adjudications_out=adjudications)
-        if not adjudications:
-            # Op applied — emit a receipt from the before/after body diff.
-            receipt = _se_emit_one_op_receipt(current.body, next_statute.body, op)
-            if receipt is not None:
-                receipts.append(receipt)
-        # If adjudications is non-empty, op was skipped — no receipt.
-        current = next_statute
-    return current, tuple(receipts)
+    result = apply_se_ops(statute, list(ops), write_receipts_out=receipts)
+    return result, tuple(receipts)

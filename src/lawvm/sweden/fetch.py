@@ -23,8 +23,8 @@ from urllib.parse import urlencode, urljoin
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, normalize_comparison_text
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import RejectedItem
-from lawvm.core.ir import IRNode, IRStatute, LegalOperation
-from lawvm.core.ir_helpers import ir_statute_from_dict
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.ir_helpers import ir_statute_from_dict, irnode_to_text
 from lawvm.core.phase_result import Finding
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
@@ -49,7 +49,11 @@ from lawvm.sweden.se_overwrite_event_ledger import (
     SEOverwriteEvent,
     se_store_with_overwrite_event,
 )
-from lawvm.sweden.official_pdf_body import _se_printed_body_disagreement
+from lawvm.sweden.official_pdf_body import (
+    _se_independently_printed_appendix_labels,
+    _se_independently_printed_sections,
+    _se_printed_body_disagreement,
+)
 from lawvm.sweden.grafter import (
     SEOfficialActCompilation,
     SeCapabilityGap,
@@ -57,7 +61,7 @@ from lawvm.sweden.grafter import (
     apply_se_ops_conserved,
     build_se_official_base_statute,
     canonicalize_se_table_section_text,
-    compile_se_official_act_compilation,
+    _compile_se_official_effects_plan,
     enrich_se_source_record_with_doc_page,
     extract_se_current_section_texts,
     materialize_se_statute_as_of,
@@ -69,7 +73,15 @@ from lawvm.sweden.grafter import (
     se_heading_before_section_map,
     parse_se_official_act_text,
     parse_se_official_pdf_url,
+    SEOfficialActText,
+    _bind_se_section_placement,
     _build_se_official_compilation_plan,
+    _se_has_chapter_heading_context,
+    _se_has_plain_commencement,
+    _se_declared_work_matches_published_title,
+    _extract_appendix_clauses,
+    _se_independent_chapter_insertions,
+    _se_independent_unscoped_insert_labels,
     _infer_amended_act_sfs_id_from_clause,
     _coerce_official_act,
     _lower_se_official_effects_plan,
@@ -1919,10 +1931,20 @@ def load_se_bundle_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjec
     return _read_json_locator(archive, se_bundle_manifest_locator(sfs_id))
 
 
+_SE_UNPROVED_HEADING_COMMENCEMENT = "chapter_heading_commencement_scope_unproved"
+
+
 @dataclass(frozen=True, slots=True)
 class _SEArchivedOfficialAct:
     act: JsonObject | None
     refusal: CompileAdjudication | None = None
+    printed_act: SEOfficialActText | None = None
+
+    def has_unproved_commencement(self) -> bool:
+        return (
+            self.refusal is not None
+            and self.refusal.detail.get("frontier_detail") == _SE_UNPROVED_HEADING_COMMENCEMENT
+        )
 
 
 def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArchivedOfficialAct:
@@ -1948,7 +1970,13 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         assert cleaned_retained is not None
         retained = parse_se_official_act_text(cleaned_retained, sfs_id, recover_wrapped=True)
         source_excerpt = retained.printed_wrapped_replacement_clause
-    if not source_excerpt:
+    printed_heading_context = _se_has_chapter_heading_context(parsed.enacting_clause)
+    archive_heading_context = _se_has_chapter_heading_context(old_clause)
+    heading_context = printed_heading_context or archive_heading_context
+    appendix_labels = (
+        _extract_appendix_clauses(parsed).inserted if parsed.appendices and original_text else ()
+    )
+    if not source_excerpt and not (heading_context or appendix_labels):
         return archived
 
     heading = raw_pdf_text.removeprefix("\ufeff").lstrip().partition("\f")[0].splitlines()
@@ -1962,6 +1990,87 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     archived_title = " ".join(str(act.get("title") or "").split()).removeprefix(f"SFS {sfs_id} ")
     archived_title = archived_title.partition(" Utkom från trycket ")[0]
     archived_publication = act.get("published_date")
+    if not source_excerpt:
+        if printed_heading_context and not archive_heading_context:
+            kind = "se_official_effect_plan_unsupported"
+            return _SEArchivedOfficialAct(act, CompileAdjudication(
+                kind=kind,
+                message="The archived Sweden amendment omits the printed heading's chapter scope.",
+                source_statute=f"se/{sfs_id}", blocking=True, phase="extract",
+                detail=diagnostic_detail(
+                    rule_id=kind, phase="extract", family="replay_conservation", blocking=True,
+                    pdf_locator=se_official_pdf_locator(sfs_id), clause_text=parsed.enacting_clause[:400],
+                ),
+            ))
+        if heading_context:
+            apparent_day = _parse_swedish_date_text(parsed.effective_clause)
+            archived_day = _parse_swedish_date_text(str(act.get("effective_clause") or ""))
+            lines = raw_pdf_text.splitlines()
+            commencements = {
+                _parse_swedish_date_text(line): index for index, line in enumerate(lines)
+                if _se_has_plain_commencement(line.strip().removeprefix("1. "), parsed.act_type)
+            }
+            commencement_index = max(commencements.values(), default=None)
+            ordinary_day = _parse_swedish_date_text(lines[commencement_index]) if commencement_index is not None else ""
+            if len(commencements) > 1 or any(
+                day and (
+                    (ordinary_day and day != ordinary_day)
+                    or (parsed.issued_date and day < parsed.issued_date)
+                )
+                for day in (apparent_day, archived_day)
+            ):
+                kind = "se_official_effect_plan_unsupported"
+                # A dated citation in operative text cannot displace the actual
+                # commencing clause, regardless of which side of issue it falls.
+                commencement = (
+                    " ".join(" ".join(lines[commencement_index:commencement_index + 8]).split())
+                    if commencement_index is not None else parsed.effective_clause
+                )
+                return _SEArchivedOfficialAct(act, CompileAdjudication(
+                    kind=kind,
+                    message="The Sweden amendment has no established commencement date for these effects.",
+                    source_statute=f"se/{sfs_id}", blocking=True, phase="extract",
+                    detail=diagnostic_detail(
+                        rule_id=kind, phase="extract", family="replay_conservation", blocking=True,
+                        pdf_locator=se_official_pdf_locator(sfs_id), clause_text=commencement[:400],
+                        frontier_detail=_SE_UNPROVED_HEADING_COMMENCEMENT,
+                        extracted_date=apparent_day, archived_date=archived_day,
+                        printed_commencement_date=ordinary_day, issued_date=parsed.issued_date,
+                    ),
+                ))
+        if (
+            original_text and not retained_disagrees
+            and cleaned_pdf_text.partition("\n")[0].casefold() == "svensk författningssamling"
+            and tuple(mastheads) == (f"SFS {sfs_id}",)
+            and archived_title == parsed.title and act.get("issued_date") == parsed.issued_date
+            and parsed.published_date and (not archived_publication or archived_publication == parsed.published_date)
+        ):
+            if not _se_has_plain_commencement(parsed.effective_clause, parsed.act_type):
+                return archived
+            if appendix_labels and pdf is not None:
+                parsed = replace(parsed, printed_appendix_labels=_se_independently_printed_appendix_labels(
+                    pdf, parsed, appendix_labels,
+                ))
+            if not heading_context or parsed.printed_chapter_heading_target is not None:
+                return _SEArchivedOfficialAct(act, printed_act=parsed)
+            # The first section is coupled to its heading. Require a
+            # separately closed printed body for each interior member.
+            original_heading = " ".join(" ".join(heading).casefold().split())
+            independent = tuple(
+                LegalAddress(path=(("section", label),))
+                for label in _se_independent_unscoped_insert_labels(parsed, original_heading)
+            )
+            if _se_declared_work_matches_published_title(parsed):
+                independent = _se_independent_chapter_insertions(parsed.enacting_clause)[1:-1] or independent
+            if independent and pdf is not None:
+                proven = _se_independently_printed_sections(pdf, parsed)
+                targets = tuple(
+                    target for target in independent
+                    if proven.get(target.leaf_label()) == (target.path[0][1] if target.depth() > 1 else "")
+                )
+                parsed = replace(parsed, printed_independent_insertions=targets)
+            return _SEArchivedOfficialAct(act, printed_act=parsed)
+        return archived
     # The older "Utkom från trycket" layout left the structured date blank.
     # A printed day may fill that gap, but must agree with any recorded day.
     mismatch = ""
@@ -2097,6 +2206,7 @@ def _se_compile_official_ops_to_archive(
     adjudications: list[CompileAdjudication] = []
     effects_plan = _build_se_official_compilation_plan(
         act, sfs_id, adjudications, load_official_text=lambda sid: _load_se_official_pdf_text(archive, sid),
+        printed_act=archived.printed_act,
     )
     elaboration = effects_plan.elaboration
     assert elaboration is not None
@@ -2272,6 +2382,20 @@ def _detect_se_current_surface_contamination(
     issues: list[dict[str, str]] = []
     for op in ops:
         if op.target.leaf_kind() == "section":
+            if len(op.target.path) > 1 and op.action is StructuralAction.INSERT:
+                existing = _se_exact_replay_node(pre_statute, op.target)
+                if existing is not None:
+                    issues.append({
+                        "target_kind": "heading" if op.target.special is FacetKind.HEADING else "section",
+                        "label": op.target.leaf_label(),
+                        "target_path": str(op.target),
+                        "issue": "preexisting_insert_target",
+                        "action": op.action.value,
+                        "source_sfs_id": "",
+                        "origin_hint": "scoped_occupant",
+                        "reverse_patch_candidate": "no",
+                    })
+                continue
             if op.action is StructuralAction.INSERT and op.target.special is not FacetKind.HEADING:
                 label = op.target.leaf_label()
                 if label in pre_sections:
@@ -2774,17 +2898,50 @@ def _has_se_noninvertible_placeholder_blocker(
     return False
 
 
+def _se_exact_replay_node(statute: IRStatute, target: LegalAddress) -> IRNode | None:
+    try:
+        placement = _bind_se_section_placement(statute.body, target)
+    except (tree_ops.MissingPathError, tree_ops.AmbiguousLookupError):
+        return None
+    if target.special is FacetKind.HEADING:
+        return placement.preceding_heading
+    return placement.section
+
+
 def _detect_se_replay_precondition_issues(
     pre_statute: IRStatute,
     ops: list[LegalOperation],
 ) -> list[dict[str, str]]:
     section_labels = set(se_section_text_map(pre_statute))
     appendix_labels = set(se_appendix_text_map(pre_statute))
+    scoped_insertions: set[LegalAddress] = set()
     issues: list[dict[str, str]] = []
     for op in ops:
         leaf_kind = op.target.leaf_kind()
         label = op.target.leaf_label()
         if leaf_kind == "section":
+            if len(op.target.path) > 1 and op.action is StructuralAction.INSERT:
+                issue = ""
+                try:
+                    placement = _bind_se_section_placement(pre_statute.body, op.target)
+                except tree_ops.AmbiguousLookupError:
+                    issue = "ambiguous_section_scope"
+                except tree_ops.MissingPathError:
+                    issue = "missing_section_scope"
+                else:
+                    if op.target.special is FacetKind.HEADING:
+                        if op.anchor not in scoped_insertions and placement.section is None:
+                            issue = "missing_heading_anchor_section"
+                    elif placement.section is not None:
+                        issue = "preexisting_insert_target"
+                    else:
+                        scoped_insertions.add(op.target)
+                if issue:
+                    issues.append({
+                        "target_kind": "heading" if op.target.special is FacetKind.HEADING else "section",
+                        "label": label, "target_path": str(op.target), "issue": issue, "action": op.action.value,
+                    })
+                continue
             if op.target.special is FacetKind.HEADING:
                 if label not in section_labels:
                     issues.append(
@@ -3207,10 +3364,11 @@ def _se_resolve_chain_step_effects(
         def load_official_text(sid: str) -> str | None:
             return _load_se_official_pdf_text(archive, sid) if source_context_matches else None
 
-        compilation = compile_se_official_act_compilation(
-            act, source_id=sfs_id, adjudications_out=residuals,
-            load_official_text=load_official_text,
+        plan = _build_se_official_compilation_plan(
+            act, sfs_id, residuals, load_official_text=load_official_text,
+            printed_act=archived.printed_act if source_context_matches else None,
         )
+        compilation = _compile_se_official_effects_plan(plan, sfs_id, residuals)
     except SeCapabilityGap as exc:
         return _SEChainStepEffects(
             ops_json=None,
@@ -3904,6 +4062,16 @@ def _se_analyze_official_replay_feasibility(
     if not resolved_base_sfs_id:
         raise ValueError(f"could not determine base SFS ID for {amending_sfs_id}")
 
+    if archived.has_unproved_commencement():
+        refusal = archived.refusal
+        assert refusal is not None
+        unresolved = _se_unresolved_effective_date_analysis(
+            amending_sfs_id=amending_sfs_id, base_sfs_id=resolved_base_sfs_id,
+            ops_json=[], official_act=official_act,
+        )
+        unresolved["compilation_adjudications"] = [se_compile_adjudication_to_dict(refusal)]
+        return unresolved
+
     current_json = archive.get(se_rk_current_json_locator(resolved_base_sfs_id))
     if current_json is None:
         if refusal := archived.refusal:
@@ -4312,6 +4480,11 @@ def check_se_official_replay(
     if not str(analysis.get("effective_date") or ""):
         unresolved = _se_check_unresolved_publication_relative_commencement(archive, analysis)
         unresolved["adjudications"] = analysis["compilation_adjudications"]
+        if archived.has_unproved_commencement():
+            refusal = archived.refusal
+            assert refusal is not None
+            unresolved["message"] = refusal.message
+
         return unresolved
     resolved_base_sfs_id = str(analysis["base_sfs_id"])
     effective_date = str(analysis["effective_date"])
@@ -4735,9 +4908,28 @@ def check_se_official_replay(
             if destination_label and destination_key in covered_targets:
                 continue
             label = destination_label or label
+        scoped_section = op.target.leaf_kind() == "section" and len(op.target.path) > 1
+        replay_node = _se_exact_replay_node(replayed, op.target) if scoped_section else None
+        post_node = _se_exact_replay_node(comparison_post_statute, op.target) if scoped_section else None
+        if scoped_section and replay_node is None and op.action is not StructuralAction.REPEAL:
+            is_heading = op.target.special is FacetKind.HEADING
+            rows.append({
+                "target_kind": "heading" if is_heading else "section",
+                "section": label,
+                "target_path": str(op.target),
+                "match": False,
+                "classification": "content_mismatch",
+                "limitation": "replay_target_missing",
+                "replay_text": "",
+                "post_text": irnode_to_text(post_node) if post_node is not None else "",
+            })
+            continue
         if op.target.leaf_kind() == "section" and op.target.special is FacetKind.HEADING:
             replay_text = replay_headings.get(label, "")
             post_text = post_headings.get(label, "")
+            if scoped_section:
+                replay_text = replay_node.text if replay_node is not None else ""
+                post_text = post_node.text if post_node is not None else ""
             official_raw_text = official_headings.get(label, "")
             match = _normalize_compare_text(replay_text) == _normalize_compare_text(post_text)
             classification = "exact" if match else "content_mismatch"
@@ -4757,6 +4949,7 @@ def check_se_official_replay(
                     "replay_text": replay_text,
                     "post_text": post_text,
                     "official_text": official_raw_text,
+                    **({"target_path": str(op.target)} if len(op.target.path) > 1 else {}),
                 }
             )
             continue
@@ -4786,6 +4979,10 @@ def check_se_official_replay(
         replay_text = replay_sections.get(label, "")
         post_text = post_sections.get(label, "")
         current_raw_text = current_raw_sections.get(label, "")
+        if scoped_section:
+            replay_text = irnode_to_text(replay_node) if replay_node is not None else ""
+            post_text = irnode_to_text(post_node) if post_node is not None else ""
+            current_raw_text = ""
         official_raw_text = official_provisions.get(label, "")
         table_branch = "Uppgift lämnas av" in current_raw_text and "Uppgift lämnas av" in official_raw_text
         table_limitation = ""
@@ -4863,6 +5060,8 @@ def check_se_official_replay(
             "replay_text": replay_text,
             "post_text": post_text,
         }
+        if len(op.target.path) > 1:
+            row["target_path"] = str(op.target)
         if table_limitation:
             row["limitation"] = table_limitation
         rows.append(row)
