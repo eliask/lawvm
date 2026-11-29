@@ -47,7 +47,7 @@ _TEMPORARY_VERB = (
 # sit between the authority and the citation ("L:lla isyyslain
 # voimaanpanosta 5.9.1975/701"); a title word holds no digit and no sentence end.
 _NOTICE_RE = compile_classifier_regex(
-    rf"(?:(?P<spec>{_SPEC})\s?+(?P<unit>{_UNIT})(?:\s++\([^()]{{1,60}}+\))?+\s++)?+"
+    rf"(?:(?P<spec>{_SPEC})\s?+(?P<unit>{_UNIT})(?![a-zäöå])(?:\s++\([^()]{{1,60}}+\))?+\s++)?+"
     rf"(?:(?P<repeal>(?:on|ovat)\s++kumottu)|(?P<temporary>{_TEMPORARY_VERB}))"
     rf"(?:\s++{_DATE})?+"
     rf"(?:\s++(?P<authority>{_AUTHORITY})(?![^\W\d_])"
@@ -213,40 +213,83 @@ def finlex_editorial_notice_ordinals(text: str) -> list[int] | None:
 
 
 _CONTAINER_WORDS = frozenset({"osa", "luku"})
+_DEMONSTRATIVE_PREFIXES = frozenset({"tämä pykälä", "tämä laki", "tämä momentti", "tämä luku"})
 
 
-def leading_unit_repeal_notice(text: str) -> FinlexEditorialNotice | None:
-    """Return the cited unit repeal notice that opens ``text``, if any.
+def _opening_prefix_kind(prefix: str, text: str, notice: FinlexEditorialNotice) -> str | None:
+    """Classify what precedes a notice that opens a provision's own text.
 
-    The notice may follow its container coordinate ("III osa, 67–84 § on
-    kumottu L:lla 16.4.1987/411."; "1 a luku, 10 a § on kumottu ...").  A
-    notice preceded by anything else — typically an authorial note naming
-    another act ("PerusopetusL:n 628/1998 17 § on kumottu ...") — does not
-    open the text.
+    ``""`` (nothing), ``"container"`` ("III osa, 67–84 § ..."),
+    ``"demonstrative"`` ("Tämä pykälä on kumottu ..."), or ``"label"`` (the
+    printed label repeated before the notice, "4 § 4 § on kumottu ...").
+    Anything else — typically an authorial note naming another act
+    ("PerusopetusL:n 628/1998 17 § on kumottu ...") — returns None: the
+    notice does not open this provision's text.
     """
-    for notice in scan_finlex_editorial_notices(text):
-        if notice.kind != "repeal" or notice.unit is None or not notice.citation:
-            continue
-        prefix = text[: notice.start].strip()
-        if not prefix:
-            return notice
-        words = prefix.lower().split()
-        if len(prefix) <= 40 and prefix.endswith(",") and words[-1].rstrip(",") in _CONTAINER_WORDS:
-            return notice
-        return None
+    if not prefix:
+        return ""
+    lowered = prefix.lower()
+    if len(prefix) <= 40 and lowered.endswith(",") and lowered.split()[-1].rstrip(",") in _CONTAINER_WORDS:
+        return "container"
+    if lowered in _DEMONSTRATIVE_PREFIXES:
+        return "demonstrative"
+    if notice.unit is not None and text[notice.start : notice.start + len(prefix)] == prefix:
+        return "label"
     return None
 
 
-def opens_with_repeal_notice(text: str) -> bool:
-    """Return True when ``text`` opens with a cited repeal notice.
+def _opening_notices(text: str) -> tuple[tuple[FinlexEditorialNotice, str], ...]:
+    stripped = text.strip()
+    opened: list[tuple[FinlexEditorialNotice, str]] = []
+    for notice in scan_finlex_editorial_notices(stripped):
+        prefix_kind = _opening_prefix_kind(stripped[: notice.start].strip(), stripped, notice)
+        if prefix_kind is not None:
+            opened.append((notice, prefix_kind))
+        break
+    return tuple(opened)
 
-    Up to 40 characters may precede the notice ("Tämä pykälä on kumottu
-    L:lla ...").  Substantive prose that mentions a repeal mid-sentence, or
-    without a citation, does not open with a notice.
+
+def leading_unit_repeal_notice(text: str) -> FinlexEditorialNotice | None:
+    """Return the cited unit repeal notice that opens ``text``, if any."""
+    for notice, _prefix_kind in _opening_notices(text):
+        if notice.kind == "repeal" and notice.unit is not None and notice.citation:
+            return notice
+    return None
+
+
+# What may follow a repeal marker in the same span: an optional "v. YYYY"
+# citation suffix, the commencement clause (dated, or "asetuksella/lailla
+# säädettävänä ajankohtana"), a "ks. ..." cross-reference, and the
+# former-wording banner.
+_MARKER_TAIL_RE = compile_classifier_regex(
+    rf"\s*+(?:v\.\s++\d{{4}}\s*+)?+"
+    rf"(?:,\s*+joka\s++(?:tulee|tuli)\s++voimaan\s++(?:{_DATE}"
+    r"|(?:valtioneuvoston\s++)?+(?:asetuksella|lailla)\s++säädettävänä\s++ajankohtana)"
+    rf"|,\s*+joka\s++on\s++voimassa\s++{_DATE}\s++alkaen)?+"
+    r"(?:,\s*+ks\.\s++[^\n]{1,200}+)?+"
+    r"[\s,.]*+(?:Aiempi\s++sanamuoto\s++kuuluu\s*+:?+\s*+)?+",
+    re.IGNORECASE,
+    classifier_id="fi.editorial_notice.marker_tail",
+    enable_prefilter=False,
+)
+
+
+def opens_with_repeal_notice(text: str) -> bool:
+    """Return True when the whole of ``text`` is a cited repeal marker.
+
+    The notice opens the text (see ``_opening_prefix_kind``), names its unit
+    or an abbreviated authority ("A:lla"), and is followed only by its
+    commencement clause and the former-wording banner.  A provision sentence
+    that cites a repealing act ("Jos lupa on kumottu asetuksella 5/1990
+    säädetyin perustein, ...") is not a marker.
     """
-    for notice in scan_finlex_editorial_notices(text):
-        if notice.kind == "repeal" and notice.citation:
-            return len(text[: notice.start].strip()) <= 40
+    stripped = text.strip()
+    for notice, _prefix_kind in _opening_notices(stripped):
+        if notice.kind != "repeal" or not notice.citation:
+            return False
+        if notice.unit is None and ":" not in notice.authority:
+            return False
+        return _MARKER_TAIL_RE.fullmatch(stripped[notice.end :]) is not None
     return False
 
 
@@ -264,13 +307,50 @@ def contains_repeal_notice(text: str) -> bool:
     )
 
 
-def editorial_notice_source_amendment_id(text: str) -> str:
-    """Return the amending act a repeal (else temporary-validity) notice cites."""
-    notices = scan_finlex_editorial_notices(text)
+# A notice whose sentence subject names another act is an authorial note
+# about that act: its number ("Lukiolain 629/1998 18 § ..."), its abbreviated
+# name ("TieliikenneL:n 80 a §", "AjoneuvoA 233/1982", "VNa ..."), or a
+# compound genitive ("Ulosottolain 6 luvun 25 §").  This act's own amendment
+# annotations ("Lykkäyskorotus (14.12.2012/801) 1 momentti ...") are removed
+# from the subject first.
+_OWN_AMENDMENT_ANNOTATION_RE = compile_classifier_regex(
+    r"\(\d{1,2}+\.\d{1,2}+\.\d{4}/\d{1,5}+\)",
+    classifier_id="fi.editorial_notice.own_amendment_annotation",
+)
+_OTHER_ACT_SUBJECT_RE = compile_classifier_regex(
+    r"\d{1,5}+/\d{2,4}+"
+    r"|\b[^\W\d_]*[a-zäöå][LA](?::n)?\b"
+    r"|\b(?:L|A|L:n|A:n|STMa|VNa|MMMa|NAs|EPNAs|NDir)\b"
+    r"|\b[^\W\d_]+(?:lain|asetuksen)\b",
+    classifier_id="fi.editorial_notice.other_act_subject",
+)
+
+
+def _sentence_subject(text: str, notice: FinlexEditorialNotice) -> str:
+    before = text[: notice.start]
+    cut = max(before.rfind(". "), before.rfind("; "))
+    subject = before[cut + 1 :] if cut >= 0 else before
+    return _OWN_AMENDMENT_ANNOTATION_RE.sub("", subject)
+
+
+def own_notice_source_amendment_id(text: str) -> str:
+    """Return the amending act cited by the provision's own editorial notice.
+
+    The first repeal (else temporary-validity) notice with a citation whose
+    sentence does not name another act ("37 § 1 momentti on kumottu A:lla
+    3.7.2003/680.", "Liite on kumottu A:lla 27.1.2010/80.").  Authorial notes
+    about other acts ("Lukiolain 629/1998 18 § on kumottu lailla
+    714/2018.") name no amendment of this statute and return "".
+    """
+    stripped = text.strip()
+    notices = scan_finlex_editorial_notices(stripped)
     for kind in ("repeal", "temporary_validity"):
         for notice in notices:
-            if notice.kind == kind and notice.amendment_id:
-                return notice.amendment_id
+            if notice.kind != kind or not notice.amendment_id:
+                continue
+            if _OTHER_ACT_SUBJECT_RE.search(_sentence_subject(stripped, notice)):
+                continue
+            return notice.amendment_id
     return ""
 
 

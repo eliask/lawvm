@@ -38,7 +38,7 @@ from lawvm.tools.evidence import (
     _uk_oracle_corpus_statute_ids,
 )
 from lawvm.tools.evidence_claims import build_section_claims_typed
-from lawvm.finland.editorial_notice import editorial_notice_source_amendment_id
+from lawvm.finland.editorial_notice import own_notice_source_amendment_id
 from lawvm.tools.evidence_statute_rules import build_proof_claims_typed
 
 def test_finlex_original_url_uses_current_saadoskokoelma_scheme() -> None:
@@ -174,7 +174,7 @@ def _real_corpus_section_bisect(
 def test_oracle_text_temporary_source_id_accepts_bare_citation_suffix() -> None:
     text = "21 b § oli väliaikaisesti voimassa 24.11.2021–30.1.2022 L 984/2021."
 
-    assert editorial_notice_source_amendment_id(text) == "2021/984"
+    assert own_notice_source_amendment_id(text) == "2021/984"
 
 
 def test_build_proof_claims_marks_oracle_incorrect_for_html_topology_drift() -> None:

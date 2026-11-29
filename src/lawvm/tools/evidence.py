@@ -27,7 +27,7 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.section_evidence_context import validate_section_bisect_rows
 from lawvm.core.target_scope import TargetUnitKind
 from lawvm.finland.corrigendum_records import load_patch_records, load_source_records
-from lawvm.finland.editorial_notice import editorial_notice_source_amendment_id
+from lawvm.finland.editorial_notice import own_notice_source_amendment_id
 from lawvm.finland.proof_surfaces import finland_evidence_bundle_evidence_surface
 from lawvm.finland.source_witness_proof_projector import (
     corrigendum_source_witness,
@@ -2487,7 +2487,7 @@ def _recover_oracle_artifact_blame_source(
             }
             if not worst_sources or worst_sources == {first_drop}:
                 return first_drop
-    return editorial_notice_source_amendment_id(str(item.get("oracle_text") or ""))
+    return own_notice_source_amendment_id(str(item.get("oracle_text") or ""))
 
 
 def _ordered_unique_strings(values: Iterable[str]) -> list[str]:

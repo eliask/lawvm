@@ -5,14 +5,17 @@ collected from data/finlex.farchive; they are inlined so the test needs no
 archive.
 """
 
+import datetime
+import subprocess
+import sys
+
 from lxml import etree
 import pytest
 
-import lawvm.finland.inline_repeal_stub  # noqa: F401 — Finland projection bootstrap
 from lawvm.finland.editorial_notice import (
     canonical_amendment_id,
     contains_repeal_notice,
-    editorial_notice_source_amendment_id,
+    own_notice_source_amendment_id,
     finlex_editorial_notice_ordinals,
     is_finlex_editorial_notice_text,
     opens_with_repeal_notice,
@@ -20,8 +23,8 @@ from lawvm.finland.editorial_notice import (
 )
 from lawvm.semantic import projection
 from lawvm.semantic.projection import semantic_structure_from_oracle
-from lawvm.tools import bench, dangling_temporal_cause as dc
-from lawvm.tools.oracle_text import _is_repeal_marker_text
+from lawvm.tools import bench, dangling_temporal_cause as dc, evidence, reconcile
+from lawvm.tools.oracle_text import _is_repeal_marker_text, build_temporal_spans
 
 
 def test_scanner_reads_unit_range_authority_and_citation() -> None:
@@ -116,9 +119,99 @@ def test_oracle_projection_dispatches_to_the_finland_owner() -> None:
     assert surviving.label == "3"
 
 
-def test_projection_without_a_registered_recognizer_fails_loud() -> None:
-    with pytest.raises(projection.OracleEditorialRecognizerMissing):
-        projection._is_kumottu_editorial_node("2 § on kumottu L:lla 1.1.2000/1.", "section", jurisdiction="xx")
+def test_jurisdiction_without_a_notice_owner_stays_raw() -> None:
+    assert not projection._is_kumottu_editorial_node(
+        "2 § on kumottu L:lla 1.1.2000/1.", "section", jurisdiction="xx"
+    )
+
+
+_PROJECT_WITH_ONLY = """
+import importlib, sys
+from lxml import etree
+importlib.import_module(sys.argv[1])
+from lawvm.semantic.projection import semantic_structure_from_oracle
+node = etree.fromstring(
+    '<section xmlns="urn:akn"><num>9 §</num>'
+    '<subsection><content><p>1–2 momentit on kumottu L:lla 30.4.1998/298.</p></content></subsection>'
+    '<subsection><content><p>Kolmas momentti on voimassa.</p></content></subsection></section>'
+)
+got = semantic_structure_from_oracle(node)
+print(got.children[0].label_basis, got.children[1].label)
+"""
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "lawvm.semantic.projection",
+        "lawvm.finland.oracle_comparison",
+        "lawvm.finland.oracle_projection",
+        "lawvm.finland.structural_section_comparison",
+        "lawvm.tools.structural_review",
+        "lawvm.tools.export_parquet",
+    ],
+)
+def test_finnish_classification_does_not_depend_on_import_order(module: str) -> None:
+    # A fresh interpreter importing only ``module`` must classify the notice
+    # exactly as a fully bootstrapped process does.
+    result = subprocess.run(
+        [sys.executable, "-c", _PROJECT_WITH_ONLY, module],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300,
+    )
+    assert result.stdout.split() == ["editorial_repeal_notice", "3"]
+
+
+_FIN_NS = "http://data.finlex.fi/schema/finlex"
+
+
+def _section(*subsections: str) -> bytes:
+    body = "".join(f"<subsection><content><p>{text}</p></content></subsection>" for text in subsections)
+    return (
+        '<section xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0" '
+        f'xmlns:finlex="{_FIN_NS}" eId="s"><num>3 §</num>{body}</section>'
+    ).encode()
+
+
+_CITED_PROVISIONS = (
+    "Jos lupa on kumottu asetuksella 5/1990 säädetyin perustein, hakija voi hakea uutta lupaa.",
+    "Edellä 1 momentissa tarkoitettu päätös on kumottu lailla 12/2005.",
+    "Päätös, joka on kumottu L:lla 1.1.2020/5, ei ole täytäntöönpanokelpoinen.",
+)
+
+
+@pytest.mark.parametrize("provision", _CITED_PROVISIONS)
+def test_provision_citing_a_repealing_act_stays_current(provision: str) -> None:
+    spans = build_temporal_spans(etree.fromstring(_section(provision)), today=datetime.date(2026, 6, 1))
+
+    assert [(span["label"], span["text"]) for span in spans] == [("CURRENT", provision)]
+
+
+@pytest.mark.parametrize("provision", _CITED_PROVISIONS)
+def test_reconcile_keeps_a_provision_citing_a_repealing_act(
+    provision: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    section_el = etree.fromstring(_section(provision, "2 momentti on kumottu A:lla 23.1.2025/31."))
+
+    def fake_load(statute_id: str, section_filter: str, at_amendment: str = "", lang: str = "fin") -> dict:
+        return {
+            "statute_id": statute_id,
+            "locator": "finlex://sd-cons/x/main.xml",
+            "oracle_cutoff_date": "2025-01-23",
+            "oracle_version_amendment_id": "2025/31",
+            "found": True,
+            "section_el": section_el,
+            "error": None,
+        }
+
+    monkeypatch.setattr("lawvm.tools.oracle_text.load_oracle_section", fake_load)
+
+    l1 = reconcile.build_oracle_l1("2000/1", "section:3", "2026-06-01")
+
+    assert provision in l1.text
+    assert "2 momentti on kumottu" not in l1.text
 
 
 def test_oracle_text_marks_asetus_repeal_marker_as_note() -> None:
@@ -127,11 +220,30 @@ def test_oracle_text_marks_asetus_repeal_marker_as_note() -> None:
     assert _is_repeal_marker_text("4 momentti on kumottu L:lla 22.5.2026/380, joka tulee voimaan 1.9.2026.")
 
 
-def test_blame_source_reads_lailla_and_titled_citations() -> None:
+def test_blame_source_reads_the_provisions_own_notice() -> None:
     # corpus
-    assert editorial_notice_source_amendment_id("2 momentti on kumottu lailla 24.7.1981/556.") == "1981/556"
-    assert editorial_notice_source_amendment_id("4 § on kumottu P:llä 8.11.2013/415 v. 2014.") == "2013/415"
-    assert editorial_notice_source_amendment_id("Tilinpäätös on annettava.") == ""
+    assert own_notice_source_amendment_id("2 momentti on kumottu lailla 24.7.1981/556.") == "1981/556"
+    assert own_notice_source_amendment_id("4 § on kumottu P:llä 8.11.2013/415 v. 2014.") == "2013/415"
+    assert own_notice_source_amendment_id("86 § 86 § on kumottu lailla 31.8.1978/671.") == "1978/671"
+    assert own_notice_source_amendment_id(
+        "21 b § oli väliaikaisesti voimassa 24.11.2021–30.1.2022 L 984/2021."
+    ) == "2021/984"
+    assert own_notice_source_amendment_id("Tilinpäätös on annettava.") == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # corpus-shaped authorial notes about other acts
+        "Lukiolain 629/1998 18 § on kumottu lailla 714/2018.",
+        "Ks. L kunnallisesta viranhaltijasta 304/2003 sekä L:n 734/1992 4 §, joka on kumottu L:lla 30.12.2020/1201.",
+        "LuonnonsuojeluL 71/1923 on kumottu L:lla 1096/1996.",
+    ],
+)
+def test_blame_source_ignores_notes_about_other_acts(text: str) -> None:
+    assert own_notice_source_amendment_id(text) == ""
+    item = {"blame_source": "", "oracle_text": text}
+    assert evidence._recover_oracle_artifact_blame_source(item) == ""
 
 
 def test_bench_diagnosis_reads_notice_owner() -> None:
