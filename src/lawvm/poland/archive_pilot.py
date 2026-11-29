@@ -65,21 +65,20 @@ _AMENDMENT_MARKER_RE = compile_classifier_regex(
     classifier_id="pl.archive_pilot.amendment_marker",
 )
 _RENUMBER_ENUM_RE = compile_classifier_regex(
-    r"^(?:[0-9]{1,3}|[a-z])\)\s+",
+    r"^(?:[0-9]{1,3}|[a-z])\) ",
     re.IGNORECASE,
     classifier_id="pl.archive_pilot.renumber_enumerator",
 )
-_RENUMBER_SOURCE_RE = compile_classifier_regex(
-    r"dotychczasow\w{0,8}",
-    re.IGNORECASE,
-    classifier_id="pl.archive_pilot.renumber_source_word",
-)
 _RENUMBER_VERB_RE = compile_classifier_regex(
-    r"oznacza\s+się\s+jako",
+    r" oznacza się jako ",
     re.IGNORECASE,
     classifier_id="pl.archive_pilot.renumber_verb",
 )
-_RENUMBER_NOUNS = ("ust.", "ust", "pkt", "§")
+_RENUMBER_UNIT_RE = compile_classifier_regex(
+    r"(ust|pkt|§)\.? ([0-9.]{1,12})",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.renumber_unit",
+)
 _TITLE_COMPARE_RE = re.compile(r"[^0-9a-ząćęłńóśźż]+", re.IGNORECASE)
 _YEAR_RE = re.compile(r"\b(?:19|20)[0-9]{2}\b")
 _PUBLICATION_POSITION_RE = compile_classifier_regex(
@@ -774,113 +773,6 @@ def _article_nodes(document: PLStructureDocument) -> tuple[PLStructureNode, ...]
     return tuple(nodes)
 
 
-def _renumber_label(text: str, start: int) -> tuple[str, int] | None:
-    """Read one dotted numeric label, rejecting a label glued to a period."""
-
-    end = start
-    groups = 0
-    while end < len(text) and text[end].isdigit() and end - start < 4:
-        end += 1
-    if end == start:
-        return None
-    while groups < 3 and end + 1 < len(text) and text[end] == "." and text[end + 1].isdigit():
-        end += 1
-        group_start = end
-        while end < len(text) and text[end].isdigit() and end - group_start < 4:
-            end += 1
-        if end == group_start:
-            return None
-        groups += 1
-    return text[start:end], end
-
-
-def _skip_renumber_quote(text: str, start: int) -> int | None:
-    if start >= len(text) or text[start] != "„":
-        return start
-    close = text.find("”", start + 1, start + 82)
-    if close < 0:
-        return None
-    return close + 1
-
-
-def _skip_space_and_optional_quote(text: str, start: int) -> int | None:
-    cursor = start
-    if cursor < len(text) and text[cursor].isspace():
-        while cursor < len(text) and text[cursor].isspace():
-            cursor += 1
-        quoted = _skip_renumber_quote(text, cursor)
-        if quoted is None:
-            return None
-        cursor = quoted
-        while cursor < len(text) and text[cursor].isspace():
-            cursor += 1
-    return cursor
-
-
-def _renumber_noun_and_label(text: str, start: int) -> tuple[str, str, int] | None:
-    for noun in _RENUMBER_NOUNS:
-        if text.startswith(noun, start):
-            cursor = start + len(noun)
-            if cursor < len(text) and text[cursor] == "." and noun != "ust.":
-                cursor += 1
-            if cursor >= len(text) or not text[cursor].isspace():
-                continue
-            cursor += 1
-            while cursor < len(text) and text[cursor].isspace():
-                cursor += 1
-            label = _renumber_label(text, cursor)
-            if label is None:
-                return None
-            return noun.rstrip(".").casefold(), label[0], label[1]
-    return None
-
-
-def _surface_existing_unit_renumber(text: str) -> tuple[str, str] | None:
-    """Return source and destination labels of one whole-leaf renumber."""
-
-    body = text
-    enum = _RENUMBER_ENUM_RE.match(body)
-    if enum is not None:
-        body = body[enum.end() :]
-    source_word = _RENUMBER_SOURCE_RE.match(body)
-    if source_word is None:
-        return None
-    cursor = source_word.end()
-    if cursor >= len(body) or not body[cursor].isspace():
-        return None
-    while cursor < len(body) and body[cursor].isspace():
-        cursor += 1
-    source = _renumber_noun_and_label(body, cursor)
-    if source is None:
-        return None
-    cursor = _skip_space_and_optional_quote(body, source[2])
-    if cursor is None:
-        return None
-    verb = _RENUMBER_VERB_RE.match(body, cursor)
-    if verb is None:
-        return None
-    cursor = verb.end()
-    if cursor >= len(body) or not body[cursor].isspace():
-        return None
-    while cursor < len(body) and body[cursor].isspace():
-        cursor += 1
-    destination = _renumber_noun_and_label(body, cursor)
-    if destination is None or destination[0] != source[0]:
-        return None
-    cursor = _skip_space_and_optional_quote(body, destination[2])
-    if cursor is None:
-        return None
-    while cursor < len(body) and body[cursor].isspace():
-        cursor += 1
-    if cursor < len(body) and body[cursor] in ";,.":
-        cursor += 1
-    while cursor < len(body) and body[cursor].isspace():
-        cursor += 1
-    if cursor != len(body):
-        return None
-    return source[1], destination[1]
-
-
 def _exact_existing_unit_renumber(text: str, *, source_work_id: str) -> bool:
     """Admit one dotychczasowy renumber whose labels match the parser's.
 
@@ -888,10 +780,35 @@ def _exact_existing_unit_renumber(text: str, *, source_work_id: str) -> bool:
     parser would otherwise keep.  Any other ``oznacza się`` leaf stays residual.
     """
 
-    labels = _surface_existing_unit_renumber(text)
-    if labels is None:
+    body = _RENUMBER_ENUM_RE.sub("", text, count=1)
+    if body[-1:] in {";", ",", "."}:
+        body = body[:-1]
+    if body[:len("dotychczasowy ")].casefold() != "dotychczasowy ":
         return False
-    source_label, destination_label = labels
+    # Match the complete verb between the source and destination. A title is
+    # optional, but the same quoted wording must remain on the renumbered unit.
+    halves = _RENUMBER_VERB_RE.split(body[len("dotychczasowy "):], maxsplit=1)
+    if len(halves) != 2:
+        return False
+    left, left_quote, left_title = halves[0].partition(" „")
+    right, right_quote, right_title = halves[1].partition(" „")
+    if (left_quote, left_title) != (right_quote, right_title):
+        return False
+    if left_quote and (
+        not 2 <= len(left_title) <= 81
+        or not left_title.endswith("”")
+        or "”" in left_title[:-1]
+        or "„" in left_title
+    ):
+        return False
+    source = _RENUMBER_UNIT_RE.fullmatch(left)
+    destination = _RENUMBER_UNIT_RE.fullmatch(right)
+    if source is None or destination is None or source[1].casefold() != destination[1].casefold():
+        return False
+    for label in (source[2], destination[2]):
+        parts = label.split(".")
+        if len(parts) > 4 or not all(part and len(part) <= 4 for part in parts):
+            return False
     parsed = parse_poland_amendment_clause(
         text,
         source_work_id=source_work_id,
@@ -906,8 +823,8 @@ def _exact_existing_unit_renumber(text: str, *, source_work_id: str) -> bool:
     ):
         return False
     return (
-        instruction.target.label == source_label
-        and instruction.destination.label == destination_label
+        instruction.target.label == source[2]
+        and instruction.destination.label == destination[2]
     )
 
 

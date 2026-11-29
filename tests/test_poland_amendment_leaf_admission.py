@@ -24,6 +24,7 @@ _ARCHIVE = Path("data/poland.farchive")
 _SENATU = "w art. 2 po wyrazie „Senatu” wstawia się wyrazy „i Sądu”"
 _LIST = "ust. 3 i 4 otrzymują brzmienie: „3. A.” „4. B.”"
 _RENUMBER = "b) dotychczasowy ust. 2 oznacza się jako ust. 3;"
+_RENAMED_POINT = "dotychczasowy pkt 5.2 „Strefa” oznacza się jako pkt 5.3 „Nowa strefa”;"
 _PERIOD = "3) dotychczasowy ust. 3 oznacza się jako ust. 2."
 _INSERT = "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. inserted ”;"
 
@@ -68,6 +69,7 @@ def _pilot_archive() -> _Archive:
         ("arti_1-pint_3", _SENATU),
         ("arti_1-pint_4", _LIST),
         ("arti_1-pint_5", _PERIOD),
+        ("arti_1-pint_7", _RENAMED_POINT),
         ("arti_1-pint_6", "Przepisy wprowadzające nie zmieniają ustawy."),
     )
     structure = [
@@ -167,12 +169,13 @@ def test_withheld_leaves_do_not_become_deleting_ops(strict: bool) -> None:
         for item in report.residuals
         if item.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
     ]
-    assert len(withheld) == 3
+    assert len(withheld) == 4
     assert all(item.blocking for item in withheld)
     snippets = {item.snippet for item in withheld}
     assert _SENATU in snippets
     assert _LIST in snippets
     assert _PERIOD in snippets
+    assert _RENAMED_POINT in snippets
 
     operations = report.compilation.lowered.operations
     assert [operation.action for operation in operations] == [
