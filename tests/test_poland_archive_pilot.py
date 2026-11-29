@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.temporal import TemporalEvent
 from lawvm.poland.amendment_ast import PLTargetKind
 from lawvm.poland.eli_api import official_journal_landing_locator
@@ -12,6 +14,11 @@ from lawvm.poland.archive_pilot import (
     compile_poland_archive_pilot,
     extract_poland_amendment_clauses,
     extract_poland_amendment_clauses_from_archive,
+)
+from lawvm.poland.compare import (
+    PLCheckpointStructuralComparison,
+    PLCheckpointStructuralDisposition,
+    compare_poland_checkpoint_structural_archive,
 )
 from lawvm.poland.structural_source import parse_poland_structure_bytes
 
@@ -130,6 +137,14 @@ def _archive(*, with_pdf: bool = True, related: bool = True) -> _Archive:
     return _Archive(payloads)
 
 
+def _printed_part(number: int, title: str, body: str) -> str:
+    return f"<section id='part_{number}'><div class='part'><h2>{title}</h2>{body}</div></section>"
+
+
+def _publication_html(*parts: str) -> bytes:
+    return ("<body><div class='parts'>" + "".join(parts) + "</div></body>").encode()
+
+
 def _position_part_archive() -> _Archive:
     """Real-shaped ELI parts: § scope and the position list are siblings."""
 
@@ -184,9 +199,10 @@ def _position_part_archive() -> _Archive:
         "<div id='para_1'>§ 1. W załączniku wprowadza się następujące zmiany:"
         "<div id='pint_1'>" + clause + "</div></div>"
     ).encode("utf-8")
-    target_html = (
-        "<div id='para_1'>§ 1.</div><div id='pass_13'>13. old</div>"
-    ).encode()
+    target_html = _publication_html(
+        _printed_part(1, "Treść rozporządzenia", "<div id='para_1'>§ 1.</div>"),
+        _printed_part(2, "Załącznik", "<div id='pass_13'>13. old</div>"),
+    )
     source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
     official_pdf = f"{source_landing}/D2013590076001.pdf"
     payloads = {
@@ -835,16 +851,14 @@ def test_archive_pinned_binds_position_across_sibling_eli_parts() -> None:
     assert report.disposition is PLArchivePilotDisposition.COMPILED
     assert report.compilation is not None
     assert report.replay_applied_count == 1
-    assert [node.label for node in report.compilation.replay.state.children] == [
-        "1",
-        "13",
-        "13a",
-    ]
+    body, annex = report.compilation.replay.state.children
+    assert body.label == "1" and annex.kind is IRNodeKind.APPENDIX
+    assert [node.label for node in annex.children] == ["13", "13a"]
     assert report.extraction is not None
     clause, = report.extraction.clauses
     assert clause.scope is not None and clause.scope.kind is PLTargetKind.ANNEX
     assert any(
-        finding.rule_id == "POLAND.TARGET.POSITION_PART_CONTEXT"
+        finding.rule_id == "POLAND.TARGET.EXACT_RESOLUTION" and finding.component.value == "anchor"
         for finding in report.compilation.binding.findings
     )
 
@@ -855,6 +869,10 @@ def test_archive_pinned_does_not_use_body_slot_for_annex_position() -> None:
     structure = json.loads(archive.payloads[locator])
     structure[1]["title"] = "Treść rozporządzenia"
     archive.payloads[locator] = json.dumps(structure, ensure_ascii=False).encode()
+    html_locator = locator.removesuffix("/struct") + "/text.html"
+    archive.payloads[html_locator] = archive.payloads[html_locator].decode().replace(
+        "<h2>Załącznik</h2>", "<h2>Treść rozporządzenia</h2>",
+    ).encode()
 
     report = compile_poland_archive_pilot(
         archive, source_work_id="DU/2013/590", target_work_id="DU/2013/39", strict=True,
@@ -875,6 +893,10 @@ def test_archive_position_requires_the_declared_section_and_its_immediate_anchor
     structure = json.loads(archive.payloads[locator])
     structure[1]["title"] = part
     archive.payloads[locator] = json.dumps(structure, ensure_ascii=False).encode()
+    html_locator = locator.removesuffix("/struct") + "/text.html"
+    archive.payloads[html_locator] = archive.payloads[html_locator].decode().replace(
+        "<h2>Załącznik</h2>", f"<h2>{part}</h2>",
+    ).encode()
 
     report = compile_poland_archive_pilot(
         archive, source_work_id="DU/2013/590", target_work_id="DU/2013/39", strict=True,
@@ -882,7 +904,13 @@ def test_archive_position_requires_the_declared_section_and_its_immediate_anchor
 
     assert report.compilation is not None
     assert report.replay_applied_count == 0
-    assert [node.label for node in report.compilation.replay.state.children] == ["1", "13"]
+    section, slot = report.compilation.replay.state.children
+    assert section.label == "1"
+    if part == "Załącznik":
+        assert slot.kind is IRNodeKind.APPENDIX
+        assert [node.label for node in slot.children] == ["13"]
+    else:
+        assert slot.label == "13"
     assert report.compilation.dry_run.would_apply_count == 0
     assert any(item.component.value == "anchor" for item in report.compilation.binding.residuals)
 
@@ -896,10 +924,10 @@ def test_archive_position_can_use_an_exact_immediate_section_descendant() -> Non
     structure[0]["children"][0]["children"] = structure[1]["children"]
     structure[1]["children"] = [{"id": "pass_13a", "type": "pass", "name": "13a", "title": "13a."}]
     archive.payloads[target + "/struct"] = json.dumps(structure, ensure_ascii=False).encode()
-    archive.payloads[target + "/text.html"] = (
-        "<div id='para_1'>§ 1.<div id='pass_13'>13. old</div></div>"
-        "<div id='pass_13a'>13a. unrelated annex entry</div>"
-    ).encode()
+    archive.payloads[target + "/text.html"] = _publication_html(
+        _printed_part(1, "Treść rozporządzenia", "<div id='para_1'>§ 1.<div id='pass_13'>13. old</div></div>"),
+        _printed_part(2, "Załącznik", "<div id='pass_13a'>13a. unrelated annex entry</div>"),
+    )
 
     report = compile_poland_archive_pilot(
         archive, source_work_id="DU/2013/590", target_work_id="DU/2013/39", strict=True,
@@ -910,7 +938,8 @@ def test_archive_position_can_use_an_exact_immediate_section_descendant() -> Non
     section, annex = report.compilation.replay.state.children
     assert [node.label for node in section.children] == ["13", "13a"]
     assert "Benazir YG" in section.children[1].text
-    assert annex.text == "13a. unrelated annex entry"
+    assert annex.kind is IRNodeKind.APPENDIX
+    assert annex.children[0].text == "13a. unrelated annex entry"
 
 
 def test_archive_pinned_keeps_nonblocking_metadata_candidate_out_of_error_disposition() -> None:
@@ -1389,3 +1418,118 @@ def test_editorial_link_must_identify_one_matching_printed_note(
     else:
         assert any(r.blocking and r.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
                    and "wyłącznie w tabeli." in r.snippet for r in report.residuals)
+
+
+def _body_article_checkpoint(archive: _Archive) -> PLCheckpointStructuralComparison:
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
+    original = IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="2", text="Art. 2. Existing."),
+    ))
+    return compare_poland_checkpoint_structural_archive(
+        original, archive, checkpoint_id="DU/2000/718", legal_as_of="2024-01-03",
+        publication_id="DU/2000/718", structure_locator=locator + "/struct",
+        html_locator=locator + "/text.html", flatten_presentation_wrappers=True,
+    )
+
+
+@pytest.mark.parametrize(("markup", "declared_type", "proved"), [
+    ("Załącznik nr 7 -", "part", True),
+    ("<span class='hidden' hidden>Załącznik nr 7</span> -", "part", False),
+    ("Załącznik nr 7 -", "arti", False),
+])
+def test_printed_appendix_cannot_supply_a_body_article(
+    markup: str, declared_type: str, proved: bool,
+) -> None:
+    archive = _archive()
+    target = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
+    rows = json.loads(archive.payloads[target + "/struct"])
+    rows[0].update(title="Załącznik nr 7 - ", type=declared_type)
+    if declared_type == "arti":
+        rows[0].update(name="2", children=[])
+    entry = "<div id='arti_2'>Art. 2. Existing.</div>" if declared_type == "part" else "<p>Art. 2. Existing.</p>"
+    archive.payloads[target + "/struct"] = json.dumps(rows).encode()
+    archive.payloads[target + "/text.html"] = _publication_html(_printed_part(1, markup, entry))
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.replay_applied_count == 0
+    compare = _body_article_checkpoint(archive)
+    if proved:
+        assert report.compilation is not None
+        annex, = report.compilation.replay.state.children
+        assert annex.kind is IRNodeKind.APPENDIX and annex.label == "7"
+        assert annex.children[0].text == "Art. 2. Existing."
+        assert report.compilation.binding.residuals[0].rule_id == "POLAND.TARGET.EXACT_ABSENT"
+        assert compare.disposition is PLCheckpointStructuralDisposition.DIVERGENCE
+    else:
+        assert report.compilation is None
+        assert compare.residual is not None
+        assert compare.residual.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+
+
+@pytest.mark.parametrize(("declared_id", "leaf"), [
+    ("arti_2", "<div id='arti_2' data-id='arti_2_1' class='unit unit_arti'><h3>Art. 2<sup>1</sup>.</h3>Existing.</div>"),
+    ("arti_2_1", "<div id='arti_2_1' data-id='arti_2_1' class='unit unit_arti'><h3>Art. 2<sup>1</sup>.</h3>Existing.</div>"),
+    ("arti_2", "<div id='arti_3'>Art. 3. Existing.</div>"),
+    ("arti_2", "<div id='arti_2'><span class='xHidden'>(Dz. U. z 2024 r. poz. 718)</span> - </div>"),
+])
+def test_target_needs_its_own_numbered_wording(declared_id: str, leaf: str) -> None:
+    archive = _archive()
+    target = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
+    rows = json.loads(archive.payloads[target + "/struct"])
+    rows[0]["children"][0]["id"] = declared_id
+    archive.payloads[target + "/struct"] = json.dumps(rows).encode()
+    archive.payloads[target + "/text.html"] = leaf.encode()
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.compilation is None and report.replay_applied_count == 0
+    assert any(row.blocking and row.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" for row in report.residuals)
+    compare = _body_article_checkpoint(archive)
+    assert compare.residual is not None and compare.residual.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+
+
+def test_amendment_source_heading_must_agree_with_the_declared_operand() -> None:
+    archive = _archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    archive.payloads[source] = archive.payloads[source].replace(
+        b"id='arti_1-pint_1'>1)", b"id='arti_1-pint_1' class='unit unit_pint' data-id='none_2'><h3>2)</h3>",
+    )
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.replay_applied_count == 0
+    assert any(row.blocking and row.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" and "2)" in row.snippet
+               for row in report.residuals)
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize("printed", [True, False])
+def test_matching_editorial_counterpart_must_be_visible(side: str, printed: bool) -> None:
+    archive = _archive()
+    work = "DU/2011/676" if side == "source" else "DU/2000/718"
+    locator = f"https://api.sejm.gov.pl/eli/acts/{work}/text.html"
+    qualifier = "wyłącznie w tabeli."
+    link = (
+        "<a class='gloss-link tooltip' href='#gloss-1'><sup>1)</sup>"
+        f"<span class='tooltip-text'>{qualifier}</span></a>"
+    )
+    text = archive.payloads[locator].decode()
+    body = text.replace(";</div>", link + ";</div>") if side == "source" else text.replace("</div>", link + "</div>")
+    wording = qualifier if printed else f"<template>{qualifier}</template>"
+    note = f"<div class='gloss-section'><div class='gloss' id='gloss-1'><div>1)</div><div>{wording}</div></div></div>"
+    archive.payloads[locator] = _publication_html(
+        _printed_part(1, "Treść ustawy", body).replace("</section>", note + "</section>"),
+    )
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.replay_applied_count == int(printed)
+    if not printed:
+        assert any(row.blocking and row.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" and qualifier in row.snippet
+                   for row in report.residuals)
+    if side == "target":
+        comparison = _body_article_checkpoint(archive)
+        assert comparison.disposition is (
+            PLCheckpointStructuralDisposition.MATCH if printed else PLCheckpointStructuralDisposition.RESIDUAL
+        )

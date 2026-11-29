@@ -91,8 +91,8 @@ def _pilot_archive() -> _Archive:
                     "name": "1",
                     "title": "Art. 1.",
                     "children": [
-                        {"id": element_id, "type": "pint", "name": str(index), "title": f"{index})"}
-                        for index, (element_id, _text) in enumerate(leaves, start=1)
+                        {"id": element_id, "type": "pint", "name": element_id.rsplit("_", 1)[-1]}
+                        for element_id, _text in leaves
                     ] + [{
                         "id": "arti_1-pint_2", "type": "pint", "name": "2", "title": "2)",
                         "children": [{"id": "arti_1-pint_2-lett_b", "type": "lett", "name": "b", "title": "b)"}],
@@ -815,6 +815,7 @@ def test_archived_duplicate_html_paragraphs_cannot_supply_operative_wording(sour
     ("DU/1960/70", "DU/1939/476", "division:II/chapter:I/section:8", "Poszczególne okręgowe sądy"),
     ("DU/1980/8", "DU/1962/54", "chapter:1/section:4", "Izbę Karną"),
     ("DU/2013/130", "DU/2012/446", "section:1/subsection:1/item:97a", "odpadach wytworzonych"),
+    ("DU/2015/1432", "DU/2014/211", "chapter:4/section:14/subsection:1a", "Szkolenie kandydatów"),
 ])
 def test_archived_historical_labels_and_annex_titles_preserve_target_wording(
     source: str, target: str, address: str, wording: str,
@@ -829,3 +830,22 @@ def test_archived_historical_labels_and_annex_titles_preserve_target_wording(
     step = next(s for s in report.compilation.replay.steps if s.result.applied and str(s.operation.target) == address)
     provision = tree_ops.resolve_address(report.compilation.replay.state, step.operation.target)
     assert provision is not None and wording in provision.text
+
+
+def test_archived_position_inserts_stay_in_their_printed_appendix() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive, source_work_id="DU/2013/590", target_work_id="DU/2013/39", strict=True,
+        )
+    assert report.compilation is not None
+    applied = tuple(step.operation for step in report.compilation.replay.steps if step.result.applied)
+    expected = ("13a", "14a", "105a", "122a", "150a", "175a", "176a")
+    assert tuple(str(op.target) for op in applied) == tuple(f"appendix:załącznik/subsection:{n}" for n in expected)
+    state = report.compilation.replay.state
+    first = tree_ops.resolve_address(state, applied[0].target)
+    assert first is not None and first.text.strip() == "13a. Benazir YG"
+    assert tree_ops.resolve(state, (("subsection", "13a"),)) is None

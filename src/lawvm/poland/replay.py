@@ -28,11 +28,14 @@ from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAutho
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
-from lawvm.poland.structural_source import POLAND_FLATTENED_ANNEX_ATTR
 from lawvm.poland.target_resolution import (
+    _APPENDIX_AMBIGUOUS_REASON,
+    _APPENDIX_AMBIGUOUS_RULE_ID,
     _POSITION_INSERT_RULE_ID,
     _UNSERVED_ADDRESS_REASON,
     _UNSERVED_ADDRESS_RULE_ID,
+    _appendix_path,
+    _resolve_poland_address,
     _unserved_operation_addresses,
 )
 
@@ -275,7 +278,17 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                     ),
                 )),
             )
-        anchor_node = tree_ops.resolve(before, op.anchor.path) if op.anchor is not None else None
+        try:
+            anchor_node = _resolve_poland_address(before, op.anchor) if op.anchor is not None else None
+        except tree_ops.AmbiguousLookupError:
+            if op.anchor is None or not _appendix_path(op.anchor):
+                raise
+            return MaterializeResult[IRNode](
+                new_state=before, applied=False,
+                findings=cast(tuple[Finding, ...], (_finding(
+                    op, rule_id=_APPENDIX_AMBIGUOUS_RULE_ID, reason=_APPENDIX_AMBIGUOUS_REASON, blocking=True,
+                ),)),
+            )
         if op.anchor is not None and anchor_node is None:
             return MaterializeResult[IRNode](
                 new_state=before,
@@ -351,12 +364,7 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
                     ),
                 )),
             )
-        payload = op.payload
-        if not parent_path and op.witness_rule_id == _POSITION_INSERT_RULE_ID and anchor_node is not None:
-            annex_source_id = anchor_node.attrs.get(POLAND_FLATTENED_ANNEX_ATTR)
-            if isinstance(annex_source_id, str) and annex_source_id:
-                payload = replace(payload, attrs={**payload.attrs, POLAND_FLATTENED_ANNEX_ATTR: annex_source_id})
-        return MaterializeResult[IRNode](new_state=tree_ops.insert_sorted_required(before, parent_path, payload))
+        return MaterializeResult[IRNode](new_state=tree_ops.insert_sorted_required(before, parent_path, op.payload))
 
     if op.action is StructuralAction.RENUMBER:
         if target_node is None:

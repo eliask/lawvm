@@ -6,9 +6,13 @@ from enum import StrEnum
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.poland.target_resolution import (
+    _APPENDIX_AMBIGUOUS_REASON,
+    _APPENDIX_AMBIGUOUS_RULE_ID,
     _POSITION_INSERT_RULE_ID,
     _UNSERVED_ADDRESS_REASON,
     _UNSERVED_ADDRESS_RULE_ID,
+    _appendix_path,
+    _resolve_poland_address,
     _unserved_operation_addresses,
 )
 
@@ -81,16 +85,25 @@ def dry_run_poland_operations(
                 target=str(operation.target), rule_id=_UNSERVED_ADDRESS_RULE_ID, reason=_UNSERVED_ADDRESS_REASON,
             ))
             continue
-        if (
-            operation.witness_rule_id == _POSITION_INSERT_RULE_ID and operation.anchor is not None
-            and tree_ops.resolve(state, operation.anchor.path) is None
-        ):
-            rows.append(PLDryRunRow(
-                operation_id=operation.op_id, disposition=PLDryRunDisposition.TARGET_ABSENT,
-                target=str(operation.target), rule_id="POLAND.DRY_RUN.POSITION_ANCHOR_ABSENT",
-                reason="the declared position anchor is absent in the supplied state",
-            ))
-            continue
+        if operation.witness_rule_id == _POSITION_INSERT_RULE_ID and operation.anchor is not None:
+            try:
+                anchor = _resolve_poland_address(state, operation.anchor)
+            except tree_ops.AmbiguousLookupError:
+                if not _appendix_path(operation.anchor):
+                    raise
+                rows.append(PLDryRunRow(
+                    operation_id=operation.op_id, disposition=PLDryRunDisposition.UNSUPPORTED,
+                    target=str(operation.target), rule_id=_APPENDIX_AMBIGUOUS_RULE_ID,
+                    reason=_APPENDIX_AMBIGUOUS_REASON,
+                ))
+                continue
+            if anchor is None:
+                rows.append(PLDryRunRow(
+                    operation_id=operation.op_id, disposition=PLDryRunDisposition.TARGET_ABSENT,
+                    target=str(operation.target), rule_id="POLAND.DRY_RUN.POSITION_ANCHOR_ABSENT",
+                    reason="the declared position anchor is absent in the supplied state",
+                ))
+                continue
         target = tree_ops.resolve(state, operation.target.path)
         if operation.action.value in {"replace", "repeal", "renumber", "text_patch"} and target is None:
             rows.append(

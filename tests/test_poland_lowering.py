@@ -21,7 +21,6 @@ from lawvm.poland.amendment_ast import (
 from lawvm.poland.amendment_parser import parse_poland_amendment_clause, parse_poland_amendment_program
 from lawvm.poland.dry_run import dry_run_poland_operations
 from lawvm.poland.replay import replay_poland_operations
-from lawvm.poland.structural_source import POLAND_FLATTENED_ANNEX_ATTR
 from lawvm.poland.target_resolution import (
     PLTargetBindingDisposition,
     PLTargetDisposition,
@@ -780,14 +779,16 @@ def test_unique_live_context_binds_an_explicit_target_without_raw_fallback() -> 
     assert recovered[0].replay_authorized is False
 
 
-def test_position_part_context_binds_flattened_eli_annex_anchor() -> None:
-    annex = "DU/2013/39:struct:part_2"
+def test_position_binds_only_its_exact_appendix_and_preserves_the_body() -> None:
+    body_position = IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="13. In the body")
+    annex = IRNode(
+        kind=IRNodeKind.APPENDIX,
+        label="załącznik",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="13. In the appendix"),),
+    )
     state = IRNode(
         kind=IRNodeKind.BODY,
-        children=(
-            IRNode(kind=IRNodeKind.SECTION, label="1", text="§ 1."),
-            IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="13. old", attrs={POLAND_FLATTENED_ANNEX_ATTR: annex}),
-        ),
+        children=(body_position, annex),
     )
     operation = LegalOperation(
         op_id="DU/2013/590:position-part",
@@ -803,16 +804,17 @@ def test_position_part_context_binds_flattened_eli_annex_anchor() -> None:
 
     assert not result.residuals
     assert result.operations[0].anchor is not None
-    assert result.operations[0].anchor.path == (("subsection", "13"),)
+    assert result.operations[0].anchor == operation.anchor
     assert any(
-        finding.rule_id == "POLAND.TARGET.POSITION_PART_CONTEXT"
-        and finding.disposition is PLTargetBindingDisposition.RECOVERED
+        finding.rule_id == "POLAND.TARGET.EXACT_RESOLUTION"
+        and finding.component.value == "anchor"
         for finding in result.findings
     )
+    assert dry_run_poland_operations(state, result.operations).would_apply_count == 1
     replay = replay_poland_operations(state, result.operations, strict=True)
     assert not replay.residuals
-    assert [node.label for node in replay.state.children] == ["1", "13", "13a"]
-    assert replay.state.children[-1].attrs[POLAND_FLATTENED_ANNEX_ATTR] == annex
+    assert replay.state.children[0] is body_position
+    assert [node.label for node in replay.state.children[1].children] == ["13", "13a"]
 
     later = replace(
         operation, op_id="DU/2013/590:later-instance",
@@ -823,14 +825,19 @@ def test_position_part_context_binds_flattened_eli_annex_anchor() -> None:
     later_binding = bind_poland_operation_targets(replay.state, (later,))
     later_replay = replay_poland_operations(replay.state, later_binding.operations, strict=True)
     assert not later_binding.residuals and not later_replay.residuals
-    assert later_replay.state.children[-1].label == "13b"
-    assert later_replay.state.children[-1].attrs[POLAND_FLATTENED_ANNEX_ATTR] == annex
+    assert later_replay.state.children[1].children[-1].label == "13b"
 
-    colliding = replace(state, children=(IRNode(kind=IRNodeKind.SUBSECTION, label="13"), *state.children))
-    refused = bind_poland_operation_targets(colliding, (operation,))
-    assert any(finding.disposition is PLTargetBindingDisposition.AMBIGUOUS for finding in refused.residuals)
-    unchanged = replay_poland_operations(colliding, refused.operations, strict=True)
-    assert unchanged.state is colliding and not unchanged.steps[0].result.applied
+    for appendices in (
+        (replace(annex, children=annex.children * 2),),
+        (replace(annex, children=()), annex),
+    ):
+        colliding = replace(state, children=(body_position, *appendices))
+        refused = bind_poland_operation_targets(colliding, (operation,))
+        assert any(finding.disposition is PLTargetBindingDisposition.AMBIGUOUS for finding in refused.residuals)
+        assert dry_run_poland_operations(colliding, refused.operations).would_apply_count == 0
+        unchanged = replay_poland_operations(colliding, refused.operations, strict=True)
+        assert unchanged.state is colliding and not unchanged.steps[0].result.applied
+        assert unchanged.residuals[0].rule_id == "POLAND.TARGET.APPENDIX_PATH_AMBIGUOUS"
 
 
 def test_position_part_context_requires_typed_position_witness() -> None:
@@ -838,10 +845,9 @@ def test_position_part_context_requires_typed_position_witness() -> None:
         kind=IRNodeKind.BODY,
         children=(
             IRNode(kind=IRNodeKind.SECTION, label="1", text="§ 1."),
-            IRNode(
-                kind=IRNodeKind.SUBSECTION, label="13", text="13. old",
-                attrs={POLAND_FLATTENED_ANNEX_ATTR: "DU/2013/39:struct:part_2"},
-            ),
+            IRNode(kind=IRNodeKind.APPENDIX, label="załącznik", children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label="13", text="13. old"),
+            )),
         ),
     )
     operation = LegalOperation(
@@ -857,10 +863,8 @@ def test_position_part_context_requires_typed_position_witness() -> None:
     result = bind_poland_operation_targets(state, (operation,))
 
     assert result.residuals
-    assert all(
-        finding.rule_id != "POLAND.TARGET.POSITION_PART_CONTEXT"
-        for finding in result.findings
-    )
+    assert result.residuals[0].rule_id == "POLAND.TARGET.ADDRESS_SCOPE_UNSERVED"
+    assert replay_poland_operations(state, result.operations, strict=True).state is state
 
 
 @pytest.mark.parametrize("component", ["target", "anchor", "destination"])
