@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 242,
-    "cold": 420,
-    "in_scope": 662
+    "cold": 421,
+    "in_scope": 663
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -951,6 +951,7 @@
     "lawvm.finland.e2_index_projector": false,
     "lawvm.finland.e2_shadow_history": false,
     "lawvm.finland.editorial_adjudication": false,
+    "lawvm.finland.editorial_notice": false,
     "lawvm.finland.editorial_num_label": false,
     "lawvm.finland.effect_lifecycle_projection": true,
     "lawvm.finland.effect_lifecycle_signals": true,

@@ -191,6 +191,11 @@
         "coverage_command": "mkdir -p .tmp && printf '[run]\\ndynamic_context = test_function\\n' > .tmp/fi-sibling-heading-coverage.ini && LAWVM_TRANSPARENT_CACHE_ONLY=1 uv run --frozen --offline coverage run --rcfile=.tmp/fi-sibling-heading-coverage.ini --data-file=.tmp/fi-sibling-heading.coverage --include='*/sibling_heading_handoff.py' -m pytest -n 0 -v tests/test_fi_parser_denominator_receiving.py::test_archived_same_act_sibling_heading_is_checked_but_withheld tests/test_fi_parser_denominator_receiving.py::test_archived_sibling_partition_refuses_changed_executable_offer",
         "coverage_artifact_sha256": "a245a8a061c6193cd98caa0edd4cc2d94cf6689fbba793150bcc973cef9259a8",
         "added_on": "2026-11-24"
+      },
+      "lawvm.finland.editorial_notice": {
+        "reason": "Added 2026-11-29 as the single Finland owner of Finlex editorial-notice language (repeal markers, blame sources, oracle projection). Live: production imports reach it. Whether replay-all executes it is unmeasured until the documented heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-29"
       }
     },
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
