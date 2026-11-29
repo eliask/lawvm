@@ -345,18 +345,62 @@ def test_published_inline_commencement_exception_dates_its_own_amendment_item() 
     assert patches["üks kord"] == "2023-01-25"
     assert patches["30. novembrini"] == "2023-01-25"
 
+    root = ET.fromstring(original)
+    namespace = root.tag.partition("}")[0][1:]
+    body = root.find(f"{{{namespace}}}sisu")
+    assert body is not None
+    body.insert(1, ET.fromstring(f"""
+        <paragrahv xmlns="{namespace}">
+            <paragrahvNr>3</paragrahvNr>
+            <paragrahvPealkiri>{title} muutmine</paragrahvPealkiri>
+            <sisuTekst><HTMLKonteiner>
+                &lt;p&gt;Paragrahvi 4 lõikes 1 asendatakse sõna „enne” sõnaga „pärast”.&lt;/p&gt;
+            </HTMLKonteiner></sisuTekst>
+        </paragrahv>
+    """))
+    sibling_ops = parse_ee_amendment_ops(
+        ET.tostring(root, encoding="utf-8"), "ee/118012023001",
+        target_title=title, ref_effective="2023-01-25",
+    )
+    sibling = next(op for op in sibling_ops if op.target.path == (("section", "4"), ("subsection", "1")))
+    assert sibling.action is StructuralAction.TEXT_PATCH
+    assert sibling.source is not None and sibling.source.effective == "2023-01-25"
+    assert "old_format_amendment_section:3" in sibling.provenance_tags
+    assert not any(tag.startswith("old_format_amendment_item:") for tag in sibling.provenance_tags)
+
     old_tail = b"26. jaanuaril."
     assert original.count(old_tail) == 1
-    transferred = original.replace(old_tail, b"26. jaanuaril, kui minister on selle kinnitanud.")
-    conditional = parse_ee_amendment_ops(
-        transferred, "ee/118012023001", target_title=title, ref_effective="2023-01-25",
-    )
-    assert conditional and all(op.action is StructuralAction.META for op in conditional)
-    assert any(
-        op.witness_rule_id == "ee_old_format_commencement_group_unresolved"
-        and "kui minister on selle kinnitanud" in _payload(op).text
-        for op in conditional
-    )
+    old_subject = "§ 1 punkt 3, mis".encode()
+    assert original.count(old_subject) == 1
+    for transferred, restriction in (
+        (
+            original.replace(old_tail, b"26. jaanuaril, kui minister on selle kinnitanud."),
+            "kui minister on selle kinnitanud",
+        ),
+        (
+            original.replace(old_subject, "§ 1 punkt 3 „ainult ministri nõusolekul”, mis".encode()),
+            "„ainult ministri nõusolekul”",
+        ),
+        (
+            original.replace(old_tail, "26. jaanuaril „ainult ministri nõusolekul”.".encode()),
+            "„ainult ministri nõusolekul”",
+        ),
+        (
+            original.replace("tavatekst>Määrus jõustub".encode(), "tavatekst><tsitaat>Määrus jõustub".encode()).replace(
+                old_tail + b"</tavatekst>", old_tail + b"</tsitaat></tavatekst>",
+            ),
+            "26. jaanuaril.",
+        ),
+    ):
+        conditional = parse_ee_amendment_ops(
+            transferred, "ee/118012023001", target_title=title, ref_effective="2023-01-25",
+        )
+        assert conditional and all(op.action is StructuralAction.META for op in conditional)
+        assert any(
+            op.witness_rule_id == "ee_old_format_commencement_group_unresolved"
+            and restriction in _payload(op).text
+            for op in conditional
+        )
 
 
 @pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")

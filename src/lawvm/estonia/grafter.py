@@ -44,8 +44,9 @@ from dataclasses import dataclass, replace
 from datetime import date
 from functools import lru_cache
 from itertools import groupby
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 import xml.etree.ElementTree as ET
 
 if TYPE_CHECKING:
@@ -1345,7 +1346,7 @@ def _parse_ee_amendment_ops_body(
                                 payload=updated_payload,
                                 provenance_tags=(
                                     *op.provenance_tags,
-                                    (_EE_COMPOSE_GLOBAL_TEXT_REPLACE_EMPTY_OLD_SURFACE_RULE,),
+                                    _EE_COMPOSE_GLOBAL_TEXT_REPLACE_EMPTY_OLD_SURFACE_RULE,
                                 ),
                             )
                         else:
@@ -3663,6 +3664,18 @@ _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE = compile_classifier_regex(
     classifier_id="estonia.grafter.inline_commencement_exception_start",
     enable_prefilter=False,
 )
+_EE_COMMENCEMENT_ITEM_EXCEPTION_RE = compile_classifier_regex(
+    r" § ?[0-9][0-9¹²³⁴⁵⁶⁷⁸⁹⁰ ]{0,11} punkt(?:id|e|i)?\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.commencement_item_exception",
+    enable_prefilter=False,
+)
+_EE_COMMENCEMENT_ENABLING_EXCEPTION_RE = compile_classifier_regex(
+    r"\bvolitusnormid, mis jõustuvad käesoleva paragrahvi lõikes [0-9]{1,3} sätestatud ajal\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.commencement_enabling_exception",
+    enable_prefilter=False,
+)
 _EE_COMMENCEMENT_EXACT_DATE_RE = compile_classifier_regex(
     _EE_COMMENCEMENT_DATE_SURFACE,
     re.IGNORECASE,
@@ -3689,8 +3702,8 @@ _EE_INLINE_COMMENCEMENT_UNRESOLVED_RULE = "ee_old_format_commencement_group_unre
 
 @dataclass(frozen=True)
 class _EEOldFormatCommencement:
-    items: dict[tuple[str, str], str]
-    sections: dict[str, str]
+    items: Mapping[tuple[str, str], str]
+    sections: Mapping[str, str]
     ordinary: str
     unresolved: str = ""
     inline: str = ""
@@ -3725,8 +3738,8 @@ def _extract_old_format_commencement_effects(
         text = re.sub(r"<[^>]+>", " ", text)
         return re.sub(r"\s+", " ", text).strip()
 
-    def _record_commencement_clause(sentence: str, whole_act_effective: str = "") -> str:
-        nonlocal inline_clause, unqualified_clause
+    def _record_inline_commencement_group(sentence: str) -> str:
+        nonlocal inline_clause
         if inline := _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE.search(sentence):
             # The data beyond the group's date is part of the authored
             # restriction. A compound or conditional tail cannot use the
@@ -3734,9 +3747,8 @@ def _extract_old_format_commencement_effects(
             subject, marker, tail = sentence[inline.end():].casefold().strip().partition(", mis ")
             parsed = _EE_INLINE_COMMENCEMENT_CLOSING_RE.fullmatch(tail) if marker else None
             subject_kind, _, members = subject.partition(" ")
-            prefix = sentence[:inline.start()].casefold().strip()
-            prefix = prefix.removeprefix("seaduse jõustumine").removeprefix("määruse jõustumine").strip()
-            if not inline_clause and not item_effects and not section_effects and (
+            prefix = sentence[:inline.start()].strip()
+            if (
                 parsed is not None and subject_kind in {"§", "§-d"} and len(members) <= 80
                 and (not prefix or _EE_INLINE_COMMENCEMENT_LEADING_RE.fullmatch(prefix))
             ):
@@ -3748,19 +3760,13 @@ def _extract_old_format_commencement_effects(
                     _parse_complete_ee_label_list(item_source.removeprefix("id").strip())
                     if item_marker and item_source.startswith((" ", "id ")) else None
                 )
-                if (
-                    ordinary and effective and sections
-                    and (not item_marker or (len(sections) == 1 and items))
-                    and whole_act_effective in {"", ordinary}
-                ):
-                    if items:
-                        item_effects.update({(sections[0], item): effective for item in items})
-                    else:
-                        section_effects.update(dict.fromkeys(sections, effective))
+                if ordinary and effective and sections and len(sections) == 1 and items:
+                    item_effects.update({(sections[0], item): effective for item in items})
                     inline_clause = sentence
                     return ordinary
-            unqualified_clause = sentence
-            return whole_act_effective
+        return ""
+
+    def _record_commencement_clause(sentence: str, whole_act_effective: str = "") -> str:
         sentence_lower = sentence.lower()
         if (
             not re.search(r"\bjõustu(?:b|vad)\b", sentence_lower)
@@ -3778,8 +3784,6 @@ def _extract_old_format_commencement_effects(
             )
             and "§" not in sentence
         ):
-            if inline_clause and effective != whole_act_effective:
-                unqualified_clause = sentence
             whole_act_effective = effective
         if not effective and "üldises korras" in sentence.lower():
             effective = whole_act_effective
@@ -3804,8 +3808,6 @@ def _extract_old_format_commencement_effects(
         for start, end in reversed(item_spans):
             section_sentence = section_sentence[:start] + section_sentence[end:]
         section_labels = _iter_commencement_section_label_groups(section_sentence)
-        if inline_clause and (item_spans or section_labels):
-            unqualified_clause = sentence
         for section_label in section_labels:
             section_effects[section_label] = effective
         return whole_act_effective
@@ -3825,81 +3827,109 @@ def _extract_old_format_commencement_effects(
                 return explicit_date
         return ""
 
-    saw_structured_commencement = False
+    published_groups: list[str] = []
+    legacy_groups: list[str] = []
+    direct_sections = {
+        para
+        for body in root if body.tag.rsplit("}", 1)[-1] == "sisu"
+        for para in body if para.tag.rsplit("}", 1)[-1] == "paragrahv"
+    }
+    inline_source = ""
     for para in root.iter():
-        tag = para.tag.split("}")[-1] if "}" in para.tag else para.tag
-        if tag != "paragrahv":
+        if para.tag.rsplit("}", 1)[-1] != "paragrahv":
             continue
-        title = ""
+        headings = [node for node in para if node.tag.rsplit("}", 1)[-1] == "paragrahvPealkiri"]
+        if not headings:
+            continue
+        title = "".join(headings[0].itertext()).lower()
+        if not any(stem in title for stem in ("jõustum", "rakendamine", "rakendussätt")):
+            continue
+        body = [para.text or ""]
+        content: list[XmlElement] = []
+        numbering: dict[str, str] = {}
         for child in para:
-            child_tag = child.tag.split("}")[-1] if "}" in child.tag else child.tag
-            if child_tag == "paragrahvPealkiri":
-                title = "".join(str(text) for text in child.itertext()).strip()
-                break
-        para_text = " ".join(text.strip() for text in para.itertext() if text and text.strip())
-        para_text = _html.unescape(para_text).replace("\xa0", " ")
-        para_text = re.sub(r"<[^>]+>", " ", para_text)
-        para_text = re.sub(r"\s+", " ", para_text).strip()
-        para_text = _strip_ee_quoted_payload_spans(para_text)
-        title_lower = title.lower()
+            name = child.tag.rsplit("}", 1)[-1]
+            if name in {"paragrahvNr", "kuvatavNr"} and name not in numbering and not len(child):
+                numbering[name] = (child.text or "").strip()
+            elif name != "paragrahvPealkiri":
+                body.extend(child.itertext())
+                content.append(child)
+            body.append(child.tail or "")
+        published_groups.append(_plain_html_text(" ".join(body)))
+        # The closed grant is witnessed in ordinary prose directly inside a
+        # published commencement section. A wrapped or quoted subtree does
+        # not establish the same source role by having identical text.
         if (
-            "jõustum" not in title_lower
-            and "rakendamine" not in title_lower
-            and "rakendussätt" not in title_lower
+            para in direct_sections
+            and len(headings) == 1 and not len(headings[0])
+            and title.strip() in {"jõustumine", "seaduse jõustumine", "määruse jõustumine"}
+            and (label := numbering.get("paragrahvNr", "")).isdigit()
+            and numbering.get("kuvatavNr", f"§ {label}.") == f"§ {label}."
+            and len(content) == 1
         ):
-            continue
-        saw_structured_commencement = True
-        clauses = re.findall(
-            r"((?:\(\d+\)\s*)?"
-            r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b.+?"
-            r"(?:jõustu(?:b|vad)|rakendatakse)\b.+?)"
-            r"(?=(?:\s+(?:\(\d+\)\s*)?"
-            r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b|$))",
-            para_text,
-            re.IGNORECASE | re.DOTALL,
-        )
-        whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
-        for sentence in clauses:
-            whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
-        if unqualified_clause:
-            unqualified_clause = para_text
+            wrapper = content[0]
+            if wrapper.tag.rsplit("}", 1)[-1] == "sisuTekst" and len(wrapper) == 1:
+                line = wrapper[0]
+                if (
+                    line.tag.rsplit("}", 1)[-1] == "tavatekst" and not len(line)
+                    and re.sub(r"\s+", " ", line.text or "").strip() == published_groups[-1]
+                ):
+                    inline_source = published_groups[-1]
+        legacy_groups.append(_strip_ee_quoted_payload_spans(_plain_html_text(" ".join(
+            para.itertext()
+        ))))
 
-    if saw_structured_commencement:
-        return _EEOldFormatCommencement(item_effects, section_effects, whole_act_effective, unqualified_clause, inline_clause)
-
-    html_texts: list[str] = []
-    for el in root.iter():
-        tag = el.tag.split("}")[-1] if "}" in el.tag else el.tag
-        if tag != "HTMLKonteiner" or not el.text:
-            continue
-        plain = _plain_html_text(el.text)
-        if "jõustu" in plain.lower():
+    if not legacy_groups:
+        html_texts: list[str] = []
+        for el in root.iter():
+            if el.tag.rsplit("}", 1)[-1] != "HTMLKonteiner" or not el.text:
+                continue
+            plain = _plain_html_text(el.text)
+            if "jõustu" not in plain.lower():
+                continue
             html_texts.extend(_old_format_html_commencement_blocks(_strip_ee_quoted_payload_spans(plain)))
-    if not html_texts:
-        return _EEOldFormatCommencement(item_effects, section_effects, whole_act_effective, unqualified_clause, inline_clause)
-    html_text = " ".join(html_texts)
-    clauses = re.findall(
-        r"((?:\(\d+\)\s*)?"
-        r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b.+?"
-        r"(?:jõustu(?:b|vad)|rakendatakse)\b.+?)"
-        r"(?=(?:\s+(?:\(\d+\)\s*)?"
-        r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b|$))",
-        html_text,
-        re.IGNORECASE | re.DOTALL,
+            published_groups.extend(_old_format_html_commencement_blocks(plain))
+        if html_texts:
+            legacy_groups.append(" ".join(html_texts))
+
+    item_exception = enabling_exception = False
+    for group in (*published_groups, *legacy_groups):
+        if opener := _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE.search(group):
+            item_exception |= _EE_COMMENCEMENT_ITEM_EXCEPTION_RE.match(group, pos=opener.end()) is not None
+            enabling_exception |= _EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(group, pos=opener.end()) is not None
+    if item_exception or enabling_exception:
+        # Only the entire authored group can bind the exception. The legacy
+        # projection detects candidates but may have deleted scope or conditions.
+        if item_exception and not enabling_exception and len(published_groups) == 1 and inline_source:
+            whole_act_effective = _record_inline_commencement_group(inline_source)
+        if not whole_act_effective:
+            unqualified_clause = " ".join(published_groups or legacy_groups)
+    else:
+        for group in legacy_groups:
+            clauses = re.findall(
+                r"((?:\(\d+\)\s*)?"
+                r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b.+?"
+                r"(?:jõustu(?:b|vad)|rakendatakse)\b.+?)"
+                r"(?=(?:\s+(?:\(\d+\)\s*)?"
+                r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b|$))",
+                group,
+                re.IGNORECASE | re.DOTALL,
+            )
+            whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
+            for sentence in clauses:
+                whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
+
+    return _EEOldFormatCommencement(
+        MappingProxyType(item_effects), MappingProxyType(section_effects),
+        whole_act_effective, unqualified_clause, inline_clause,
     )
-    whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
-    for sentence in clauses:
-        whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
-    if unqualified_clause:
-        unqualified_clause = html_text
-    return _EEOldFormatCommencement(item_effects, section_effects, whole_act_effective, unqualified_clause, inline_clause)
 
 
 def _old_format_target_has_ref_owned_slice(
     *,
     target_section_labels: tuple[str, ...],
-    item_effects: dict[tuple[str, str], str],
-    section_effects: dict[str, str],
+    item_effects: Mapping[tuple[str, str], str],
+    section_effects: Mapping[str, str],
     ref_effective: str,
 ) -> bool:
     """Return whether the current ref slice owns any delayed content for the target."""
@@ -4012,29 +4042,19 @@ def _apply_old_format_commencement_effects(
         return ops
 
     updated_ops: list[LegalOperation] = []
+    exceptional_item_sections = {section for section, _item in item_effects}
     for op in ops:
+        if op.action is StructuralAction.META:
+            updated_ops.append(op)
+            continue
         source = op.source
+        if not (commencement.inline or commencement.unresolved) and (source is None or source.effective):
+            updated_ops.append(op)
+            continue
         amendment_section = _old_format_provenance_value(op, "old_format_amendment_section:")
         amendment_item = _old_format_provenance_value(op, "old_format_amendment_item:")
         unresolved = commencement.unresolved
-        if commencement.inline and (not amendment_section or (item_effects and not amendment_item)):
-            unresolved = unresolved or commencement.inline
-        if unresolved and op.action is not StructuralAction.META:
-            residual = _ee_parse_residual_op(
-                unresolved, source or OperationSource(statute_id=source_id), op.sequence,
-                rule_id=_EE_INLINE_COMMENCEMENT_UNRESOLVED_RULE, parser_action="commencement",
-                unconsumed=unresolved,
-            )
-            updated_ops.append(replace(
-                residual,
-                raw_text=unresolved[:400],
-                provenance_tags=(*op.provenance_tags, *residual.provenance_tags),
-            ))
-            continue
-        if source is None or source.effective:
-            updated_ops.append(op)
-            continue
-        if not amendment_section and len(target_section_labels) == 1:
+        if not amendment_section and not commencement.inline and len(target_section_labels) == 1:
             amendment_section = target_section_labels[0]
         effective = ""
         rule_id = ""
@@ -4052,7 +4072,27 @@ def _apply_old_format_commencement_effects(
         ):
             effective = whole_act_effective
             rule_id = _EE_OLD_FORMAT_COMMENCEMENT_WHOLE_ACT_DEFAULT_RULE
-        if not effective:
+        if commencement.inline:
+            if not amendment_section or (amendment_section in exceptional_item_sections and not amendment_item):
+                unresolved = commencement.inline
+            if not effective:
+                effective = whole_act_effective
+                rule_id = _EE_OLD_FORMAT_COMMENCEMENT_WHOLE_ACT_DEFAULT_RULE
+            if source is None or (source.effective and source.effective != effective):
+                unresolved = commencement.inline
+        if unresolved:
+            residual = _ee_parse_residual_op(
+                unresolved, source or OperationSource(statute_id=source_id), op.sequence,
+                rule_id=_EE_INLINE_COMMENCEMENT_UNRESOLVED_RULE, parser_action="commencement",
+                unconsumed=unresolved,
+            )
+            updated_ops.append(replace(
+                residual,
+                raw_text=unresolved[:400],
+                provenance_tags=(*op.provenance_tags, *residual.provenance_tags),
+            ))
+            continue
+        if not effective or source is None or source.effective:
             updated_ops.append(op)
             continue
         tags = op.provenance_tags if rule_id in op.provenance_tags else (*op.provenance_tags, rule_id)
