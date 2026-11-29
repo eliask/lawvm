@@ -48,6 +48,7 @@ SE_APPLY_RELIANCE_NONCLAIM = "se_apply.apply.nonclaim.not_reliance_grade_legal_s
 
 
 from collections import Counter
+from collections.abc import Callable
 import contextvars
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -236,6 +237,13 @@ _FOOTNOTE_LINE_RE = compile_classifier_regex(
     classifier_id="sweden.grafter.module.219",
     enable_prefilter=True,
 )
+_SE_PRIOR_WORDING_NOTE_RE = compile_classifier_regex(
+    r"Senaste lydelse (?P<sfs_id>[0-9]{4}:[0-9]{1,5})\.",
+    re.IGNORECASE,
+    classifier_id="sweden.grafter.prior_wording_note",
+    enable_prefilter=False,
+)
+_SE_INTERSTITIAL_REPLACE_RULE = "se_official_interstitial_range_replacement"
 # UNNUMBERED footnote-start lines. ``_FOOTNOTE_LINE_RE`` matches only the numbered
 # footnote shape (``<N> Senaste lydelse ...`` / ``<N> Prop. ...``), but the SFS PDF
 # text extractor frequently drops the superscript marker digit, leaving a bare
@@ -427,6 +435,16 @@ class SEOfficialActText:
 
 
 @dataclass(frozen=True)
+class _SEOfficialReplacementRange:
+    first: int
+    last: int
+
+    def contains_interstitial(self, label: str) -> bool:
+        number, suffix, _ = _se_label_sort_key(label)
+        return bool(suffix) and (self.first, "") < (number, suffix) < (self.last, "")
+
+
+@dataclass(frozen=True)
 class SEOfficialClauseSurface:
     """Typed clause surface for Sweden official-act lowering."""
 
@@ -440,6 +458,7 @@ class SEOfficialClauseSurface:
     repealed_section_labels: tuple[str, ...] = ()
     renumber_pairs: tuple[tuple[str, str], ...] = ()
     replace_section_labels: tuple[str, ...] = ()
+    replace_section_ranges: tuple[_SEOfficialReplacementRange, ...] = ()
     inserted_section_labels: tuple[str, ...] = ()
     inserted_appendix_labels: tuple[str, ...] = ()
     effective_date: str = ""
@@ -465,6 +484,14 @@ class SEOfficialElaboratedIntent:
     supported_section_labels: tuple[str, ...] = ()
     inserted_heading_labels: tuple[str, ...] = ()
     appendix_labels: tuple[str, ...] = ()
+    interstitial_replacements: tuple[_SEOfficialInterstitialReplacement, ...] = ()
+
+
+@dataclass(frozen=True)
+class _SEOfficialInterstitialReplacement:
+    label: str
+    span: _SEOfficialReplacementRange
+    prior_sfs_id: str
 
 
 @dataclass(frozen=True)
@@ -492,6 +519,7 @@ class SEOfficialEffectPlanItem:
     text_patch: TextPatchSpec | None = None
     is_temporal_expiry: bool = False
     expiry_boundary_date: str = ""
+    interstitial_replacement: _SEOfficialInterstitialReplacement | None = None
 
 
 @dataclass(frozen=True)
@@ -960,20 +988,48 @@ _SE_REPEAL_SECTION_LABELS_RE = re.compile(
     _SE_SECTION_LABEL_LIST + r"\s*§{1,2}",
     re.IGNORECASE,
 )
+_SE_RANGE_SUBJECT_ACT_RE = compile_classifier_regex(
+    r"i (?:lagen|förordningen|kungörelsen) \([0-9]{4}:[0-9]{1,5}\)",
+    classifier_id="sweden.grafter.range_subject_act",
+    enable_prefilter=False,
+)
+_SE_RANGE_SUBJECT_TITLE_RE = compile_classifier_regex(
+    r"rubriken till (?:lagen|förordningen|kungörelsen) \([0-9]{4}:[0-9]{1,5}\) om .{1,300} och",
+    classifier_id="sweden.grafter.range_subject_title",
+    enable_prefilter=False,
+)
 
 
-def _extract_replace_section_labels_from_clause(clause: str) -> tuple[str, ...]:
+def _extract_replace_section_scope(
+    clause: str,
+) -> tuple[tuple[str, ...], tuple[_SEOfficialReplacementRange, ...]]:
     # Fast guard: "följande lydelse" is required by the regex terminal.
     if 'följande lydelse' not in clause and 'följande lydelse' not in clause.lower():
-        return ()
+        return (), ()
+    unchaptered = "kap." not in clause.casefold()
     out: list[str] = []
+    ranges: list[_SEOfficialReplacementRange] = []
     for match in _SE_REPLACE_CLAUSE_RE.finditer(clause):
         segment = match.group(1)
         for section_match in _SE_REPLACE_SECTION_LABELS_RE.finditer(segment):
-            for label in _extract_labels_from_label_list(section_match.group(1)):
+            section_list = section_match.group(1)
+            for label in _extract_labels_from_label_list(section_list):
                 if label not in out:
                     out.append(label)
-    return tuple(out)
+            prefix = _normalize_space(segment[:section_match.start()]).casefold()
+            if not unchaptered or segment[section_match.end():].strip() or (
+                prefix and not _SE_RANGE_SUBJECT_ACT_RE.fullmatch(prefix) and not _SE_RANGE_SUBJECT_TITLE_RE.fullmatch(prefix)
+            ):
+                continue
+            # lawvm-regex: owning_parser keeps the replacement clause's explicit numeric endpoints.
+            for span in _SE_PLAIN_SECTION_RANGE_RE.finditer(section_list):
+                if not span['start_letter'] and not span['end_letter'] and _plain_section_span_members(span):
+                    ranges.append(_SEOfficialReplacementRange(int(span['start']), int(span['end'])))
+    return tuple(out), tuple(ranges)
+
+
+def _extract_replace_section_labels_from_clause(clause: str) -> tuple[str, ...]:
+    return _extract_replace_section_scope(clause)[0]
 
 
 def _extract_repealed_section_labels_from_clause(clause: str) -> tuple[str, ...]:
@@ -1476,7 +1532,7 @@ def se_official_elaboration_to_dict(elaboration: SEOfficialElaboratedIntent) -> 
 
 
 def _se_official_effect_plan_item_to_dict(item: SEOfficialEffectPlanItem) -> dict[str, Any]:
-    return {
+    row = {
         "kind": item.kind,
         "target_label": item.target_label,
         "destination_label": item.destination_label,
@@ -1489,6 +1545,13 @@ def _se_official_effect_plan_item_to_dict(item: SEOfficialEffectPlanItem) -> dic
         "is_temporal_expiry": item.is_temporal_expiry,
         "expiry_boundary_date": item.expiry_boundary_date,
     }
+    if proof := item.interstitial_replacement:
+        row["interstitial_replacement"] = {
+            "first_section": str(proof.span.first),
+            "last_section": str(proof.span.last),
+            "prior_sfs_id": proof.prior_sfs_id,
+        }
+    return row
 
 
 def se_official_effect_plan_to_dict(plan: SEOfficialEffectsPlan) -> dict[str, Any]:
@@ -3017,7 +3080,7 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
             reverse=True,
         )
     )
-    replace_labels = _extract_replace_section_labels_from_clause(enacting_clause)
+    replace_labels, replace_ranges = _extract_replace_section_scope(enacting_clause)
     inserted_section_label_list: list[str] = []
     for label in _extract_inserted_section_labels_from_clause(enacting_clause):
         if label:
@@ -3039,6 +3102,7 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
         repealed_section_labels=repealed_labels,
         renumber_pairs=renumber_pairs,
         replace_section_labels=replace_labels,
+        replace_section_ranges=replace_ranges,
         inserted_section_labels=inserted_section_labels,
         inserted_appendix_labels=_extract_inserted_appendix_labels_from_clause(enacting_clause),
         effective_date=_parse_swedish_date_text(act.effective_clause) if act.effective_clause else "",
@@ -3059,7 +3123,119 @@ def _build_se_official_payload_surface(act: SEOfficialActText) -> SEOfficialPayl
     )
 
 
-def _build_se_official_elaboration(act: SEOfficialActText) -> SEOfficialElaboratedIntent:
+def _se_prior_wording_note_ids(text: str) -> dict[str, str]:
+    """Read unambiguous numbered prior-wording references from SFS PDF text."""
+    notes: dict[str, list[str]] = {}
+    sections: dict[str, list[str]] = {}
+    previous_line = ""
+    for raw_line in text.splitlines():
+        line = _normalize_space(raw_line)
+        if not line:
+            continue
+        first_word, _separator, tail = line.partition(" ")
+        on_line_marker = first_word.isdecimal()
+        if note := _SE_PRIOR_WORDING_NOTE_RE.fullmatch(tail if on_line_marker else line):
+            marker = first_word if on_line_marker else previous_line
+            if marker.isdecimal():
+                notes.setdefault(marker, []).append(note['sfs_id'])
+        if section := _SECTION_RE.fullmatch(line):
+            marker, separator, _ = section['tail'].partition(" ")
+            if marker.isdecimal() and separator:
+                sections.setdefault(marker, []).append(_label_norm(section['label']))
+        previous_line = line
+    return {
+        labels[0]: notes[marker][0]
+        for marker, labels in sections.items()
+        if len(labels) == 1 and len(notes.get(marker, ())) == 1
+        and sum(labels[0] in occurrences for occurrences in sections.values()) == 1
+    }
+
+
+def _se_has_single_dated_base(act: SEOfficialActText, base_sfs_id: str) -> bool:
+    onset = _normalize_space(act.effective_clause).casefold().removesuffix(".")
+    subject, _separator, date_text = onset.partition(" träder i kraft ")
+    title = act.title.removeprefix(f"SFS {act.sfs_id} ")
+    act_type, _space, _rest = title.casefold().partition(" ")
+    return bool(
+        act.is_amending_act
+        and act.amended_act_sfs_id == base_sfs_id
+        and act_type in {"lag", "förordning", "kungörelse"}
+        and subject == f"denna {act_type}"
+        and _SV_DATE_TEXT_RE.fullmatch(date_text.removeprefix("den "))
+        and _se_optional_iso_date(_parse_swedish_date_text(date_text)) is not None
+        # lawvm-regex: owning_parser verifies the same single base in title and operative clause.
+        and {match[1] for match in _SFS_ID_RE.finditer(act.enacting_clause)} == {base_sfs_id}
+    )
+
+
+def _prove_se_interstitial_replacements(
+    act: SEOfficialActText,
+    surface: SEOfficialClauseSurface,
+    load_official_text: Callable[[str], str | None] | None,
+) -> tuple[_SEOfficialInterstitialReplacement, ...]:
+    if load_official_text is None or not surface.replace_section_ranges or not surface.effective_date:
+        return ()
+    explicit = set(surface.replace_section_labels) | set(surface.inserted_section_labels)
+    explicit.update(surface.repealed_section_labels)
+    explicit.update(label for pair in surface.renumber_pairs for label in pair)
+    counts = Counter(provision.label for provision in act.provisions)
+    candidates = {
+        provision.label: spans[0]
+        for provision in act.provisions
+        if provision.label not in explicit and counts[provision.label] == 1 and provision.text
+        if len(spans := [span for span in surface.replace_section_ranges if span.contains_interstitial(provision.label)]) == 1
+    }
+    if not candidates or not (current_text := load_official_text(act.sfs_id)):
+        return ()
+    publication = parse_se_official_act_text(current_text, act.sfs_id)
+    if (
+        publication.enacting_clause != act.enacting_clause
+        or publication.effective_clause != act.effective_clause
+        or not _se_has_single_dated_base(publication, surface.amended_act_sfs_id)
+    ):
+        return ()
+    note_ids = _se_prior_wording_note_ids(current_text)
+    prior_acts: dict[str, SEOfficialActText | None] = {}
+    proved: list[_SEOfficialInterstitialReplacement] = []
+    payload_by_label = {provision.label: _normalize_space(provision.text) for provision in act.provisions}
+    published_positions: dict[str, list[int]] = {}
+    for index, provision in enumerate(publication.provisions):
+        published_positions.setdefault(provision.label, []).append(index)
+    for label, span in candidates.items():
+        first, member, last = (published_positions.get(key, ()) for key in (str(span.first), label, str(span.last)))
+        if (
+            len(first) != 1 or len(member) != 1 or len(last) != 1
+            or not first[0] < member[0] < last[0]
+            or _normalize_space(publication.provisions[member[0]].text) != payload_by_label[label]
+        ):
+            continue
+        prior_id = note_ids.get(label)
+        if not prior_id or prior_id == act.sfs_id:
+            continue
+        if prior_id not in prior_acts:
+            prior_text = load_official_text(prior_id)
+            prior_acts[prior_id] = parse_se_official_act_text(prior_text, prior_id) if prior_text else None
+        prior = prior_acts[prior_id]
+        if prior is None or not _se_has_single_dated_base(prior, surface.amended_act_sfs_id):
+            continue
+        prior_surface = _build_se_official_clause_surface(prior)
+        if (
+            prior_surface.effective_date
+            and prior_surface.effective_date < surface.effective_date
+            and label in (*prior_surface.inserted_section_labels, *prior_surface.replace_section_labels)
+            and sum(item.label == label and bool(item.text) for item in prior.provisions) == 1
+            and label not in prior_surface.repealed_section_labels
+            and all(label not in pair for pair in prior_surface.renumber_pairs)
+            and "kap." not in prior.enacting_clause.casefold()
+            and "punkt" not in prior.enacting_clause.casefold()
+        ):
+            proved.append(_SEOfficialInterstitialReplacement(label, span, prior_id))
+    return tuple(proved)
+
+
+def _build_se_official_elaboration(
+    act: SEOfficialActText, load_official_text: Callable[[str], str | None] | None = None,
+) -> SEOfficialElaboratedIntent:
     """Combine the clause and payload waists into a typed elaboration object."""
     clause_surface = _build_se_official_clause_surface(act)
     payload_surface = _build_se_official_payload_surface(act)
@@ -3068,6 +3244,8 @@ def _build_se_official_elaboration(act: SEOfficialActText) -> SEOfficialElaborat
     )
     supported_section_labels_set: set[str] = set(clause_surface.replace_section_labels)
     supported_section_labels_set.update(clause_surface.inserted_section_labels)
+    interstitial_replacements = _prove_se_interstitial_replacements(act, clause_surface, load_official_text)
+    supported_section_labels_set.update(item.label for item in interstitial_replacements)
     supported_section_labels = tuple(sorted(supported_section_labels_set, key=_se_label_sort_key))
     inserted_heading_labels = tuple(
         _label_norm(heading.before_label)
@@ -3085,6 +3263,7 @@ def _build_se_official_elaboration(act: SEOfficialActText) -> SEOfficialElaborat
         supported_section_labels=supported_section_labels,
         inserted_heading_labels=inserted_heading_labels,
         appendix_labels=appendix_labels,
+        interstitial_replacements=interstitial_replacements,
     )
 
 
@@ -3122,11 +3301,12 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
         )
     replace_labels = set(surface.replace_section_labels)
     inserted_section_labels = set(surface.inserted_section_labels)
+    interstitial_replacements = {item.label: item for item in intent.interstitial_replacements}
     for provision in payload_surface.provisions:
         label = _label_norm(provision.label)
         if not label:
             continue
-        if label in replace_labels:
+        if label in replace_labels or label in interstitial_replacements:
             kind = "replace_section"
         elif label in inserted_section_labels:
             kind = "insert_section"
@@ -3137,6 +3317,7 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
                 kind=kind,
                 target_label=label,
                 payload_label=label,
+                interstitial_replacement=interstitial_replacements.get(label),
             )
         )
     for heading in payload_surface.inserted_headings:
@@ -3794,6 +3975,12 @@ def _lower_se_official_effect_plan_item(
         label = _label_norm(provision.label)
         action_kind = StructuralAction.REPLACE if item.kind == "replace_section" else StructuralAction.INSERT
         action_str = "replace" if item.kind == "replace_section" else "insert"
+        proof = item.interstitial_replacement
+        range_tags = (
+            _SE_INTERSTITIAL_REPLACE_RULE,
+            f"replace_range={proof.span.first}–{proof.span.last}",
+            f"prior_wording_sfs_id={proof.prior_sfs_id}",
+        ) if proof else ()
         op = LegalOperation(
             op_id=f"se_official_{action_str}_{surface.sfs_id}_{label}",
             sequence=sequence,
@@ -3805,8 +3992,10 @@ def _lower_se_official_effect_plan_item(
                 "sweden_official_act_v1",
                 f"base_sfs_id={surface.amended_act_sfs_id}",
                 f"target_section={label}",
+                *range_tags,
             ),
             group_id=f"se_official_act::{surface.sfs_id}",
+            witness_rule_id=_SE_INTERSTITIAL_REPLACE_RULE if proof else None,
         )
         return [op], sequence + 1
     if item.kind == "insert_heading":
@@ -4368,6 +4557,8 @@ def _build_se_official_compilation_plan(
     payload: bytes | str | dict[str, Any],
     source_id: str,
     residuals: list[CompileAdjudication],
+    *,
+    load_official_text: Callable[[str], str | None] | None = None,
 ) -> SEOfficialEffectsPlan:
     payload_row_diagnostics: list[dict[str, Any]] = []
     act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
@@ -4384,13 +4575,15 @@ def _build_se_official_compilation_plan(
             source_id or act.sfs_id,
         ),
     )
-    return _build_se_official_effects_plan(_build_se_official_elaboration(act))
+    return _build_se_official_effects_plan(_build_se_official_elaboration(act, load_official_text))
 
 
 def compile_se_official_act_compilation(
     payload: bytes | str | dict[str, Any],
     source_id: str = "",
     adjudications_out: list[CompileAdjudication] | None = None,
+    *,
+    load_official_text: Callable[[str], str | None] | None = None,
 ) -> SEOfficialActCompilation:
     """Compile official-act ops and retain the effect-plan lowering residuals.
 
@@ -4399,7 +4592,7 @@ def compile_se_official_act_compilation(
     pass a sink still gets those residuals on the returned compilation.
     """
     residuals = adjudications_out if adjudications_out is not None else []
-    plan = _build_se_official_compilation_plan(payload, source_id, residuals)
+    plan = _build_se_official_compilation_plan(payload, source_id, residuals, load_official_text=load_official_text)
     ops = _lower_se_official_effects_plan(plan, source_id=source_id, adjudications_out=residuals)
     return SEOfficialActCompilation(
         operations=tuple(ops),

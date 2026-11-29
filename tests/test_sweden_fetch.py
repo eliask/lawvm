@@ -5335,6 +5335,114 @@ def _build_se_oracle_drift_archive(andring_inford: str | None) -> _FakeArchive:
     )
 
 
+def _se_replacement_range_archive(label: str) -> _FakeArchive:
+    base_id, current_id, prior_id = "2020:1", "2024:2", "2022:3"
+    current_provisions = [
+        f"{number} § Ny lydelse av paragraf {number}."
+        for number in range(1, 7)
+    ]
+    new_section = f"{label} §2 Ny lydelse av paragraf {label}."
+    current_provisions.insert(3 if label == "3a" else 6, new_section)
+    current_body = "\n".join(current_provisions)
+    current_text = (
+        f"Förordning om ändring i förordningen ({base_id})\n"
+        "utfärdad den 18 december 2023.\n"
+        f"Regeringen föreskriver att i förordningen ({base_id}) 1–6 §§ ska ha följande lydelse.\n"
+        f"{current_body}\n"
+        "Denna förordning träder i kraft den 1 februari 2024.\n"
+        f"2 Senaste lydelse {prior_id}.\n"
+    )
+    prior_text = (
+        f"Förordning om ändring i förordningen ({base_id})\n"
+        "utfärdad den 18 december 2021.\n"
+        f"Regeringen föreskriver att det i förordningen ({base_id}) ska införas en ny paragraf, {label} §.\n"
+        f"{label} § Äldre lydelse av paragraf {label}.\n"
+        "Denna förordning träder i kraft den 1 februari 2022.\n"
+    )
+    current_act = se_official_act_text_to_dict(parse_se_official_act_text(current_text, current_id))
+    base_text = "\n\n".join(
+        f"{section} § Äldre lydelse av paragraf {section}."
+        for section in (*map(str, range(1, 7)), label)
+    )
+    archive = _FakeArchive()
+    archive.store(se_official_act_locator(current_id), json.dumps(current_act).encode())
+    archive.store(se_pdf_text_locator(current_id), current_text.encode())
+    archive.store(se_pdf_text_locator(prior_id), prior_text.encode())
+    archive.store(se_rk_current_json_locator(base_id), json.dumps({
+        "beteckning": base_id,
+        "rubrik": "Förordning om test",
+        "forfattningstypNamn": "Förordning",
+        "ikraftDateTime": "2020-01-01T00:00:00",
+        "fulltext": {"forfattningstext": base_text},
+    }).encode())
+    return archive
+
+
+def test_official_replay_qualifies_interstitial_range_member_and_rejects_stale_cache() -> None:
+    archive = _se_replacement_range_archive("3a")
+    result = check_se_official_replay(archive, "2024:2")
+    assert result["outcome"] == "replay_feasible"
+    [section] = [row for row in result["rows"] if row["section"] == "3a"]
+    assert section["replay_text"] == "Ny lydelse av paragraf 3a."
+
+    ops = compile_se_official_ops_to_archive(archive, "2024:2")
+    [op] = [row for row in ops if row["target"]["path"] == [["section", "3a"]]]
+    assert op["action"] == "replace"
+    assert "se_official_interstitial_range_replacement" in op["provenance_tags"]
+    assert "prior_wording_sfs_id=2022:3" in op["provenance_tags"]
+
+    archive.stored.pop(se_pdf_text_locator("2022:3"))
+    archive._readonly = True
+    result = check_se_official_replay(archive, "2024:2")
+    assert result["outcome"] == "precondition_issues_blocking"
+    assert result["rows"] == []
+    [unclaimed] = result["adjudications"]
+    assert unclaimed["detail"]["payload_label"] == "3a"
+    assert unclaimed["detail"]["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize("label", ["6a", "7a"])
+def test_official_replay_range_does_not_include_a_label_after_its_endpoint(label: str) -> None:
+    archive = _se_replacement_range_archive(label)
+    result = check_se_official_replay(archive, "2024:2")
+    assert result["outcome"] == "precondition_issues_blocking"
+    assert result["rows"] == []
+    [unclaimed] = result["adjudications"]
+    assert unclaimed["detail"]["payload_label"] == label
+    assert unclaimed["blocking"] is True
+
+
+def test_qualified_range_replacement_requires_a_section_in_the_replay_base() -> None:
+    archive = _se_replacement_range_archive("3a")
+    locator = se_rk_current_json_locator("2020:1")
+    base = json.loads(archive.stored[locator])
+    base["fulltext"]["forfattningstext"] = base["fulltext"]["forfattningstext"].replace(
+        "\n\n3a § Äldre lydelse av paragraf 3a.", "",
+    )
+    archive.store(locator, json.dumps(base).encode())
+    result = check_se_official_replay(archive, "2024:2")
+    assert result["outcome"] == "precondition_issues_blocking"
+    assert result["rows"] == []
+    analysis = analyze_se_official_replay_feasibility(archive, "2024:2")
+    assert analysis["replay_precondition_issues"] == [
+        {"target_kind": "section", "label": "3a", "issue": "missing_replace_source", "action": "replace"}
+    ]
+
+
+@pytest.mark.parametrize("override", [{"base_sfs_id": "2020:9"}, {"as_of": "2022-01-01"}])
+def test_official_replay_does_not_move_range_proof_to_a_different_base_or_date(override: dict[str, str]) -> None:
+    archive = _se_replacement_range_archive("3a")
+    foreign = json.loads(archive.stored[se_rk_current_json_locator("2020:1")])
+    foreign["beteckning"] = "2020:9"
+    archive.store(se_rk_current_json_locator("2020:9"), json.dumps(foreign).encode())
+    result = check_se_official_replay(archive, "2024:2", **override)
+    assert result["outcome"] == "precondition_issues_blocking"
+    assert result["rows"] == []
+    [unclaimed] = result["adjudications"]
+    assert unclaimed["detail"]["payload_label"] == "3a"
+    assert unclaimed["detail"]["strict_disposition"] == "block"
+
+
 def test_check_se_official_replay_later_stamp_is_oracle_version_mismatch() -> None:
     # The current surface's consolidation stamp folds an SFS (2030:1) strictly
     # later than the replayed amendment (2026:286): a correct replay measured

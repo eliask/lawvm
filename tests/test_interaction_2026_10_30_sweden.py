@@ -132,7 +132,7 @@ def _archive_with_lowered_ops(monkeypatch, ops_by_sfs: dict[str, list[LegalOpera
     for sfs_id in ops_by_sfs:
         stored[se_official_act_locator(sfs_id)] = b"{}"
 
-    def compile_fixture(act, *, source_id, adjudications_out):
+    def compile_fixture(act, *, source_id, adjudications_out, load_official_text=None):
         operations = tuple(ops_by_sfs[source_id])
         return SEOfficialActCompilation(operations, (), len(operations))
 

@@ -72,6 +72,7 @@ from lawvm.sweden.grafter import (
     _infer_amended_act_sfs_id_from_clause,
     _coerce_official_act,
     _lower_se_official_effects_plan,
+    _parse_swedish_date_text,
     se_legal_operation_from_dict,
     se_section_text_map,
     se_statute_invariant_violation_records,
@@ -692,6 +693,11 @@ def se_bundle_manifest_locator(sfs_id: str) -> str:
 def se_pdf_text_locator(sfs_id: str) -> str:
     """Canonical archive locator for text extracted from the official SFS PDF."""
     return f"se://sfs/{sfs_id}/official.pdf.txt"
+
+
+def _load_se_official_pdf_text(archive: _ArchiveLike, sfs_id: str) -> str | None:
+    raw = archive.get(se_pdf_text_locator(sfs_id))
+    return raw.decode("utf-8") if raw is not None else None
 
 
 def se_pdf_cleanup_locator(sfs_id: str) -> str:
@@ -1975,7 +1981,9 @@ def compile_se_official_ops_to_archive(archive: _ArchiveLike, sfs_id: str) -> Js
     if act is None:
         raise FileNotFoundError(f"no archived official act surface for {sfs_id}")
     adjudications: list[CompileAdjudication] = []
-    effects_plan = _build_se_official_compilation_plan(act, sfs_id, adjudications)
+    effects_plan = _build_se_official_compilation_plan(
+        act, sfs_id, adjudications, load_official_text=lambda sid: _load_se_official_pdf_text(archive, sid),
+    )
     elaboration = effects_plan.elaboration
     assert elaboration is not None
     clause_surface = elaboration.clause_surface
@@ -2457,7 +2465,7 @@ def _reverse_patch_se_available_later_chain(
     statute = pre_statute
     reverse_adjudications: list[CompileAdjudication] = []
     for source in later_sources:
-        effects = _se_resolve_chain_step_effects(archive, source)
+        effects = _se_resolve_chain_step_effects(archive, source, replay_base_sfs_id=statute.statute_id.removeprefix("se/"))
         residuals = effects.residuals or ()
         reverse_adjudications.extend(residuals)
         if effects.failure_status is SeOpsStatus.MISSING_OFFICIAL_ACT:
@@ -2995,7 +3003,13 @@ def _se_effects_from_compilation(compilation: SEOfficialActCompilation) -> _SECh
     )
 
 
-def _se_resolve_chain_step_effects(archive: _ArchiveLike, sfs_id: str) -> _SEChainStepEffects:
+def _se_resolve_chain_step_effects(
+    archive: _ArchiveLike,
+    sfs_id: str,
+    *,
+    replay_base_sfs_id: str | None = None,
+    replay_effective_date: str | None = None,
+) -> _SEChainStepEffects:
     """Use the current source compilation when an official act is available."""
     act = load_se_official_act_from_archive(archive, sfs_id)
     if act is None:
@@ -3032,7 +3046,24 @@ def _se_resolve_chain_step_effects(archive: _ArchiveLike, sfs_id: str) -> _SECha
         )
     residuals: list[CompileAdjudication] = []
     try:
-        compilation = compile_se_official_act_compilation(act, source_id=sfs_id, adjudications_out=residuals)
+        # An interstitial replacement binds independent source evidence to
+        # the original base statute and effective date. A caller override may
+        # inspect the remaining effects but cannot move that proof.
+        source_context_matches = (
+            replay_base_sfs_id is None
+            or replay_base_sfs_id == _infer_amended_act_sfs_id_from_clause(_coerce_official_act(act))
+        ) and (
+            replay_effective_date is None
+            or replay_effective_date == _parse_swedish_date_text(str(act.get("effective_clause") or ""))
+        )
+
+        def load_official_text(sid: str) -> str | None:
+            return _load_se_official_pdf_text(archive, sid) if source_context_matches else None
+
+        compilation = compile_se_official_act_compilation(
+            act, source_id=sfs_id, adjudications_out=residuals,
+            load_official_text=load_official_text,
+        )
     except SeCapabilityGap as exc:
         return _SEChainStepEffects(
             ops_json=None,
@@ -3051,7 +3082,7 @@ def _se_resolve_chain_step_effects(archive: _ArchiveLike, sfs_id: str) -> _SECha
             error=str(exc),
         )
     fresh = _se_effects_from_compilation(compilation)
-    if _se_archive_is_writable(archive):
+    if source_context_matches and _se_archive_is_writable(archive):
         cached = _se_load_cached_chain_effects(archive, sfs_id)
         if (
             fresh.ops_json != cached.ops_json
@@ -3240,7 +3271,7 @@ def plan_se_older_base_rebuild(
             ops_status = SeOpsStatus.UNRESOLVED_EFFECTIVE_DATE
             error = "unresolved effective date"
         elif sfs_id:
-            effects = _se_resolve_chain_step_effects(archive, sfs_id)
+            effects = _se_resolve_chain_step_effects(archive, sfs_id, replay_base_sfs_id=resolved_base_sfs_id)
             adjudications = [se_compile_adjudication_to_dict(item) for item in effects.residuals or ()]
             if effects.ops_json is None and effects.failure_status is not None:
                 ops_status = effects.failure_status
@@ -3491,7 +3522,7 @@ def rebuild_se_older_base_from_official_chain(
                 f"step {sfs_id or '<unknown>'} has ops_status "
                 f"{str(item.get('ops_status') or 'missing')!r}",
             )
-        effects = _se_resolve_chain_step_effects(archive, sfs_id)
+        effects = _se_resolve_chain_step_effects(archive, sfs_id, replay_base_sfs_id=resolved_base_sfs_id)
         if effects.failure_status is SeOpsStatus.MISSING_OFFICIAL_ACT:
             raise FileNotFoundError(f"no archived official act surface for chain step {sfs_id}")
         residuals = effects.residuals or ()
@@ -3716,7 +3747,9 @@ def analyze_se_official_replay_feasibility(
     if current_json is None:
         raise FileNotFoundError(f"no archived RK current JSON for base statute {resolved_base_sfs_id}")
 
-    effects = _se_resolve_chain_step_effects(archive, amending_sfs_id)
+    effects = _se_resolve_chain_step_effects(
+        archive, amending_sfs_id, replay_base_sfs_id=resolved_base_sfs_id, replay_effective_date=as_of,
+    )
     if effects.ops_json is None:
         if effects.capability_gap_code:
             raise SeCapabilityGap(effects.capability_gap_code, effects.error, residuals=effects.residuals or ())

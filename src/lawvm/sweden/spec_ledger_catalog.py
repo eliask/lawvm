@@ -199,6 +199,7 @@ _SE_RULE_SPECS: dict[str, str] = {
     # f-string prefix excluded from the rule-id denominator in the catalog test);
     # this constant is the rule *family* the minted proof stamps into its ``detail``.
     "se_affecting_act_authorizes_apply": "A Sweden op's execution authority is its source affecting act: a typed ExecutionAuthorization proof is minted from the op's affecting-act identity (``se_affecting_act:<statute>``) so the EV-05 observe gate stays quiet on authorized ops; an op with no affecting-act identity carries UNKNOWN authority and no proof is fabricated, so the gate fires honestly on the real unauthorized residue.",
+    "se_official_interstitial_range_replacement": "An explicit numeric whole-section replacement span includes a separately printed interstitial section only when its bound prior-wording note and the cited earlier publication establish the same pre-existing section of the same statute.",
 
     # --- Per-op mutation-boundary escape observation (§1.0 in-fold twin) -----------------
     # Mirrors EE's ``ee_replay_mutation_boundary_per_op_violation_observed`` and
