@@ -166,9 +166,13 @@ def test_se_baseline_path_is_under_tests_data():
 @requires_se_corpus
 def test_se_real_corpus_scores_deterministically():
     """Same frozen corpus bytes ⇒ same typed-residual set (byte-stable)."""
+    from lawvm.core.ctsf_corpus_cache import clear_all_corpus_caches
+
+    clear_all_corpus_caches()
     a = score_se_real_corpus()
     b = score_se_real_corpus()
-    assert a == b
+    clear_all_corpus_caches()
+    assert a == b == score_se_real_corpus()
     assert json.dumps(a, sort_keys=False) == json.dumps(b, sort_keys=False)
 
 

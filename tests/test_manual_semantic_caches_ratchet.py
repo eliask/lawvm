@@ -30,6 +30,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # PY320_SERVICE owner -> (cold/warm parity test, changed-premise falsifier).
 _SERVICE_PROOF_TESTS: dict[str, tuple[str, str]] = {
+    "lawvm.core.ctsf_corpus_cache:_DefaultCorpusCache": (
+        "tests/test_ctsf_gate_se.py::test_se_real_corpus_scores_deterministically",
+        "tests/test_ctsf_gate.py::test_default_corpus_cache_contract_is_hermetic",
+    ),
     "lawvm.core.state_head:StateHeadCache": (
         "tests/test_state_head.py::test_state_head_cache_matches_canonical_hash_and_reuses_identity",
         "tests/test_state_head.py::test_state_head_cache_recomputes_for_changed_state",

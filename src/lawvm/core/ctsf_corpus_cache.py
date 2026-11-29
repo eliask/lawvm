@@ -25,42 +25,27 @@ fresh replay.
 """
 import functools
 from collections.abc import Callable
-from typing import ParamSpec, TypeVar
+from typing import Generic, ParamSpec, TypeVar
 
 _Parameters = ParamSpec("_Parameters")
 _Result = TypeVar("_Result")
 _Detacher = Callable[[_Result], _Result]
 
 
-def _invoke(
-    func: Callable[_Parameters, _Result],
-    *args: _Parameters.args,
-    **kwargs: _Parameters.kwargs,
-) -> _Result:
-    """Invoke a decorated scorer without retaining a delayed local closure."""
+class _DefaultCorpusCache(Generic[_Result]):
+    """A scorer owns at most one frozen-default result until the next clear."""
 
-    return func(*args, **kwargs)
+    __slots__ = ("result_cache",)
 
+    def __init__(self) -> None:
+        self.result_cache: tuple[_Result] | tuple[()] = ()
 
-class _CacheMissing:
-    """Private cache state distinct from a legitimate cached ``None``."""
-
-    __slots__ = ()
+    def clear(self) -> None:
+        self.result_cache = ()
 
 
-_CACHE_MISSING = _CacheMissing()
-
-# Each wrapper owns its result type.  The clear callbacks are the only shared
-# state, so the cache never needs an untyped function→value heterogeneous map.
 _CACHE_CLEARERS: list[Callable[[], None]] = []
 
-
-def _require_cached_result(value: _Result | _CacheMissing) -> _Result:
-    """Return a cached carrier or fail immediately on impossible cache state."""
-
-    if isinstance(value, _CacheMissing):
-        raise RuntimeError("memoized corpus result disappeared")
-    return value
 
 def memoize_default_corpus(
     *,
@@ -80,32 +65,23 @@ def memoize_default_corpus(
     def decorate(
         func: Callable[_Parameters, _Result],
     ) -> Callable[_Parameters, _Result]:
-        cached_result: _Result | _CacheMissing = _CACHE_MISSING
-        has_cached_result = False
-
-        def clear_cache() -> None:
-            nonlocal cached_result, has_cached_result
-            cached_result = _CACHE_MISSING
-            has_cached_result = False
-
-        _CACHE_CLEARERS.append(clear_cache)
+        results = _DefaultCorpusCache[_Result]()
+        _CACHE_CLEARERS.append(results.clear)
 
         @functools.wraps(func)
         def wrapper(*args: _Parameters.args, **kwargs: _Parameters.kwargs) -> _Result:
-            nonlocal cached_result, has_cached_result
-
             # Only the pure default call (no positional selector, no keyword
             # overrides, or an explicit ``None`` selector) is memoized. Any
             # explicit argument — a corpus subset or an alternate ``data_dir``
             # — bypasses the cache and runs the live replay, preserving exact
             # call semantics.
             if len(kwargs) != 0 or len(args) > 1 or (len(args) == 1 and args[0] is not None):
-                return _invoke(func, *args, **kwargs)
-            if not has_cached_result:
-                fresh_result = _invoke(func, *args, **kwargs)
-                cached_result = fresh_result
-                has_cached_result = True
-            return detach(_require_cached_result(cached_result))
+                return func(*args, **kwargs)
+            cached = results.result_cache
+            if not cached:
+                cached = (func(*args, **kwargs),)
+                results.result_cache = cached
+            return detach(cached[0])
 
         return wrapper
 
