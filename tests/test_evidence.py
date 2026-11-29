@@ -6,6 +6,9 @@ import warnings
 from types import SimpleNamespace
 from typing import Any, Literal
 
+from lawvm.core.compile_facade import CompileDossier
+from lawvm.core.compile_result import CanonicalBundle
+from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.core.source_witness import source_witness_digest_coverage
 from lawvm.tools.classify_result import ClassifyResult
@@ -2918,14 +2921,8 @@ def test_build_evidence_bundle_auto_includes_bisect_for_replay_residue(monkeypat
     )
     monkeypatch.setattr(
         "lawvm.tools.evidence.compile_fi_facade_from_replay",
-        lambda **_kw: SimpleNamespace(
-            projection_rows=lambda: (),
-            summary_projection=lambda: SimpleNamespace(
-                strict_fail_reasons=(),
-            ),
-            bundle=SimpleNamespace(structural_ops=()),
-            source_pathology_rows=lambda: (),
-            strict_profile_name="",
+        lambda **_kw: CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit",
             finding_ledger=(),
         ),
     )
@@ -2998,12 +2995,8 @@ def test_build_evidence_bundle_rejects_stringly_bisect_boolean(monkeypatch) -> N
     )
     monkeypatch.setattr(
         "lawvm.tools.evidence.compile_fi_facade_from_replay",
-        lambda **_kw: SimpleNamespace(
-            projection_rows=lambda: (),
-            summary_projection=lambda: SimpleNamespace(strict_fail_reasons=()),
-            bundle=SimpleNamespace(structural_ops=()),
-            source_pathology_rows=lambda: (),
-            strict_profile_name="",
+        lambda **_kw: CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit",
             finding_ledger=(),
         ),
     )
@@ -3146,50 +3139,48 @@ def test_build_evidence_bundle_summarizes_compiler_observations(monkeypatch) -> 
     )
     monkeypatch.setattr(
         "lawvm.tools.evidence.compile_fi_facade_from_replay",
-        lambda **_kw: SimpleNamespace(
-            projection_rows=lambda: (
-                {
-                    "kind": "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE",
-                    "message": "align sparse omission to live",
-                    "source": "",
-                    "detail": {},
-                },
-                {
-                    "kind": "PARSE.TARGET_GUESSING",
-                    "message": "target guessing",
-                    "source": "1993/805",
-                    "detail": {
+        lambda **_kw: CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit",
+            finding_ledger=(
+                Finding(
+                    kind="ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE",
+                    role=OBSERVATION_ROLE, stage="group_payload_normalization",
+                    detail={
+                        "message": "align sparse omission to live",
+                    },
+                ),
+                Finding(
+                    kind="PARSE.TARGET_GUESSING",
+                    role=OBLIGATION_ROLE, stage="parse",
+                    source_statute="1993/805",
+                    detail={
+                        "message": "target guessing",
                         "tag": "normalize_item_like_target",
                         "target_unit_kind": "section",
                         "target_norm": "35",
                         "target_chapter": "",
                     },
-                },
-                {
-                    "kind": "LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION",
-                    "message": "context dependent anchor resolution",
-                    "source": "1993/805",
-                    "detail": {
+                ),
+                Finding(
+                    kind="LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION",
+                    role=OBLIGATION_ROLE, stage="lower",
+                    source_statute="1993/805",
+                    detail={
+                        "message": "context dependent anchor resolution",
                         "tag": "context_anchor",
                         "target_unit_kind": "section",
                         "target_norm": "40",
                         "target_chapter": "",
                     },
-                },
-                {
-                    "kind": "other",
-                    "message": "other",
-                    "source": "",
-                    "detail": {},
-                },
+                ),
+                Finding(
+                    kind="EVID.FI_AMENDMENT_VERTICAL_OUTSIDE_SELECTED_FAMILY_COMPATIBILITY",
+                    role=OBSERVATION_ROLE, stage="replay",
+                    detail={
+                        "message": "other",
+                    },
+                ),
             ),
-            summary_projection=lambda: SimpleNamespace(
-                strict_fail_reasons=(),
-            ),
-            bundle=SimpleNamespace(structural_ops=()),
-            source_pathology_rows=lambda: (),
-            strict_profile_name="",
-            finding_ledger=(),
         ),
     )
     monkeypatch.setattr(
@@ -3383,12 +3374,8 @@ def test_build_evidence_bundle_records_context_degradation(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "lawvm.tools.evidence.compile_fi_facade_from_replay",
-        lambda **_kw: SimpleNamespace(
-            projection_rows=lambda: (),
-            summary_projection=lambda: SimpleNamespace(strict_fail_reasons=()),
-            bundle=SimpleNamespace(structural_ops=()),
-            source_pathology_rows=lambda: (),
-            strict_profile_name="",
+        lambda **_kw: CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit",
             finding_ledger=(),
         ),
     )

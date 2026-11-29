@@ -9,6 +9,8 @@ from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_UNCLASSIFIED_GAP,
     RegexRecognitionCoverage,
 )
+from lawvm.core.compile_facade import CompileDossier
+from lawvm.core.compile_result import CanonicalBundle
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.finland.ops import FailedOp, OpType
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
@@ -828,11 +830,8 @@ def test_nested_pathology_evidence_reaches_report_and_corpus_consumers(
             },
         },
     )
-    facade = SimpleNamespace(
-        finding_ledger=(finding,),
-        verdict=None,
-        bundle=SimpleNamespace(structural_ops=(), temporal_events=()),
-        source_pathology_rows=lambda: (),
+    facade = CompileDossier(
+        bundle=CanonicalBundle(), replay_mode="legal_pit", finding_ledger=(finding,),
     )
     monkeypatch.setattr(
         "lawvm.finland.replay_entrypoint.replay_xml",
@@ -1881,10 +1880,8 @@ def test_compile_one_replays_quietly(monkeypatch) -> None:
         strict_profile = kwargs.get("strict_profile")
         assert strict_profile is not None
         assert strict_profile.name == "finland_ingestion_v1"
-        return SimpleNamespace(
-            finding_ledger=(),
-            verdict=None,
-            bundle=SimpleNamespace(structural_ops=()),
+        return CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit", finding_ledger=(),
         )
 
     monkeypatch.setattr(
@@ -1936,10 +1933,8 @@ def test_compile_one_prefers_typed_source_adjudication_lineage_over_replay_meta(
     monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", fake_replay_xml)
     monkeypatch.setattr(
         "lawvm.finland.compile.compile_fi_facade_from_replay",
-        lambda **kwargs: SimpleNamespace(
-            finding_ledger=(),
-            verdict=None,
-            bundle=SimpleNamespace(structural_ops=()),
+        lambda **kwargs: CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit", finding_ledger=(),
         ),
     )
 
@@ -1986,10 +1981,8 @@ def test_compile_one_hydrates_source_adjudication_from_replay_meta(monkeypatch) 
     monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", fake_replay_xml)
     monkeypatch.setattr(
         "lawvm.finland.compile.compile_fi_facade_from_replay",
-        lambda **kwargs: SimpleNamespace(
-            finding_ledger=(),
-            verdict=None,
-            bundle=SimpleNamespace(structural_ops=()),
+        lambda **kwargs: CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit", finding_ledger=(),
         ),
     )
 
@@ -2006,11 +1999,8 @@ def test_strict_report_main_suppresses_raw_replay_failed_chatter_for_1978_38(mon
         return SimpleNamespace(source_adjudication=None)
 
     def fake_compile_fi_facade_from_replay(**_kwargs):
-        return SimpleNamespace(
-            finding_ledger=(),
-            verdict=None,
-            bundle=SimpleNamespace(structural_ops=(), temporal_events=()),
-            source_pathology_rows=lambda: (),
+        return CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit", finding_ledger=(),
         )
 
     monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", fake_replay_xml)
@@ -2042,11 +2032,8 @@ def test_strict_report_json_with_facade_is_one_json_document(monkeypatch, capsys
     )
     monkeypatch.setattr(
         "lawvm.finland.compile.compile_fi_facade_from_replay",
-        lambda **_kwargs: SimpleNamespace(
-            finding_ledger=(),
-            verdict=None,
-            bundle=SimpleNamespace(structural_ops=(), temporal_events=()),
-            source_pathology_rows=lambda: (),
+        lambda **_kwargs: CompileDossier(
+            bundle=CanonicalBundle(), replay_mode="legal_pit", finding_ledger=(),
         ),
     )
 

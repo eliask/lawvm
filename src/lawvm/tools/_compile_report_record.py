@@ -1,69 +1,62 @@
 """Shared facade-backed compile report record projection for tool readers."""
-from typing import Any
-from collections.abc import Sequence
 
+from collections.abc import Sequence
+from typing import Any, TypedDict
+
+from lawvm.core.compile_facade import CompileDossier
 from lawvm.core.compile_result import strict_fail_reasons_from_findings_and_verdict
 from lawvm.core.compile_views import (
     projection_rows_from_findings,
     source_pathology_rows_from_findings,
 )
+from lawvm.core.ir import LegalOperation
+from lawvm.finland.ops import FailedOp
+from lawvm.replay_adjudication import SourceAdjudication
+from lawvm.substrate.canonical_json import JsonValue
+
+
+class CompileSummaryRecord(TypedDict):
+    projection_rows: tuple[dict[str, JsonValue], ...]
+    canonical_ops: tuple[LegalOperation, ...]
+    failed_ops: tuple[FailedOp, ...]
+    strict_fail_reasons: tuple[str, ...]
+    source_pathologies: tuple[dict[str, JsonValue], ...]
+
 
 def compile_summary_record_from_facade(
     *,
-    facade: Any,
-    failed_ops: Sequence[Any],
-) -> dict[str, Any]:
-    """Build the minimal compile-summary read model from core facade authority."""
-    findings = tuple(getattr(facade, "finding_ledger", ()) or ())
-    projection_rows = tuple(projection_rows_from_findings(findings))
-    if not projection_rows:
-        projection_rows_fn = getattr(facade, "projection_rows", None)
-        if callable(projection_rows_fn):
-            projection_rows = tuple(projection_rows_fn() or ())
-    source_pathologies = tuple(source_pathology_rows_from_findings(findings))
-    if not source_pathologies:
-        source_pathologies_fn = getattr(facade, "source_pathology_rows", None)
-        if callable(source_pathologies_fn):
-            source_pathologies = tuple(source_pathologies_fn() or ())
-    return {
-        "projection_rows": projection_rows,
-        "canonical_ops": tuple(facade.bundle.structural_ops),
-        "failed_ops": tuple(failed_ops),
-        "strict_fail_reasons": tuple(
-            strict_fail_reasons_from_findings_and_verdict(
-                findings,
-                verdict=getattr(facade, "verdict", None),
-            )
+    facade: CompileDossier,
+    failed_ops: Sequence[FailedOp],
+) -> CompileSummaryRecord:
+    """Project the dossier and its replay failures for the reporting tools."""
+    findings = facade.finding_ledger
+    return CompileSummaryRecord(
+        projection_rows=projection_rows_from_findings(findings),
+        canonical_ops=facade.bundle.structural_ops,
+        failed_ops=tuple(failed_ops),
+        strict_fail_reasons=strict_fail_reasons_from_findings_and_verdict(
+            findings, verdict=facade.verdict
         ),
-        "source_pathologies": source_pathologies,
-    }
+        source_pathologies=source_pathology_rows_from_findings(findings),
+    )
 
 
 def report_record_from_facade(
     *,
     statute_id: str,
-    facade: Any,
+    facade: CompileDossier,
     compiled_ops: list[dict[str, object]],
-    failed_ops: list[Any],
-    source_adjudication: Any = None,
+    failed_ops: Sequence[FailedOp],
+    source_adjudication: SourceAdjudication | None = None,
 ) -> dict[str, Any]:
     """Build a tool/read-model record from core facade authority plus replay extras."""
-    record = compile_summary_record_from_facade(
-        facade=facade,
-        failed_ops=failed_ops,
-    )
-    html_noncommensurable_reason = (
-        str(source_adjudication.html_noncommensurable_reason or "")
-        if source_adjudication is not None
-        else ""
-    )
-    record.update(
-        {
-            "statute_id": statute_id,
-            "profile": str(getattr(facade, "strict_profile_name", "") or ""),
-            "compiled_ops": tuple(compiled_ops),
-            "source_adjudication": source_adjudication,
-            "html_noncommensurable_reason": html_noncommensurable_reason,
-        }
-    )
-    return record
+    return {
+        **compile_summary_record_from_facade(facade=facade, failed_ops=failed_ops),
+        "statute_id": statute_id,
+        "profile": facade.strict_profile_name or "",
+        "compiled_ops": tuple(compiled_ops),
+        "source_adjudication": source_adjudication,
+        "html_noncommensurable_reason": (
+            source_adjudication.html_noncommensurable_reason if source_adjudication else ""
+        ),
+    }
