@@ -73,6 +73,7 @@ from lawvm.sweden.grafter import (
     _coerce_official_act,
     _lower_se_official_effects_plan,
     _parse_swedish_date_text,
+    _SE_REPLACEMENT_ISSUER_RE,
     se_legal_operation_from_dict,
     se_section_text_map,
     se_statute_invariant_violation_records,
@@ -1917,7 +1918,38 @@ def load_se_bundle_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjec
 
 
 def load_se_official_act_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
-    return _read_json_locator(archive, se_official_act_locator(sfs_id))
+    act = _read_json_locator(archive, se_official_act_locator(sfs_id))
+    if act is None or not act.get("is_amending_act") or act.get("sfs_id") != sfs_id:
+        return act
+    old_clause = " ".join(str(act.get("enacting_clause") or "").split())
+    if not _SE_REPLACEMENT_ISSUER_RE.match(old_clause) or "följande lydelse" in old_clause.casefold():
+        return act
+    raw_pdf_text = _load_se_official_pdf_text(archive, sfs_id)
+    if raw_pdf_text is None:
+        return act
+    heading = raw_pdf_text.lstrip().splitlines()[:24]
+    if not heading or heading[0].strip().casefold() != "svensk författningssamling":
+        return act
+    masthead = next(
+        (
+            " ".join(line.split()) for line in heading
+            if _SFS_HEADER_RE.fullmatch(" ".join(line.split()))
+        ),
+        "",
+    )
+    if masthead.casefold() != f"sfs {sfs_id}":
+        return act
+    parsed = parse_se_official_act_text(clean_se_pdf_text(raw_pdf_text), sfs_id)
+    archived_title = " ".join(str(act.get("title") or "").split()).removeprefix(f"SFS {sfs_id} ")
+    archived_title = archived_title.partition(" Utkom från trycket ")[0]
+    if (
+        old_clause != " ".join(parsed.truncated_enacting_clause.split())
+        or archived_title != parsed.title or act.get("issued_date") != parsed.issued_date
+        or act.get("amended_act_sfs_id") != parsed.amended_act_sfs_id
+        or _parse_swedish_date_text(str(act.get("effective_clause") or "")) != _parse_swedish_date_text(parsed.effective_clause)
+    ):
+        return act
+    return se_official_act_text_to_dict(parsed)
 
 
 def load_se_official_base_ir_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
@@ -3046,12 +3078,35 @@ def _se_resolve_chain_step_effects(
         )
     residuals: list[CompileAdjudication] = []
     try:
+        declared_base = _infer_amended_act_sfs_id_from_clause(_coerce_official_act(act))
+        if replay_base_sfs_id and declared_base and replay_base_sfs_id != declared_base:
+            kind = "se_replay_official_target_mismatch"
+            return _SEChainStepEffects(
+                ops_json=[],
+                residuals=(CompileAdjudication(
+                    kind=kind,
+                    message="The official Sweden amendment names a different base statute.",
+                    source_statute=f"se/{sfs_id}",
+                    blocking=True,
+                    phase="replay",
+                    detail=diagnostic_detail(
+                        rule_id=kind,
+                        phase="replay",
+                        family="replay_conservation",
+                        blocking=True,
+                        declared_base_sfs_id=declared_base,
+                        replay_base_sfs_id=replay_base_sfs_id,
+                        source_excerpt=str(act.get("enacting_clause") or "")[:400],
+                    ),
+                ),),
+                planned_operation_count=None,
+                failure_status=SeOpsStatus.LOWERING_RESIDUAL,
+            )
         # An interstitial replacement binds independent source evidence to
         # the original base statute and effective date. A caller override may
         # inspect the remaining effects but cannot move that proof.
         source_context_matches = (
-            replay_base_sfs_id is None
-            or replay_base_sfs_id == _infer_amended_act_sfs_id_from_clause(_coerce_official_act(act))
+            replay_base_sfs_id is None or replay_base_sfs_id == declared_base
         ) and (
             replay_effective_date is None
             or replay_effective_date == _parse_swedish_date_text(str(act.get("effective_clause") or ""))
@@ -3764,6 +3819,8 @@ def analyze_se_official_replay_feasibility(
     if effective_date is None:
         first_source = (ops_json[0].get("source") or {}) if ops_json else {}
         effective_date = str(first_source.get("effective") or "")
+        if not effective_date and effects.failure_status is SeOpsStatus.LOWERING_RESIDUAL:
+            effective_date = _parse_swedish_date_text(str(official_act.get("effective_clause") or ""))
     if not effective_date:
         effective_date = _infer_se_effective_date_from_base_register(current_json, amending_sfs_id)
     effective_date_inference_rule = ""

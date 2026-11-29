@@ -5479,9 +5479,14 @@ def test_official_replay_does_not_move_range_proof_to_a_different_base_or_date(o
     result = check_se_official_replay(archive, "2024:2", **override)
     assert result["outcome"] == "precondition_issues_blocking"
     assert result["rows"] == []
-    [unclaimed] = result["adjudications"]
-    assert unclaimed["detail"]["payload_label"] == "3a"
-    assert unclaimed["detail"]["strict_disposition"] == "block"
+    [finding] = result["adjudications"]
+    if "base_sfs_id" in override:
+        assert finding["kind"] == "se_replay_official_target_mismatch"
+        assert finding["detail"]["declared_base_sfs_id"] == "2020:1"
+        assert finding["detail"]["replay_base_sfs_id"] == "2020:9"
+    else:
+        assert finding["detail"]["payload_label"] == "3a"
+    assert finding["detail"]["strict_disposition"] == "block"
 
 
 def test_check_se_official_replay_later_stamp_is_oracle_version_mismatch() -> None:
@@ -8118,6 +8123,81 @@ def _se_chain_act(sfs_id: str, clause: str, provisions: list[dict[str, str]]) ->
         "inserted_headings": [],
         "appendices": [],
     }
+
+
+@pytest.mark.parametrize("source_defect", [
+    None, "no_source", "wrong_sfs", "wrong_instrument", "different_split", "chapter", "extra_provision",
+    "foreign_receiver", "foreign_receiver_with_current_source",
+])
+def test_wrapped_replacement_source_controls_older_base_replay(source_defect: str | None) -> None:
+    amender = "2016:13"
+    foreign_receiver = source_defect in {"foreign_receiver", "foreign_receiver_with_current_source"}
+    base = "2015:285" if foreign_receiver else "2015:284"
+    base_ir = build_se_official_base_statute({
+        "sfs_id": base,
+        "title": f"Förordning ({base}) om något",
+        "act_type": "förordning",
+        "provisions": [{"label": label, "text": f"Äldre lydelse {label}."} for label in ("1", "2", "3")],
+    })
+    old_clause = "Regeringen föreskriver att 1 och"
+    old_act = _se_chain_act(amender, old_clause, [
+        {"label": "1", "text": "En äldre cachetext."},
+        {"label": "2", "text": "En annan cachetext."},
+    ])
+    source = """Svensk författningssamling
+SFS 2016:13
+Förordning om ändring i förordningen (2015:284) om något
+Publicerad
+den 10 februari 2016
+Utfärdad den 5 februari 2016
+Regeringen föreskriver att 1 och
+2 §§ förordningen (2015:284) om något ska ha följande lydelse.
+1 § Ny lydelse i den första paragrafen.
+2 § Ny lydelse i den andra paragrafen.
+
+Denna förordning träder i kraft den 1 mars 2016.
+"""
+    edits = {
+        "wrong_sfs": ("SFS 2016:13", "SFS 2016:14"),
+        "wrong_instrument": ("2 §§ förordningen (2015:284)", "2 §§ förordningen (2014:284)"),
+        "different_split": ("att 1 och\n2 §§", "att 1, 2 och\n3 §§"),
+        "chapter": ("att 1 och", "att 4 kap. 1 och"),
+        "extra_provision": ("\n\nDenna", "\n3 § Påstådd ny lydelse.\n\nDenna"),
+    }
+    if source_defect in edits:
+        before, after = edits[source_defect]
+        source = source.replace(before, after)
+    if source_defect == "different_split":
+        source = source.replace("\n\nDenna", "\n3 § Ny lydelse i den tredje paragrafen.\n\nDenna")
+    if source_defect == "foreign_receiver_with_current_source":
+        old_act = se_official_act_text_to_dict(parse_se_official_act_text(clean_se_pdf_text(source), amender))
+        assert "följande lydelse" in old_act["enacting_clause"]
+    stored = {
+        se_official_base_ir_locator(base): json.dumps(base_ir.to_jsonable_dict()).encode(),
+        se_official_act_locator(amender): json.dumps(old_act).encode(),
+    }
+    if source_defect != "no_source":
+        stored[se_pdf_text_locator(amender)] = source.encode()
+    archive = _FakeArchive(stored=stored, _readonly=True)
+    plan = {
+        "rebuild_ready": True, "seed_ready": True, "base_sfs_id": base,
+        "pre_date": "2017-01-01", "chain": [{"sfs_id": amender, "ops_status": "compiled"}],
+    }
+
+    rebuilt = rebuild_se_older_base_from_official_chain(archive, "2017:10", plan=plan)
+
+    assert se_section_text_map(rebuilt.statute)["3"] == "Äldre lydelse 3."
+    if source_defect is None:
+        assert rebuilt.complete
+        assert se_section_text_map(rebuilt.statute)["1"] == "Ny lydelse i den första paragrafen."
+        assert se_section_text_map(rebuilt.statute)["2"] == "Ny lydelse i den andra paragrafen."
+    else:
+        assert not rebuilt.complete
+        assert any(adjudication.blocking for adjudication in rebuilt.adjudications)
+        if foreign_receiver:
+            assert [adjudication.kind for adjudication in rebuilt.adjudications] == ["se_replay_official_target_mismatch"]
+        assert se_section_text_map(rebuilt.statute)["1"] == "Äldre lydelse 1."
+        assert se_section_text_map(rebuilt.statute)["2"] == "Äldre lydelse 2."
 
 
 def test_older_base_empty_compiled_step_is_not_a_complete_reconstruction() -> None:

@@ -433,6 +433,7 @@ class SEOfficialActText:
     appendices: tuple[SEOfficialAppendixText, ...] = ()
     signatories: tuple[str, ...] = ()
     footnotes: tuple[str, ...] = ()
+    truncated_enacting_clause: str = ""
 
 
 @dataclass(frozen=True)
@@ -2627,6 +2628,107 @@ def parse_se_statute(payload: bytes | str | dict[str, Any], statute_id: str | No
     )
 
 
+_SE_CLOSED_REPLACEMENT_LABEL = r"[0-9]{1,5}(?: ?[a-z])?"
+_SE_CLOSED_REPLACEMENT_TERM_RE = re.compile(
+    rf"{_SE_CLOSED_REPLACEMENT_LABEL}(?: ?[-–—] ?{_SE_CLOSED_REPLACEMENT_LABEL})?", re.IGNORECASE,
+)
+_SE_REPLACEMENT_ISSUER_RE = compile_classifier_regex(
+    r"(?:Enligt riksdagens beslut[0-9]{0,2} föreskrivs[0-9]{0,2}"
+    r"|Regeringen föreskriver[0-9]{0,2}|Härigenom föreskrivs[0-9]{0,2}) att ",
+    re.IGNORECASE,
+    classifier_id="sweden.grafter.replacement_issuer",
+    enable_prefilter=True,
+)
+_SE_REPLACEMENT_TERMINALS = (" ska ha följande lydelse.", " skall ha följande lydelse.")
+
+
+def _se_complete_replacement_labels(clause: str, base_title: str) -> tuple[str, ...]:
+    folded = clause.casefold()
+    issuer = _SE_REPLACEMENT_ISSUER_RE.match(folded)
+    terminal = next((ending for ending in _SE_REPLACEMENT_TERMINALS if folded.endswith(ending)), "")
+    if issuer is None or not terminal:
+        return ()
+    label_text, separator, stated_title = folded[issuer.end():-len(terminal)].partition("§")
+    stated_title = stated_title.removeprefix("§").removeprefix(" ")
+    if not separator or not stated_title.startswith(base_title):
+        return ()
+    marker = stated_title.removeprefix(base_title)
+    if marker and (len(marker) > 2 or not marker.isascii() or not marker.isdecimal()):
+        return ()
+    leading, conjunction, last_term = label_text.strip().partition(" och ")
+    terms = leading.removesuffix(",").split(", ") if conjunction else leading.split(", ")
+    if conjunction:
+        terms.append(last_term)
+    if not all(_SE_CLOSED_REPLACEMENT_TERM_RE.fullmatch(term) for term in terms):
+        return ()
+    if _unsupported_plain_section_spans(label_text):
+        return ()
+    labels = _extract_labels_from_label_list(label_text)
+    return labels if _extract_replace_section_labels_from_clause(clause) == labels else ()
+
+
+def _se_has_plain_commencement(clause: str, act_type: str) -> bool:
+    onset = _normalize_space(clause).casefold().removesuffix(".")
+    subject, separator, day = onset.partition(" träder i kraft ")
+    return bool(
+        separator and subject == f"denna {act_type}"
+        and _SV_DATE_TEXT_RE.fullmatch(day.removeprefix("den "))
+        and _se_optional_iso_date(_parse_swedish_date_text(day)) is not None
+    )
+
+
+def _se_closed_section_wording_boundary(
+    lines: list[str], title: str, amended_act_sfs_id: str,
+) -> tuple[int, int] | None:
+    """Bind a wrapped replacement list before promoting a printed section to body."""
+    prefix, separator, base_title = title.casefold().removesuffix(";").partition(" om ändring i ")
+    if (
+        not separator or prefix not in {"lag", "förordning", "kungörelse"}
+        or not amended_act_sfs_id or not lines
+    ):
+        return None
+    first_marker: int | None = None
+    for index, line in enumerate(lines[:16]):
+        if not line:
+            break
+        if first_marker is None and _SECTION_RE.match(line):
+            first_marker = index
+        if first_marker is None or not line.casefold().endswith("lydelse."):
+            continue
+        labels = _se_complete_replacement_labels(_normalize_space(" ".join(lines[:index + 1])), base_title)
+        if not labels:
+            return None
+        first_body_line = next((line for line in lines[index+1:] if line), "")
+        first_section = _SECTION_RE.match(first_body_line)
+        if first_section is None or _label_norm(first_section["label"]) not in labels:
+            return None
+        # The consumption of sections depends on the existing commencement
+        # split. Prove its boundary here before making a new payload executable.
+        first_temporal_line = next(
+            (
+                i for i in range(index + 1, len(lines))
+                if lines[i].casefold().startswith("denna ") or _SE_TRANSITIONAL_LIST_ITEM_RE.match(lines[i])
+            ),
+            len(lines),
+        )
+        if not _se_has_plain_commencement(" ".join(lines[first_temporal_line:]), prefix):
+            return None
+        printed_labels: list[str] = []
+        for body_line in lines[index + 1:first_temporal_line]:
+            if section := _SECTION_RE.match(body_line):
+                tail = _clean_official_section_tail(body_line, section["tail"])
+                if (
+                    not _is_bare_official_section_citation(tail)
+                    and not _is_cross_reference_continuation(tail)
+                    and not _is_lowercase_wrapped_cross_reference(tail)
+                ):
+                    printed_labels.append(_label_norm(section["label"]))
+        if tuple(printed_labels) != labels:
+            return None
+        return first_marker, index + 1
+    return None
+
+
 def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
     """Parse cleaned official SFS PDF text into a structured act surface."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -2693,6 +2795,12 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
     main_lines, footnotes = _extract_footnotes(main_lines)
 
     enacting_clause_lines: list[str] = []
+    truncated_enacting_clause = ""
+    if is_amending_act and (boundary := _se_closed_section_wording_boundary(main_lines, title, amended_act_sfs_id)):
+        old_end, clause_end = boundary
+        truncated_enacting_clause = _join_preserving_paragraphs(main_lines[:old_end])
+        enacting_clause_lines = main_lines[:clause_end]
+        main_lines = main_lines[clause_end:]
     provision_lines: list[str] = []
     effective_lines: list[str] = []
     seen_section = False
@@ -2908,6 +3016,7 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
         appendices=appendices,
         signatories=signatories,
         footnotes=footnotes,
+        truncated_enacting_clause=truncated_enacting_clause,
     )
 
 
@@ -3153,8 +3262,6 @@ def _se_prior_wording_note_ids(text: str) -> dict[str, str]:
 
 
 def _se_has_single_dated_base(act: SEOfficialActText, base_sfs_id: str) -> bool:
-    onset = _normalize_space(act.effective_clause).casefold().removesuffix(".")
-    subject, _separator, date_text = onset.partition(" träder i kraft ")
     title_words = act.title.split()
     printed_ids = [following for word, following in pairwise(title_words) if word == "SFS"]
     title = act.title.removeprefix(f"SFS {act.sfs_id} ")
@@ -3164,9 +3271,7 @@ def _se_has_single_dated_base(act: SEOfficialActText, base_sfs_id: str) -> bool:
         and printed_ids == [act.sfs_id]
         and act.amended_act_sfs_id == base_sfs_id
         and act_type in {"lag", "förordning", "kungörelse"}
-        and subject == f"denna {act_type}"
-        and _SV_DATE_TEXT_RE.fullmatch(date_text.removeprefix("den "))
-        and _se_optional_iso_date(_parse_swedish_date_text(date_text)) is not None
+        and _se_has_plain_commencement(act.effective_clause, act_type)
         # lawvm-regex: owning_parser verifies the same single base in title and operative clause.
         and {match[1] for match in _SFS_ID_RE.finditer(act.enacting_clause)} == {base_sfs_id}
     )

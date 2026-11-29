@@ -164,6 +164,28 @@ def test_se_baseline_path_is_under_tests_data():
 
 
 @requires_se_corpus
+@pytest.mark.parametrize(("sfs_id", "effective", "section_count", "last_label", "witness"), [
+    ("2005:480", "2005-07-01", 13, "25", "Avgörandet får överklagas av den enskilde."),
+    ("2022:587", "2022-07-01", 18, "33", "den mätutrustning som behövs vid undantag enligt 32 §."),
+])
+def test_printed_wrapped_replacement_reaches_dated_replay(
+    sfs_id: str, effective: str, section_count: int, last_label: str, witness: str,
+) -> None:
+    from lawvm.sweden.fetch import check_se_official_replay, open_se_archive
+    from lawvm.tools.se_anchor_manifest import _default_db
+
+    with open_se_archive(_default_db(), readonly=True) as archive:
+        report = check_se_official_replay(archive, sfs_id)
+
+    assert report["effective_date"] == effective
+    assert report["outcome"] == "replay_feasible"
+    assert report["target_count"] == report["match_count"] == section_count
+    assert report["adjudications"] == []
+    (last_row,) = tuple(row for row in report["rows"] if row["section"] == last_label)
+    assert witness in last_row["replay_text"]
+
+
+@requires_se_corpus
 def test_se_real_corpus_scores_deterministically():
     """Same frozen corpus bytes ⇒ same typed-residual set (byte-stable)."""
     from lawvm.core.ctsf_corpus_cache import clear_all_corpus_caches
