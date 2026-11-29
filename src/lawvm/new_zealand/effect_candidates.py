@@ -12,11 +12,14 @@ blocks candidate-only evidence lanes that are not dry-run replay proof.
 import json
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 from collections.abc import Mapping
 
+from lxml import etree
+
+from lawvm.new_zealand.dependencies import ArchiveReader
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow, CorpusOperationEvidenceRow, CorpusRowStatus
 from lawvm.core.ir import (
     LegalAddress,
@@ -44,8 +47,8 @@ from lawvm.new_zealand.instruction_workqueue import (
     NZTextSubstitutionScope,
     build_instruction_workqueue,
 )
-from lawvm.new_zealand.operation_surface import NZOperationSurfaceReport, NZOperationWitnessRow
-from lawvm.new_zealand.payload_surface import NZPayloadSurfaceReport, NZPayloadWitnessRow
+from lawvm.new_zealand.operation_surface import NZOperationSurfaceReport, NZOperationWitnessRow, build_operation_surface
+from lawvm.new_zealand.payload_surface import NZPayloadSurfaceReport, NZPayloadWitnessRow, build_payload_surface, read_archived_payload_document
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.new_zealand.text_comparison import normalized_nz_body_occurrence_count
 from lawvm.new_zealand.version_diff import NZArchivedVersion, NZArchivedVersionDateWindow, archived_xml_version_date_window
@@ -1039,6 +1042,82 @@ def build_effect_candidate_surface(
             )
         )
     return NZCanonicalEffectCandidateReport(work_id=operation_surface.work_id, rows=tuple(rows))
+
+
+class NZArchivedTextInstructions:
+    """Resolve cited instructions from the same archive that the replay reads."""
+
+    def __init__(self, archive: ArchiveReader | None, work_id: str) -> None:
+        self._archive = archive
+        self._work_id = work_id
+        self._history: NZOperationSurfaceReport | None = None
+        self._by_work: dict[str, dict[str, tuple[NZOperationWitnessRow, NZInstructionWorkQueueRow]] | str] = {}
+
+    def _read_rows(
+        self, amending_work_id: str,
+    ) -> dict[str, tuple[NZOperationWitnessRow, NZInstructionWorkQueueRow]] | str:
+        archive = self._archive
+        if archive is None or not self._work_id:
+            return "The archive or the identity of the amended work is missing."
+        amendment = read_archived_payload_document(archive, amending_work_id)
+        if amendment is None:
+            return f"The archive has no XML for the cited amending work {amending_work_id}."
+        if self._history is None:
+            target = read_archived_payload_document(archive, self._work_id)
+            if target is None:
+                return f"The archive has no XML history for {self._work_id}."
+            # Read the full original history before selecting this amending work.
+            # Availability of each cited dependency is checked above on first use.
+            cited = frozenset(
+                witness.amending_work_id for node in target.nodes for witness in node.history
+            ) | frozenset(witness.amending_work_id for witness in target.document_history)
+            self._history = build_operation_surface(target, work_id=self._work_id, archived_dependency_work_ids=cited)
+        rows = tuple(
+            row for row in self._history.rows
+            if row.amending_work_id == amending_work_id and row.operation_family == "amended"
+            and row.lowering_readiness_status == "ready_for_amending_act_payload_extraction"
+        )
+        ops = replace(self._history, rows=rows)
+        payloads = build_payload_surface(ops, dependency_documents={amending_work_id: amendment})
+        by_id = {row.row_id: row for row in rows}
+        return {
+            row.operation_row_id: (by_id[row.operation_row_id], row)
+            for row in build_instruction_workqueue(ops, payloads).rows
+        }
+
+    def disagreement(
+        self, operation: LegalOperation, *, operation_row_id: str, amendment_date: str,
+        amending_work_id: str, provision_hrefs: tuple[str, ...], scope: NZTextSubstitutionScope,
+    ) -> str:
+        patch = operation.text_patch
+        if (
+            operation.source is None or not amending_work_id
+            or operation.source.statute_id != amending_work_id or patch is None
+        ):
+            return "The proposed substitution has no consistent amending work and text patch."
+        if amending_work_id not in self._by_work:
+            try:
+                self._by_work[amending_work_id] = self._read_rows(amending_work_id)
+            except etree.XMLSyntaxError as exc:
+                self._by_work[amending_work_id] = f"The archived XML cannot be read: {exc.msg}"
+        qualified = self._by_work[amending_work_id]
+        if isinstance(qualified, str):
+            return qualified
+        if operation_row_id not in qualified:
+            return f"The archived history for {self._work_id} contains no corresponding amendment at {operation_row_id}."
+        history, row = qualified[operation_row_id]
+        if (
+            history.amendment_date_iso != amendment_date or row.amending_provision_hrefs != provision_hrefs
+            or row.target_address != str(operation.target)
+        ):
+            return f"The proposed date, target or provision reference disagrees with the archived history: {history.witness_text[:400]}"
+        if (
+            not row.instruction_subfamily or row.text_substitution_scope is not scope
+            or row.old_text != patch.selector.match_text or row.new_text != patch.replacement
+        ):
+            source_excerpt = " ".join(row.payload_text_snippets)[:400] or "The referenced provision could not be resolved uniquely."
+            return f"The cited provision does not establish the proposed wording and occurrence: {source_excerpt}"
+        return ""
 
 
 def build_archived_work_effect_candidate_surface(

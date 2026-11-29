@@ -6,6 +6,8 @@ _NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAW
 
 import pytest
 
+from tests.fixtures.nz_text_amendment import amendment_xml, with_history_note, xml_version
+
 from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
@@ -116,8 +118,12 @@ def _version_detail(version_id: str, date: str) -> bytes:
 
 
 def _archive(after_xml: bytes = _AFTER_XML) -> _FakeArchive:
+    after_xml = with_history_note(after_xml, "DLM360602", "Section 108", operation="repealed")
+    after_xml = with_history_note(after_xml, "DLM360604s1", "Section 110(1)")
     return _FakeArchive(
         {
+            **xml_version("act_public_2019_5", "2019-10-24", amendment_xml("Section 110(1)",
+                "omitting <amend.in>the prescribed form</amend.in> and substituting <amend.in>the approved form</amend.in>")),
             f"https://api.legislation.govt.nz/v0/versions/{_BEFORE_VERSION}/": _version_detail(
                 _BEFORE_VERSION, "2017-04-19"
             ),
@@ -186,6 +192,8 @@ def _text_replace_row() -> NZCanonicalEffectCandidateRow:
         action=str(StructuralAction.TEXT_PATCH),
         target_address="section:110/subsection:1",
         operation=_text_replace_operation(),
+        amending_work_id="act_public_2019_5",
+        amending_provision_hrefs=("A3",),
         amendment_date_iso="2019-10-24",
         operation_family="amended",
         old_text="the prescribed form",

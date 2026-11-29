@@ -14,7 +14,7 @@ from typing import Any, assert_never
 from collections.abc import Mapping
 
 from lawvm.new_zealand.acquisition import open_farchive
-from lawvm.new_zealand.dependencies import latest_xml_locator_for_work
+from lawvm.new_zealand.dependencies import ArchiveReader, latest_xml_locator_for_work
 from lawvm.new_zealand.operation_surface import NZOperationSurfaceReport, build_archived_work_operation_surface
 from lawvm.new_zealand.source_tree import (
     NZAmendInstruction,
@@ -368,24 +368,27 @@ def build_archived_work_payload_surface(
     archive = open_farchive(db_path)
     try:
         for dependency_work_id in sorted(dependency_work_ids):
-            _version_id, xml_locator = latest_xml_locator_for_work(archive, dependency_work_id)
-            if not xml_locator:
-                continue
-            data = archive.get(xml_locator)
-            if data is None:
-                continue
-            dependency_documents[dependency_work_id] = parse_nz_source_document(
-                data,
-                xml_locator=xml_locator,
-                version_id=_version_id,
-            )
+            document = read_archived_payload_document(archive, dependency_work_id)
+            if document is not None:
+                dependency_documents[dependency_work_id] = document
     finally:
         archive.close()
     return build_payload_surface(operation_surface, dependency_documents=dependency_documents)
 
 
+def read_archived_payload_document(archive: ArchiveReader, work_id: str) -> NZSourceDocument | None:
+    version_id, xml_locator = latest_xml_locator_for_work(archive, work_id)
+    if not xml_locator:
+        return None
+    data = archive.get(xml_locator)
+    if data is None:
+        return None
+    return parse_nz_source_document(data, xml_locator=xml_locator, version_id=version_id)
+
+
 def _node_index(document: NZSourceDocument) -> dict[str, NZSourceNode]:
-    return {node.xml_id: node for node in document.nodes if node.xml_id}
+    counts = Counter(node.xml_id for node in document.nodes if node.xml_id)
+    return {node.xml_id: node for node in document.nodes if counts[node.xml_id] == 1}
 
 
 def _payload_node_witness(node: NZSourceNode) -> NZPayloadNodeWitness:

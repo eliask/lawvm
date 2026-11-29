@@ -102,6 +102,7 @@ from lawvm.new_zealand.dry_run import (
     _top_level_sibling_labels,
 )
 from lawvm.new_zealand.effect_candidates import (
+    NZArchivedTextInstructions,
     NZEffectCandidatePreflightReport,
     build_archived_work_effect_candidate_preflight,
 )
@@ -149,6 +150,7 @@ SKIP_SAME_MOMENT_CONFLICT = "amendment_skipped_same_moment_conflict"
 # text_replace: the old_text does not occur exactly once in the CARRIED node, or
 # the literal substitution left the node text unchanged.
 SKIP_TEXT_OCCURRENCE_MISMATCH = "amendment_skipped_text_occurrence_mismatch"
+SKIP_TEXT_INSTRUCTION_UNBOUND = "amendment_skipped_text_instruction_unbound"
 SKIP_TEXT_BODY_UNBOUND = "amendment_skipped_text_body_unbound"
 SKIP_TEXT_APPLY_NO_OP = "amendment_skipped_text_apply_no_op"
 # replace/insert: the amending act XML, the cited provision href, or the
@@ -221,6 +223,7 @@ _SKIP_RULE_ID: dict[str, str] = {
         "nz_same_moment_cross_act_incompatible_payload_withheld"
     ),
     SKIP_TEXT_OCCURRENCE_MISMATCH: "nz_chain_replay_text_old_text_not_single_occurrence_in_evolving_tree",
+    SKIP_TEXT_INSTRUCTION_UNBOUND: "nz_text_substitution_archived_instruction_unbound",
     SKIP_TEXT_BODY_UNBOUND: "nz_chain_replay_text_unbound_operative_body_in_evolving_tree",
     SKIP_TEXT_APPLY_NO_OP: "nz_chain_replay_text_apply_left_node_unchanged",
     SKIP_AMENDING_UNRESOLVED: "nz_chain_replay_amending_work_or_provision_href_unresolved",
@@ -250,8 +253,11 @@ class NZChainSkip:
     amending_work_id: str
     source_path: tuple[str, ...]
 
+    detail: str = ""
+
     def to_jsonable(self) -> dict[str, Any]:
         return {
+            **({"detail": self.detail} if self.detail else {}),
             "bucket": self.bucket,
             "rule_id": self.rule_id,
             "family": self.family,
@@ -283,6 +289,8 @@ class NZChainOp:
     source_path: tuple[str, ...] | None
     target_resolution_status: str
     operation: LegalOperation | None = None
+    operation_row_id: str = ""
+    text_instruction_hrefs: tuple[str, ...] = ()
     amending_provision_href: str = ""  # replace/insert: cited amending provision
     text_substitution_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE
 
@@ -607,6 +615,8 @@ def _enumerate_text_replace_ops(preflight: NZEffectCandidatePreflightReport) -> 
                 source_path=source_path,
                 target_resolution_status=row.latest_oracle_target_resolution_status or "",
                 operation=operation,
+                operation_row_id=row.operation_row_id,
+                text_instruction_hrefs=row.amending_provision_hrefs,
                 text_substitution_scope=_nz_text_selection(
                     operation.text_patch.selector, row.text_substitution_scope
                 ),
@@ -1410,18 +1420,27 @@ def apply_nz_transition_conserved(
     base_work_number: str = "",
     findings_out: list[Finding] | None = None,
 ) -> NZApplyTransitionConservedResult:
-    """Apply one transition and return its accepted/rejected op partition.
+    """Apply one transition using the cited sources in this archive."""
+    work_id = f"act_public_{base_work_year}_{base_work_number}" if base_work_year and base_work_number else ""
+    return _apply_nz_transition_conserved(
+        tree, transition, latest_version_date=latest_version_date, archive=archive,
+        archived_instructions=NZArchivedTextInstructions(archive, work_id), amending_root_cache=amending_root_cache,
+        base_work_year=base_work_year, base_work_number=base_work_number, findings_out=findings_out,
+    )
 
-    Ops are applied in the order they appear in ``transition.ops``, which the
-    enumerator emits in :data:`CHAIN_FAMILY_ORDER`. Every op that cannot be
-    applied is a typed skip, never a silent drop. ``archive`` +
-    ``amending_root_cache`` are required only for the
-    structural families (replace/insert) that re-extract the amending-act payload;
-    a repeal/text_replace-only transition tolerates ``archive=None``.
-    ``base_work_year``/``base_work_number`` identify the act being replayed so a
-    schedule-indirection amendment can be keyed to its schedule amendment group.
-    """
 
+def _apply_nz_transition_conserved(
+    tree: _EvolvingTree,
+    transition: NZChainTransition,
+    *,
+    latest_version_date: str,
+    archive: Any = None,
+    archived_instructions: NZArchivedTextInstructions,
+    amending_root_cache: dict[str, Any] | None = None,
+    base_work_year: str = "",
+    base_work_number: str = "",
+    findings_out: list[Finding] | None = None,
+) -> NZApplyTransitionConservedResult:
     if amending_root_cache is None:
         amending_root_cache = {}
 
@@ -1443,7 +1462,7 @@ def apply_nz_transition_conserved(
         if op.family == "repeal":
             result = _apply_repeal_op(tree, op)
         elif op.family == "text_replace":
-            result = _apply_text_replace_op(tree, op)
+            result = _apply_text_replace_op(tree, op, archived_instructions)
         elif op.family == "replace":
             result = _apply_replace_op(
                 tree, op, archive, amending_root_cache,
@@ -1533,7 +1552,9 @@ def _apply_repeal_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChain
     )
 
 
-def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChainSkip:
+def _apply_text_replace_op(
+    tree: _EvolvingTree, op: NZChainOp, archived_instructions: NZArchivedTextInstructions,
+) -> _AppliedOp | NZChainSkip:
     assert op.source_path is not None
     operation = op.operation
     if operation is None:
@@ -1567,6 +1588,18 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
         return _skip(SKIP_TEXT_OCCURRENCE_MISMATCH, op)
     if replacement.text == target.text:
         return _skip(SKIP_TEXT_APPLY_NO_OP, op)
+    if (
+        op.source_path != _source_path_for_address(operation)
+        or _nz_text_selection(patch.selector, op.text_substitution_scope) is not op.text_substitution_scope
+    ):
+        return _skip(SKIP_UNEXTRACTABLE, op)
+    disagreement = archived_instructions.disagreement(
+        operation, operation_row_id=op.operation_row_id, amendment_date=op.amendment_date_iso,
+        amending_work_id=op.amending_work_id, provision_hrefs=op.text_instruction_hrefs,
+        scope=op.text_substitution_scope,
+    )
+    if disagreement:
+        return _skip(SKIP_TEXT_INSTRUCTION_UNBOUND, op, detail=disagreement)
     tree.substitute_text(target, replacement)
     receipt = _nz_write_receipt(
         op=op,
@@ -2011,10 +2044,11 @@ def _extract_insertion_payload(
     return payload
 
 
-def _skip(bucket: str, op: NZChainOp) -> NZChainSkip:
+def _skip(bucket: str, op: NZChainOp, *, detail: str = "") -> NZChainSkip:
     return NZChainSkip(
         bucket=bucket,
         rule_id=_SKIP_RULE_ID[bucket],
+        detail=detail,
         family=op.family,
         row_id=op.row_id,
         amendment_date_iso=op.amendment_date_iso,
@@ -2863,13 +2897,16 @@ def build_chain_replay(
     transitions_applied = 0
     findings: list[Finding] = []
 
+    archived_instructions = NZArchivedTextInstructions(archive, work_id)
+
     def _run_transition(transition: NZChainTransition) -> list[_AppliedOp]:
         nonlocal ops_applied, transitions_applied
-        conserved = apply_nz_transition_conserved(
+        conserved = _apply_nz_transition_conserved(
             tree,
             transition,
             latest_version_date=latest_version_date,
             archive=archive,
+            archived_instructions=archived_instructions,
             amending_root_cache=amending_root_cache,
             base_work_year=base_work_year,
             base_work_number=base_work_number,

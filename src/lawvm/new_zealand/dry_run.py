@@ -43,6 +43,7 @@ from lawvm.core.semantic_types import StructuralAction
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.nz_oracle_normalization import classify_oracle_divergence
 from lawvm.new_zealand.effect_candidates import (
+    NZArchivedTextInstructions,
     NZ_TEXT_REPLACE_ACTION_STRINGS,
     NZCanonicalEffectCandidateRow,
     NZEffectCandidatePreflightReport,
@@ -1165,6 +1166,7 @@ def _build_dry_run_text_replace(
     amendment_census = _amendment_date_census(preflight.candidate_report.rows)
     proofs: list[NZMutationBoundaryProof] = []
     refusals: list[NZDryRunRefusal] = []
+    archived_instructions = NZArchivedTextInstructions(archive, work_id)
     for row in text_rows:
         operation = row.operation
         assert operation is not None  # guaranteed by _replayable_text_replace_rows
@@ -1176,6 +1178,7 @@ def _build_dry_run_text_replace(
             parsed_cache,
             amendment_census,
             findings_out,
+            archived_instructions=archived_instructions,
             document_index_cache=document_index_cache,
         )
         if isinstance(outcome, NZDryRunRefusal):
@@ -1706,6 +1709,7 @@ def _dry_run_one_text_replace(
     amendment_census: frozenset[tuple[str, str]] = frozenset(),
     findings_out: list[Finding] | None = None,
     *,
+    archived_instructions: NZArchivedTextInstructions | None = None,
     document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = operation.op_id
@@ -1872,6 +1876,18 @@ def _dry_run_one_text_replace(
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
             detail={"old_text": old_text, "new_text": new_text},
+        )
+    instructions = archived_instructions or NZArchivedTextInstructions(archive, work_id)
+    disagreement = instructions.disagreement(
+        operation, operation_row_id=row.operation_row_id, amendment_date=amendment_date_iso,
+        amending_work_id=row.amending_work_id, provision_hrefs=row.amending_provision_hrefs, scope=text_choice,
+    )
+    if disagreement:
+        return NZDryRunRefusal(
+            op_id=op_id, rule_id="nz_text_substitution_archived_instruction_unbound",
+            message=disagreement,
+            target_address=target_address, amendment_date_iso=amendment_date_iso,
+            detail={"amending_work_id": row.amending_work_id, "amending_provision_hrefs": list(row.amending_provision_hrefs)},
         )
     old_occ_after = normalized_nz_body_occurrence_count(after_target, old_text)
 

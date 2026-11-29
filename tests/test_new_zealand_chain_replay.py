@@ -7,6 +7,9 @@ _NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAW
 
 import pytest
 
+from tests.fixtures.nz_text_amendment import amendment_xml, with_history_note, xml_version
+from lawvm.core.provenance import OperationSource
+
 from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
@@ -106,6 +109,8 @@ def _op(
     amending: str = "amend_act",
     resolution: str = "exact_source_path",
     operation: LegalOperation | None = None,
+    operation_row_id: str = "",
+    text_instruction_hrefs: tuple[str, ...] = (),
     amending_provision_href: str = "",
     text_substitution_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE,
 ) -> NZChainRepealOp:
@@ -117,6 +122,8 @@ def _op(
         source_path=source_path,
         target_resolution_status=resolution,
         operation=operation,
+        operation_row_id=operation_row_id,
+        text_instruction_hrefs=text_instruction_hrefs,
         amending_provision_href=amending_provision_href,
         text_substitution_scope=text_substitution_scope,
     )
@@ -846,13 +853,18 @@ class _FakeArchive:
     def __init__(self, work_id: str, dates: list[str]):
         self._work_id = work_id
         self._dates = dates
+        self.sources: dict[str, bytes] = {}
 
     def locators(self, pattern: str) -> list[str]:
         base = f"https://api.legislation.govt.nz/v0/versions/{self._work_id}_en_"
-        return [f"{base}{date}/" for date in self._dates]
+        return sorted(loc for loc in set(self.sources) | {f"{base}{date}/" for date in self._dates}
+                      if loc.startswith(pattern.removesuffix("%")))
 
     def get(self, locator: str) -> bytes | None:
         import json
+
+        if locator in self.sources:
+            return self.sources[locator]
 
         for date in self._dates:
             version_id = f"{self._work_id}_en_{date}"
@@ -1225,13 +1237,17 @@ def _text_op(
         row_id,
         date,
         source_path,
+        operation_row_id="nz-opw-1",
+        text_instruction_hrefs=("A3",),
+        amending="act_public_2019_5",
         family="text_replace",
         text_substitution_scope=NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE,
         operation=LegalOperation(
             op_id=f"test-{row_id}",
             sequence=0,
             action=StructuralAction.TEXT_PATCH,
-            target=LegalAddress(path=(("section", "1"),)),
+            target=LegalAddress(path=(("section", source_path[0].removeprefix("prov:")),)),
+            source=OperationSource(statute_id="act_public_2019_5"),
             text_patch=TextPatchSpec(
                 kind=TextPatchKindEnum.REPLACE,
                 selector=TextSelector(
@@ -1258,6 +1274,14 @@ def _struct_payload(root_path: tuple[str, ...], *, root_text: str, descendants=(
     return NZStructuralReplacement(root=root, descendants=tuple(descendants))
 
 
+def _text_archive(work_id: str, label: str, day: str, wording: str) -> _FakeArchive:
+    archive = _FakeArchive(work_id, [day])
+    original = f'<act><body><prov id="target"><label>{label}</label><prov.body><para><text>Text.</text></para></prov.body></prov></body></act>'.encode()
+    archive.sources.update(xml_version(work_id, day, with_history_note(original, "target", f"Section {label}", date=day)))
+    archive.sources.update(xml_version("act_public_2019_5", day, amendment_xml(f"Section {label}", wording)))
+    return archive
+
+
 def test_text_replace_op_substitutes_single_occurrence_on_evolving_tree() -> None:
     tree = _EvolvingTree(_doc((_node(("prov:1",), text="the quick brown fox"),)))
     transition = NZChainTransition(
@@ -1265,7 +1289,11 @@ def test_text_replace_op_substitutes_single_occurrence_on_evolving_tree() -> Non
         (_text_op("t1", "2010-01-01", ("prov:1",), match_text="quick", replacement="slow"),),
     )
 
-    applied, skips, applied_ops = _apply_transition(tree, transition, latest_version_date="2024-01-01")
+    archive = _text_archive("act_public_2005_87", "1", "2010-01-01",
+                            "omitting <amend.in>quick</amend.in> and substituting <amend.in>slow</amend.in>")
+    applied, skips, applied_ops = _apply_transition(
+        tree, transition, latest_version_date="2024-01-01", archive=archive, base_work_year="2005", base_work_number="87",
+    )
 
     assert applied == 1
     assert skips == []
@@ -1378,7 +1406,9 @@ def test_cross_family_carry_forward_compose_on_one_tree() -> None:
     )
 
     _apply_transition(tree, t1, latest_version_date="2024-01-01")
-    _apply_transition(tree, t2, latest_version_date="2024-01-01")
+    archive = _text_archive("act_public_2005_87", "2", "2011-01-01",
+                            "omitting <amend.in>beta</amend.in> and substituting <amend.in>gamma</amend.in>")
+    _apply_transition(tree, t2, latest_version_date="2024-01-01", archive=archive, base_work_year="2005", base_work_number="87")
 
     by_path = {n.path: n for n in tree.document.nodes}
     assert by_path[("prov:1",)].deletion_status  # repealed
@@ -1526,6 +1556,8 @@ def test_build_chain_replay_multi_family_transition(monkeypatch: pytest.MonkeyPa
         version_id="act_test_mf_en_2011-01-01",
     )
     archive = _FakeArchive(work_id, ["2010-01-01", "2011-01-01"])
+    archive.sources.update(_text_archive(work_id, "2", "2011-01-01",
+        "omitting <amend.in>beta</amend.in> and substituting <amend.in>gamma</amend.in>").sources)
     docs_by_version = {base.version_id: base, oracle_v1.version_id: oracle_v1}
     monkeypatch.setattr(
         mod,

@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from tests.fixtures.nz_text_amendment import amendment_xml, with_history_note, xml_version
+
 from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
@@ -208,34 +210,20 @@ def _version_detail(version_id: str, date: str) -> bytes:
     ).encode()
 
 
-def _archive(after_xml: bytes, *, before_xml: bytes = _BEFORE_XML) -> _FakeArchive:
-    return _FakeArchive(
-        {
-            f"https://api.legislation.govt.nz/v0/versions/{_BEFORE_VERSION}/": _version_detail(
-                _BEFORE_VERSION, "2017-04-19"
-            ),
-            "https://www.legislation.govt.nz/act/public/2005/87/en/2017-04-19.xml": before_xml,
-            f"https://api.legislation.govt.nz/v0/versions/{_AFTER_VERSION}/": _version_detail(
-                _AFTER_VERSION, "2019-10-24"
-            ),
-            "https://www.legislation.govt.nz/act/public/2005/87/en/2019-10-24.xml": after_xml,
-        }
-    )
-
-
-def _archive_each_place(after_xml: bytes) -> _FakeArchive:
-    return _FakeArchive(
-        {
-            f"https://api.legislation.govt.nz/v0/versions/{_BEFORE_VERSION}/": _version_detail(
-                _BEFORE_VERSION, "2017-04-19"
-            ),
-            "https://www.legislation.govt.nz/act/public/2005/87/en/2017-04-19.xml": _BEFORE_XML_EACH_PLACE,
-            f"https://api.legislation.govt.nz/v0/versions/{_AFTER_VERSION}/": _version_detail(
-                _AFTER_VERSION, "2019-10-24"
-            ),
-            "https://www.legislation.govt.nz/act/public/2005/87/en/2019-10-24.xml": after_xml,
-        }
-    )
+def _archive(after_xml: bytes, *, before_xml: bytes = _BEFORE_XML, amending_xml: bytes | None = None) -> _FakeArchive:
+    rows = {
+        f"https://api.legislation.govt.nz/v0/versions/{_BEFORE_VERSION}/": _version_detail(
+            _BEFORE_VERSION, "2017-04-19"
+        ),
+        "https://www.legislation.govt.nz/act/public/2005/87/en/2017-04-19.xml": before_xml,
+        f"https://api.legislation.govt.nz/v0/versions/{_AFTER_VERSION}/": _version_detail(
+            _AFTER_VERSION, "2019-10-24"
+        ),
+        "https://www.legislation.govt.nz/act/public/2005/87/en/2019-10-24.xml": after_xml,
+    }
+    if amending_xml is not None:
+        rows.update(xml_version("act_public_2019_5", "2019-10-24", amending_xml))
+    return _FakeArchive(rows)
 
 
 def _text_replace_operation(
@@ -282,6 +270,8 @@ def _text_replace_row(
         else _text_replace_operation(old_text=old_text, new_text=new_text, occurrence=occurrence),
         amendment_date_iso=amendment_date_iso,
         operation_family="amended",
+        amending_work_id="act_public_2019_5",
+        amending_provision_hrefs=("A3",),
         old_text=old_text,
         new_text=new_text,
         latest_oracle_target_resolution_status=target_resolution_status,
@@ -305,9 +295,16 @@ def _preflight_from_rows(rows: tuple[NZCanonicalEffectCandidateRow, ...]):
     return build_effect_candidate_preflight(report)
 
 
-def _run(after_xml: bytes, rows: tuple[NZCanonicalEffectCandidateRow, ...]):
+def _run(
+    after_xml: bytes, rows: tuple[NZCanonicalEffectCandidateRow, ...], *,
+    instruction: str = "omitting <amend.in>the prescribed form</amend.in> and substituting <amend.in>the approved form</amend.in>",
+    before_xml: bytes = _BEFORE_XML,
+):
     preflight = _preflight_from_rows(rows)
-    archive = _archive(after_xml)
+    archive = _archive(
+        with_history_note(after_xml, "DLM360602s1", "Section 108(1)"),
+        before_xml=before_xml, amending_xml=amendment_xml("Section 108(1)", instruction),
+    )
     return build_dry_run_repeal(
         archive,
         work_id=_WORK_ID,
@@ -672,6 +669,30 @@ def test_replay_refuses_a_selector_that_disagrees_with_the_source_clause(claimed
     _assert_no_unbound_writes(changed, before_xml, after_xml)
 
 
+@pytest.mark.parametrize("archive_source", ["conditional", "unarchived", "duplicate_href", "different_operand"])
+def test_replay_checks_the_original_when_a_candidate_supplies_consistent_replacement_evidence(archive_source: str) -> None:
+    affirmative, before, after = _instruction_replay_sources("where it first appears", "A alpha B alpha C.", "A beta B alpha C.")
+    preflight = _instruction_replay_preflight(parse_nz_source_document(affirmative), after)
+    candidate = next(row for row in preflight.candidate_report.rows if row.target_address == "section:108")
+    assert candidate.operation is not None
+    if archive_source == "conditional":
+        original = affirmative.replace(b"where it first appears", b"if the Commissioner permits")
+    elif archive_source == "duplicate_href":
+        original = affirmative.replace(b"</body>", b'<prov id="A3"><label>4</label></prov></body>')
+    elif archive_source == "different_operand":
+        original = affirmative.replace(b"<amend.in>beta</amend.in>", b"<amend.in>delta</amend.in>")
+    else:
+        original = None
+    archive = _archive(after, before_xml=before, amending_xml=original)
+    dry = build_dry_run_repeal(archive, work_id=_WORK_ID, preflight=preflight, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE)
+    assert any(row.op_id == candidate.operation.op_id and row.rule_id == "nz_text_substitution_archived_instruction_unbound" for row in dry.refusals)
+    chain = build_chain_replay(archive, work_id=_WORK_ID, preflight=preflight, families="text_replace")
+    assert any(skip.row_id == candidate.row_id and skip.rule_id == "nz_text_substitution_archived_instruction_unbound" for skip in chain.skips)
+    assert all(receipt.op_id != candidate.row_id for receipt in chain.write_receipts)
+    actual = build_actual_replay(archive, work_id=_WORK_ID, preflight=preflight, families=("text_replace",))
+    assert not actual.transitions
+
+
 def test_replay_refuses_a_legacy_operand_with_display_spaces_inside_punctuation() -> None:
     xml, before_xml, after_xml = _instruction_replay_sources(
         "", "A cat , dog B.", "A beta B.", operand="cat<emphasis>,</emphasis> dog",
@@ -733,7 +754,7 @@ def _assert_instruction_replay(
     assert unsupported_evidence.strict_disposition == "block"
     assert preflight.summary()["preflight_status"] == "blocked_incomplete_candidate_set"
 
-    archive = _archive(after_xml, before_xml=before_xml)
+    archive = _archive(after_xml, before_xml=before_xml, amending_xml=amending_xml)
     dry_run = build_dry_run_repeal(
         archive, work_id=_WORK_ID, preflight=preflight, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE
     )
@@ -793,14 +814,10 @@ def _assert_instruction_replay(
 
 
 def _run_each_place(after_xml: bytes, rows: tuple[NZCanonicalEffectCandidateRow, ...]):
-    preflight = _preflight_from_rows(rows)
-    archive = _archive_each_place(after_xml)
-    return build_dry_run_repeal(
-        archive,
-        work_id=_WORK_ID,
-        preflight=preflight,
-        scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE,
-    )
+    return _run(after_xml, rows, before_xml=_BEFORE_XML_EACH_PLACE, instruction=(
+        "omitting <amend.in>the Principal Judge</amend.in> in each place "
+        "and substituting <amend.in>the Chief Judge</amend.in>"
+    ))
 
 
 def test_scope_from_arg_accepts_text_replace() -> None:
@@ -844,7 +861,11 @@ def test_text_replace_agrees_when_new_text_contains_old_text() -> None:
     # The new phrase contains the old phrase as a substring, so the oracle node
     # legitimately still carries the old phrase once. The after-node-vs-oracle
     # old-count parity keeps this an agreement, not a false residual.
-    report = _run(_AFTER_XML_SUPERSET_AGREES, (_text_replace_row(new_text="the prescribed form approved by the chief executive"),))
+    report = _run(
+        _AFTER_XML_SUPERSET_AGREES, (_text_replace_row(new_text="the prescribed form approved by the chief executive"),),
+        instruction=("omitting <amend.in>the prescribed form</amend.in> and substituting "
+                     "<amend.in>the prescribed form approved by the chief executive</amend.in>"),
+    )
 
     proof = report.proofs[0]
     assert proof.oracle_match == "agrees"
@@ -887,6 +908,7 @@ def test_text_replace_omit_only_deletion_applies_and_agrees() -> None:
     report = _run(
         _AFTER_XML_DELETION_AGREES,
         (_text_replace_row(old_text="in the prescribed form", new_text=""),),
+        instruction="omitting <amend.in>in the prescribed form</amend.in>",
     )
 
     summary = report.summary()
@@ -910,6 +932,7 @@ def test_text_replace_omit_only_deletion_residual_when_span_remains() -> None:
     report = _run(
         _BEFORE_XML,
         (_text_replace_row(old_text="in the prescribed form", new_text=""),),
+        instruction="omitting <amend.in>in the prescribed form</amend.in>",
     )
 
     summary = report.summary()
