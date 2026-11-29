@@ -19,7 +19,7 @@ first before any LawVM work. Not a target spec — describes what exists now.
 > predate the `johtolause/` clause-surface refactor and the removal of the
 > `grafter`. The named modules `johtolause/peg3.py` and `finland/grafter.py` no
 > longer exist (the FI surface parse now lives in `finland/johtolause/`, e.g.
-> `clause_surface.py`, `lower_surface.py`, `surface_resolve.py`; there is no
+> `clause_surface.py`, `lower_clause_ast.py`, `surface_resolve.py`; there is no
 > single "central orchestrator" grafter — compilation is staged across
 > `finland/compile_group_*.py` and replay across the `finland/apply_*.py`
 > family). For the **current, authoritative** waist chain and terminology, read
@@ -35,7 +35,7 @@ Amendment XML (Finlex Open Data API / Farchive)
   ├── lxml parse (read-only, never mutated)
   │
   ├── Clause-surface parser ─── tokenize → recognize → resolve ──→ surface clause
-  │     dir:  finland/johtolause/ (clause_surface.py, lower_surface.py,
+  │     dir:  finland/johtolause/ (clause_surface.py, lower_clause_ast.py,
   │           surface_resolve.py, lift_to_surface.py — no single peg3.py)
   │     types: finland/johtolause/types.py (LegalAddress et al.)
   │

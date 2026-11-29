@@ -1780,9 +1780,7 @@ def _execute_same_parent_relabel_group(
     still land. Only GROUP-STRUCTURAL failures (parse / parent-mismatch / parent-
     not-found / destination-collision below) fail the whole group — and those
     already return every op failed WITHOUT the kernel transform. This matches FI's
-    non-blocking observation model (a FI amendment clause lowers to a FLAT list of
-    INDEPENDENT ops — ``johtolause/lower_surface.py::lower_surface_clause_to_
-    parsed_ops`` — never a 1→N atomic legal act), so wiring
+    non-blocking observation model for the individual members, so wiring
     ``enforce_group_atomicity`` here would CHANGE behaviour (flip partial-applies
     to whole-group rejections) — it is correctly NOT wired. See #206 assessment.
     """

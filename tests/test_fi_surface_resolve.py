@@ -20,6 +20,7 @@ from typing import Any, cast
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.semantic_types import MetaClauseKind
+from lawvm.finland.johtolause.grammar.jolloin import _surface_target_kind_for_pair_kind
 from lawvm.finland.johtolause.surface_model import (
     BackRefArity,
     ScopeKind,
@@ -1758,3 +1759,45 @@ class TestInlineMoveTailBatchScope:
         # Second "3" (batch 2, after insertion reset) must be patched
         assert section_refs[1].chapter == ""
         assert section_refs[1].renumber_dest_chapter == "7"
+
+
+class TestEnums:
+    """Verify enum construction from codes."""
+
+    def test_verb_kind_from_code(self):
+        assert VerbKind.from_code("M") == VerbKind.MUUTTAA
+        assert VerbKind.from_code("K") == VerbKind.KUMOTA
+        assert VerbKind.from_code("L") == VerbKind.LISATA
+        assert VerbKind.from_code("S") == VerbKind.SIIRTAA
+
+    def test_target_kind_helpers(self):
+        assert TargetKind.for_leaf_kind("section") == TargetKind.SECTION
+        assert TargetKind.for_leaf_kind("subsection") == TargetKind.SECTION
+        assert TargetKind.CHAPTER.leaf_kind() == "chapter"
+
+    def test_pair_kind_projection_helper(self):
+        assert _surface_target_kind_for_pair_kind("P") == TargetKind.SECTION
+        assert _surface_target_kind_for_pair_kind("L") == TargetKind.CHAPTER
+        assert _surface_target_kind_for_pair_kind("x") == TargetKind.SECTION
+
+    def test_verb_kind_value(self):
+        assert VerbKind.MUUTTAA.value == "M"
+        assert VerbKind.KUMOTA.value == "K"
+
+    def test_target_kind_value(self):
+        assert TargetKind.SECTION.value == "P"
+        assert TargetKind.CHAPTER.value == "L"
+
+
+class TestFrozen:
+    """Verify surface types are truly frozen."""
+
+    def test_target_ref_frozen(self):
+        ref = SurfaceTargetRef(kind=TargetKind.SECTION, label="7")
+        with pytest.raises(AttributeError):
+            cast(Any, ref).label = "changed"
+
+    def test_clause_frozen(self):
+        clause = SurfaceClause(verb_groups=())
+        with pytest.raises(AttributeError):
+            cast(Any, clause).verb_groups = ()
