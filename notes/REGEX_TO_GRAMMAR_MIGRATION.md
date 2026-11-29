@@ -137,8 +137,8 @@ The repo already has the right primitives: `core/regex_recognition_coverage.py` 
    docstrings historically said "FALLBACK: remove when PEG3 handles X"; the
    canonical surface parser (`johtolause/surface_parse.py`) superseded the
    deleted `peg3.py`. Lowest-risk recognizer win. (Census rank 1.)
-9. **EU `ops_parser.py` → rebuild only when EU is prioritized.** Explicit
-   placeholder; leave as compatibility parser.
+9. **EU XHTML affecting acts.** Replay reports the selected XHTML clause as a blocking
+   extraction finding until a grammar can lower the enacted instruction.
 
 ## KEEP AS-IS (prevents over-extraction)
 

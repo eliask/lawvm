@@ -58,8 +58,9 @@ def test_two_verb_regex_acts_are_not_a_successful_replay(monkeypatch, tmp_path) 
         row for row in result.adjudications if row.kind == EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE
     ]
     assert len(residual_rows) == 2
-    assert result.apply_filter_result is not None
-    assert result.apply_filter_result.accepted_items == ()
+    assert all(row.blocking and row.phase == "extraction" for row in residual_rows)
+    assert result.ops == []
+    assert result.apply_filter_result is None
     assert eu_replay._success_refusal(result)
     with pytest.raises(RuntimeError, match=EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE):
         eu_replay.main(

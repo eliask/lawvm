@@ -19,7 +19,6 @@
     "src/lawvm/eu/eu_consolidation_oracle.py": 1,
     "src/lawvm/eu/fmx4_amendment_grammar.py": 2,
     "src/lawvm/eu/grafter.py": 4,
-    "src/lawvm/eu/ops_parser.py": 9,
     "src/lawvm/eu/reul_bridge.py": 1,
     "src/lawvm/finland/amendment_chapter_precreate.py": 1,
     "src/lawvm/finland/citation_routing.py": 1,

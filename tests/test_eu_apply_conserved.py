@@ -54,6 +54,26 @@ def _replace_op(*, op_id: str, sequence: int, section_label: str, text: str, sou
     )
 
 
+@pytest.mark.parametrize("marker_field", ["witness_rule_id", "provenance_tags"])
+def test_historical_residual_cannot_write_after_celex_restamp(marker_field: str) -> None:
+    marker = "eu_ops_parser_regex_residual"
+    op = _replace_op(op_id="old", sequence=1, section_label="1", text="Unproven", source_id="32020R0001")
+    residual = (
+        replace(op, witness_rule_id=marker)
+        if marker_field == "witness_rule_id"
+        else replace(op, provenance_tags=(marker,))
+    )
+    applied = _replace_op(op_id="new", sequence=2, section_label="2", text="Amended", source_id="32020R0002")
+
+    result = apply_eu_ops_conserved(_baseline_statute(), [residual, applied])
+
+    assert [node.text for node in result.statute.body.children] == ["Section 1", "Amended"]
+    assert result.applied_ops == (applied,)
+    (rejection,) = result.skipped_items
+    assert rejection.item == residual
+    assert rejection.reason_code == "eu_replay_regex_residual_non_executable"
+
+
 def test_apply_eu_ops_clears_binding_before_seam_block(monkeypatch) -> None:
     applied = _replace_op(op_id="applied", sequence=1, section_label="1", text="replacement")
     blocked = _replace_op(op_id="blocked", sequence=2, section_label="2", text="withheld replacement")

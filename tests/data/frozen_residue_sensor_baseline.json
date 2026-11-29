@@ -29,7 +29,6 @@
       "src/lawvm/estonia/peg.py": 14,
       "src/lawvm/estonia/target_resolution.py": 2,
       "src/lawvm/estonia/text_morphology.py": 2,
-      "src/lawvm/eu/ops_parser.py": 3,
       "src/lawvm/finland/apply_runtime_support.py": 1,
       "src/lawvm/finland/constraints.py": 1,
       "src/lawvm/finland/merge.py": 2,
@@ -66,11 +65,11 @@
       "src/lawvm/estonia/peg.py": 2
     }
   },
-  "grand_total": 253,
+  "grand_total": 250,
   "totals": {
     "clause_boundary_dup": 13,
     "multi_finditer_same_src": 75,
-    "per_op_fstring_regex": 163,
+    "per_op_fstring_regex": 160,
     "span_overlap_dedup": 2
   }
 }

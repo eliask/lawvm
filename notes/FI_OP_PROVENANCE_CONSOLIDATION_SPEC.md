@@ -74,8 +74,7 @@ The witness-only provenance field that travels with these but carries zero seman
   `core/adjudication_evidence.py:154,244`; `core/manual_claims/native.py:293`;
   `core/frontend_phase_surface.py:78,107` (`FrontendDiagnostic`).
 
-**Other jurisdictions** (prove this is not FI-local): `eu/ops_parser.py:88`,
-`eu/pipeline.py:65`, `new_zealand/acquisition.py:150`, `uk_legislation/oracle_align.py:86`.
+**Other jurisdictions** (prove this is not FI-local): `eu/pipeline.py` (`EUPipelineDiagnostic`), `new_zealand/acquisition.py:150`, `uk_legislation/oracle_align.py:86`.
 
 **FI declarations** (dataclass fields): `recovery_authorization_registry.py:30`,
 `vts.py:85,121`, `chapter_seed.py:55`, `source_pathology_proof_registry.py:29`,

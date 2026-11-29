@@ -42,7 +42,7 @@ from lawvm.core.filter_result import (
     compose_filter_results,
 )
 from lawvm.core.invariant_profiles import CORE_REPLAY_DELTA_MINIMAL_FAMILIES
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind, legacy_text_action_value
 from lawvm.core.ir_helpers import irnode_to_text, kind_str, structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths, diff_ir_paths_identity_pruned
@@ -85,11 +85,6 @@ from lawvm.eu.eu_acquire import celex_locator
 from lawvm.eu.eu_ordering import order_eu_ops
 from lawvm.eu.fmx4_amendment_grammar import LoweringResult, WholeArticleEffectDate, lower_amending_act
 from lawvm.eu.grafter import parse_eu_regulation_ir
-from lawvm.eu.ops_parser import (
-    EU_OPS_PARSER_REGEX_RESIDUAL,
-    EUOpsParser,
-    EUOpsParserDiagnostic,
-)
 from lawvm.eu_lex.celex import is_well_formed_celex
 from lawvm.eu import cellar
 from lawvm.eu.cellar import NoticeRequest, _request_notice
@@ -99,9 +94,9 @@ from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 
 
 # ---------------------------------------------------------------------------
-# Kind mapping: ops parser vocabulary → grafter IR vocabulary
+# Kind mapping: lowering vocabulary → grafter IR vocabulary
 # ---------------------------------------------------------------------------
-# The ops parser (stanza NLP) emits EU-native kinds like "article".
+# The Formex lowering emits EU-native kinds like "article".
 # The grafter maps FMX4 tags to LawVM IR kinds: ARTICLE → "section", etc.
 # This map bridges the two so a full-path bind can locate targets.
 # Replace/repeal do not call ``tree_ops.find`` (first scope step + leaf).
@@ -149,7 +144,7 @@ class EUPipelineDiagnostic:
 
 
 def _map_address(addr: LegalAddress) -> LegalAddress:
-    """Translate ops-parser kinds in a LegalAddress to grafter IR kinds."""
+    """Translate lowering kinds in a LegalAddress to grafter IR kinds."""
     mapped = tuple((_EU_OPS_KIND_TO_IR.get(kind.lower(), kind.lower()), label) for kind, label in addr.path)
     # The compartment ``root`` selector (§5.3 / §7 delta #6) is a property of
     # WHICH state root the address lives under, not a kind to be remapped, so it
@@ -165,6 +160,7 @@ EU_REPLAY_TARGET_NOT_FOUND = "eu_replay_target_not_found"
 EU_REPLAY_TARGET_PATH_AMBIGUOUS = "eu_replay_target_path_ambiguous"
 EU_REPLAY_PARENT_NOT_FOUND = "eu_replay_parent_not_found"
 EU_REPLAY_INSERT_PARENT_SCOPE_UNRESOLVED = "eu_replay_insert_parent_scope_unresolved"
+EU_OPS_PARSER_REGEX_RESIDUAL = "eu_ops_parser_regex_residual"
 EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE = "eu_replay_regex_residual_non_executable"
 
 
@@ -176,9 +172,9 @@ class EUApplyInvariantError(RuntimeError):
 # An empty list or empty text with one of these rules is not "no affecting
 # acts" and is not a successful replay. ``eu_replay_empty_operative_extraction``
 # is the same refusal for a selected source whose text is nonempty.
-# A programme whose every op is a verb-regex residual is a different failure:
-# ``replay_statute`` sets ``error`` to ``EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE``
-# and does not return the unamended baseline as ``replayed``.
+# An affecting act available only as legacy XHTML prose has no lowering; its
+# text is one blocking ``EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE`` extraction
+# residual, which refuses the replay the same way.
 EU_ACQUISITION_FAILURE_RULES = frozenset(
     {
         "eu_affecting_discovery_failed",
@@ -226,18 +222,6 @@ _EU_LABEL_NOISE = compile_classifier_regex(
 def _eu_label_key(label: str) -> str:
     """Label identity used only to compare an already-found path with an address."""
     return _EU_LABEL_NOISE.sub("", label).casefold()
-
-
-def _eu_op_is_regex_residual(op: LegalOperation) -> bool:
-    """True when the op was minted by the verb-regex residual parser."""
-    if op.witness_rule_id == EU_OPS_PARSER_REGEX_RESIDUAL:
-        return True
-    return EU_OPS_PARSER_REGEX_RESIDUAL in op.provenance_tags
-
-
-def _eu_replay_programme_is_regex_residual_only(ops: list[LegalOperation]) -> bool:
-    """True when the programme has ops and every one is a verb-regex residual."""
-    return bool(ops) and all(_eu_op_is_regex_residual(op) for op in ops)
 
 
 def _eu_full_target_matches(
@@ -357,22 +341,6 @@ def _eu_adjudication_from_pipeline_diagnostic(
     )
 
 
-def _eu_adjudication_from_parser_diagnostic(
-    act_celex: str,
-    diagnostic: EUOpsParserDiagnostic,
-) -> CompileAdjudication:
-    detail = diagnostic.as_detail()
-    detail["celex"] = act_celex
-    return CompileAdjudication(
-        kind=diagnostic.rule_id,
-        message=diagnostic.reason,
-        source_statute=act_celex,
-        blocking=bool(diagnostic.blocking),
-        phase=str(diagnostic.phase),
-        detail=detail,
-    )
-
-
 # ── EV-05 execution-authorization: EU proof minting + resolver ────────────────
 #
 # The genuine authority for an EU state-mutating op is its AMENDING ACT — the
@@ -390,18 +358,18 @@ def _eu_adjudication_from_parser_diagnostic(
 # An op with NO amending-act identity has UNKNOWN authority and no proof is
 # fabricated, so the EV-05 observe gate fires honestly on it (the real
 # unauthorized residue). Two EU cases are unknown: (a) a blank/absent
-# ``op.source`` / blank ``statute_id``, and (b) the compat ``EUOpsParser`` stub,
-# which stamps the literal ``statute_id="unknown"`` sentinel (``ops_parser.py``)
-# — that is NOT a real CELEX, so it is treated as unknown authority, not minted.
+# ``op.source`` / blank ``statute_id``, and (b) the literal
+# ``statute_id="unknown"`` sentinel — that is NOT a real CELEX, so it is treated
+# as unknown authority, not minted.
 
 #: The EU execution-authorization rule family stamped into a minted proof's
 #: ``authorization_rule_id``. The concrete rule_id appends the amending act CELEX,
 #: so the proof points at the authorizing act (``eu_amending_act:<celex>``).
 _EU_EXECUTION_AUTHORIZATION_RULE = "eu_amending_act_authorizes_apply"
 
-#: The ``EUOpsParser`` compat-stub sentinel stamped when no real amending-act
-#: CELEX is known for an op (``ops_parser.py``). It is NOT a real act id, so it is
-#: treated as unknown authority — no proof is minted, the EV-05 gate fires.
+#: The sentinel statute id for an op whose amending-act CELEX is not known. It
+#: is NOT a real act id, so it is treated as unknown authority — no proof is
+#: minted, the EV-05 gate fires.
 _EU_UNKNOWN_SOURCE_SENTINEL = "unknown"
 
 
@@ -496,7 +464,7 @@ def apply_eu_ops(
 
     Args:
         base: The parsed baseline IRStatute (from parse_eu_regulation_ir).
-        ops:  List of LegalOperations (from EUOpsParser.extract_ops).
+        ops:  List of LegalOperations (from lower_amending_act).
 
     Returns:
         A new IRStatute with all applicable operations applied.
@@ -576,10 +544,7 @@ def apply_eu_ops(
         path_steps = list(target.path)
         action = legacy_text_action_value(op)
 
-        if _eu_op_is_regex_residual(op):
-            # The compat parser's verb hit is a residual witness, not a repeal
-            # or replace. Refusing here is what keeps ``apply_eu_ops`` from
-            # executing it, including after a CELEX restamp.
+        if op.witness_rule_id == EU_OPS_PARSER_REGEX_RESIDUAL or EU_OPS_PARSER_REGEX_RESIDUAL in op.provenance_tags:
             _append_eu_replay_adjudication(
                 adjudications_out,
                 kind=EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
@@ -1732,10 +1697,7 @@ class EUReplayPipeline:
     ):
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        stanza_cache = self.cache_dir / "stanza_cache"
-        self.parser = EUOpsParser(cache_dir=str(stanza_cache))
         self.diagnostics: list[EUPipelineDiagnostic] = []
-        self.parser_diagnostics: list[tuple[str, EUOpsParserDiagnostic]] = []
         # Explicit internal archive input, not a CLI flag or a schema. ``None``
         # keeps the Cellar acquisition seam; a path points it at a local EU
         # Cellar archive for offline acquisition.
@@ -2193,15 +2155,10 @@ class EUReplayPipeline:
         ]
 
     def _acquired_adjudications(self) -> list[CompileAdjudication]:
-        rows = [
+        return [
             _eu_adjudication_from_pipeline_diagnostic(diagnostic)
             for diagnostic in self.diagnostics
         ]
-        rows.extend(
-            _eu_adjudication_from_parser_diagnostic(act_celex, diagnostic)
-            for act_celex, diagnostic in self.parser_diagnostics
-        )
-        return rows
 
     def _blocked_acquisition_result(
         self,
@@ -2257,7 +2214,7 @@ class EUReplayPipeline:
         return lowering
 
     def compile_ops_for_statute(self, celex: str) -> list[LegalOperation]:
-        """Compile Formex enacting terms or the advertised legacy XHTML prose."""
+        """Compile Formex enacting terms and account for XHTML-only affecting acts."""
         return self._compile_ops_for_statute(celex)
 
     def _compile_ops_for_statute(
@@ -2272,7 +2229,6 @@ class EUReplayPipeline:
         else:
             affecting_acts = self.discover_affecting_acts(celex)
             amendment_dates = {}
-        self.parser_diagnostics = []
         all_ops: list[LegalOperation] = []
         for act_celex in affecting_acts:
             try:
@@ -2287,30 +2243,37 @@ class EUReplayPipeline:
                     if source is None:
                         continue
                     data, suffix = source.read_bytes(), source.suffix
-                if suffix == ".fmx4":
-                    lowering = self._compile_formex(
-                        data, act_celex, celex, effective=amendment_dates.get(act_celex, "")
-                    )
-                    ops = lowering.ops
-                    if archive_commencement is not None and archive_source is not None:
-                        archive_commencement.amendments[act_celex] = _EUArchiveAmendmentDates(
-                            source=archive_source.selection, dates=lowering.whole_article_effect_dates
+                if suffix != ".fmx4":
+                    # No grammar lowers legacy XHTML prose. Its instructions
+                    # are one non-executable residual carrying their text.
+                    self.diagnostics.append(
+                        EUPipelineDiagnostic(
+                            rule_id=EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
+                            family="extraction_gap",
+                            phase="extraction",
+                            reason=(
+                                "The EU affecting act is available only as XHTML "
+                                "prose, which no lowering grammar reads."
+                            ),
+                            celex=act_celex,
+                            exception_type="not_applicable",
+                            detail={
+                                "source_excerpt": " ".join(
+                                    _xhtml_amendment_text(data).split()
+                                )[:400]
+                            },
                         )
-                    excerpt = data[:400].decode("utf-8", errors="replace")
-                else:
-                    prose = _xhtml_amendment_text(data)
-                    ops = [
-                        replace(
-                            op,
-                            op_id=f"{act_celex}-{op.op_id}",
-                            source=OperationSource(statute_id=act_celex),
-                        )
-                        for op in self.parser.extract_ops(prose)
-                    ]
-                    self.parser_diagnostics.extend(
-                        (act_celex, diagnostic) for diagnostic in self.parser.diagnostics
                     )
-                    excerpt = " ".join(prose.split())[:400]
+                    continue
+                lowering = self._compile_formex(
+                    data, act_celex, celex, effective=amendment_dates.get(act_celex, "")
+                )
+                ops = lowering.ops
+                if archive_commencement is not None and archive_source is not None:
+                    archive_commencement.amendments[act_celex] = _EUArchiveAmendmentDates(
+                        source=archive_source.selection, dates=lowering.whole_article_effect_dates
+                    )
+                excerpt = data[:400].decode("utf-8", errors="replace")
             except (ArchiveMemberTooLarge, BadZipFile, OSError) as exc:
                 self._record_diagnostic(
                     rule_id="eu_amendment_text_fetch_failed",
@@ -2347,7 +2310,6 @@ class EUReplayPipeline:
     ) -> EUReplayResult:
         """Graft the enacted source, compile affecting acts and materialize timelines."""
         self.diagnostics = []
-        self.parser_diagnostics = []
         infer_archive_dates = self.source_archive is not None and cutoff_date is not None and not temporal_events
         archive_commencement = None
         baseline = IRStatute(statute_id=celex, title="", body=IRNode(kind=IRNodeKind.BODY))
@@ -2408,7 +2370,6 @@ class EUReplayPipeline:
         ordered = order_eu_ops(compiled_ops)
         ops = list(ordered.ops)
         adjudications.extend(ordered.findings)
-        residual_only = _eu_replay_programme_is_regex_residual_only(compiled_ops)
 
         # Apply ops to produce replayed statute.
         # Route production through the conserved wrapper (AGENTS.md §1.8 +
@@ -2507,24 +2468,6 @@ class EUReplayPipeline:
                 temporal_events=temporal_events,
                 apply_filter_result=None,
                 error=f"Failed to apply ops: {e}",
-            )
-        if residual_only:
-            # Apply already refused each residual before any tree write.
-            # The unamended baseline is not a successful amendment.
-            return EUReplayResult(
-                celex=celex,
-                baseline=baseline,
-                replayed=None,
-                ops=list(compiled_ops),
-                timelines=None,
-                adjudications=adjudications,
-                cutoff_date=cutoff_date,
-                temporal_events=temporal_events,
-                apply_filter_result=apply_filter_result,
-                error=(
-                    "EU replay residual-only: "
-                    f"{EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE}"
-                ),
             )
         replay_text_duplication_findings = build_text_duplication_findings(
             replayed.body,

@@ -6,7 +6,6 @@ import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.eu.ops_parser import EU_OPS_PARSER_REGEX_RESIDUAL, EUOpsParser
 from lawvm.eu.pipeline import (
     EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
     EU_REPLAY_TARGET_NOT_FOUND,
@@ -119,23 +118,6 @@ def test_tool_does_not_treat_fetch_failure_with_a_body_as_success(monkeypatch) -
                 cache_dir=".cache/eu_replay",
             )
         )
-
-
-def test_verb_only_repeal_string_does_not_repeal_when_only_regex_residual_exists() -> None:
-    baseline = _article_statute()
-    ops = EUOpsParser().extract_ops("Article 1 is repealed.")
-
-    assert ops
-    assert all(EU_OPS_PARSER_REGEX_RESIDUAL in op.provenance_tags for op in ops)
-    assert all(op.witness_rule_id == EU_OPS_PARSER_REGEX_RESIDUAL for op in ops)
-
-    adjudications: list[CompileAdjudication] = []
-    replayed = apply_eu_ops(baseline, ops, adjudications_out=adjudications)
-
-    assert [child.text for child in replayed.body.children] == ["Article 1 stands."]
-    assert [row.kind for row in adjudications] == [EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE]
-    assert replayed.metadata["eu_replay_applied_op_count"] == 0
-    assert replayed.metadata["eu_replay_skipped_op_count"] == 1
 
 
 def test_verb_only_repeal_fetched_as_text_does_not_repeal(monkeypatch, tmp_path) -> None:

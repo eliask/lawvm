@@ -14,7 +14,7 @@ testing against the authoritative EUR-Lex consolidation. EU replays as
 consistency verification against the authoritative consolidated law, so these
 describe genuine amendment semantics and manual-compilation frontier states,
 not editorial conventions. Grounded in the rule-emitting code under
-``src/lawvm/eu/`` (pipeline.py, ops_parser.py, cellar.py, reul_bridge.py).
+``src/lawvm/eu/`` (pipeline.py, fmx4_amendment_grammar.py, cellar.py, reul_bridge.py).
 
 Anti-drift-guarded by ``tests/test_spec_ledger_eu_catalog.py``: every statically
 discoverable EU rule-id literal must have a non-empty entry, and every key here
@@ -117,20 +117,14 @@ _EU_RULE_SPECS: dict[str, str] = {
     "eu_fmx4_grammar_np_nest_target_unresolved": "An NP '… is amended as follows:' nest whose target the grammar could not resolve is ONE typed residual covering the whole nest — its sub-instructions are never lowered against a guessed context (mis-targeting corrupts; a typed residual is only visible coverage loss).",
     "eu_fmx4_grammar_np_unaddressable_target": "An NP instruction targeting a title/heading/introductory wording is recognized but has no coordinate in the IR system — a typed residual, never silently dropped.",
 
-    # --- Ops parser (clause-segment lowering) ------------------------------------------
-    "eu_ops_parser_unsupported_action_segment": "An operative-looking EU amendment segment whose action verb is not in the supported verb set is a typed parser diagnostic (blocking, with source_excerpt), not a silent skip that lets the segment disappear.",
-    "eu_ops_parser_unknown_operative_segment": "An EU amendment segment that looks operative but matches no known verb family is a typed parser diagnostic (blocking, with source_excerpt), not a silent pass into the lowered op stream.",
-    "eu_ops_parser_segment_unparsed": "An EU amendment segment that the parser could not structure is a typed parser residual (with source_excerpt), not a silent drop that the parser absorbs without a witness.",
-    "eu_ops_parser_corrigendum_target_missing": "A corrigendum whose target CELEX is missing in the corrigendum payload is a typed parser diagnostic, not a silent no-target pass.",
-    "eu_ops_parser_regex_residual": "A verb-regex EU amendment segment is a non-executable residual, not repeal or replace authority; apply refuses it even when the same regex guessed a target address.",
-
     # --- Replay apply lane (per-op skip adjudications) ---------------------------------
     "eu_replay_unsupported_action": "An op whose action is not in the EU replay-supported set is a typed replay-skip adjudication, not a silent pass.",
     "eu_replay_unknown_action": "An op whose action is not recognized by the EU replay dispatcher is a typed replay-skip adjudication, not a silent drop.",
     "eu_replay_text_payload_missing": "Replay rejects a REPLACE/INSERT without its required payload. A whole-annex REPLACE also requires body text on the payload node or its descendants.",
     "eu_replay_target_not_found": "An op whose target section does not exist in the baseline is a typed replay-skip adjudication, not a silent no-op.",
     "eu_replay_target_path_ambiguous": "An EU replace or repeal whose full address matches more than one node is a rejected op, not a first-hit bind of the leaf under the first scope step.",
-    "eu_replay_regex_residual_non_executable": "An EU op minted by the compat verb-regex parser is rejected by replay apply and cannot repeal or replace a node.",
+    "eu_ops_parser_regex_residual": "Historical operations marked by the XHTML verb recognizer carry an unresolved instruction.",
+    "eu_replay_regex_residual_non_executable": "An XHTML-only affecting act produces a blocking extraction finding. Apply also refuses historical operations whose witness or provenance marks an unresolved XHTML instruction.",
     "eu_replay_parent_not_found": "An INSERT op whose parent scope does not resolve is a typed replay-skip adjudication, not a silent no-op.",
     "eu_replay_insert_parent_scope_unresolved": "An INSERT op whose declared parent scope cannot be resolved (e.g. intra-section vs inter-section ambiguity) is a typed replay-skip adjudication, not a silent fallback to whole-section insertion.",
     "eu_replay_tree_invariant_violation": "A post-op tree-invariant violation (illegal edge / duplicate label / structural inconsistency) is a typed blocking replay adjudication, not a silent pass that lets the broken tree reach the consumer.",
