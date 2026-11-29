@@ -1,6 +1,6 @@
 {
   "schema": "lawvm.uk_legal_address_inventory.v3",
-  "site_count": 602,
+  "site_count": 605,
   "sites": [
     {
       "classification": "projection_only",
@@ -2534,6 +2534,48 @@
       "review_reason": "typed identity-token projection preserves root and sparse ordinals",
       "root_shape": "serialized_root_field",
       "site_id": "9d1e9be6dcfaeca650a4",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 26,
+      "function": "_reject_whole_act_action_outside_repeal",
+      "line": 991,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_target_prelude.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "03fd225e04c28e6f79d6",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 26,
+      "function": "_reject_whole_act_action_outside_repeal",
+      "line": 1022,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_target_prelude.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "6f6353c09442d4798387",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 22,
+      "function": "_reject_whole_act_action_outside_repeal",
+      "line": 1045,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_target_prelude.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "01a6cff7dffa77ced9ac",
       "site_kind": "projection"
     },
     {

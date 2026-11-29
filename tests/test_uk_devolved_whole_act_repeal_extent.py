@@ -9,6 +9,8 @@ consolidation retains — the forbidden over-application direction (§2.1). The
 guard rejects exactly that case while leaving genuinely-UK-wide whole-Act
 repeals (and devolved partial/section repeals) untouched.
 """
+from lxml import etree as ET
+
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
 from lawvm.uk_legislation.effect_target_prelude import (
@@ -47,14 +49,15 @@ def _whole_act_repeal_effect(
 
 def _reject(effect: UKEffectRecord) -> tuple[bool, list[dict]]:
     rejections: list[dict] = []
+    source = ET.fromstring(b'<P1><Text>The whole Act is repealed.</Text></P1>')
     rejected = reject_external_or_partial_whole_act_scope(
         effect=effect,
         action="repeal",
         effect_type=effect.effect_type,
         t_str="Act",
         target=LegalAddress(path=(), special=FacetKind.WHOLE_ACT),
-        extracted_el=None,
-        extracted_text=None,
+        extracted_el=source,
+        extracted_text="The whole Act is repealed.",
         lowering_rejections_out=rejections,
     )
     return rejected, rejections
@@ -101,7 +104,9 @@ def test_uk_wide_si_whole_act_repeal_is_not_rejected() -> None:
     assert effect.affecting_is_devolved is False
     rejected, rejections = _reject(effect)
     assert rejected is False
-    assert rejections == []
+    assert [(row["rule_id"], row["blocking"]) for row in rejections] == [
+        ("uk_effect_whole_act_repeal_explicit_source_scope_admitted", False)
+    ]
 
 
 def test_uk_pga_whole_act_repeal_is_not_rejected() -> None:
@@ -110,7 +115,9 @@ def test_uk_pga_whole_act_repeal_is_not_rejected() -> None:
     )
     rejected, rejections = _reject(effect)
     assert rejected is False
-    assert rejections == []
+    assert [(row["rule_id"], row["blocking"]) for row in rejections] == [
+        ("uk_effect_whole_act_repeal_explicit_source_scope_admitted", False)
+    ]
 
 
 def test_devolved_repeal_of_devolved_act_is_not_rejected() -> None:
@@ -123,7 +130,9 @@ def test_devolved_repeal_of_devolved_act_is_not_rejected() -> None:
     assert effect.affected_has_uk_wide_extent_class is False
     rejected, rejections = _reject(effect)
     assert rejected is False
-    assert rejections == []
+    assert [(row["rule_id"], row["blocking"]) for row in rejections] == [
+        ("uk_effect_whole_act_repeal_explicit_source_scope_admitted", False)
+    ]
 
 
 def test_devolved_section_repeal_is_not_rejected_by_this_guard() -> None:
