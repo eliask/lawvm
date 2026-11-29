@@ -372,12 +372,79 @@ def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
     after: str,
     applies: bool,
 ) -> None:
+    _assert_instruction_replay(qualifier, scope, before, after, applies)
+
+
+@pytest.mark.parametrize(
+    ("qualifier", "scope", "operand", "heading", "before", "after"),
+    [
+        ("where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE, "108", "",
+         "A 108 B 108 C.", "A beta B 108 C."),
+        ("where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE, "alpha", "alpha",
+         "A alpha B alpha C.", "A beta B alpha C."),
+        ("in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES, "alpha", "alpha",
+         "A alpha B alpha C.", "A beta B beta C."),
+        ("where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE, "cat", "",
+         "A catalogue B cat C.", "A catalogue B beta C."),
+        ("in each place", NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE, "alpha", "alpha",
+         "A alpha B alpha C.", "A beta B beta C."),
+        ("", NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE, "alpha", "alpha",
+         "A alpha B.", "A beta B."),
+    ],
+)
+def test_occurrence_selection_uses_only_the_operative_body_and_complete_words(
+    qualifier: str, scope: NZTextSubstitutionScope, operand: str, heading: str, before: str, after: str,
+) -> None:
+    _assert_instruction_replay(qualifier, scope, before, after, True, operand=operand, heading=heading)
+
+
+def test_oracle_with_the_same_counts_at_different_body_positions_refuses_actual_replay() -> None:
+    _assert_instruction_replay(
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "A alpha B alpha C.", "A alpha B beta C.", True, oracle_agrees=False,
+    )
+
+
+def test_struck_out_text_does_not_count_as_an_operative_occurrence() -> None:
+    _assert_instruction_replay(
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "A <struckoutwords>alpha</struckoutwords> B alpha C.",
+        "A <struckoutwords>alpha</struckoutwords> B beta C.",
+        True, rendered_after="A alpha B beta C.",
+    )
+
+
+@pytest.mark.parametrize("before", [
+    "A <extra>alpha</extra> B alpha C.",
+    "</text></para><extra><para><text>alpha</text></para></extra><para><text>A alpha C.",
+])
+def test_unclassified_markup_in_a_body_has_no_bound_occurrence(before: str) -> None:
+    _assert_instruction_replay(
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        before, "A alpha B beta C.", False, body_bound=False,
+    )
+
+
+def _assert_instruction_replay(
+    qualifier: str,
+    scope: NZTextSubstitutionScope,
+    before: str,
+    after: str,
+    applies: bool,
+    *,
+    operand: str = "alpha",
+    heading: str = "",
+    oracle_agrees: bool = True,
+    body_bound: bool = True,
+    rendered_after: str | None = None,
+) -> None:
     amendment_work_id = "act_public_2019_5"
+    heading_xml = f"<heading>{heading}</heading>" if heading else ""
     amending_xml = f"""\
 <act><body><prov id="A3"><label>3</label><prov.body>
 <subprov><para><text>
   <citation jurisdiction="nz"><extref href="S108">Section 108</extref></citation>
-  is amended by omitting <amend.in>alpha</amend.in> {qualifier}
+  is amended by omitting the word <amend.in>{operand}</amend.in> {qualifier}
   and substituting <amend.in>beta</amend.in>.
 </text></para></subprov>
 <subprov><para><text>
@@ -393,8 +460,9 @@ def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
 """.encode()
 
     def provision_xml(number: int, text: str) -> str:
+        heading_markup = heading_xml if number == 108 else ""
         return f"""
-<prov id="S{number}"><label>{number}</label>
+<prov id="S{number}"><label>{number}</label>{heading_markup}
   <prov.body><para><text>{text}</text></para></prov.body>
   <notes><history-note id="HN{number}">
     <amended-provision>Section {number}</amended-provision>
@@ -450,13 +518,14 @@ def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
     actual = build_actual_replay(archive, work_id=_WORK_ID, preflight=preflight, families=("text_replace",))
     assert chain.preflight is preflight
     chain_ops = {op.row_id: op for op in chain.transitions[0].ops}
+    prefix = f"108 {heading} " if heading else "108 "
     if withheld:
         assert set(chain_ops) == {rows["section:109"].row_id}
         assert {proof.target_address for proof in dry_run.proofs} == {"section:109"}
         assert [receipt.op_id for receipt in chain.write_receipts] == [rows["section:109"].row_id]
         (transition,) = actual.transitions
         nodes = {node.path: node.text for node in transition.materialized_after.nodes}
-        assert nodes[("prov:108",)] == f"108 {before}"
+        assert nodes[("prov:108",)] == f"{prefix}{before}"
         assert nodes[("prov:109",)] == "109 A delta B."
         return
     assert chain_ops[row.row_id].text_substitution_scope is scope
@@ -466,18 +535,29 @@ def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
     if applies:
         proof = proofs["section:108"]
         assert proof.text_substitution_scope is scope
-        assert proof.oracle_match == "agrees"
         assert chain.repeals_applied == 2
         receipt = next(receipt for receipt in chain.write_receipts if receipt.op_id == row.row_id)
         assert list(receipt.post_hashes.values()) == [proof.target_digest_after]
+        if not oracle_agrees:
+            assert proof.oracle_match_rule_id == "nz_dry_run_text_replace_residual_operative_body_mismatch"
+            assert not actual.transitions
+            return
+        assert proof.oracle_match == "agrees"
+        assert proof.text_match_spans
         (transition,) = actual.transitions
         nodes = {node.path: node.text for node in transition.materialized_after.nodes}
-        assert nodes[("prov:108",)] == f"108 {after}"
+        assert nodes[("prov:108",)] == f"{prefix}{after if rendered_after is None else rendered_after}"
         assert nodes[("prov:109",)] == "109 A delta B."
         assert nodes[("prov:110",)] == "110 A theta B theta C."
     else:
         assert "section:108" not in proofs
         (refusal,) = dry_run.refusals
+        if not body_bound:
+            assert refusal.rule_id == "nz_dry_run_refused_text_replace_unbound_operative_body"
+            assert chain.skip_bucket_counts() == {"amendment_skipped_text_body_unbound": 1}
+            assert [receipt.op_id for receipt in chain.write_receipts] == [rows["section:109"].row_id]
+            assert not actual.transitions
+            return
         assert refusal.rule_id == NZ_DRY_RUN_REFUSED_TEXT_OLD_TEXT_OCCURRENCE_MISMATCH_RULE_ID
         assert refusal.detail["text_substitution_scope"] is scope
         assert chain.skip_bucket_counts() == {SKIP_TEXT_OCCURRENCE_MISMATCH: 1}

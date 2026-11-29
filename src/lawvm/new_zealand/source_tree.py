@@ -225,6 +225,14 @@ class NZHistoryWitness:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class NZTextSpan:
+    """Half-open character offsets into a node's rendered source text."""
+
+    start: int
+    end: int
+
+
 @dataclass(frozen=True)
 class NZSourceNode:
     kind: str
@@ -242,6 +250,11 @@ class NZSourceNode:
     # (non-amending) nodes and for amending nodes whose payload is not typed
     # (e.g. schedule indirection, structural ``<amend>`` subtrees).
     amend_instructions: tuple[NZAmendInstruction, ...] = ()
+    body_text_spans: tuple[NZTextSpan, ...] = ()
+
+    def operative_text(self) -> tuple[str, ...]:
+        """Return the source-owned text regions kept apart by operative boundaries."""
+        return tuple(self.text[span.start:span.end] for span in self.body_text_spans)
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -254,6 +267,9 @@ class NZSourceNode:
             "heading": self.heading,
             "deletion_status": self.deletion_status,
             "text": self.text,
+            "body_text_spans": [
+                {"start": span.start, "end": span.end} for span in self.body_text_spans
+            ],
             "history": [row.to_jsonable() for row in self.history],
             "amend_instructions": [row.to_jsonable() for row in self.amend_instructions],
         }
@@ -591,6 +607,7 @@ def _walk_source_subtree_with_context(
         # its authoritative ``xml_path`` for evidence.
         attached_history_note_nodes.update(history_notes)
         xml_path = _element_source_key(node)
+        text = _legal_text(node, cache=legal_text_cache, itertext_unsafe_nodes=itertext_unsafe_nodes)
         source_node = NZSourceNode(
             kind=kind,
             path=current_path,
@@ -600,17 +617,14 @@ def _walk_source_subtree_with_context(
             label=label,
             heading=heading,
             deletion_status=attrib.get("deletion-status", ""),
-            text=_legal_text(
-                node,
-                cache=legal_text_cache,
-                itertext_unsafe_nodes=itertext_unsafe_nodes,
-            ),
+            text=text,
             history=history_witnesses,
             amend_instructions=(
                 _amend_instructions_from_text_nodes(text_nodes)
                 if (text_nodes := amend_instruction_text_nodes_by_candidate.get(node))
                 else ()
             ),
+            body_text_spans=_owned_body_text_spans(node, kind, text, legal_text_cache),
         )
         nodes.append(source_node)
         for child in node:
@@ -1134,6 +1148,76 @@ def _legal_text(
     # ``_collect_legal_text(is_root=True)`` already returns normalized text, so
     # ``_legal_text`` no longer re-normalizes the full raw subtree concatenation.
     return _collect_legal_text(node, is_root=True, cache=cache)
+
+
+_BODY_INLINE_TAGS = frozenset({
+    "amend.in", "citation", "def-term", "emphasis", "extref", "insertwords",
+    "intref", "leg-title", "linkcontent", "quote.in", "sub", "sup",
+})
+_OUTSIDE_BODY_TAGS = _STRUCTURAL_TAGS | {"def-term", "heading", "label", "struckoutwords"}
+
+
+def _owned_body_text_spans(
+    node: etree._Element,
+    kind: str,
+    text: str,
+    cache: dict[tuple[etree._Element, bool], str],
+) -> tuple[NZTextSpan, ...]:
+    """Map owned body flow onto the published text, keeping structural text outside it."""
+    if kind not in {"prov", "subprov", "label-para", "def-para"}:
+        return ()
+    spans: list[NZTextSpan] = []
+    end = 0
+    start: int | None = None
+    complete = True
+
+    def close() -> None:
+        nonlocal start
+        if start is not None:
+            spans.append(NZTextSpan(start=start, end=end))
+            start = None
+
+    def consume(piece: str, *, owned: bool) -> None:
+        nonlocal end, start, complete
+        if not owned:
+            close()
+        if not piece:
+            return
+        offset = end + bool(end)
+        if not text.startswith(piece, offset):
+            complete = False
+        if owned and start is None:
+            start = offset
+        end = offset + len(piece)
+
+    def walk(children: Iterable[etree._Element], *, in_body: bool) -> None:
+        nonlocal complete
+        for child in children:
+            tag = _localname_of_tag(child.tag) if isinstance(child.tag, str) else ""
+            if not tag or tag in _TEXT_EXCLUDE_TAGS:
+                close()
+                continue
+            if tag in {"prov.body", "para", "text"}:
+                close()
+                child_in_body = tag != "prov.body"
+                first_piece = _normalize_text(child.text or "")
+                if tag == "text" and not first_piece and not len(child):
+                    spans.append(NZTextSpan(start=end, end=end))
+                consume(first_piece, owned=child_in_body)
+                walk(child, in_body=child_in_body)
+                close()
+            elif in_body and tag in _BODY_INLINE_TAGS and not (tag == "def-term" and kind == "def-para"):
+                consume(_normalize_text(child.text or ""), owned=True)
+                walk(child, in_body=True)
+            else:
+                if tag not in _OUTSIDE_BODY_TAGS:
+                    complete = False
+                consume(_collect_legal_text(child, is_root=False, cache=cache), owned=False)
+            consume(_normalize_text(child.tail or ""), owned=in_body)
+
+    walk(_defpara_owned_children(node) if kind == "def-para" else node, in_body=False)
+    close()
+    return tuple(spans) if complete and end == len(text) else ()
 
 
 # Lettered-paragraph leaf kinds whose text may continue into a trailing

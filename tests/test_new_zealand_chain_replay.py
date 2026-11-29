@@ -56,7 +56,7 @@ from lawvm.new_zealand.chain_replay import (
     build_nz_repeal_chain,
     resolve_families,
 )
-from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode
+from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode, NZTextSpan
 from lawvm.new_zealand.version_diff import NZArchivedVersion
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools.cli import _build_parser
@@ -83,6 +83,7 @@ def _node(
         deletion_status=deletion,
         text=text,
         history=(),
+        body_text_spans=(NZTextSpan(start=0, end=len(text)),) if text else (),
     )
 
 

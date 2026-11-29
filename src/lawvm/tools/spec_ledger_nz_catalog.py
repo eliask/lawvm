@@ -233,12 +233,13 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
     # nz_dry_run_residual_target_not_tombstone_in_oracle /
     # nz_dry_run_residual_target_not_removed_in_oracle.
     # --- Text-replace (TEXT_REPLACE): agreement + residuals -----------------------------
-    # The 4 dry-oracle text-replace agreement/residual rule_ids are OWNED by the
+    # Dry-oracle text-replace agreement/residual rule_ids are OWNED by the
     # production adapter (same parity contract, §2.5). Keys:
     # nz_dry_run_text_replace_substitution_reflected_in_oracle /
     # nz_dry_run_text_replace_residual_old_text_remains_in_oracle /
     # nz_dry_run_text_replace_residual_new_text_absent_in_oracle /
-    # nz_dry_run_text_replace_residual_target_missing_in_oracle.
+    # nz_dry_run_text_replace_residual_target_missing_in_oracle /
+    # nz_dry_run_text_replace_residual_operative_body_mismatch.
     "nz_dry_run_refused_text_replace_missing_text_patch": (
         "Refusal: the lowering did not produce a text patch (old/new text) for a text-substitution op."
     ),
@@ -252,6 +253,12 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
     "nz_dry_run_refused_text_replace_apply_left_node_unchanged": (
         "Refusal: the substitution applied to the candidate after-node produced no change (no-op); the proof "
         "is not materialized."
+    ),
+    "nz_dry_run_refused_text_replace_unbound_operative_body": (
+        "The before version lacks an established operative body region for text selection."
+    ),
+    "nz_chain_replay_text_unbound_operative_body_in_evolving_tree": (
+        "The resolved node on the evolving tree lacks an established operative body region."
     ),
     "nz_text_replace_candidate_latest_oracle_witness_unavailable": (
         "Refusal: the candidate text-replace op (direct-instruction or source-change lane) requires the "
@@ -689,6 +696,9 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
     "nz_source_change_text_target_node_missing_in_change_window": (
         "Source-change witness refusal: the resolved target source path does not resolve to a single node "
         "in the before or on-or-after archived document — no per-node text-diff target."
+    ),
+    "nz_source_change_text_target_body_unbound_in_change_window": (
+        "The before or on-or-after source did not establish the target's operative body."
     ),
     "nz_source_change_text_witness_not_computed": (
         "Source-change witness fallback receipt: the witness for this row was not computed in the current "
@@ -1170,6 +1180,9 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
     "nz_instruction_latest_oracle_text_not_applicable": (
         "Latest-oracle-text witness outcome (not_applicable): the latest oracle text is not applicable to "
         "this op (the op's effect shape doesn't use the latest-oracle-text witness)."
+    ),
+    "nz_instruction_latest_oracle_text_blocked_target_body_unbound": (
+        "The latest consolidated node lacks an established operative body, so it supplies no occurrence counts."
     ),
     "nz_instruction_latest_oracle_text_target_document_unavailable": (
         "Latest-oracle-text witness refusal: the target document is unavailable (cannot be resolved in the "

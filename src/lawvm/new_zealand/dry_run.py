@@ -35,11 +35,7 @@ from lawvm.core.agreement_residual import (
     AgreementResidualFamily,
     agreement_surface_from_residuals,
 )
-from lawvm.core.comparison_normalization import (
-    normalize_inline_comparison_text,
-    normalized_inline_contains,
-    normalized_inline_occurrence_count,
-)
+from lawvm.core.comparison_normalization import normalize_inline_comparison_text
 from lawvm.core.ir import LegalOperation, TextOccurrenceSelection, TextSelector
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import StructuralAction
@@ -55,11 +51,13 @@ from lawvm.new_zealand.source_tree import (
     NZSourceDocument,
     NZSourceNode,
     NZStructuralReplacement,
+    NZTextSpan,
     extract_structural_insertion,
     extract_structural_replacement,
     parse_nz_source_document,
 )
 from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope
+from lawvm.new_zealand.text_comparison import normalized_nz_body_occurrence_count, nz_literal_text_matches
 from lawvm.new_zealand.version_diff import (
     NZArchivedVersion,
     NZArchivedVersionChangeWindow,
@@ -121,6 +119,8 @@ NZ_DRY_RUN_REFUSED_TEXT_OLD_TEXT_OCCURRENCE_MISMATCH_RULE_ID = (
     "nz_dry_run_refused_text_replace_old_text_occurrence_not_single_in_before_target"
 )
 NZ_DRY_RUN_REFUSED_TEXT_APPLY_NO_OP_RULE_ID = "nz_dry_run_refused_text_replace_apply_left_node_unchanged"
+NZ_DRY_RUN_REFUSED_TEXT_BODY_UNBOUND_RULE_ID = "nz_dry_run_refused_text_replace_unbound_operative_body"
+NZ_DRY_RUN_TEXT_RESIDUAL_BODY_MISMATCH_RULE_ID = "nz_dry_run_text_replace_residual_operative_body_mismatch"
 
 # --- Structural whole-provision REPLACE apply/oracle vocabulary. --------------
 # Agreement: the on-or-after oracle node-subtree matches the candidate
@@ -544,6 +544,8 @@ class NZMutationBoundaryProof:
     text_oracle_old_occurrences: int = 0
     text_oracle_contains_new_text: bool = False
     text_substitution_scope: NZTextSubstitutionScope = NZTextSubstitutionScope.NONE
+    text_body_spans_before: tuple[NZTextSpan, ...] = ()
+    text_match_spans: tuple[NZTextSpan, ...] = ()
     # Structural whole-provision replace evidence (empty for non-replace proofs).
     # The amending source the replacement payload was read from, the descendant
     # count of the extracted replacement subtree, and the digest of the candidate
@@ -677,6 +679,8 @@ class NZMutationBoundaryProof:
             "text_oracle_old_occurrences": self.text_oracle_old_occurrences,
             "text_oracle_contains_new_text": self.text_oracle_contains_new_text,
             "text_substitution_scope": self.text_substitution_scope,
+            "text_body_spans_before": [{"start": span.start, "end": span.end} for span in self.text_body_spans_before],
+            "text_match_spans": [{"start": span.start, "end": span.end} for span in self.text_match_spans],
             "text_each_place": self.text_each_place,
             "text_selection": self.text_selection,
             "replace_amending_work_id": self.replace_amending_work_id,
@@ -1293,6 +1297,10 @@ class NZTextSelectionError(ValueError):
     """The NZ text kernel cannot apply this selector."""
 
 
+class NZTextBodyUnbound(NZTextSelectionError):
+    """No operative text region was established for this node."""
+
+
 class NZTextOccurrenceMismatch(NZTextSelectionError):
     """The target does not contain the required number of occurrences."""
 
@@ -1337,18 +1345,17 @@ def _nz_text_selection(
 
 def apply_nz_text_occurrence(text: str, selector: TextSelector, replacement: str) -> str:
     """Apply a standalone NZ selector under NZ's occurrence rules."""
-    return _substitute_text(text, selector.match_text, replacement, _nz_text_selection(selector))
+    matches = _select_text_matches(nz_literal_text_matches(text, selector.match_text), _nz_text_selection(selector))
+    return _replace_at_spans(text, matches, replacement)
 
 
-def _substitute_text(
-    text: str,
-    old_text: str,
-    new_text: str,
+def _select_text_matches(
+    matches: tuple[NZTextSpan, ...],
     scope: NZTextSubstitutionScope,
     *,
     expected_count: int | None = None,
-) -> str:
-    count = text.count(old_text) if old_text else 0
+) -> tuple[NZTextSpan, ...]:
+    count = len(matches)
     required_count = {
         NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE: 1,
         NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES: 2,
@@ -1368,10 +1375,20 @@ def _substitute_text(
     if expected_count is not None and count != expected_count:
         raise NZTextOccurrenceMismatch(count, f"{expected_count} literal matches corresponding to normalized matches")
     if scope is NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE:
-        start = text.rfind(old_text)
-        return text[:start] + new_text + text[start + len(old_text) :]
-    replace_count = -1 if scope is NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE else required_count or 1
-    return text.replace(old_text, new_text, replace_count)
+        return matches[-1:]
+    if scope is NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE:
+        return matches[:1]
+    return matches
+
+
+def _replace_at_spans(text: str, spans: tuple[NZTextSpan, ...], replacement: str) -> str:
+    pieces: list[str] = []
+    cursor = 0
+    for span in spans:
+        pieces.extend((text[cursor:span.start], replacement))
+        cursor = span.end
+    pieces.append(text[cursor:])
+    return "".join(pieces)
 
 
 def _is_eligible_text_replace_operation(
@@ -1810,10 +1827,18 @@ def _dry_run_one_text_replace(
 
     old_text = patch.selector.match_text
     new_text = patch.replacement
-    old_occ_before = normalized_inline_occurrence_count(before_target.text, old_text)
+    old_occ_before = normalized_nz_body_occurrence_count(before_target, old_text)
     try:
-        after_target = _substitute_node_text(
-            before_target, old_text, new_text, text_choice, expected_count=old_occ_before
+        matches = _bind_body_text_matches(before_target, old_text, text_choice, old_occ_before)
+        after_target = _apply_body_text_matches(before_target, matches, old_text, new_text)
+    except NZTextBodyUnbound:
+        return NZDryRunRefusal(
+            op_id=op_id,
+            rule_id=NZ_DRY_RUN_REFUSED_TEXT_BODY_UNBOUND_RULE_ID,
+            message="dry-run text-replace could not establish the operative body of the target",
+            target_address=target_address,
+            amendment_date_iso=amendment_date_iso,
+            detail={"selected_source_path": list(resolved_path), "target_excerpt": before_target.text[:400]},
         )
     except NZTextOccurrenceMismatch as exc:
         return NZDryRunRefusal(
@@ -1844,7 +1869,7 @@ def _dry_run_one_text_replace(
             amendment_date_iso=amendment_date_iso,
             detail={"old_text": old_text, "new_text": new_text},
         )
-    old_occ_after = normalized_inline_occurrence_count(after_target.text, old_text)
+    old_occ_after = normalized_nz_body_occurrence_count(after_target, old_text)
 
     parent_path = resolved_path[:-1]
     siblings_before = _sibling_nodes(
@@ -1873,7 +1898,7 @@ def _dry_run_one_text_replace(
         resolved_path,
         old_text=old_text,
         new_text=new_text,
-        after_old_occurrences=old_occ_after,
+        candidate_after=after_target,
         document_index_cache=document_index_cache,
     )
     text_neighbors_unchanged = (
@@ -1984,6 +2009,8 @@ def _dry_run_one_text_replace(
         text_oracle_old_occurrences=oracle_old_occ,
         text_oracle_contains_new_text=oracle_has_new,
         text_substitution_scope=text_choice,
+        text_body_spans_before=before_target.body_text_spans,
+        text_match_spans=matches,
         temporal_window_unprovable=window_unprovable,
         temporal_window_unprovable_reason=window_reason,
         **divergence_fields,
@@ -1996,111 +2023,84 @@ def _oracle_partition_text(
     *,
     old_text: str,
     new_text: str,
-    after_old_occurrences: int,
+    candidate_after: NZSourceNode,
     document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> tuple[str, str, bool, str, int, bool]:
-    """Classify whether the on-or-after oracle reflects the substitution.
-
-    The oracle node reflects ALL window changes, so an exact ``after-text ==
-    oracle-text`` is too strict. The honest, layered classification compares the
-    candidate after-node against the oracle node by normalized comparison:
-
-    - ``agrees``: the oracle contains ``new_text`` AND the oracle's residual
-      ``old_text`` count matches the candidate after-node's residual count.
-      This correctly handles ``new_text`` that contains ``old_text`` as a
-      substring (the substitution legitimately leaves ``old_text`` present once,
-      and the oracle should carry the same residual count).
-    - ``residual_old_text_remains``: the oracle carries MORE ``old_text`` than
-      the candidate after-node would (the substitution was NOT reflected — a
-      possible divergence or wrong target). A non-reflected substitution is
-      never counted as agreement.
-    - ``residual_new_text_absent``: the ``new_text`` is not present in the
-      oracle (another window change overwrote it / target drift).
-    - ``target_missing``: the exact target node is absent from the oracle.
-    """
-
+    """Compare the ordered operative body regions affected by the candidate."""
     oracle_matches = _resolve_target_nodes(
         oracle_doc, source_path, document_index_cache=document_index_cache
     )
     if not oracle_matches:
-        return (
-            "target_missing",
-            NZ_DRY_RUN_TEXT_RESIDUAL_TARGET_MISSING_RULE_ID,
-            False,
-            "absent",
-            0,
-            False,
-        )
+        return "target_missing", NZ_DRY_RUN_TEXT_RESIDUAL_TARGET_MISSING_RULE_ID, False, "absent", 0, False
+
     oracle_node = oracle_matches[0]
     oracle_occupancy = _occupancy(oracle_node)
-    oracle_old_occ = normalized_inline_occurrence_count(oracle_node.text, old_text)
-    oracle_has_new = normalized_inline_contains(oracle_node.text, new_text)
-    if not new_text.strip():
-        # Omit-only deletion: there is no new text to find. The oracle reflects
-        # the deletion when the omitted span's residual count matches the
-        # candidate after-node's residual count (which is the after-deletion
-        # count, normally 0). MORE old_text in the oracle than we removed is a
-        # non-reflected deletion (residual); the deletion agrees otherwise.
-        if oracle_old_occ > after_old_occurrences:
-            return (
-                "residual_old_text_remains",
-                NZ_DRY_RUN_TEXT_RESIDUAL_OLD_TEXT_REMAINS_RULE_ID,
-                True,
-                oracle_occupancy,
-                oracle_old_occ,
-                False,
-            )
-        return (
-            "agrees",
-            NZ_DRY_RUN_TEXT_REPLACE_AGREES_RULE_ID,
-            True,
-            oracle_occupancy,
-            oracle_old_occ,
-            True,
-        )
-    if oracle_old_occ > after_old_occurrences:
-        # The oracle still carries an old_text occurrence the substitution
-        # removed: the substitution is not reflected. Report it as a residual
-        # even if new_text happens to be present elsewhere.
-        return (
-            "residual_old_text_remains",
-            NZ_DRY_RUN_TEXT_RESIDUAL_OLD_TEXT_REMAINS_RULE_ID,
-            True,
-            oracle_occupancy,
-            oracle_old_occ,
-            oracle_has_new,
-        )
-    if not oracle_has_new:
-        return (
-            "residual_new_text_absent",
-            NZ_DRY_RUN_TEXT_RESIDUAL_NEW_TEXT_ABSENT_RULE_ID,
-            True,
-            oracle_occupancy,
-            oracle_old_occ,
-            oracle_has_new,
-        )
-    return (
-        "agrees",
-        NZ_DRY_RUN_TEXT_REPLACE_AGREES_RULE_ID,
-        True,
-        oracle_occupancy,
-        oracle_old_occ,
-        oracle_has_new,
+    oracle_old_occ = normalized_nz_body_occurrence_count(oracle_node, old_text)
+    oracle_has_new = not new_text.strip() or normalized_nz_body_occurrence_count(oracle_node, new_text) > 0
+    candidate_body = tuple(map(normalize_inline_comparison_text, candidate_after.operative_text()))
+    oracle_body = tuple(map(normalize_inline_comparison_text, oracle_node.operative_text()))
+    if (
+        len(oracle_matches) == 1 and oracle_occupancy == "substantive"
+        and candidate_body and oracle_body == candidate_body
+    ):
+        match, rule_id = "agrees", NZ_DRY_RUN_TEXT_REPLACE_AGREES_RULE_ID
+    elif oracle_old_occ > normalized_nz_body_occurrence_count(candidate_after, old_text):
+        match, rule_id = "residual_old_text_remains", NZ_DRY_RUN_TEXT_RESIDUAL_OLD_TEXT_REMAINS_RULE_ID
+    elif not oracle_has_new:
+        match, rule_id = "residual_new_text_absent", NZ_DRY_RUN_TEXT_RESIDUAL_NEW_TEXT_ABSENT_RULE_ID
+    else:
+        match, rule_id = "residual_operative_body_mismatch", NZ_DRY_RUN_TEXT_RESIDUAL_BODY_MISMATCH_RULE_ID
+    return match, rule_id, True, oracle_occupancy, oracle_old_occ, oracle_has_new
+
+
+def _bind_body_text_matches(
+    node: NZSourceNode, old_text: str, scope: NZTextSubstitutionScope, expected_count: int,
+) -> tuple[NZTextSpan, ...]:
+    if not node.body_text_spans:
+        raise NZTextBodyUnbound("the target has no source-owned operative body")
+    matches = tuple(
+        match
+        for span in node.body_text_spans
+        for match in nz_literal_text_matches(node.text, old_text, start=span.start, end=span.end)
+    )
+    return _select_text_matches(matches, scope, expected_count=expected_count)
+
+
+def _apply_body_text_matches(
+    node: NZSourceNode, matches: tuple[NZTextSpan, ...], old_text: str, new_text: str,
+) -> NZSourceNode:
+    """Splice the bound matches and translate the original body spans."""
+    if not matches:
+        raise NZTextBodyUnbound("the text patch has no bound body matches")
+    spans: list[NZTextSpan] = []
+    match_index = 0
+    delta = 0
+    previous_end = 0
+    for body in node.body_text_spans:
+        start = body.start + delta
+        while match_index < len(matches) and matches[match_index].end <= body.end:
+            match = matches[match_index]
+            if (
+                not (max(body.start, previous_end) <= match.start < match.end)
+                or node.text[match.start:match.end] != old_text
+            ):
+                raise NZTextBodyUnbound("the bound match is outside the current operative body")
+            delta += len(new_text) - len(old_text)
+            previous_end = match.end
+            match_index += 1
+        spans.append(NZTextSpan(start=start, end=body.end + delta))
+    if match_index != len(matches):
+        raise NZTextBodyUnbound("the bound match is outside the current operative body")
+    return replace(
+        node, text=_replace_at_spans(node.text, matches, new_text), body_text_spans=tuple(spans)
     )
 
 
 def _substitute_node_text(
-    node: NZSourceNode,
-    old_text: str,
-    new_text: str,
-    scope: NZTextSubstitutionScope,
-    *,
-    expected_count: int | None = None,
+    node: NZSourceNode, old_text: str, new_text: str, scope: NZTextSubstitutionScope,
 ) -> NZSourceNode:
-    return replace(
-        node,
-        text=_substitute_text(node.text, old_text, new_text, scope, expected_count=expected_count),
-    )
+    matches = _bind_body_text_matches(node, old_text, scope, normalized_nz_body_occurrence_count(node, old_text))
+    return _apply_body_text_matches(node, matches, old_text, new_text)
 
 
 def _text_replace_payload_text(operation: LegalOperation) -> str:
@@ -4038,6 +4038,7 @@ def _rebase_subtree_descendants(
                 deletion_status=node.deletion_status,
                 text=node.text,
                 history=node.history,
+                body_text_spans=node.body_text_spans,
             )
         )
     return tuple(rebased)
@@ -4152,6 +4153,7 @@ def _align_replacement_root_kind(replacement_root: NZSourceNode, target_kind: st
         deletion_status=replacement_root.deletion_status,
         text=replacement_root.text,
         history=replacement_root.history,
+        body_text_spans=replacement_root.body_text_spans,
     )
 
 
@@ -4175,6 +4177,7 @@ def _rebase_replacement_root(replacement_root: NZSourceNode, resolved_path: tupl
         deletion_status=replacement_root.deletion_status,
         text=replacement_root.text,
         history=replacement_root.history,
+        body_text_spans=replacement_root.body_text_spans,
     )
 
 
@@ -5327,6 +5330,7 @@ def _tombstone_node(node: NZSourceNode) -> NZSourceNode:
         deletion_status=_REPEAL_TOMBSTONE_DELETION_STATUS,
         text=node.text,
         history=node.history,
+        body_text_spans=node.body_text_spans,
     )
 
 

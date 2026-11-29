@@ -47,7 +47,7 @@ from lawvm.new_zealand.instruction_workqueue import (
 from lawvm.new_zealand.operation_surface import NZOperationSurfaceReport, NZOperationWitnessRow
 from lawvm.new_zealand.payload_surface import NZPayloadSurfaceReport, NZPayloadWitnessRow
 from lawvm.new_zealand.source_tree import parse_nz_source_document
-from lawvm.new_zealand.text_comparison import normalized_nz_inline_occurrence_count
+from lawvm.new_zealand.text_comparison import normalized_nz_body_occurrence_count
 from lawvm.new_zealand.version_diff import NZArchivedVersion, NZArchivedVersionDateWindow, archived_xml_version_date_window
 from lawvm.new_zealand.version_diff import archived_xml_version_change_window
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -1283,32 +1283,30 @@ def _source_change_text_witness(
     before_node = _single_node_by_path(before_document, instruction_row.latest_oracle_target_source_path)
     after_node = _single_node_by_path(after_document, instruction_row.latest_oracle_target_source_path)
     if before_node is None or after_node is None:
-        return _SourceChangeTextWitness(
-            witness_status="target_node_missing_in_change_window",
-            rule_id="nz_source_change_text_target_node_missing_in_change_window",
-            change_window_truth_claim=window.truth_claim,
-            requested_date=window.requested_version_date,
-            before_version_id=window.before.version_id,
-            before_xml_locator=window.before.xml_locator,
-            on_or_after_version_id=window.on_or_after.version_id,
-            on_or_after_xml_locator=window.on_or_after.xml_locator,
-            target_source_path=instruction_row.latest_oracle_target_source_path,
+        status = "target_node_missing_in_change_window"
+        rule_id = "nz_source_change_text_target_node_missing_in_change_window"
+        before_old = before_new = after_old = after_new = 0
+    elif not before_node.body_text_spans or not after_node.body_text_spans:
+        status = "target_body_unbound_in_change_window"
+        rule_id = "nz_source_change_text_target_body_unbound_in_change_window"
+        before_old = before_new = after_old = after_new = 0
+    else:
+        before_old = normalized_nz_body_occurrence_count(before_node, instruction_row.old_text)
+        before_new = normalized_nz_body_occurrence_count(before_node, instruction_row.new_text)
+        after_old = normalized_nz_body_occurrence_count(after_node, instruction_row.old_text)
+        after_new = normalized_nz_body_occurrence_count(after_node, instruction_row.new_text)
+        status = _source_change_text_status(
+            before_old=before_old,
+            before_new=before_new,
+            after_old=after_old,
+            after_new=after_new,
+            scope=instruction_row.text_substitution_scope,
+            is_deletion=not instruction_row.new_text.strip(),
         )
-    before_old = normalized_nz_inline_occurrence_count(before_node.text, instruction_row.old_text)
-    before_new = normalized_nz_inline_occurrence_count(before_node.text, instruction_row.new_text)
-    after_old = normalized_nz_inline_occurrence_count(after_node.text, instruction_row.old_text)
-    after_new = normalized_nz_inline_occurrence_count(after_node.text, instruction_row.new_text)
-    status = _source_change_text_status(
-        before_old=before_old,
-        before_new=before_new,
-        after_old=after_old,
-        after_new=after_new,
-        scope=instruction_row.text_substitution_scope,
-        is_deletion=not instruction_row.new_text.strip(),
-    )
+        rule_id = f"nz_source_change_text_{status}"
     return _SourceChangeTextWitness(
         witness_status=status,
-        rule_id=f"nz_source_change_text_{status}",
+        rule_id=rule_id,
         change_window_truth_claim=window.truth_claim,
         requested_date=window.requested_version_date,
         before_version_id=window.before.version_id,

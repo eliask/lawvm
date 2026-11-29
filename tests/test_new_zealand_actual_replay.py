@@ -491,72 +491,16 @@ def test_actual_replay_confirms_block_insert_composite_transition() -> None:
     assert report.agreement_surface()["materialization_kind"] != "legal_text_state"
 
 
-def test_apply_verified_mutation_carries_first_and_each_place_scopes() -> None:
-    from lawvm.new_zealand.actual_replay import _apply_verified_mutation
-    from lawvm.new_zealand.dry_run import NZMutationBoundaryProof
-    from lawvm.new_zealand.source_tree import NZSourceNode
-
-    node = NZSourceNode(
-        kind="subprov",
-        path=("prov:108", "subprov:1"),
-        xml_id="DLM1",
-        xml_path="",
-        source_zone="body",
-        label="1",
-        heading="",
-        deletion_status="",
-        text="the old phrase here and the old phrase there",
-        history=(),
-    )
-
-    def _proof(scope: NZTextSubstitutionScope) -> NZMutationBoundaryProof:
-        return NZMutationBoundaryProof(
-            op_id="nz:x:1:text_replace",
-            action=str(StructuralAction.TEXT_PATCH),
-            target_address="section:108/subsection:1",
-            selected_source_path=("prov:108", "subprov:1"),
-            target_xml_id="DLM1",
-            target_digest_before="",
-            target_digest_after="",
-            operation_payload="",
-            occupancy_before="substantive",
-            occupancy_after="substantive",
-            parent_source_path=("prov:108",),
-            parent_digest_before="",
-            parent_digest_after="",
-            unaffected_neighbor_paths=(),
-            unaffected_neighbor_digests_before=(),
-            unaffected_neighbor_digests_after=(),
-            neighbors_unchanged=True,
-            oracle_version_id="v",
-            oracle_target_present=True,
-            oracle_target_occupancy="substantive",
-            oracle_match="agrees",
-            oracle_match_rule_id="r",
-            text_old_text="the old phrase",
-            text_new_text="the new phrase",
-            text_old_occurrences_before=2,
-            text_substitution_scope=scope,
-        )
-
-    each = _apply_verified_mutation(node, _proof(NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE))
-    assert each.text == "the new phrase here and the new phrase there"
-
-    first = _apply_verified_mutation(node, _proof(NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE))
-    assert first.text == "the new phrase here and the old phrase there"
-
-
 def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> None:
-    # LAST is a recorded selection, not a count. A first-hit result can still
-    # leave one old phrase and contain the new phrase, so slice agreement also
-    # requires the proof's after-digest.
+    # Replay consumes the span recorded in the proof. The wrong occurrence
+    # produces a different after-state despite the same old and new counts.
     from lawvm.new_zealand.actual_replay import (
         NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH,
         _apply_verified_mutation,
         _reconfirm_slice_agreement,
     )
     from lawvm.new_zealand.dry_run import NZMutationBoundaryProof, _node_digest
-    from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode
+    from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode, NZTextSpan
 
     def _node(text: str) -> NZSourceNode:
         return NZSourceNode(
@@ -570,6 +514,7 @@ def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> Non
             deletion_status="",
             text=text,
             history=(),
+            body_text_spans=(NZTextSpan(start=0, end=len(text)),),
         )
 
     def _document(text: str) -> NZSourceDocument:
@@ -583,7 +528,7 @@ def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> Non
 
     before = _node("alpha alpha")
 
-    def _proof(scope: NZTextSubstitutionScope, after_text: str) -> NZMutationBoundaryProof:
+    def _proof(scope: NZTextSubstitutionScope, after_text: str, match: NZTextSpan) -> NZMutationBoundaryProof:
         return NZMutationBoundaryProof(
             op_id="nz:x:1:text_replace",
             action=str(StructuralAction.TEXT_PATCH),
@@ -611,15 +556,17 @@ def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> Non
             text_new_text="beta",
             text_old_occurrences_before=2,
             text_substitution_scope=scope,
+            text_body_spans_before=before.body_text_spans,
+            text_match_spans=(match,),
         )
 
-    last_proof = _proof(NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE, "alpha beta")
+    last_proof = _proof(NZTextSubstitutionScope.INLINE_TEXT_LAST_PLACE, "alpha beta", NZTextSpan(start=6, end=11))
     last = _apply_verified_mutation(before, last_proof)
     assert last.text == "alpha beta"
 
     first = _apply_verified_mutation(
         before,
-        _proof(NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE, "beta alpha"),
+        _proof(NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE, "beta alpha", NZTextSpan(start=0, end=5)),
     )
     assert first.text == "beta alpha"
 

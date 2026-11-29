@@ -2335,6 +2335,7 @@ def _legacy_v1_artifact_bytes(artifact: NZSourceArtifactV0) -> bytes:
     document = cast(dict[str, object], payload["document"])
     nodes = cast(list[dict[str, object]], document["nodes"])
     for node in nodes:
+        node.pop("body_text_spans")
         instructions = cast(list[dict[str, object]], node["amend_instructions"])
         for instruction in instructions:
             occurrence = cast(dict[str, str], instruction.pop("occurrence"))

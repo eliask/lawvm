@@ -90,6 +90,7 @@ def _v1_wire_bytes(artifact: NZSourceArtifactV0) -> bytes:
     document = cast(dict[str, object], payload["document"])
     nodes = cast(list[dict[str, object]], document["nodes"])
     for node in nodes:
+        node.pop("body_text_spans")
         instructions = cast(list[dict[str, object]], node["amend_instructions"])
         for instruction in instructions:
             occurrence = cast(dict[str, str], instruction.pop("occurrence"))
@@ -108,6 +109,8 @@ def test_source_artifact_roundtrip_is_canonical_and_detached() -> None:
     assert decoded.cache_key == artifact.identity.digest
     assert decoded.artifact_digest == artifact.artifact_digest
     assert decoded.document.summary() == artifact.document.summary()
+    source = next(node for node in decoded.document.nodes if node.xml_id == "S1-1")
+    assert source.operative_text() == ("Original text.",)
     with pytest.raises(TypeError):
         cast(dict[str, str], decoded.document.metadata)["new"] = "value"
 
@@ -193,6 +196,15 @@ def test_source_artifact_v2_rejects_kind_with_different_governing_words() -> Non
     wire["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(wire['document'])).hexdigest()}"
     with pytest.raises(NZSourceArtifactDecodeError, match="governing_words does not support first"):
         NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_OCCURRENCE_XML)
+
+
+def test_source_artifact_v2_rejects_body_spans_outside_node_text() -> None:
+    wire = json.loads(_artifact().to_bytes())
+    source = next(node for node in wire["document"]["nodes"] if node["xml_id"] == "S1-1")
+    source["body_text_spans"][0]["end"] = len(source["text"]) + 1
+    wire["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(wire['document'])).hexdigest()}"
+    with pytest.raises(NZSourceArtifactDecodeError, match="invalid body span"):
+        NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_XML)
 
 
 def test_source_artifact_rejects_source_mismatch() -> None:

@@ -49,6 +49,7 @@ from lawvm.new_zealand.dry_run import (
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPLACE,
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE,
     NZ_DRY_RUN_TEXT_REPLACE_AGREES_RULE_ID,
+    NZ_DRY_RUN_TEXT_RESIDUAL_BODY_MISMATCH_RULE_ID,
     NZ_DRY_RUN_TEXT_RESIDUAL_NEW_TEXT_ABSENT_RULE_ID,
     NZ_DRY_RUN_TEXT_RESIDUAL_OLD_TEXT_REMAINS_RULE_ID,
     NZ_DRY_RUN_TEXT_RESIDUAL_TARGET_MISSING_RULE_ID,
@@ -144,9 +145,14 @@ _NZ_RULE_CATALOG: tuple[NZRuleCatalogEntry, ...] = (
     # --- Text-substitution family ----------------------------------------
     NZRuleCatalogEntry(
         NZ_DRY_RUN_TEXT_REPLACE_AGREES_RULE_ID,
-        "A single-occurrence old->new text substitution on the exact target node "
-        "is reflected in the consolidated text (oracle contains new_text and its "
-        "residual old_text count matches the applied result).",
+        "The substitution changes the selected literal spans in the exact target's operative body. "
+        "The ordered body text agrees with the archived on-or-after target after comparison normalization.",
+        _CERTAIN,
+    ),
+    NZRuleCatalogEntry(
+        NZ_DRY_RUN_TEXT_RESIDUAL_BODY_MISMATCH_RULE_ID,
+        "The position or content of operative text differs from the candidate after-state, "
+        "or the archived node does not establish its operative body.",
         _CERTAIN,
     ),
     NZRuleCatalogEntry(
@@ -252,6 +258,7 @@ _NZ_ORACLE_MATCH_DISPOSITION: dict[str, WitnessDisposition] = {
     # Text substitution: not reflected = falsified hypothesis.
     "residual_old_text_remains": "lawvm_wrong",
     "residual_new_text_absent": "lawvm_wrong",
+    "residual_operative_body_mismatch": "lawvm_wrong",
     # Structural replace: subtree differs = falsified.
     "residual_replacement_mismatch": "lawvm_wrong",
     # Structural insert: absent / content differs / landed at the wrong position.

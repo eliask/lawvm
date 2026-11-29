@@ -30,6 +30,7 @@ from lawvm.new_zealand.source_tree import (
     NZHistoryWitness,
     NZSourceDocument,
     NZSourceNode,
+    NZTextSpan,
     _instruction_occurrence_words_agree,
     parse_nz_source_document,
 )
@@ -160,6 +161,17 @@ def _validate_document(document: NZSourceDocument, *, error_type: type[Exception
             raise error_type(f"source artifact node[{index}] is not NZSourceNode")
         if type(node.path) is not tuple or not all(type(part) is str for part in node.path):
             raise error_type(f"source artifact node[{index}].path is not a string tuple")
+        previous_end = -1
+        if type(node.body_text_spans) is not tuple:
+            raise error_type(f"source artifact node[{index}].body_text_spans must be a tuple")
+        for span in node.body_text_spans:
+            if (
+                type(span) is not NZTextSpan
+                or type(span.start) is not int or type(span.end) is not int
+                or not (0 <= span.start <= span.end <= len(node.text) and previous_end <= span.start)
+            ):
+                raise error_type(f"source artifact node[{index}].body_text_spans has an invalid body span")
+            previous_end = span.end
         if type(node.history) is not tuple or type(node.amend_instructions) is not tuple:
             raise error_type(f"source artifact node[{index}] collections must be tuples")
         if not all(isinstance(row, NZHistoryWitness) for row in node.history):
@@ -203,6 +215,7 @@ def _document_v1_json(document: NZSourceDocument) -> dict[str, Any]:
     payload = document.to_jsonable(include_nodes=True)
     nodes = cast(list[dict[str, Any]], payload["nodes"])
     for node, node_payload in zip(document.nodes, nodes, strict=True):
+        node_payload.pop("body_text_spans")
         instruction_payloads = cast(list[dict[str, Any]], node_payload["amend_instructions"])
         for instruction, instruction_payload in zip(node.amend_instructions, instruction_payloads, strict=True):
             if (
@@ -613,6 +626,7 @@ def _decode_history(value: object, *, path: str) -> NZHistoryWitness:
 
 def _decode_node(value: object, *, path: str, schema: str) -> NZSourceNode:
     row = _mapping(value, path=path)
+    span_fields = {"body_text_spans"} if schema == NZ_SOURCE_DOCUMENT_SCHEMA_V2 else set()
     _exact_keys(
         row,
         frozenset(
@@ -629,7 +643,7 @@ def _decode_node(value: object, *, path: str, schema: str) -> NZSourceNode:
                 "history",
                 "amend_instructions",
             }
-        ),
+        ) | span_fields,
         path=path,
     )
     history = tuple(
@@ -652,7 +666,20 @@ def _decode_node(value: object, *, path: str, schema: str) -> NZSourceNode:
         text=_string(row["text"], path=f"{path}.text"),
         history=history,
         amend_instructions=instructions,
+        body_text_spans=tuple(
+            _decode_text_span(item, path=f"{path}.body_text_spans[{index}]")
+            for index, item in enumerate(_list(row.get("body_text_spans", []), path=f"{path}.body_text_spans"))
+        ),
     )
+
+
+def _decode_text_span(value: object, *, path: str) -> NZTextSpan:
+    row = _mapping(value, path=path)
+    _exact_keys(row, frozenset({"start", "end"}), path=path)
+    start, end = row["start"], row["end"]
+    if type(start) is not int or type(end) is not int:
+        raise NZSourceArtifactDecodeError(f"{path} must carry integer offsets")
+    return NZTextSpan(start=start, end=end)
 
 
 def _decode_document(value: object, *, schema: str) -> NZSourceDocument:

@@ -48,7 +48,7 @@ from lawvm.new_zealand.source_tree import (
 )
 from lawvm.new_zealand.text_comparison import (
     normalized_nz_inline_contains,
-    normalized_nz_inline_occurrence_count,
+    normalized_nz_body_occurrence_count,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -249,6 +249,7 @@ class NZLatestOracleTextStatus(StrEnum):
     BLOCKED_TARGET_SOURCE_NODE_DELETED = "blocked_target_source_node_deleted"
     BLOCKED_TARGET_SOURCE_NODE_MISSING = "blocked_target_source_node_missing"
     BLOCKED_TARGET_SOURCE_NODE_NOT_UNIQUE = "blocked_target_source_node_not_unique"
+    BLOCKED_TARGET_BODY_UNBOUND = "blocked_target_body_unbound"
     ORACLE_OLD_TEXT_DELETED = "oracle_old_text_deleted"
     ORACLE_OLD_TEXT_NOT_DELETED = "oracle_old_text_not_deleted"
     ORACLE_NEW_TEXT_ONLY = "oracle_new_text_only"
@@ -1786,8 +1787,16 @@ def _latest_oracle_text_witness(
     target_node = _latest_oracle_target_node(target_document, target_address)
     if isinstance(target_node, _LatestOracleTextWitness):
         return target_node
-    old_occurrences = normalized_nz_inline_occurrence_count(target_node.node.text, text_substitution.old_text)
-    new_occurrences = normalized_nz_inline_occurrence_count(target_node.node.text, text_substitution.new_text)
+    if not target_node.node.body_text_spans:
+        return _LatestOracleTextWitness(
+            oracle_text_status=NZLatestOracleTextStatus.BLOCKED_TARGET_BODY_UNBOUND,
+            rule_id="nz_instruction_latest_oracle_text_blocked_target_body_unbound",
+            target_resolution_status=target_node.target_resolution_status,
+            target_resolution_rule_id=target_node.rule_id,
+            target_source_path=target_node.node.path,
+        )
+    old_occurrences = normalized_nz_body_occurrence_count(target_node.node, text_substitution.old_text)
+    new_occurrences = normalized_nz_body_occurrence_count(target_node.node, text_substitution.new_text)
     is_deletion = not text_substitution.new_text.strip()
     if is_deletion and old_occurrences == 0:
         # Omit-only deletion: the omitted span is absent from the latest

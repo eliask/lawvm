@@ -71,6 +71,7 @@ from lawvm.new_zealand.dry_run import (
     NZMutationBoundaryProof,
     NZStructuralMaterializationError,
     NZTextSelectionError,
+    _apply_body_text_matches,
     _leaf_source_kind,
     _oracle_partition,
     _oracle_partition_insert,
@@ -80,7 +81,6 @@ from lawvm.new_zealand.dry_run import (
     _reextract_structural_insertion_for_proof,
     _reextract_structural_replacement_for_proof,
     _resolve_target_nodes,
-    _substitute_node_text,
     _tombstone_node,
     apply_structural_insert_to_nodes,
     apply_structural_replace_to_nodes,
@@ -88,7 +88,6 @@ from lawvm.new_zealand.dry_run import (
     build_dry_run_replace,
     build_dry_run_repeal,
 )
-from lawvm.core.comparison_normalization import normalized_inline_occurrence_count
 from lawvm.new_zealand.effect_candidates import (
     NZ_TEXT_REPLACE_ACTION_STRINGS,
     NZEffectCandidatePreflightReport,
@@ -1093,26 +1092,15 @@ def _reconfirm_slice_agreement(
         return match
     if proof.action in NZ_TEXT_REPLACE_ACTION_STRINGS:
         after_matches = _resolve_target_nodes(materialized_after, source_path)
-        after_old_occ = (
-            normalized_inline_occurrence_count(after_matches[0].text, proof.text_old_text)
-            if after_matches
-            else 0
-        )
+        if len(after_matches) != 1 or _node_digest(after_matches[0]) != proof.target_digest_after:
+            return NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH
         match, _rule_id, _present, _occ, _ora_old, _ora_new = _oracle_partition_text(
             oracle_doc,
             source_path,
             old_text=proof.text_old_text,
             new_text=proof.text_new_text,
-            after_old_occurrences=after_old_occ,
+            candidate_after=after_matches[0],
         )
-        # Residual old-text count plus presence of the new text does not say
-        # which occurrence changed. The proof's after-digest is the dry-run's
-        # exact candidate. A different materialized node is not agreement.
-        if match == "agrees":
-            if len(after_matches) != 1:
-                return NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH
-            if _node_digest(after_matches[0]) != proof.target_digest_after:
-                return NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH
         return match
     if proof.action == str(StructuralAction.REPLACE):
         # Re-extract the SAME replacement subtree the proof was verified from and
@@ -1192,14 +1180,10 @@ def _apply_verified_mutation(node: NZSourceNode, proof: NZMutationBoundaryProof)
     if proof.action == str(StructuralAction.REPEAL):
         return _tombstone_node(node)
     if proof.action in NZ_TEXT_REPLACE_ACTION_STRINGS:
+        if _node_digest(node) != proof.target_digest_before or node.body_text_spans != proof.text_body_spans_before:
+            raise NZStructuralMaterializationError("the bound text patch no longer has its proved before state")
         try:
-            return _substitute_node_text(
-                node,
-                proof.text_old_text,
-                proof.text_new_text,
-                proof.text_substitution_scope,
-                expected_count=proof.text_old_occurrences_before,
-            )
+            return _apply_body_text_matches(node, proof.text_match_spans, proof.text_old_text, proof.text_new_text)
         except NZTextSelectionError as exc:
             raise NZStructuralMaterializationError(str(exc)) from exc
     # Defence in depth: only the four promotable families reach here (others are

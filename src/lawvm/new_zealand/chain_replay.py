@@ -70,6 +70,7 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.dry_run import (
+    NZTextBodyUnbound,
     NZTextOccurrenceMismatch,
     _amending_act_root,
     _amending_node_by_href,
@@ -110,7 +111,6 @@ from lawvm.new_zealand.source_tree import (
     extract_structural_insertion,
     extract_structural_replacement,
 )
-from lawvm.core.comparison_normalization import normalized_inline_occurrence_count
 from lawvm.new_zealand.version_diff import (
     NZArchivedVersion,
     archived_xml_versions_for_work,
@@ -148,6 +148,7 @@ SKIP_SAME_MOMENT_CONFLICT = "amendment_skipped_same_moment_conflict"
 # text_replace: the old_text does not occur exactly once in the CARRIED node, or
 # the literal substitution left the node text unchanged.
 SKIP_TEXT_OCCURRENCE_MISMATCH = "amendment_skipped_text_occurrence_mismatch"
+SKIP_TEXT_BODY_UNBOUND = "amendment_skipped_text_body_unbound"
 SKIP_TEXT_APPLY_NO_OP = "amendment_skipped_text_apply_no_op"
 # replace/insert: the amending act XML, the cited provision href, or the
 # extracted one-to-one payload could not be resolved.
@@ -219,6 +220,7 @@ _SKIP_RULE_ID: dict[str, str] = {
         "nz_same_moment_cross_act_incompatible_payload_withheld"
     ),
     SKIP_TEXT_OCCURRENCE_MISMATCH: "nz_chain_replay_text_old_text_not_single_occurrence_in_evolving_tree",
+    SKIP_TEXT_BODY_UNBOUND: "nz_chain_replay_text_unbound_operative_body_in_evolving_tree",
     SKIP_TEXT_APPLY_NO_OP: "nz_chain_replay_text_apply_left_node_unchanged",
     SKIP_AMENDING_UNRESOLVED: "nz_chain_replay_amending_work_or_provision_href_unresolved",
     SKIP_PAYLOAD_NOT_EXTRACTABLE: "nz_chain_replay_amending_payload_not_extractable",
@@ -938,6 +940,7 @@ def _rebase_descendants(
                 deletion_status=node.deletion_status,
                 text=node.text,
                 history=node.history,
+                body_text_spans=node.body_text_spans,
             )
         )
     return rebased
@@ -1553,13 +1556,9 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
 
     old_text = patch.selector.match_text
     try:
-        replacement = _substitute_node_text(
-            target,
-            old_text,
-            new_text,
-            op.text_substitution_scope,
-            expected_count=normalized_inline_occurrence_count(target.text, old_text),
-        )
+        replacement = _substitute_node_text(target, old_text, new_text, op.text_substitution_scope)
+    except NZTextBodyUnbound:
+        return _skip(SKIP_TEXT_BODY_UNBOUND, op)
     except NZTextOccurrenceMismatch:
         return _skip(SKIP_TEXT_OCCURRENCE_MISMATCH, op)
     if replacement.text == target.text:
