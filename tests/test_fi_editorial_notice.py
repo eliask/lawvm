@@ -177,6 +177,7 @@ def _section(*subsections: str) -> bytes:
 
 _CITED_PROVISIONS = (
     "Jos lupa on kumottu asetuksella 5/1990 säädetyin perustein, hakija voi hakea uutta lupaa.",
+    "2 momentti on kumottu L:lla 1.1.2000/5, ks. L 3/1999. Lupa on voimassa viisi vuotta.",
     "Edellä 1 momentissa tarkoitettu päätös on kumottu lailla 12/2005.",
     "Päätös, joka on kumottu L:lla 1.1.2020/5, ei ole täytäntöönpanokelpoinen.",
 )
@@ -193,7 +194,7 @@ def test_provision_citing_a_repealing_act_stays_current(provision: str) -> None:
 def test_reconcile_keeps_a_provision_citing_a_repealing_act(
     provision: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    section_el = etree.fromstring(_section(provision, "2 momentti on kumottu A:lla 23.1.2025/31."))
+    section_el = etree.fromstring(_section(provision, "4 momentti on kumottu A:lla 23.1.2025/31."))
 
     def fake_load(statute_id: str, section_filter: str, at_amendment: str = "", lang: str = "fin") -> dict:
         return {
@@ -211,7 +212,7 @@ def test_reconcile_keeps_a_provision_citing_a_repealing_act(
     l1 = reconcile.build_oracle_l1("2000/1", "section:3", "2026-06-01")
 
     assert provision in l1.text
-    assert "2 momentti on kumottu" not in l1.text
+    assert "4 momentti on kumottu" not in l1.text
 
 
 def test_oracle_text_marks_asetus_repeal_marker_as_note() -> None:
@@ -238,6 +239,10 @@ def test_blame_source_reads_the_provisions_own_notice() -> None:
         "Lukiolain 629/1998 18 § on kumottu lailla 714/2018.",
         "Ks. L kunnallisesta viranhaltijasta 304/2003 sekä L:n 734/1992 4 §, joka on kumottu L:lla 30.12.2020/1201.",
         "LuonnonsuojeluL 71/1923 on kumottu L:lla 1096/1996.",
+        "Toisen lain 3 § on kumottu L:lla 5/2001.",
+        # provision prose citing a repealing act
+        "Jos lupa on kumottu asetuksella 5/1990 säädetyin perustein, hakija voi hakea uutta lupaa.",
+        "Edellä 1 momentissa tarkoitettu päätös on kumottu lailla 12/2005.",
     ],
 )
 def test_blame_source_ignores_notes_about_other_acts(text: str) -> None:

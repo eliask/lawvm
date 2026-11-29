@@ -260,13 +260,14 @@ def leading_unit_repeal_notice(text: str) -> FinlexEditorialNotice | None:
 # What may follow a repeal marker in the same span: an optional "v. YYYY"
 # citation suffix, the commencement clause (dated, or "asetuksella/lailla
 # säädettävänä ajankohtana"), a "ks. ..." cross-reference, and the
-# former-wording banner.
+# former-wording banner.  The "ks." reference ends at its first full stop, so
+# a provision sentence after it is never part of the marker.
 _MARKER_TAIL_RE = compile_classifier_regex(
     rf"\s*+(?:v\.\s++\d{{4}}\s*+)?+"
     rf"(?:,\s*+joka\s++(?:tulee|tuli)\s++voimaan\s++(?:{_DATE}"
     r"|(?:valtioneuvoston\s++)?+(?:asetuksella|lailla)\s++säädettävänä\s++ajankohtana)"
     rf"|,\s*+joka\s++on\s++voimassa\s++{_DATE}\s++alkaen)?+"
-    r"(?:,\s*+ks\.\s++[^\n]{1,200}+)?+"
+    r"(?:,\s*+ks\.\s++[^.\n]{1,200}+)?+"
     r"[\s,.]*+(?:Aiempi\s++sanamuoto\s++kuuluu\s*+:?+\s*+)?+",
     re.IGNORECASE,
     classifier_id="fi.editorial_notice.marker_tail",
@@ -321,36 +322,72 @@ _OTHER_ACT_SUBJECT_RE = compile_classifier_regex(
     r"\d{1,5}+/\d{2,4}+"
     r"|\b[^\W\d_]*[a-zäöå][LA](?::n)?\b"
     r"|\b(?:L|A|L:n|A:n|STMa|VNa|MMMa|NAs|EPNAs|NDir)\b"
-    r"|\b[^\W\d_]+(?:lain|asetuksen)\b",
+    r"|\b[^\W\d_]+(?:lain|asetuksen)\b"
+    r"|\b[^\W\d_]+\s++(?:lain|asetuksen)\b",
     classifier_id="fi.editorial_notice.other_act_subject",
 )
 
 
 def _sentence_subject(text: str, notice: FinlexEditorialNotice) -> str:
     before = text[: notice.start]
-    cut = max(before.rfind(". "), before.rfind("; "))
+    cut = max(before.rfind(". "), before.rfind("; "), before.rfind(": "))
     subject = before[cut + 1 :] if cut >= 0 else before
     return _OWN_AMENDMENT_ANNOTATION_RE.sub("", subject)
+
+
+# A subject that is only this provision's printed labels ("37 § 1 momentti
+# on kumottu ...") or the act itself ("Tämä asetus on kumottu ...").
+_OWN_LABEL_SUBJECT_RE = compile_classifier_regex(
+    r"\s*+(?:\d{1,4}+(?:\s?+[a-zäöå](?![a-zäöå]))?+\s?+(?:§|luku|luvun)\s*+){0,3}+",
+    re.IGNORECASE,
+    classifier_id="fi.editorial_notice.own_label_subject",
+    enable_prefilter=False,
+)
+
+
+def _is_own_notice(text: str, notice: FinlexEditorialNotice) -> bool:
+    subject = _sentence_subject(text, notice)
+    if _OTHER_ACT_SUBJECT_RE.search(subject):
+        return False
+    if notice.unit is not None:
+        # The provision's labels may be followed by its heading ("10 §
+        # Neuvottelukunta 10 § on kumottu ...", "56 § Neuvottelukunnat 1
+        # momentti on kumottu ...").
+        labels = _OWN_LABEL_SUBJECT_RE.match(subject)
+        heading = subject[labels.end() :] if labels is not None else subject
+        return (
+            not heading.strip()
+            or _opening_prefix_kind(subject.strip(), text, notice) == "container"
+            or (
+                labels is not None
+                and labels.end() > 0
+                and len(heading) <= 80
+                and all(ch.isalpha() or ch in " -" for ch in heading)
+            )
+        )
+    # Without a unit only an abbreviated authority marks an editorial notice
+    # ("Liite on kumottu A:lla 27.1.2010/80."); "on kumottu asetuksella
+    # 5/1990" inside a provision sentence is prose.
+    return ":" in notice.authority and len(subject.strip()) <= 40
 
 
 def own_notice_source_amendment_id(text: str) -> str:
     """Return the amending act cited by the provision's own editorial notice.
 
-    The first repeal (else temporary-validity) notice with a citation whose
-    sentence does not name another act ("37 § 1 momentti on kumottu A:lla
-    3.7.2003/680.", "Liite on kumottu A:lla 27.1.2010/80.").  Authorial notes
-    about other acts ("Lukiolain 629/1998 18 § on kumottu lailla
-    714/2018.") name no amendment of this statute and return "".
+    The first repeal (else temporary-validity) notice with a citation that
+    names its unit after nothing but this provision's labels ("37 § 1
+    momentti on kumottu A:lla 3.7.2003/680."), or names an abbreviated
+    authority after a short subject ("Liite on kumottu A:lla 27.1.2010/80.").
+    Authorial notes about other acts ("Lukiolain 629/1998 18 § ...",
+    "Toisen lain 3 § ...") and provision prose ("Jos lupa on kumottu
+    asetuksella 5/1990 ...") return "".
     """
     stripped = text.strip()
     notices = scan_finlex_editorial_notices(stripped)
     for kind in ("repeal", "temporary_validity"):
         for notice in notices:
-            if notice.kind != kind or not notice.amendment_id:
-                continue
-            if _OTHER_ACT_SUBJECT_RE.search(_sentence_subject(stripped, notice)):
-                continue
-            return notice.amendment_id
+            if notice.kind == kind and notice.amendment_id and _is_own_notice(stripped, notice):
+                return notice.amendment_id
     return ""
 
 
