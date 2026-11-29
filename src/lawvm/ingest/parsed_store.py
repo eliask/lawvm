@@ -388,6 +388,8 @@ class PipelineSpec:
     def storage_version(self) -> str:
         """Bind each stored page witness to the vocabulary of its actual reading producer."""
         if self.page_element_producer is None:
+            if self.transcription_modality in STRUCT_BUILD_MODALITIES:
+                raise ValueError("Structured PDF readings require a page-element producer before cache lookup")
             return self.version
         seams = self.page_element_producer.fold_profile.compound_seams
         vocabulary = json.dumps([sorted(seams.conjunctions), sorted(seams.vowels)], ensure_ascii=False)

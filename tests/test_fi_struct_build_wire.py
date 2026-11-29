@@ -526,6 +526,30 @@ def test_struct_ingest_rejects_non_struct_modality() -> None:
         )
 
 
+@pytest.mark.parametrize("modality", ["struct_span", "defacsimile"])
+def test_warm_cache_requires_the_reading_producer(tmp_path, modality) -> None:
+    from lawvm.ingest.parsed_store import (
+        ParsedIrStore, ParsedRecord, PipelineSpec, parse_defacsimile_and_cache,
+        parse_struct_and_cache, parsed_ir_locator,
+    )
+
+    source = _manifestation()
+    spec = PipelineSpec(
+        pipeline_id=modality, version="historical", vision=None, adjudicator=None, transcription_modality=modality,
+    )
+    store = ParsedIrStore(str(tmp_path / "historical.farchive"))
+    try:
+        key = parsed_ir_locator(source.artifact_digest, spec.pipeline_id, spec.version, max_pages=5000)
+        store.put(key, ParsedRecord(ir={"text": "old reading"}, manifest={}, cache_hit=False))
+        parse = parse_defacsimile_and_cache if modality == "defacsimile" else parse_struct_and_cache
+        for force in (False, True):
+            with pytest.raises(ValueError, match="page-element producer"):
+                parse(source, store, spec=spec, force=force)
+        assert store.get(key) is not None
+    finally:
+        store.close()
+
+
 def test_archived_compound_has_consistent_page_witnesses_and_separate_cached_readings(tmp_path) -> None:
     from dataclasses import replace
     from pathlib import Path
