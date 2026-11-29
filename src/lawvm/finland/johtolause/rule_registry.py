@@ -1,11 +1,9 @@
 """rule_registry — Canonical rule catalog for Finnish amendment clause parsing.
 
-Single source of truth for all parse rule metadata.  Merged from the former
-construction_rules.py (stable IDs + shapes) and the Phase 8 rule_registry
-(rich examples, node_kind, categories).
-
-Each parse rule is a first-class object with a stable ID, description,
-node kind, category, shape, and example inputs with expected outputs.
+The Finnish instance of the core parse-rule registry
+(``lawvm.core.rule_registry``): each rule has a stable ID, description, node
+kind, category, shape, drafting-register tier, and example inputs with expected
+outputs.
 
 VPRI philosophy: the system explains itself from its own objects.
 You can inspect a rule family without reading parser control flow.
@@ -25,170 +23,7 @@ Rule categories:
     text_amend   — textual amendment patterns (sanan X tilalle Y)
 """
 
-from typing import Literal
-from typing import override
-
-from dataclasses import dataclass, field, replace
-
-# ---------------------------------------------------------------------------
-# Register tier — best-practice drafting classification (DATA, not logic)
-# ---------------------------------------------------------------------------
-
-# A static "register" tier per witness rule: the cheap half of the
-# best-practice-grammar side-goal.  This is metadata only — it does NOT affect
-# parsing.  The new parser keeps PARSING every form (old laws are immutable);
-# the tier only RECOMMENDS the modern canonical subset for NEW drafting.
-#
-# The criterion is MULTI-AXIS, not raw frequency.  A form is pushed below
-# ``canonical`` if it trips ANY of:
-#   * archaic register      — bad even if unambiguous (old ministerial anaphora,
-#                             genitive-plural prefix forms); plain-drafting +
-#                             convention-uniformity grounds.
-#   * ambiguous / parser-hack-requiring / silent-drop-prone — caused diff
-#                             deltas, needs special-case arms or a precedence
-#                             rule, or relies on discourse/anaphora resolution.
-#   * needlessly variant of a canonical form — two ways to say the same thing.
-# Spared: rare-but-modern-clear forms (legitimate compositions of standard
-# parts).  Frequency is EVIDENCE, not the criterion.
-#
-#   canonical   — the dominant clean forms; recommend these for new drafting.
-#   accepted    — rare-but-modern-clear; legitimate, no reason to discourage.
-#   discouraged — needlessly-variant / ambiguous / parser-hack / catch-all.
-#   archaic     — archaic register; parse forever, never recommend.
-Register = Literal["canonical", "accepted", "discouraged", "archaic"]
-
-
-# ---------------------------------------------------------------------------
-# RuleExample
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class RuleExample:
-    """One concrete example for a parse rule.
-
-    Attributes:
-        input_text:          Raw johtolause text fragment the rule handles.
-        expected_node_kind:  SurfaceNode type or op-code family this produces
-                             (e.g. "SurfaceTargetRef", "SurfaceInsertion",
-                             "SurfaceMetaClause", or "K P", "L P", ...).
-        expected_fields:     Key/value pairs extracted from the node or op
-                             to spot-check the result.  Stored as a
-                             read-only MappingProxyType.
-        description:         Optional human note on what this example tests.
-    """
-
-    input_text: str
-    expected_node_kind: str
-    _expected_fields: dict[str, str] = field(default_factory=dict)
-    description: str = ""
-
-    def __init__(
-        self,
-        input_text: str,
-        expected_node_kind: str,
-        expected_fields: dict[str, str] | None = None,
-        description: str = "",
-    ) -> None:
-        from types import MappingProxyType
-
-        object.__setattr__(self, "input_text", input_text)
-        object.__setattr__(self, "expected_node_kind", expected_node_kind)
-        object.__setattr__(
-            self,
-            "_expected_fields",
-            MappingProxyType(expected_fields) if expected_fields else MappingProxyType({}),
-        )
-        object.__setattr__(self, "description", description)
-
-    @property
-    def expected_fields(self) -> dict[str, str]:
-        return dict(self._expected_fields)
-
-
-# ---------------------------------------------------------------------------
-# ParseRule
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ParseRule:
-    """A first-class parse rule with stable identity and examples.
-
-    Attributes:
-        rule_id:     Stable dot-namespaced identifier, e.g. "fi.section_ref".
-                     Matches the corresponding ConstructionRule.id where one
-                     exists (prefixed with "fi." instead of the bare category).
-        description: Human-readable one-liner on what the rule matches.
-        node_kind:   Primary SurfaceNode or output type, e.g. "SurfaceTargetRef".
-        examples:    Concrete example inputs with expected outputs.
-        category:    Rule family: "structural", "insertion", "sub_ref",
-                     "resolution", "renumber", "meta", "text_amend".
-        shape:       Compact token-pattern notation (optional).
-        register:    Best-practice drafting tier (see ``Register``).  Metadata
-                     only — does not affect parsing.  Assigned from
-                     ``_REGISTER_TIERS`` when the registry is built.
-    """
-
-    rule_id: str
-    description: str
-    node_kind: str
-    examples: tuple[RuleExample, ...]
-    category: str = ""
-    shape: str = ""
-    register: Register = "accepted"
-
-
-# ---------------------------------------------------------------------------
-# RuleRegistry
-# ---------------------------------------------------------------------------
-
-
-class RuleRegistry:
-    """Registry of all Finland parse rules, indexed by rule_id."""
-
-    def __init__(self) -> None:
-        self._rules: dict[str, ParseRule] = {}
-
-    def register(self, rule: ParseRule) -> None:
-        """Register a rule. Raises if the rule_id is already registered."""
-        if rule.rule_id in self._rules:
-            raise ValueError(f"Duplicate rule_id: {rule.rule_id!r}")
-        self._rules[rule.rule_id] = rule
-
-    def get(self, rule_id: str) -> ParseRule | None:
-        """Return the rule with this ID, or None."""
-        return self._rules.get(rule_id)
-
-    def all_rules(self) -> list[ParseRule]:
-        """Return all registered rules in insertion order."""
-        return list(self._rules.values())
-
-    def rules_by_category(self, category: str) -> list[ParseRule]:
-        """Return all rules in the given category."""
-        return [r for r in self._rules.values() if r.category == category]
-
-    def rules_by_node_kind(self, kind: str) -> list[ParseRule]:
-        """Return all rules that produce the given node kind."""
-        return [r for r in self._rules.values() if r.node_kind == kind]
-
-    def example_corpus(self) -> list[tuple[ParseRule, RuleExample]]:
-        """Return all (rule, example) pairs from all registered rules."""
-        pairs: list[tuple[ParseRule, RuleExample]] = []
-        for rule in self._rules.values():
-            for ex in rule.examples:
-                pairs.append((rule, ex))
-        return pairs
-
-    def __contains__(self, rule_id: str) -> bool:
-        return rule_id in self._rules
-
-    def __len__(self) -> int:
-        return len(self._rules)
-
-    @override
-    def __repr__(self) -> str:
-        return f"RuleRegistry({len(self._rules)} rules)"
+from lawvm.core.rule_registry import ParseRule, Register, RuleExample, RuleRegistry
 
 
 # ---------------------------------------------------------------------------
@@ -1550,19 +1385,8 @@ def _build_registry() -> RuleRegistry:
         )
     )
 
-    # Stamp every rule with its register tier (DATA, applied uniformly).  Every
-    # registered rule MUST have a tier and every tier MUST name a registered
-    # rule — no silent default, no stale entries.
-    registered_ids = {r.rule_id for r in reg.all_rules()}
-    missing_tier = registered_ids - _REGISTER_TIERS.keys()
-    if missing_tier:
-        raise ValueError(f"Rules with no register tier: {sorted(missing_tier)}")
-    stale_tier = _REGISTER_TIERS.keys() - registered_ids
-    if stale_tier:
-        raise ValueError(f"_REGISTER_TIERS names unregistered rules: {sorted(stale_tier)}")
-    for rid in list(reg._rules):
-        reg._rules[rid] = replace(reg._rules[rid], register=_REGISTER_TIERS[rid])
-
+    # Every registered rule has exactly one tier; no tier names an unregistered rule.
+    reg.assign_registers(_REGISTER_TIERS)
     return reg
 
 
@@ -1571,74 +1395,3 @@ def _build_registry() -> RuleRegistry:
 # ---------------------------------------------------------------------------
 
 FINLAND_RULE_REGISTRY: RuleRegistry = _build_registry()
-
-
-# ---------------------------------------------------------------------------
-# Backward-compatible API (replaces construction_rules.py)
-# ---------------------------------------------------------------------------
-
-# Mapping from old category-prefixed IDs to new fi.* IDs.
-# surface_parse.py, clause_surface.py, and tests used the old IDs.
-_OLD_TO_NEW: dict[str, str] = {
-    "target.section_ref": "fi.section_ref",
-    "target.chapter_ref": "fi.chapter_ref",
-    "target.part_ref": "fi.part_ref",
-    "target.nimike_ref": "fi.nimike_ref",
-    "target.appendix_ref": "fi.appendix_ref",
-    "target.lukuun_ottamatta_exception": "fi.lukuun_ottamatta_exception",
-    "insertion.section_ill": "fi.insertion_section_ill",
-    "insertion.momentti_ill": "fi.insertion_momentti_ill",
-    "insertion.chapter_ill": "fi.insertion_chapter_ill",
-    "insertion.chapter_anaphoric": "fi.insertion_chapter_anaphoric",
-    "insertion.doc_ill": "fi.insertion_law_level",
-    "insertion.chapter_scoped": "fi.insertion_chapter_scoped",
-    "insertion.section": "fi.insertion_section",
-    "insertion.chapter": "fi.insertion_chapter",
-    "insertion.heading": "fi.insertion_heading",
-    "insertion.sub_target": "fi.insertion_sub_target",
-    "insertion.other": "fi.insertion_other",
-    "sub_target.momentti": "fi.sub_target_momentti",
-    "sub_target.kohta": "fi.sub_target_kohta",
-    "sub_target.pykala": "fi.sub_target_pykala",
-    "sub_target.luku": "fi.sub_target_luku",
-    "sub_ref.momentti": "fi.sub_ref_momentti",
-    "sub_ref.kohta": "fi.sub_ref_kohta",
-    "sub_ref.otsikko": "fi.sub_ref_otsikko",
-    "sub_ref.johdantokappale": "fi.sub_ref_johdantokappale",
-    "resolution.backref_singular": "fi.backref_singular",
-    "resolution.backref_plural": "fi.backref_plural",
-    "resolution.valiotsikko_ref": "fi.valiotsikko_heading_ref",
-    "resolution.anaphoric_pykala_ill": "fi.anaphoric_pykala_ill",
-    "resolution.anaphoric_momentti_ill": "fi.anaphoric_momentti_ill",
-    "resolution.anaphoric_bare_uusi": "fi.anaphoric_bare_uusi",
-    "resolution.anaphoric_determiner_insert": "fi.anaphoric_determiner_insert",
-    "resolution.cross_verb_momentti": "fi.cross_verb_momentti",
-    "resolution.cross_verb_bare_uusi": "fi.cross_verb_bare_uusi",
-    "resolution.cross_verb_move_retarget": "fi.cross_verb_move_retarget",
-    "resolution.direct_section_relabel_from_context": "fi.direct_section_relabel",
-    "renumber.section_numero": "fi.section_renumber",
-    "renumber.backref": "fi.renumber_backref",
-    "renumber.jolloin_chapter": "fi.jolloin_chapter_renumber",
-    "renumber.jolloin_section": "fi.jolloin_section_renumber",
-    "heading.edelle_luvun_otsikko": "fi.heading_edelle_luvun_otsikko",
-    "scope_block.chapter": "fi.scope_block_chapter",
-    "scope_block.part": "fi.scope_block_part",
-}
-
-ALL_RULES: dict[str, ParseRule] = {r.rule_id: r for r in FINLAND_RULE_REGISTRY.all_rules()}
-
-
-def get_rule(rule_id: str) -> ParseRule | None:
-    """Look up a rule by ID.  Accepts both fi.* and legacy IDs."""
-    result = ALL_RULES.get(rule_id)
-    if result is not None:
-        return result
-    new_id = _OLD_TO_NEW.get(rule_id)
-    if new_id is not None:
-        return ALL_RULES.get(new_id)
-    return None
-
-
-def all_rule_ids() -> frozenset[str]:
-    """Return all known rule IDs (fi.* namespace)."""
-    return frozenset(ALL_RULES.keys())

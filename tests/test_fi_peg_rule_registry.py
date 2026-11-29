@@ -13,12 +13,14 @@ import pytest
 
 from typing import get_args
 
-from lawvm.finland.johtolause.rule_registry import (
-    FINLAND_RULE_REGISTRY,
+from lawvm.core.rule_registry import (
     ParseRule,
     Register,
     RuleExample,
+    literal_rule_ids,
+    unregistered_rule_ids,
 )
+from lawvm.finland.johtolause.rule_registry import FINLAND_RULE_REGISTRY
 
 # ---------------------------------------------------------------------------
 # Registry structure tests
@@ -118,6 +120,9 @@ def test_registry_rules_by_category():
     structural_rules = FINLAND_RULE_REGISTRY.rules_by_category("structural")
     assert len(structural_rules) >= 5, "Expected at least 5 structural rules"
 
+    categories = {r.category for r in FINLAND_RULE_REGISTRY.all_rules()}
+    assert {"insertion", "resolution", "renumber", "sub_ref"} <= categories
+
 
 def test_registry_rules_by_node_kind():
     surface_target_rules = FINLAND_RULE_REGISTRY.rules_by_node_kind("SurfaceTargetRef")
@@ -157,15 +162,12 @@ def test_every_rule_has_a_valid_register_tier():
 
 def test_every_emitted_rule_id_resolves_to_a_register_tier():
     """The completeness guard: every witness rule_id the johtolause module can
-    emit must resolve (directly or via legacy alias) to a registry rule that
-    carries a register tier."""
-    from lawvm.finland.johtolause.rule_registry import get_rule
-
+    emit must resolve to a registry rule that carries a register tier."""
     valid = set(get_args(Register))
     emitted = _collect_emitted_rule_ids()
     untiered: list[str] = []
     for rid in sorted(emitted):
-        rule = get_rule(rid)
+        rule = FINLAND_RULE_REGISTRY.get(rid)
         if rule is None or rule.register not in valid:
             untiered.append(rid)
     assert not untiered, (
@@ -309,35 +311,34 @@ def test_non_meta_example_produces_result(rule_and_ex: tuple[ParseRule, RuleExam
 def _collect_emitted_rule_ids() -> set[str]:
     """Statically collect all rule_id string literals emitted by the johtolause module.
 
-    This is a best-effort static analysis: it greps for _make_witness("...",
-    SurfaceWitness(rule_id="...", ParseWitness(rule_id="...", and also
-    string literals assigned to variables that are later passed to these
-    functions (e.g. ``rid = "fi.chapter_ref"``).
+    ``literal_rule_ids`` collects the literal ids at ``rule_id=`` keywords of
+    ``ParseWitness(...)`` and ``SurfaceWitness(...)`` calls. The
+    Finnish module also emits through ``_make_witness("...")``, f-string ids
+    with a literal prefix, and ``rid = "fi.xxx"`` variables; those forms are
+    collected here and the dynamic prefixes expanded below.
     """
     import pathlib
     import re
 
     johtolause_dir = pathlib.Path(__file__).resolve().parent.parent / "src" / "lawvm" / "finland" / "johtolause"
-    rule_ids: set[str] = set()
+    py_files = sorted(johtolause_dir.glob("*.py"))
+    rule_ids: set[str] = set(
+        literal_rule_ids(py_files, witness_types=frozenset({"ParseWitness", "SurfaceWitness"}))
+    )
 
-    # Patterns that assign rule_id string literals
     patterns = [
         # _make_witness("some.id", ...)
         re.compile(r'_make_witness\(\s*"([^"]+)"'),
         # _make_witness(f"prefix.{var}", ...) — captures the prefix
         re.compile(r'_make_witness\(\s*f"([^"{}]+)\{'),
-        # SurfaceWitness(rule_id="some.id")
-        re.compile(r'SurfaceWitness\(\s*rule_id\s*=\s*"([^"]+)"'),
         # SurfaceWitness(rule_id=f"prefix:{var}")
         re.compile(r'SurfaceWitness\(\s*rule_id\s*=\s*f"([^"{}]+)\{'),
-        # ParseWitness(rule_id="some.id")
-        re.compile(r'ParseWitness\(\s*rule_id\s*=\s*"([^"]+)"'),
         # Variable assignments: _rid = "fi.xxx" / rid = "fi.xxx"
         re.compile(r'_?rid\s*=\s*"(fi\.[^"]+)"'),
         re.compile(r'_?rid\s*=\s*"(meta_parse:[^"]+)"'),
     ]
 
-    for py_file in johtolause_dir.glob("*.py"):
+    for py_file in py_files:
         text = py_file.read_text()
         for pat in patterns:
             for m in pat.finditer(text):
@@ -369,30 +370,10 @@ def test_all_emitted_rule_ids_exist_in_registry():
     This is the canonical guard against witness ID drift: if a parser emits
     a rule_id that is not in the registry, this test fails.
     """
-    from lawvm.finland.johtolause.rule_registry import get_rule
-
     emitted = _collect_emitted_rule_ids()
-    # Also check via get_rule which handles _OLD_TO_NEW aliases
-    missing: list[str] = []
-    for rid in sorted(emitted):
-        if get_rule(rid) is None:
-            missing.append(rid)
+    assert len(emitted) > 20, "the emission scan found almost nothing; the scan itself is broken"
+    missing = unregistered_rule_ids(FINLAND_RULE_REGISTRY, emitted)
     assert not missing, (
         "Emitted witness rule_id(s) not found in FINLAND_RULE_REGISTRY:\n"
         + "\n".join(f"  - {rid}" for rid in missing)
     )
-
-
-def test_emitted_ids_are_subset_of_registry():
-    """Sanity check: the statically collected IDs should all be in the registry.
-
-    This is the reverse direction of test_all_emitted_rule_ids_exist_in_registry
-    and serves as a cross-check that the collection logic is working.
-    """
-    from lawvm.finland.johtolause.rule_registry import get_rule
-
-    emitted = _collect_emitted_rule_ids()
-    for rid in emitted:
-        assert get_rule(rid) is not None, (
-            f"Emitted rule_id {rid!r} not resolvable via get_rule()"
-        )

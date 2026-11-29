@@ -2513,8 +2513,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_regex_perf_gate.py",
         "test_regex_prefilter.py",
         "test_regex_ratchet.py",
-        # The shared recognizer kernel every frontend grammar builds on.
+        # The shared recognizer kernel and rule registry every frontend grammar builds on.
         "test_core_recognizer.py",
+        "test_core_rule_registry.py",
         # Cache and classifier-regex interaction file. Regex gate tests on this
         # shard are the nearest owner; the name matches no test_regex_* glob.
         "test_interaction_2026_10_30_cache_regex.py",

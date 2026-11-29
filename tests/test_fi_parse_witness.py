@@ -10,53 +10,7 @@ from lawvm.core.parse_witness import (
     parse_witness_from_dict,
     parse_witness_to_dict,
 )
-from lawvm.finland.johtolause.rule_registry import ALL_RULES, all_rule_ids, get_rule
-
-class TestRuleCatalogInventory:
-    """Test the rule catalog is well-formed."""
-
-    def test_all_rules_registered(self):
-        assert len(ALL_RULES) >= 25, f"Expected 25+ rules, got {len(ALL_RULES)}"
-
-    def test_all_rule_ids_returns_frozenset(self):
-        ids = all_rule_ids()
-        assert isinstance(ids, frozenset)
-        assert "fi.section_ref" in ids
-
-    def test_get_rule_returns_rule(self):
-        rule = get_rule("fi.section_ref")
-        assert rule is not None
-        assert rule.category == "structural"
-        assert rule.description != ""
-
-    def test_get_rule_returns_none_for_unknown(self):
-        assert get_rule("nonexistent.rule") is None
-
-    def test_rule_categories(self):
-        categories = {r.category for r in ALL_RULES.values()}
-        assert "structural" in categories
-        assert "insertion" in categories
-        assert "resolution" in categories
-        assert "renumber" in categories
-        assert "sub_ref" in categories
-
-    def test_all_rules_have_valid_prefix(self):
-        _allowed = ("fi.", "meta_parse:")
-        for rule_id in ALL_RULES:
-            assert any(rule_id.startswith(p) for p in _allowed), (
-                f"Rule ID {rule_id!r} missing valid prefix (expected one of {_allowed!r})"
-            )
-
-    def test_legacy_id_lookup(self):
-        """Legacy IDs (old construction_rules format) resolve via get_rule."""
-        rule = get_rule("target.section_ref")
-        assert rule is not None
-        assert rule.rule_id == "fi.section_ref"
-
-        rule2 = get_rule("resolution.backref_singular")
-        assert rule2 is not None
-        assert rule2.rule_id == "fi.backref_singular"
-
+from lawvm.finland.johtolause.rule_registry import FINLAND_RULE_REGISTRY
 
 class TestParseWitnessCoverage:
     """Verify that all parsed ops get witnesses across the curated corpus."""
@@ -111,7 +65,6 @@ class TestParseWitnessCoverage:
         from lawvm.finland.johtolause.scan import apply_annotations
         from tests.fixtures.fi_curated_cases import CURATED_CASES
 
-        known = all_rule_ids()
         unknown = set()
         for case in CURATED_CASES:
             tokens = tokenize(cast(str, case["text"]))
@@ -120,7 +73,7 @@ class TestParseWitnessCoverage:
                 witness = op.witness
                 if witness is not None:
                     rid = cast(Any, witness).rule_id
-                    if rid not in known:
+                    if rid not in FINLAND_RULE_REGISTRY:
                         unknown.add(rid)
 
         assert not unknown, f"Unknown rule IDs: {unknown}"
