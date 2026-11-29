@@ -227,11 +227,6 @@ class LineageSegment:
         ):
             raise ValueError("LineageSegment enclosing events must belong to the same source wave")
 
-    @property
-    def migration_events(self) -> tuple[MigrationEvent, ...]:
-        return (self.event, *self.enclosing_events) if self.event is not None else ()
-
-
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _LineageOccupancyWindow:
     """One address-local interval occupied by a continuing provision."""
@@ -951,8 +946,8 @@ def interacting_migration_events(
     # Exact arrivals and departures join the enclosing component at their
     # shared slot. Their origins may be visible only in the immutable base.
     pending = list(related)
-    for index in pending:
-        event = active[index]
+    while pending:
+        event = active[pending.pop()]
         for address in (event.from_address, event.to_address):
             for member in endpoints.pop((event.effective, address), ()):
                 if member not in related:
@@ -1263,10 +1258,14 @@ def current_address_with_prefix_migrations_from_event_signatures(
         if normalize_address_fn is None and not _path_may_match_any_prefix(current.path, wave.source_paths):
             continue
         events = wave.events if normalize_address_fn is None else tuple(
-            dc_replace(
-                event,
+            MigrationEvent(
+                event_id=event.event_id,
+                kind=event.kind,
                 from_address=normalize_address_fn(event.from_address),
                 to_address=normalize_address_fn(event.to_address),
+                effective=event.effective,
+                source_statute=event.source_statute,
+                witness=event.witness,
             )
             for event in wave.events
         )

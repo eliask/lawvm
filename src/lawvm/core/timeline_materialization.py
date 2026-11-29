@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, NamedTuple, Self
 from collections.abc import Callable, Sequence
@@ -186,7 +186,7 @@ def _migration_scope_contains(outer: LegalAddress, inner: LegalAddress) -> bool:
     return _address_identity_prefix_matches(inner, outer)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MigrationPrewaveOccupancy:
     """Visible structural occurrences at the immediately preceding legal date."""
 
@@ -237,24 +237,29 @@ class MigrationPrewaveOccupancy:
         )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _MigrationArrival:
     origin: LegalAddress
     destination: LegalAddress
-    route: tuple[LineageSegment, ...]
+    events: tuple[MigrationEvent, ...]
 
-    @property
-    def events(self) -> tuple[MigrationEvent, ...]:
-        return tuple(event for segment in self.route for event in segment.migration_events)
+    @classmethod
+    def from_route(cls, origin: LegalAddress, route: tuple[LineageSegment, ...]) -> Self:
+        events: list[MigrationEvent] = []
+        for segment in route:
+            if segment.event is not None:
+                events.append(segment.event)
+                events.extend(segment.enclosing_events)
+        return cls(origin=origin, destination=route[-1].to_address, events=tuple(events))
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _MigrationPlacement:
     arrivals: Mapping[LegalAddress, LegalAddress]
     blocked: frozenset[LegalAddress]
     uncovered_sources: frozenset[LegalAddress]
     transported_vacancies: frozenset[LegalAddress] = frozenset()
-    superseded: Mapping[LegalAddress, str] = field(default_factory=dict)
+    superseded: Mapping[LegalAddress, str]
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arrivals", MappingProxyType(dict(self.arrivals)))
@@ -326,13 +331,12 @@ def _check_migration_arrivals(
                 if issues is not None:
                     issues.append(TimelineIssue(kind="ambiguous_migration_branch", message=str(exc), address=address))
                 continue
-            destination = route[-1].to_address
+            arrival = _MigrationArrival.from_route(address, route)
+            destination = arrival.destination
             if destination == address or not any(
-                any(event in occupancy.enclosing_wave for event in segment.migration_events)
-                for segment in route
+                event in occupancy.enclosing_wave for event in arrival.events
             ):
                 continue
-            arrival = _MigrationArrival(origin=address, destination=destination, route=route)
             by_origin[address] = arrival
             if visible is None:
                 uncovered_sources.add(address)
@@ -357,7 +361,7 @@ def _check_migration_arrivals(
         if any(event in occupancy.enclosing_wave for event in arrival.events)
     }
     if not guarded:
-        return _MigrationPlacement(arrivals={}, blocked=frozenset(), uncovered_sources=frozenset(uncovered_sources))
+        return _MigrationPlacement(arrivals={}, blocked=frozenset(), uncovered_sources=frozenset(uncovered_sources), superseded={})
     by_destination: dict[LegalAddress, list[_MigrationArrival]] = {}
     outgoing = {arrival.origin: arrival for arrival in arrivals if arrival.origin != arrival.destination}
     for arrival in arrivals:
@@ -433,7 +437,7 @@ def _check_migration_arrivals(
         ):
             blocked[destination] = "the pre-move source or destination is unresolved"
             continue
-        same_slot = indexed_slots.get((destination.root, destination.path), ())
+        same_slot = indexed_slots.get((destination.root, destination.path))
         if same_slot:
             departure = outgoing.get(destination)
             if same_slot != [destination] or departure is None:
@@ -456,8 +460,12 @@ def _check_migration_arrivals(
             if parent in guarded:
                 depends_on.setdefault(parent, []).append(destination)
             parent = parent.parent()
-    for unavailable in pending:
-        for dependent in depends_on.get(unavailable, ()):
+    while pending:
+        unavailable = pending.pop()
+        dependents = depends_on.get(unavailable)
+        if dependents is None:
+            continue
+        for dependent in dependents:
             if dependent not in blocked:
                 blocked[dependent] = "the existing occupant's departure is blocked"
                 pending.append(dependent)
@@ -2758,7 +2766,7 @@ def project_materialization_selection_states(
             continue
         version = state.version
         if prewaves and version.content is not None:
-            arrivals.append(_MigrationArrival(origin=state.address, destination=migrated_address, route=segments))
+            arrivals.append(_MigrationArrival.from_route(state.address, segments))
         is_native = migrated_address == state.address
         if not is_native:
             version = _retarget_version_content(version, migrated_address)
