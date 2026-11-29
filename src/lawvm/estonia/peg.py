@@ -8722,7 +8722,9 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
     return list(split_html_op_items(html_cdata, allow_plain_paragraph_items=allow_plain_paragraph_items).items)
 
 
-def split_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = False) -> EEHtmlOpItemSplit:
+def split_html_op_items(
+    html_cdata: str, *, allow_plain_paragraph_items: bool = False, require_marked_start: bool = False,
+) -> EEHtmlOpItemSplit:
     """Split an HTMLKonteiner CDATA block into individual numbered op texts.
 
     Each item starts with <b>N)</b> or <p><b>N)</b>. Items are stripped
@@ -8801,9 +8803,9 @@ def split_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
 
     result: list[str] = []
     result_discarded: list[EEHtmlDiscardedBlock] = []
-    for block in blocks:
+    for index, block in enumerate(blocks):
         text = _html_block_to_item_text(block)
-        if text and re.match(r'\(?\d+\)', text):
+        if text and re.match(r'\(?\d+\)', text) and (index or not require_marked_start):
             result.append(text)
         elif text:
             result_discarded.append(_discard(text, result))

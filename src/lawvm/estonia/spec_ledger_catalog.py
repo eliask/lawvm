@@ -202,6 +202,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     # --- Old-format wrapper / carried scope -------------------------------------------
     "ee_old_format_carried_section_scope": "An old-format clause inherits section scope from the surrounding amendment context when not restated.",
     "ee_old_format_explicit_section_block": "A Paragrahvis N block heading supplies the section of its numbered relative instructions until the next block boundary.",
+    "ee_new_format_html_file_payload_unread": "An embedded publisher file interrupts the quoted payload. Withhold that instruction and admit subsequent numbered siblings only after the enclosing quote has closed.",
     "ee_old_format_wrapper_scope_inherited": "An admitted old-format wrapper section's inner clause inherits whole-regulation scope from the wrapper header (living spec §58).",
     "ee_old_format_container_heading_target_blocks_section_carry": "An old-format container-heading target blocks section-scope carry into the following clause.",
 

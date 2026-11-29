@@ -6,6 +6,7 @@ that feed the registry-backed target gates.
 """
 import copy
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, cast
@@ -39,6 +40,7 @@ from lawvm.estonia.act_identity_registry import (
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
     _EE_REGULATION_CITATION_DATE,
+    _EE_WORDING_QUOTE_CLOSERS,
     _read_ee_repeal_subject,
     _strip_leading_quoted_act_reference,
     _ee_has_relative_section_target,
@@ -53,6 +55,21 @@ from lawvm.estonia.peg import (
     ee_has_appendix_subject,
     extract_ee_ops,
     parse_html_op_items,
+    split_html_op_items,
+)
+
+_EE_HTML_FILE_BOUNDARY = "\x02"
+_EE_HTML_FILE_PAYLOAD_RULE = "ee_new_format_html_file_payload_unread"
+_EE_HTML_FILE_QUOTE_TAIL_RE = compile_classifier_regex(
+    r"\s{0,2}[.;]?\s{0,2}",
+    classifier_id="estonia.target_resolution.html_file_quote_tail",
+    enable_prefilter=False,
+)
+_EE_PAYLOAD_QUOTE_INTRO_RE = compile_classifier_regex(
+    r"(?:järgmises\s+sõnastuses|järgnevas\s+sõnastuses|järgmiselt)\s*:\s*",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.payload_quote_intro",
+    enable_prefilter=False,
 )
 
 _EE_REGULATION_CITATION_RE = compile_classifier_regex(
@@ -1003,13 +1020,7 @@ def _has_unclosed_payload_quote_after_formula(text: str) -> bool:
     count as a fallback for non-marker blocks (handles ``123122021012``
     quoting with no nearby marker).
     """
-    marker_matches = list(
-        re.finditer(
-            r"(?:järgmises\s+sõnastuses|järgnevas\s+sõnastuses|järgmiselt)\s*:\s*",
-            text,
-            re.IGNORECASE | re.DOTALL,
-        )
-    )
+    marker_matches = list(_EE_PAYLOAD_QUOTE_INTRO_RE.finditer(text))
     if marker_matches:
         tail = text[marker_matches[-1].end():].lstrip()
         # A payload is "still open" iff the tail begins with an opener whose
@@ -1209,6 +1220,22 @@ def new_format_lower_op_texts(
                 rule_tags.append(rule_id)
             op_text = op_text[end + len(_OP_TEXT_RULE_SUFFIX):]
         original_op_text = op_text
+        if _EE_HTML_FILE_PAYLOAD_RULE in rule_tags:
+            residual = _ee_parse_residual_op(
+                op_text, source, global_seq, rule_id=_EE_HTML_FILE_PAYLOAD_RULE,
+                parser_action="html_file_payload", unconsumed=op_text,
+            )
+            provenance = [*residual.provenance_tags, *(
+                tag for tag in rule_tags if tag != _EE_HTML_FILE_PAYLOAD_RULE
+            )]
+            if amendment_section_label:
+                provenance.append(f"old_format_amendment_section:{amendment_section_label}")
+            if base_act_name:
+                provenance.append(f"base_act: {base_act_name}")
+            lowered.append(replace(residual, raw_text=op_text[:400], provenance_tags=tuple(provenance)))
+            global_seq += 1
+            last_section = None
+            continue
         amendment_item_label = old_format_item_label(op_text)
         if target_title and _looks_like_legal_title_surface(target_title):
             target_guard_text = old_format_strip_item_label(op_text)
@@ -1536,6 +1563,94 @@ def should_admit_new_format_paragraph(
     return True
 
 
+def _new_format_file_item_texts(
+    sources: Sequence[XmlElement], ns_str: str, embedded_target_sections: Sequence[str],
+) -> list[str] | None:
+    """Read numbered HTML as one source frame where RT split it around an embedded file."""
+    file_tag = _ns(ns_str, "fail")
+    html_tag = _ns(ns_str, "HTMLKonteiner")
+    if not any(child.tag == file_tag for source in sources for child in source):
+        return None
+    if not any(child.tag == html_tag and child.text for source in sources for child in source):
+        return None
+
+    def withheld(text: str, *, item_label: str | None = None) -> str:
+        witness = text.replace(_EE_HTML_FILE_BOUNDARY, "[fail]")
+        if item_label:
+            witness = _with_op_text_rule(witness, f"old_format_amendment_item:{item_label}")
+        return _with_op_text_rule(witness, _EE_HTML_FILE_PAYLOAD_RULE)
+
+    fragments: list[str] = []
+    unknown_source = bool(embedded_target_sections)
+    for source in sources:
+        for child in source:
+            if child.tag == html_tag:
+                fragments.append(child.text or "")
+            elif child.tag == file_tag:
+                fragments.append(_EE_HTML_FILE_BOUNDARY)
+            else:
+                text = " ".join("".join(child.itertext()).split())
+                if text:
+                    unknown_source |= bool(fragments) or not (
+                        text.endswith(" tehakse järgmised muudatused:")
+                        and ee_single_work_fragment(text)
+                    )
+                    fragments.append(html_lib.escape(text))
+
+    if unknown_source:
+        return [withheld(plain_html_text("\n".join(fragments)))]
+
+    # Join before splitting, so a leading (N) in a resumed HTML fragment remains
+    # attached to the item carrying the formula. The file itself is unsupported.
+    split = split_html_op_items("\n".join(fragments), require_marked_start=True)
+    followers: dict[int | None, list[str]] = {}
+    for block in split.discarded:
+        followers.setdefault(block.after_item, []).append(block.text)
+    leading = " ".join(followers.get(None, ()))
+    items = [
+        " ".join((item, *followers.get(index, ())))
+        for index, item in enumerate(split.items)
+    ]
+    if not items or (leading and not (
+        leading.endswith(" tehakse järgmised muudatused:") and ee_single_work_fragment(leading)
+    )):
+        # There is no established item frame for the whole source prefix.
+        return [withheld(" ".join((leading, *items)).strip())]
+
+    starts = [0]
+    for item in items:
+        starts.append(starts[-1] + len(item) + 1)
+    surface = " ".join(items)
+    resolved: list[str] = []
+    index = 0
+    while index < len(items):
+        item = items[index]
+        if _EE_HTML_FILE_BOUNDARY not in item and not _has_unclosed_payload_quote_after_formula(item):
+            resolved.append(item)
+            index += 1
+            continue
+        before_file, _, _ = item.partition(_EE_HTML_FILE_BOUNDARY)
+        formula = next(reversed(list(_EE_PAYLOAD_QUOTE_INTRO_RE.finditer(before_file))), None)
+        if formula is not None and formula.end() < len(before_file):
+            start = starts[index] + formula.end()
+            opener = surface[start]
+            closers = _EE_WORDING_QUOTE_CLOSERS.get(opener)
+            end = _quoted_span_end(surface, start, opener, closers) if closers else None
+            if end is not None:
+                next_index = bisect_left(starts, end)
+                end_of_item = starts[next_index] - 1
+                if _EE_HTML_FILE_QUOTE_TAIL_RE.fullmatch(surface, end, end_of_item):
+                    resolved.append(withheld(
+                        surface[starts[index]:end_of_item], item_label=old_format_item_label(item),
+                    ))
+                    index = next_index
+                    continue
+        # A marked item still inside an unclosed quote cannot start a sibling.
+        resolved.append(withheld(" ".join(items[index:])))
+        break
+    return resolved
+
+
 def new_format_collect_op_texts(
     *,
     para: XmlElement,
@@ -1544,6 +1659,10 @@ def new_format_collect_op_texts(
     allow_plain_paragraph_items: bool = False,
 ) -> list[str]:
     """Assemble new-format amendment instruction texts before lowering."""
+    sources = tuple(para.iter(_ns(ns_str, "sisuTekst")))
+    file_items = _new_format_file_item_texts(sources, ns_str, embedded_target_sections)
+    if file_items is not None:
+        return file_items
     op_texts: list[str] = []
     html_blocks: list[str] = []
 
@@ -1631,7 +1750,7 @@ def new_format_collect_op_texts(
         return intro
 
     tava_instructions: list[str] = []
-    for st in para.iter(_ns(ns_str, "sisuTekst")):
+    for st in sources:
         st_html: list[str] = []
         for hk in st.findall(_ns(ns_str, "HTMLKonteiner")):
             raw_html = hk.text or ""

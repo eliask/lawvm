@@ -3028,6 +3028,51 @@ def test_parse_ee_amendment_ops_keeps_conjoined_chapter_and_section_insert_paylo
     assert repealed_title in chapter_insert.payload.text
 
 
+@pytest.mark.parametrize("closer", ["”;", ""])
+def test_ee_file_payload_owns_numbered_markup_until_its_quote_closes(closer: str) -> None:
+    xml = f"""
+      <muutmisseadus xmlns="muutmisseadus_1_10.02.2010">
+        <sisu>
+          <paragrahv>
+            <paragrahvNr>1</paragrahvNr>
+            <paragrahvPealkiri>Liiklusseaduse muutmine</paragrahvPealkiri>
+            <sisuTekst><tavatekst>Liiklusseaduses tehakse järgmised muudatused:</tavatekst></sisuTekst>
+            <sisuTekst><HTMLKonteiner><![CDATA[
+              <p><b>1)</b> paragrahv 9 sõnastatakse järgmiselt:</p>
+              <p>„(1) Kiirust arvutatakse valemi järgi:</p>
+            ]]></HTMLKonteiner></sisuTekst>
+            <sisuTekst><fail>AA==</fail><tavatekst/></sisuTekst>
+            <sisuTekst><HTMLKonteiner><![CDATA[
+              <p>(2) Kiiruse arvutamine jätkub.</p>
+              <p><b>2)</b> paragrahv 14 tunnistatakse kehtetuks{closer}</p>
+              <p><b>3)</b> paragrahv 16 tunnistatakse kehtetuks.</p>
+            ]]></HTMLKonteiner></sisuTekst>
+          </paragrahv>
+        </sisu>
+      </muutmisseadus>
+      """
+
+    ops = parse_ee_amendment_ops(xml.encode(), "ee/test", target_title="Liiklusseadus")
+
+    leftovers = [op for op in ops if op.action is StructuralAction.META]
+    assert len(leftovers) == 1
+    assert leftovers[0].witness_rule_id == "ee_new_format_html_file_payload_unread"
+    assert "paragrahv 14 tunnistatakse kehtetuks" in _payload(leftovers[0]).text
+    statute = IRStatute(
+        statute_id="ee/liiklus",
+        title="Liiklusseadus",
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(
+            IRNode(kind=IRNodeKind.SECTION, label=label, text=f"Sätte {label} sõnastus.")
+            for label in ("9", "14", "16")
+        )),
+    )
+    result = apply_ee_ops_conserved(statute, ops)
+    assert [(op.action, str(op.target)) for op in result.applied_ops] == (
+        [(StructuralAction.REPEAL, "section:16")] if closer else []
+    )
+    assert result.statute.body.children[:2] == statute.body.children[:2]
+
+
 def test_parse_ee_amendment_ops_keeps_old_format_section_insert_payload_before_commencement() -> None:
     archive = open_rt_archive(readonly=True)
     ops = parse_ee_amendment_ops(
