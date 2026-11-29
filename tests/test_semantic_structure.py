@@ -4,9 +4,6 @@ import pytest
 
 from lxml import etree
 
-# Oracle projection classifies Finnish editorial notices through the Finland
-# registration; import it as production entry points do.
-import lawvm.finland.inline_repeal_stub  # noqa: F401
 import lawvm.semantic.align as semantic_align
 import lawvm.semantic.contracts as semantic_contracts
 import lawvm.semantic.diff as semantic_diff_module

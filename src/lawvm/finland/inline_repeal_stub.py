@@ -172,8 +172,4 @@ def _detect_fi_inline_repeal_stub(node: Any) -> dict[str, Any] | None:
 
 from lawvm.semantic.projection import register_inline_repeal_stub_detector
 
-# Importing this module is the Finland bootstrap for oracle projection: it
-# also registers the editorial-notice text detector and ordinal extractor.
-import lawvm.finland.editorial_notice  # noqa: E402,F401
-
 register_inline_repeal_stub_detector("fi", _detect_fi_inline_repeal_stub)

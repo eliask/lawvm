@@ -1,3 +1,4 @@
+import importlib
 import re
 from typing import Any
 from collections.abc import Callable
@@ -119,33 +120,34 @@ def register_oracle_editorial_ordinal_extractor(
     _ORACLE_EDITORIAL_ORDINAL_EXTRACTORS[jurisdiction] = fn
 
 
-class OracleEditorialRecognizerMissing(LookupError):
-    """No frontend registered the oracle editorial-notice recognizer used here.
+# Frontends that own an oracle editorial-notice language, by jurisdiction key.
+# A key listed here is resolved by importing its owner, so classification
+# never depends on which modules a caller happened to import first.  A key
+# with no owner keeps its oracle text raw (no editorial classification).
+_ORACLE_EDITORIAL_OWNER_MODULES: dict[str, str] = {
+    "fi": "lawvm.finland.editorial_notice",
+    "sv": "lawvm.sweden.inline_repeal_stub",
+}
 
-    Oracle projection classifies repeal notices only through the frontend
-    that owns their language; projecting without it would silently present
-    editorial shells as provision text.
-    """
+
+def _ensure_oracle_editorial_owner(jurisdiction: str) -> None:
+    owner = _ORACLE_EDITORIAL_OWNER_MODULES.get(jurisdiction)
+    if owner is not None and jurisdiction not in _ORACLE_EDITORIAL_TEXT_DETECTORS:
+        importlib.import_module(owner)
 
 
 def _detect_oracle_editorial_text(text: str, kind: str, jurisdiction: str) -> bool:
+    _ensure_oracle_editorial_owner(jurisdiction)
     detector = _ORACLE_EDITORIAL_TEXT_DETECTORS.get(jurisdiction)
-    if detector is None:
-        raise OracleEditorialRecognizerMissing(
-            f"no oracle editorial-text detector registered for jurisdiction {jurisdiction!r}"
-        )
-    return detector(text, kind)
+    return detector(text, kind) if detector is not None else False
 
 
 def _extract_oracle_editorial_ordinal_range(
     text: str, jurisdiction: str
 ) -> list[int] | None:
+    _ensure_oracle_editorial_owner(jurisdiction)
     extractor = _ORACLE_EDITORIAL_ORDINAL_EXTRACTORS.get(jurisdiction)
-    if extractor is None:
-        raise OracleEditorialRecognizerMissing(
-            f"no oracle editorial ordinal extractor registered for jurisdiction {jurisdiction!r}"
-        )
-    return extractor(text)
+    return extractor(text) if extractor is not None else None
 
 
 def register_oracle_structural_projector(
