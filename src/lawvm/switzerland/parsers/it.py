@@ -19,6 +19,7 @@ from lawvm.switzerland.payload_surface import (
     payload_from_section_rebirth_modification,
 )
 from lawvm.switzerland.parsers._common import (
+    CHRepealGrammar,
     candidate_from_match,
     modification_clauses,
     scan_article_labels,
@@ -50,6 +51,10 @@ _PARAGRAPH_MARKER_RE = compile_classifier_regex(
     r"\b(?:cpv\.|comma)\s*",
     re.IGNORECASE,
     classifier_id="ch.parser.it.paragraph_marker_re",
+)
+REPEAL_GRAMMAR = CHRepealGrammar(
+    singular="abrogato", plural="abrogati", article_pattern=_ARTICLE_RE,
+    continuation_pattern=_ARTICLE_CONTINUATION_RE, paragraph_pattern=_PARAGRAPH_MARKER_RE,
 )
 _ITEM_MARKER_RE = compile_classifier_regex(
     r"\b(?:lett\.?)\s*([a-z]{1,3})\.?",
@@ -344,10 +349,7 @@ def parse_it_document(
         )
         intro_only = _INTRO_ONLY_RE.search(clause.text) is not None
         repeal = read_repeal_frame(
-            document, row, target_work=target_work, before=before_document,
-            singular="abrogato", plural="abrogati",
-            article_pattern=_ARTICLE_RE, continuation_pattern=_ARTICLE_CONTINUATION_RE,
-            paragraph_pattern=_PARAGRAPH_MARKER_RE,
+            document, row, target_work=target_work, before=before_document, grammar=REPEAL_GRAMMAR,
         )
         repeal_labels = repeal.articles if repeal is not None and not repeal.paragraphs else ()
         whole_repeal = bool(repeal_labels)

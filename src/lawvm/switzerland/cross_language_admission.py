@@ -26,12 +26,19 @@ from lawvm.switzerland.amendment_surface import (
     CHTargetCandidate,
 )
 from lawvm.switzerland.identity import adapt_work_ref
+from lawvm.switzerland.parsers import REPEAL_GRAMMARS
+from lawvm.switzerland.parsers._common import modification_clause, read_repeal_frame
+from lawvm.switzerland.payload_surface import payload_from_modification, payload_from_partial_article_repeal
 from lawvm.switzerland.required_expression_profile import CHExpressionRole, CHSourceCellStatus
 from lawvm.switzerland.source_dossier import CHSourceDossier
+from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind
+from lawvm.switzerland.source_units import CHSourceUnitIndex
 from lawvm.switzerland.sources import (
     CHArtifactRole,
+    CHImpactWitness,
     CHLanguage,
     CH_SUPPORTED_LANGUAGES,
+    FEDLEX_BASE_URI,
     FEDLEX_LEGICONSO_INFORMATION_SOURCE,
 )
 
@@ -324,6 +331,66 @@ def _policy_cell_ref(result: ExpressionRequirementResult) -> str:
     )
 
 
+def _bound_repeal_source_matches(
+    candidate: CHLanguageOperationCandidate,
+    dossier: CHSourceDossier,
+    document: CHSourceDocument,
+    event: CHSourceUnit,
+    impact: CHImpactWitness,
+) -> bool:
+    """Recheck an asserted repeal or a physical repeal marker against its original."""
+    claims_repeal = candidate.action is StructuralAction.REPEAL or candidate.parser_rule_id.endswith(
+        ".partial_article_repeal.v1"
+    )
+    grammar = REPEAL_GRAMMARS.get(document.language)
+    if grammar is None or event.local_name != "mod":
+        return not claims_repeal
+    row = modification_clause(document, event)
+    if row.quoted_structure_unit_id is None:
+        return not claims_repeal
+    before_artifacts = tuple(
+        artifact for group in dossier.transition.before_expressions for artifact in group.artifacts
+        if group.language is document.language and artifact.language is document.language
+        and artifact.artifact_role is CHArtifactRole.CLASSIFIED_XML
+    )
+    before_documents = (
+        dossier.documents_for_artifact(before_artifacts[0]) if len(before_artifacts) == 1 else ()
+    )
+    before = before_documents[0] if len(before_documents) == 1 else None
+    work = adapt_work_ref(impact.target_work_uri)
+    frame = read_repeal_frame(document, row, target_work=work, before=before, grammar=grammar)
+    if frame is None:
+        return not claims_repeal
+    label = impact.target_subdivision_label
+    target = _single_target(candidate)
+    level = frame.governing_level
+    if (
+        before is None or label is None or label not in frame.articles
+        or impact.target_subdivision_type != f"{FEDLEX_BASE_URI}vocabulary/subdivision-type/art"
+        or level is None or not level.raw_eid
+        or impact.source_node_uri != f"{impact.source_work_uri}/{level.raw_eid}"
+        or sum(unit.raw_eid == level.raw_eid for unit in document.units) != 1
+        or target is None or target.target_work != work
+        or candidate.clause != row.clause or candidate.temporal.effective_date != impact.impact_date
+        or candidate.payload is None
+    ):
+        return False
+    address = CHSourceUnitIndex.build(before).unique_address_for_label(
+        kind=CHSourceUnitKind.SECTION, label=label,
+    ).address
+    action = StructuralAction.REPLACE if frame.paragraphs else StructuralAction.REPEAL
+    if address is None or target.address != address or candidate.action is not action:
+        return False
+    try:
+        payload = (
+            payload_from_partial_article_repeal(document, before, frame)
+            if frame.paragraphs else payload_from_modification(document, event.unit_id, label=label)
+        )
+        return candidate.payload == payload and candidate.payload.ir_node() == payload.ir_node()
+    except (KeyError, ValueError):
+        return False
+
+
 def _source_binding_check(
     request: CHSourceBoundAdmissionRequest,
 ) -> tuple[CHOccurrenceSourceBinding | None, tuple[str, ...]]:
@@ -460,15 +527,6 @@ def _source_binding_check(
             )
             for language in required_languages
         }
-        documents_by_manifestation = {
-            artifact.manifestation_uri: tuple(
-                item.document
-                for item in dossier.artifacts
-                if item.document is not None and item.record.manifestation_uri == artifact.manifestation_uri
-            )
-            for language_rows in affecting_xml_by_language.values()
-            for artifact in language_rows
-        }
         for language in required_languages:
             account = account_by_language.get(language)
             if account is None or len(account.ready_candidates) != 1:
@@ -482,7 +540,7 @@ def _source_binding_check(
             if candidate.source_manifestation_id != expected_artifact.manifestation_uri:
                 reasons.append(f"ch.admission.occurrence.manifestation_mismatch:{language.value}")
                 continue
-            documents = documents_by_manifestation.get(candidate.source_manifestation_id, ())
+            documents = dossier.documents_for_artifact(expected_artifact)
             if len(documents) != 1:
                 reasons.append(f"ch.admission.occurrence.source_document_ambiguous:{language.value}")
                 continue
@@ -507,6 +565,9 @@ def _source_binding_check(
                 unit.unit_id for unit in document.units
             }:
                 reasons.append(f"ch.admission.occurrence.payload_source_mismatch:{language.value}")
+                continue
+            if not _bound_repeal_source_matches(candidate, dossier, document, event, impact):
+                reasons.append(f"ch.admission.occurrence.repeal_source_unproved:{language.value}")
                 continue
             manifestation_refs.append((candidate.expression.derived_id(), candidate.source_manifestation_id))
             artifact_refs.append((candidate.expression.derived_id(), expected_artifact.artifact_id))

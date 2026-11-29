@@ -424,6 +424,10 @@ def test_real_oc_article_reference_scanner_preserves_suffix_and_multi_target_res
             )
             assert multi.disposition is CHCandidateDisposition.PATHOLOGY
             assert multi.target_candidates == ()
-            assert multi.residual_ids == (f"ch.parser.{language.value}.target_ambiguous",)
+            assert set(multi.residual_ids) == {
+                f"ch.parser.{language.value}.target_ambiguous",
+                f"ch.parser.{language.value}.repeal_frame_unproved",
+            }
+            assert all(candidate.clause.unit_id != multi.clause.unit_id for candidate in account.ready_candidates)
     finally:
         archive.close()

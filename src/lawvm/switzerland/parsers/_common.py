@@ -1,5 +1,6 @@
 """Typed construction helpers shared by the three Swiss language lanes."""
 
+from dataclasses import dataclass
 from datetime import date
 import re
 from re import Pattern
@@ -25,6 +26,18 @@ from lawvm.switzerland.sources import CHArtifactRole, CHLanguage, FEDLEX_BASE_UR
 from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind
 
 _ClassifierPattern = Pattern[str] | PrefilteredPattern
+
+
+@dataclass(frozen=True, slots=True)
+class CHRepealGrammar:
+    """The repealing terms and selectors of one authentic language."""
+
+    singular: str
+    plural: str
+    article_pattern: _ClassifierPattern
+    continuation_pattern: _ClassifierPattern
+    paragraph_pattern: _ClassifierPattern
+
 
 _PARAGRAPH_TOKEN_RE = compile_classifier_regex(
     r"\d+[a-z]{0,12}",
@@ -311,40 +324,28 @@ def modification_clauses(document: CHSourceDocument) -> tuple[CHModificationClau
     and at most one quoted-structure payload witness.
     """
 
-    rows: list[CHModificationClause] = []
-    for modification in document.by_local_name("mod"):
-        children = tuple(document.unit(child_id) for child_id in modification.child_ids)
-        references = tuple(child for child in children if child.local_name == "ref")
-        quoted = tuple(child for child in children if child.local_name == "quotedStructure")
-        if len(references) > 1 or len(quoted) > 1:
-            text = modification.full_text.strip()
-            clause = CHClauseUnit(
-                unit_id=f"{modification.unit_id}:clause",
-                text=text or modification.local_name,
-                source_span=(
-                    f"{modification.span.start}:{modification.span.end}"
-                    if modification.span
-                    else f"unit:{modification.unit_id}"
-                ),
-                source_event_id=modification.unit_id,
-            )
-            rows.append(CHModificationClause(clause, modification.unit_id, None))
-            continue
-        reference = references[0] if references else modification
-        quoted_id = quoted[0].unit_id if quoted else None
-        clause = CHClauseUnit(
-            unit_id=f"{modification.unit_id}:clause",
-            text=reference.full_text.strip() or modification.full_text.strip() or modification.local_name,
-            source_span=(
-                f"{modification.span.start}:{modification.span.end}"
-                if modification.span
-                else f"unit:{modification.unit_id}"
-            ),
-            payload_unit_id=quoted_id,
-            source_event_id=modification.unit_id,
-        )
-        rows.append(CHModificationClause(clause, modification.unit_id, quoted_id))
-    return tuple(rows)
+    return tuple(modification_clause(document, unit) for unit in document.by_local_name("mod"))
+
+
+def modification_clause(document: CHSourceDocument, modification: CHSourceUnit) -> CHModificationClause:
+    children = tuple(document.unit(child_id) for child_id in modification.child_ids)
+    references = tuple(child for child in children if child.local_name == "ref")
+    quoted = tuple(child for child in children if child.local_name == "quotedStructure")
+    ambiguous = len(references) > 1 or len(quoted) > 1
+    reference = references[0] if len(references) == 1 and not ambiguous else modification
+    quoted_id = quoted[0].unit_id if len(quoted) == 1 and not ambiguous else None
+    clause = CHClauseUnit(
+        unit_id=f"{modification.unit_id}:clause",
+        text=reference.full_text.strip() or modification.full_text.strip() or modification.local_name,
+        source_span=(
+            f"{modification.span.start}:{modification.span.end}"
+            if modification.span
+            else f"unit:{modification.unit_id}"
+        ),
+        payload_unit_id=quoted_id,
+        source_event_id=modification.unit_id,
+    )
+    return CHModificationClause(clause, modification.unit_id, quoted_id)
 
 
 def _attributes(unit: CHSourceUnit) -> dict[str, str]:
@@ -479,16 +480,16 @@ def _linked_title(
     return _wording(f"{head.direct_text} {attachment.tail_text}")
 
 
-def _governs_repeal(
+def _repeal_governing_level(
     document: CHSourceDocument, by_id: dict[str, CHSourceUnit], mod: CHSourceUnit,
     target_work: LegalWorkRef, before: CHSourceDocument | None,
-) -> bool:
+) -> CHSourceUnit | None:
     """Close the published amendment level against the independent classified act."""
     if before is None or document.language not in _REPEAL_HEADS:
-        return False
+        return None
     target_uri = FEDLEX_CC_PREFIX + target_work.local_id
     if adapt_work_ref(target_uri) != target_work:
-        return False
+        return None
     ancestors: list[CHSourceUnit] = []
     unit = mod
     while unit.parent_id is not None:
@@ -497,7 +498,7 @@ def _governs_repeal(
     path = tuple(unit.local_name for unit in ancestors)
     annex = path == ("p", "level", "level", "mainBody", "doc", "component", "components", "act", "akomaNtoso")
     if not annex and path != ("p", "level", "body", "act", "akomaNtoso"):
-        return False
+        return None
     for unit in ancestors:
         allowed = {
             "level": {"eId": unit.raw_eid}, "act": {"name": "publicLaw"}, "doc": {"name": "annex"},
@@ -506,25 +507,25 @@ def _governs_repeal(
             unit.namespace_uri != AKN_NS or unit.direct_text.strip() or unit.tail_text.strip()
             or _attributes(unit) != allowed
         ):
-            return False
+            return None
         if unit.local_name in _PUBLICATION_CHILDREN:
             siblings = tuple(by_id[child] for child in unit.child_ids)
             names = tuple(child.local_name for child in siblings)
             if names != tuple(name for name in _PUBLICATION_CHILDREN[unit.local_name] if name in names):
-                return False
+                return None
             if any(child.namespace_uri != AKN_NS or child.tail_text.strip() for child in siblings):
-                return False
+                return None
         elif unit.local_name == "components" and any(
             by_id[child].local_name != "component" or not _akn(by_id[child]) or by_id[child].tail_text.strip()
             for child in unit.child_ids
         ):
-            return False
+            return None
     paragraph, level = ancestors[:2]
     if paragraph.child_ids != (mod.unit_id,):
-        return False
+        return None
     children = tuple(by_id[child_id] for child_id in level.child_ids)
     if len(children) < 3:
-        return False
+        return None
     number, head, *instructions = children
     if (
         number.local_name != "num" or not _akn(number) or number.child_ids
@@ -539,7 +540,7 @@ def _governs_repeal(
             for item in instructions
         )
     ):
-        return False
+        return None
     ending, annex_name, annex_intro = _REPEAL_HEADS[document.language]
     metadata = _classified_work_identification(before, target_uri, document.language)
     titles = tuple(
@@ -553,24 +554,24 @@ def _governs_repeal(
         for child in metadata if child.local_name == "FRBRnumber" and _akn(child, "value") and not child.child_ids
     )
     if len(titles) != 1 or len(numbers) != 1 or not titles[0] or not numbers[0]:
-        return False
+        return None
     title = _linked_title(by_id, head, target_uri, numbers[0], annex=annex)
     if title is None or (not annex and not title.endswith(" " + ending)):
-        return False
+        return None
     if not _matches_classified_title(title if annex else title.removesuffix(" " + ending), titles[0]):
-        return False
+        return None
     if not annex:
         siblings = (by_id[child] for child in ancestors[2].child_ids)
-        return all(
+        return level if all(
             _akn(item, "eId") and item.local_name in {"level", "transitional"} and not item.tail_text.strip()
             for item in siblings
-        )
+        ) else None
 
     outer_level, main_body = ancestors[2:4]
     outer_children = tuple(by_id[child] for child in outer_level.child_ids)
     body_children = tuple(by_id[child] for child in main_body.child_ids)
     if len(outer_children) < 3 or len(body_children) != 2:
-        return False
+        return None
     heading, intro, *levels = outer_children
     locator, _ = body_children
     if (
@@ -584,12 +585,12 @@ def _governs_repeal(
         or locator.child_ids or locator.tail_text.strip()
         or _ANNEX_LOCATOR_RE.fullmatch(_wording(locator.direct_text)) is None
     ):
-        return False
+        return None
     intro_paragraph = by_id[intro.child_ids[0]]
-    return (
+    return level if (
         intro_paragraph.local_name == "p" and _akn(intro_paragraph) and not intro_paragraph.child_ids
         and not intro_paragraph.tail_text.strip() and _wording(intro_paragraph.direct_text) == annex_intro
-    )
+    ) else None
 
 
 def _standalone_repeal_quote(
@@ -635,32 +636,35 @@ def _standalone_repeal_quote(
 
 def read_repeal_frame(
     document: CHSourceDocument, row: CHModificationClause, *,
-    target_work: LegalWorkRef, before: CHSourceDocument | None,
-    singular: str, plural: str, article_pattern: _ClassifierPattern,
-    continuation_pattern: _ClassifierPattern, paragraph_pattern: _ClassifierPattern,
+    target_work: LegalWorkRef, before: CHSourceDocument | None, grammar: CHRepealGrammar,
 ) -> CHRepealFrame | None:
     """Bind a complete article list or one qualified paragraph range to a bare marker."""
     if row.quoted_structure_unit_id is None:
         return None
     quote = document.unit(row.quoted_structure_unit_id)
     marker = quote.full_text.strip().removesuffix(".").casefold()
-    if marker not in {singular, plural}:
+    if marker not in {grammar.singular, grammar.plural}:
         return None
     by_id = {unit.unit_id: unit for unit in document.units}
     mod = by_id[row.modification_unit_id]
-    if _standalone_repeal_quote(by_id, mod, quote) and _governs_repeal(document, by_id, mod, target_work, before):
+    if _standalone_repeal_quote(by_id, mod, quote) and (
+        level := _repeal_governing_level(document, by_id, mod, target_work, before)
+    ) is not None:
         text = row.clause.text
         articles = scan_article_labels(
-            text, article_pattern=article_pattern, continuation_pattern=continuation_pattern, complete=True,
+            text, article_pattern=grammar.article_pattern,
+            continuation_pattern=grammar.continuation_pattern, complete=True,
         )
-        if articles and marker == (singular if len(articles) == 1 else plural):
-            return CHRepealFrame(quote, articles)
-        if marker == plural and (paragraphs := scan_paragraph_range(
-            text, marker_pattern=paragraph_pattern,
-            article_pattern=article_pattern, continuation_pattern=continuation_pattern,
+        if articles and marker == (grammar.singular if len(articles) == 1 else grammar.plural):
+            return CHRepealFrame(quote, articles, governing_level=level)
+        if marker == grammar.plural and (paragraphs := scan_paragraph_range(
+            text, marker_pattern=grammar.paragraph_pattern,
+            article_pattern=grammar.article_pattern, continuation_pattern=grammar.continuation_pattern,
         )):
-            articles = scan_article_labels(text, article_pattern=article_pattern, continuation_pattern=continuation_pattern)
-            return CHRepealFrame(quote, articles, paragraphs)
+            articles = scan_article_labels(
+                text, article_pattern=grammar.article_pattern, continuation_pattern=grammar.continuation_pattern,
+            )
+            return CHRepealFrame(quote, articles, paragraphs, governing_level=level)
     return CHRepealFrame(quote)
 
 

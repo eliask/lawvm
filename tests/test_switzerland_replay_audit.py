@@ -1,13 +1,34 @@
+from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from lawvm.core.ir import LegalAddress
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.tree_ops import resolve
 from lawvm.switzerland.acquisition import resolve_ch_farchive_path
 from lawvm.switzerland.agreement import CHAgreementRelation
+from lawvm.switzerland.alignment import build_alignment
+from lawvm.switzerland.cross_language_admission import (
+    CHAdmissionDisposition,
+    CHSourceBoundAdmissionRequest,
+    admit_source_bound_cross_language,
+)
+from lawvm.switzerland.dry_run import CHExpressionState
+from lawvm.switzerland.expected_expression import evaluate_swiss_expression
+from lawvm.switzerland.fixture_manifest import verify_fixture_manifest
+from lawvm.switzerland.identity import adapt_work_ref
+from lawvm.switzerland.lowering import lower_admitted_operation
+from lawvm.switzerland.parsers import parse_de_document, parse_fr_document, parse_it_document
+from lawvm.switzerland.replay import dry_run_admitted_operations
 from lawvm.switzerland.replay_audit import (
     CHReplayAuditStatus,
     audit_source_complete_fixture,
 )
+from lawvm.switzerland.source_tree import CHSourceUnitKind
+from lawvm.switzerland.source_units import CHSourceUnitIndex
+from lawvm.switzerland.sources import CHArtifactRole, CHLanguage
 from tests._switzerland_test_support import archive_has_fixture_artifacts
 
 _FIXTURE = Path(
@@ -21,6 +42,126 @@ pytestmark = pytest.mark.skipif(
 )
 
 farchive = pytest.importorskip("farchive")
+
+
+def test_source_bound_replay_rechecks_received_repeals_against_archived_wording() -> None:
+    with farchive.Farchive(str(_CH_ARCHIVE), readonly=True) as archive:
+        verification = verify_fixture_manifest(_FIXTURE, archive)
+    bundle = verification.bundle
+    dossier = verification.dossier
+    work = adapt_work_ref(bundle.key.target_consolidation_abstract_uri)
+    effective = bundle.key.applicability_date
+    parsers = {
+        CHLanguage.DE: parse_de_document, CHLanguage.FR: parse_fr_document, CHLanguage.IT: parse_it_document,
+    }
+    source_accounts = {}
+    before_documents = {}
+    for language, parser in parsers.items():
+        original_artifact, = (
+            artifact for artifact in bundle.affecting_publications
+            if artifact.language is language and artifact.artifact_role is CHArtifactRole.OFFICIAL_XML
+        )
+        earlier_artifact, = (
+            artifact for group in bundle.before_expressions for artifact in group.artifacts
+            if group.language is language and artifact.artifact_role is CHArtifactRole.CLASSIFIED_XML
+        )
+        original, = dossier.documents_for_artifact(original_artifact)
+        before, = dossier.documents_for_artifact(earlier_artifact)
+        before_documents[language] = before
+        source_accounts[language] = parser(original, target_work=work, effect_date=effective, before_document=before)
+
+    for label, alterations in (
+        ("35b", ("redated", "wrong_address", "wrong_clause", "wrong_governing_level")),
+        ("35c", ("wrong_action",)),
+        ("32e", ("wrong_replacement",)),
+    ):
+        impact, = (item for item in bundle.impact_witnesses if item.target_subdivision_label == label)
+        selected = []
+        states = []
+        addresses = []
+        for language, before in before_documents.items():
+            address = CHSourceUnitIndex.build(before).unique_address_for_label(
+                kind=CHSourceUnitKind.SECTION, label=label,
+            ).address
+            assert address is not None
+            account = source_accounts[language].select_target_label(label, address=address).selected
+            assert len(account.ready_candidates) == 1
+            addresses.append(address)
+            selected.append(account)
+            states.append(CHExpressionState.from_root(account.expression, before.to_ir_node()))
+        before_states = tuple(states)
+        policies = tuple(
+            evaluate_swiss_expression(
+                work_id=account.expression.work.canonical_id, work_kind=account.expression.work.work_kind,
+                work_subkind=None, work_date=effective, expression_role="authentic_enacted_text",
+                language=account.expression.language, source_presence_status="present", strict=False,
+            )
+            for account in selected
+        )
+        for case in ("original", *alterations):
+            accounts = []
+            for account in selected:
+                candidate, = account.ready_candidates
+                if case == "redated":
+                    candidate = replace(candidate, temporal=replace(
+                        candidate.temporal, effective_date=effective + timedelta(days=1),
+                    ))
+                elif case == "wrong_address":
+                    target, = candidate.target_candidates
+                    candidate = replace(candidate, target_candidates=(replace(
+                        target, address=LegalAddress((("chapter", "7"), ("section", label))),
+                    ),))
+                elif case == "wrong_clause":
+                    clause = replace(candidate.clause, text="Article 35b is merely quoted.")
+                    account = replace(account, clauses=(clause,))
+                    candidate = replace(candidate, clause=clause)
+                elif case == "wrong_action":
+                    candidate = replace(candidate, action=StructuralAction.REPEAL)
+                elif case == "wrong_replacement":
+                    assert candidate.payload is not None
+                    wrong_node = replace(candidate.payload.ir_node(), children=())
+                    candidate = replace(candidate, payload=replace(candidate.payload, _ir_node=wrong_node))
+                accounts.append(replace(account, candidates=(candidate,)))
+            supplied = tuple(accounts)
+            alignment = build_alignment(supplied, work_id=work.canonical_id, legal_time_scope=effective.isoformat())
+            request_dossier, request_impact = dossier, impact
+            if case == "wrong_governing_level":
+                request_impact = replace(impact, source_node_uri=f"{impact.source_work_uri}/lvl_IV")
+                request_dossier = replace(dossier, transition=replace(
+                    bundle,
+                    impact_witnesses=tuple(request_impact if item == impact else item for item in bundle.impact_witnesses),
+                ))
+            admission = admit_source_bound_cross_language(CHSourceBoundAdmissionRequest(
+                dossier=request_dossier, accounts=supplied, alignment=alignment, impact_id=request_impact.impact_id,
+                policy_results=policies,
+            ))
+            if case == "original":
+                assert admission.disposition is CHAdmissionDisposition.ADMITTED
+                operations = lower_admitted_operation(admission)
+            else:
+                assert admission.disposition is CHAdmissionDisposition.BLOCKED_OCCURRENCE_ASSOCIATION
+                assert admission.occurrence is None
+                assert all(
+                    f"ch.admission.occurrence.repeal_source_unproved:{language.value}" in admission.blocking_reasons
+                    for language in parsers
+                )
+                operations = ()
+            replay = dry_run_admitted_operations(before_states, operations, effect_date=effective)
+            assert replay.clean
+            for state, prior, address in zip(replay.expression_states, before_states, addresses, strict=True):
+                original = resolve(prior.root, address.path)
+                after = resolve(state.root, address.path)
+                assert original is not None
+                if case != "original":
+                    assert state.root == prior.root
+                elif label == "35b":
+                    assert after is None
+                else:
+                    assert after is not None and after != original
+                    if label == "32e":
+                        assert tuple(
+                            item.label for item in after.children if item.kind is IRNodeKind.PARAGRAPH
+                        ) == ("1", "1bis", "2", "2bis")
 
 
 def test_source_complete_replay_audit_retains_blockers_and_proves_zero_error_replayable() -> None:

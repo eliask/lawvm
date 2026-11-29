@@ -302,11 +302,7 @@ def _document_by_artifact(
     dossier: CHSourceDossier,
     artifact: CHArtifactWitness,
 ) -> CHSourceDocument | None:
-    matches = tuple(
-        item.document
-        for item in dossier.artifacts
-        if item.record.artifact_id == artifact.artifact_id and item.document is not None
-    )
+    matches = dossier.documents_for_artifact(artifact)
     if len(matches) > 1:
         raise ValueError(f"ch.replay_audit.document_ambiguous:{artifact.artifact_id}")
     return matches[0] if matches else None
