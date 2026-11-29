@@ -6,6 +6,7 @@ from lxml import etree as ET
 from typing import Any
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import FacetKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -291,24 +292,54 @@ def _crossheading_source_parent_following_substitution_text_patch_fragment(
     return None
 
 
+# A governing-words paragraph list is a closed list of whole paragraph labels
+# and ``N to M`` ranges joined by commas and "and" ("2, 3 and 7 to 9").  Any
+# other material ("5 and 6 of Schedule 3", "4(a)") means the list does not name
+# whole paragraphs of this schedule, so no label is a member.
+_GOVERNING_WORDS_PARAGRAPH_LIST_SEPARATOR_RE = compile_classifier_regex(
+    r" ?, (?:and )?| and ",
+    classifier_id="uk_legislation.effect_crossheading_prelude.governing_words_paragraph_list_separator_re",
+    enable_prefilter=False,
+)
+_GOVERNING_WORDS_PARAGRAPH_LABEL_RE = compile_classifier_regex(
+    r"[0-9]{1,4}[A-Z]{0,3}",
+    flags=re.I,
+    classifier_id="uk_legislation.effect_crossheading_prelude.governing_words_paragraph_label_re",
+    enable_prefilter=False,
+)
+_GOVERNING_WORDS_PARAGRAPH_RANGE_RE = compile_classifier_regex(
+    r"(?P<start>[0-9]{1,4}) to (?P<end>[0-9]{1,4})",
+    classifier_id="uk_legislation.effect_crossheading_prelude.governing_words_paragraph_range_re",
+    enable_prefilter=False,
+)
+
+
 def _paragraph_list_mentions_label(refs: str, label: str) -> bool:
+    """Return whether ``label`` is a member of a closed paragraph list.
+
+    Membership is exact: a listed label, or a number inside a numeric
+    ``N to M`` range.  A list that is not wholly labels and ranges, or that
+    holds a range this reader cannot expand, names no member.
+    """
     label_norm = " ".join((label or "").split()).strip().casefold()
-    if not label_norm:
+    refs_norm = " ".join((refs or "").split()).strip()
+    if not label_norm or not refs_norm:
         return False
-    tokens = [token.casefold() for token in re.findall(r"\b[0-9A-Za-z]+\b", refs)]
-    if label_norm in tokens:
-        return True
-    range_match = re.search(
-        r"\b(?P<start>[0-9]+)\s+to\s+(?P<end>[0-9]+)\b",
-        refs,
-        flags=re.I,
-    )
-    if range_match is None or not label_norm.isdigit():
-        return False
-    start = int(range_match.group("start"))
-    end = int(range_match.group("end"))
-    current = int(label_norm)
-    return min(start, end) <= current <= max(start, end)
+    member = False
+    for piece in _GOVERNING_WORDS_PARAGRAPH_LIST_SEPARATOR_RE.split(refs_norm):
+        if _GOVERNING_WORDS_PARAGRAPH_LABEL_RE.fullmatch(piece) is not None:
+            member = member or piece.casefold() == label_norm
+            continue
+        numeric_range = _GOVERNING_WORDS_PARAGRAPH_RANGE_RE.fullmatch(piece)
+        if numeric_range is None:
+            return False
+        start = int(numeric_range.group("start"))
+        end = int(numeric_range.group("end"))
+        if start > end:
+            return False
+        if label_norm.isdigit() and start <= int(label_norm) <= end:
+            member = True
+    return member
 
 
 def _governing_words_substitution_fragment(text: str, paragraph_label: str) -> dict[str, str] | None:

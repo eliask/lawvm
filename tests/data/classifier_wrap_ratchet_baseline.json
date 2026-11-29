@@ -59,7 +59,7 @@
     "src/lawvm/uk_legislation/effect_crossheading_prelude.py": 1,
     "src/lawvm/uk_legislation/effect_lowering_tail.py": 2,
     "src/lawvm/uk_legislation/effect_text_fragment_lowering.py": 9,
-    "src/lawvm/uk_legislation/heading_facets.py": 7,
+    "src/lawvm/uk_legislation/heading_facets.py": 6,
     "src/lawvm/uk_legislation/metadata_rewrites.py": 3,
     "src/lawvm/uk_legislation/nlp_parser.py": 38,
     "src/lawvm/uk_legislation/payload_identity.py": 1,
@@ -101,5 +101,5 @@
     "src/lawvm/us_federal/table3.py": 6,
     "src/lawvm/us_federal/usc_witness.py": 1
   },
-  "total_raw_re_compile": 537
+  "total_raw_re_compile": 536
 }

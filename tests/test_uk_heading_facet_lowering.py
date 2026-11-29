@@ -43,6 +43,7 @@ from lawvm.uk_legislation.effect_crossheading_prelude import (
     refine_crossheading_or_heading_facet_target,
 )
 from lawvm.uk_legislation.source_context import evict_source_root_caches
+from lawvm.uk_legislation.xml_helpers import _text_content
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
@@ -1031,5 +1032,102 @@ def test_structural_insert_with_crossheading_carrier_still_lowers() -> None:
     assert ops[0].target == LegalAddress((("schedule", "6"), ("paragraph", "43a")), root="supplements")
     assert not any(
         record["rule_id"] == "uk_effect_crossheading_insert_rejected"
+        for record in lowering_rejections
+    )
+
+
+# --------------------------------------------------------------------------
+# "Insert the heading" is a new cross-heading, not a heading replacement
+# --------------------------------------------------------------------------
+
+_HEADING_ONLY_REF_RULE = "uk_effect_heading_only_ref_rejected"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'before section 221 insert the heading "Payments".',
+        'After section 220 insert the italic heading "Payments".',
+        'before section 221 insert the sidenote "Payments".',
+    ],
+)
+def test_insert_the_heading_is_not_lowered_as_heading_replacement(text: str) -> None:
+    """An insert verb naming a heading before or after a provision adds a new
+    cross-heading. Lowering it as a TEXT_ALL replacement of the provision's own
+    heading would overwrite that heading, so it stays typed residue."""
+    assert _heading_facet_full_replacement_fragment(text) is None
+    effect, extracted_el = _heading_substitute_effect(
+        text, provisions="s. 221 heading", effect_type="inserted"
+    )
+    lowering_rejections: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect, extracted_el, sequence=0, lowering_rejections_out=lowering_rejections
+    )
+    assert ops == []
+    assert not any(
+        record["rule_id"] == "uk_effect_heading_facet_full_replacement_lowered"
+        for record in lowering_rejections
+    )
+    assert any(
+        record["rule_id"] == _HEADING_ONLY_REF_RULE and record["blocking"] is True
+        for record in lowering_rejections
+    )
+
+
+def test_strict_profile_rejects_insert_the_heading(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_STRICT_PROFILE", "uk_ingestion_v1")
+    effect, extracted_el = _heading_substitute_effect(
+        'before section 221 insert the heading "Payments".',
+        provisions="s. 221 heading",
+        effect_type="inserted",
+    )
+    lowering_rejections: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect, extracted_el, sequence=0, lowering_rejections_out=lowering_rejections
+    )
+    assert ops == []
+    assert any(
+        record["rule_id"] == _HEADING_ONLY_REF_RULE and record["blocking"] is True
+        for record in lowering_rejections
+    )
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_1970_9_cross_heading_insert_does_not_overwrite_section_heading() -> None:
+    """Finance Act 1998 Sch. 19 para. 29(1): "before section 59A insert the
+    heading "Income tax and capital gains tax"". The feed row names "s. 59A
+    heading"; s. 59A keeps its own heading ("Payments on account of income
+    tax"), so the row must not lower to a replacement of that heading."""
+    from farchive import Farchive
+
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effect = next(
+            effect
+            for effect in load_effects_for_statute_from_archive("ukpga/1970/9", archive)
+            if effect.effect_id == "key-41ae6a8db5362f8922d17e14b261fbe0"
+        )
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_rejections: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_rejections,
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+    assert selection.extracted_el is not None
+    assert "before section 59A insert the heading" in _text_content(selection.extracted_el)
+    assert ops == []
+    assert any(
+        record["rule_id"] == _HEADING_ONLY_REF_RULE and record["blocking"] is True
         for record in lowering_rejections
     )

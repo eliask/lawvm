@@ -1224,6 +1224,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "uk": (
         "test_uk_*.py",
+        "test_uk_whole_act_action_family.py",
         "test_ops_uk.py",
         "test_regex_batch6_perf.py",
         # #186 §4.2 item 4 / §7 delta #4: UK_LABEL_ALGEBRA, the DECLARED,

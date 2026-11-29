@@ -65,6 +65,8 @@ from lawvm.uk_legislation.target_parser import (
 )
 from lawvm.uk_legislation.whole_act_text_patch import (
     UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
+    explicit_unqualified_whole_act_repeal,
+    explicit_whole_act_repeal_sentence,
     simple_whole_act_all_occurrences_substitution,
 )
 from lawvm.uk_legislation.xml_helpers import _tag
@@ -830,15 +832,7 @@ def reject_external_or_partial_whole_act_scope(
         return True
 
     if str(target.special or "") == "whole_act" and not effect_type_norm:
-        text = " ".join((extracted_text or "").split())
-        explicit_whole_act_repeal = bool(
-            re.search(
-                r"\b(?:the\s+)?whole\s+Act\b.{0,80}\b(?:is\s+)?repealed\b",
-                text,
-                flags=re.I,
-            )
-        )
-        if not explicit_whole_act_repeal:
+        if not explicit_whole_act_repeal_sentence(extracted_text):
             _uk_sp = active_uk_strict_profile()
             if (
                 _uk_sp is not None
@@ -878,8 +872,10 @@ def reject_external_or_partial_whole_act_scope(
                 reason_code="empty_effect_type_whole_act_action_unsafe",
                 reason=(
                     "UK effect metadata points at the whole Act but has no "
-                    "effect type; lowering must not infer a destructive "
-                    "whole-Act action from incidental source text."
+                    "effect type, and the source instruction is not exactly "
+                    "\"The whole Act is repealed.\"; lowering must not infer a "
+                    "destructive whole-Act action from a saving, negation, "
+                    "relative clause or other qualified source text."
                 ),
                 effect=effect,
                 extracted_el=extracted_el,
@@ -892,13 +888,22 @@ def reject_external_or_partial_whole_act_scope(
             )
             return True
 
-    whole_act_partial_repeal_exceptions = (
-        _partial_whole_act_repeal_exceptions(extracted_text)
-        if str(target.special or "") == "whole_act" and effect_type == "repealed in part"
-        else ""
-    )
-    if not whole_act_partial_repeal_exceptions:
+    if str(target.special or "") != "whole_act":
         return False
+    if effect_type_norm != "repealed in part":
+        return _reject_whole_act_action_outside_repeal(
+            effect=effect,
+            action=action,
+            t_str=t_str,
+            target=target,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
+        )
+    # The feed says only part of the Act is repealed, and every lowering of a
+    # whole-Act target acts on the whole Act, so this never lowers; the parsed
+    # exceptions, when the source names them, travel with the finding.
+    whole_act_partial_repeal_exceptions = _partial_whole_act_repeal_exceptions(extracted_text)
     _uk_sp = active_uk_strict_profile()
     if (
         _uk_sp is not None
@@ -937,8 +942,8 @@ def reject_external_or_partial_whole_act_scope(
         family="unsupported_target_scope",
         reason_code="partial_whole_act_repeal_unsupported",
         reason=(
-            "UK effect repeals the whole Act except named provisions; "
-            "lowering cannot safely expand that broad negative scope"
+            "UK effect repeals the Act only in part; a whole-Act lowering "
+            "would repeal or replace the provisions the source keeps"
         ),
         effect=effect,
         extracted_el=extracted_el,
@@ -946,6 +951,99 @@ def reject_external_or_partial_whole_act_scope(
         detail={
             "target_ref": t_str,
             "exception_provisions": whole_act_partial_repeal_exceptions,
+        },
+    )
+    return True
+
+
+def _reject_whole_act_action_outside_repeal(
+    *,
+    effect: UKEffectRecord,
+    action: str,
+    t_str: str,
+    target: LegalAddress,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> bool:
+    """A whole-Act target lowers only to a repeal of the whole Act.
+
+    A replacement or insertion aimed at the whole Act would put one source
+    provision in place of, or into, the entire Act. A repeal is admitted only
+    when an exact source sentence names the whole Act or the affected title.
+    """
+    if action != "repeal":
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id="uk_effect_whole_act_action_family_rejected",
+            family="unsupported_target_scope",
+            reason_code="whole_act_target_non_repeal_action",
+            reason=(
+                "UK effect metadata points at the whole Act with an action "
+                "other than repeal; lowering would replace or extend the "
+                "entire Act with one source provision."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+                "action": action,
+            },
+        )
+        return True
+    is_prose_instruction = extracted_el is not None and not extracted_el.xpath(
+        './/*[local-name()="table" or local-name()="Tabular"]'
+    )
+    if is_prose_instruction and explicit_unqualified_whole_act_repeal(
+        extracted_text, effect.affected_title
+    ):
+        admission_basis = (
+            "explicit_whole_act_sentence"
+            if explicit_whole_act_repeal_sentence(extracted_text)
+            else "exact_affected_title_sentence"
+        )
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id="uk_effect_whole_act_repeal_explicit_source_scope_admitted",
+            family="whole_act_repeal_scope",
+            reason_code="source_explicitly_repeals_the_named_whole_act",
+            reason=(
+                "UK source is one unqualified sentence naming the whole Act or "
+                "the effect's affected title; the whole-Act repeal is admitted "
+                "on that explicit source scope."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+                "affected_title": effect.affected_title,
+                "admission_basis": admission_basis,
+                "strict_disposition": "proceed",
+                "quirks_disposition": QuirksDisposition.APPLY,
+            },
+        )
+        return False
+    _append_uk_effect_lowering_rejection(
+        lowering_rejections_out,
+        rule_id="uk_effect_whole_act_repeal_scope_not_explicit_rejected",
+        family="unsupported_target_scope",
+        reason_code="whole_act_repeal_lacks_explicit_unqualified_source_scope",
+        reason=(
+            "UK effect metadata points at the whole Act, but its source is not "
+            "an exact unqualified sentence naming the whole Act or the "
+            "affected title; a whole-Act repeal is not authorized."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail={
+            "target_ref": t_str,
+            "target": legal_address_identity_token(target),
+            "affected_title": effect.affected_title,
         },
     )
     return True

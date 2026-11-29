@@ -186,18 +186,6 @@ def resolve_uk_insertion_anchor_context(
         following_eid = following_anchor.eid
         following_eid_source = following_anchor.source
 
-    if "after " in effect.comments.lower():
-        rel_m = re.search(
-            r"after (?:paragraph|section|ss\.|s\.)\s?\(?([0-9a-zA-Z]+)\)?",
-            effect.comments,
-            re.I,
-        )
-        if rel_m and not preceding_eid:
-            num = rel_m.group(1)
-            preceding_eid = (
-                f"p1-{num}" if "paragraph" in effect.comments.lower() else f"section-{num}"
-            )
-
     return UKInsertionAnchorContext(
         preceding_eid=preceding_eid,
         preceding_eid_source=preceding_eid_source,

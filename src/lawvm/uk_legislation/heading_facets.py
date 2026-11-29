@@ -20,7 +20,7 @@ from lawvm.uk_legislation.source_context import (
 from lawvm.uk_legislation.uk_grafter import _clean_num
 
 _HEADING_FACET_TERMS = ("heading", "title", "sidenote")
-_HEADING_FACET_FULL_REPLACEMENT_ACTION_TERMS = ("becomes", "substitute", "insert")
+_HEADING_FACET_FULL_REPLACEMENT_ACTION_TERMS = ("becomes", "substitute")
 _HEADING_FACET_PARENTHETICAL_BECOMES_RE = compile_classifier_regex(
     r"\b(?:heading|title|sidenote)\s+to\s+which\s+becomes\s+"
     r"(?:[“\"'‘](?P<quoted>.{0,1000}?)[”\"'’]|(?P<bare>[^).;]{0,1000}))",
@@ -53,13 +53,6 @@ _HEADING_FACET_SUBSTITUTE_RE = re.compile(
     # punctuation around the same typed production, not a new target/action
     # family; keep the acceptance bounded to this exact slot.
     r"\s*,?\s+substitute\s*[—–-]?\s*(?P<replacement>.{0,2000})$",
-    flags=re.I | re.S,
-)
-_HEADING_FACET_INSERT_RE = re.compile(
-    r"\b(?:before|after)\s+"
-    r"(?:(?:section|paragraph|article|rule|regulation)\s+[0-9A-Za-z().]+|that\s+paragraph)\s+"
-    r"insert\s+(?:the\s+)?(?:italic\s+)?(?:heading|title|sidenote)\s+"
-    r"(?P<replacement>[“\"'‘].{0,1000}?[”\"'’]|[^.;]{0,1000})",
     flags=re.I | re.S,
 )
 _HEADING_FACET_SECTION_RANGE_REF_RE = compile_classifier_regex(
@@ -463,11 +456,11 @@ def _heading_facet_full_replacement_fragment(extracted_text: str | None) -> dict
                 "replacement": replacement,
                 "rule_id": "uk_effect_heading_facet_full_replacement_text_patch",
             }
+    # "Before section N insert the heading X" inserts a new cross-heading; it
+    # is not a replacement of section N's own heading, so it is not read here.
     match = _HEADING_FACET_BECOMES_RE.search(text)
     if match is None:
         match = _HEADING_FACET_SUBSTITUTE_RE.search(text)
-    if match is None:
-        match = _HEADING_FACET_INSERT_RE.search(text)
     if match is None:
         return None
     replacement = match.group("replacement").strip()

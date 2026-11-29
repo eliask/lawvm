@@ -3,8 +3,8 @@ strict-profile consume site (Tier C PR2, site 6).
 
 The site lives at ``reject_external_or_partial_whole_act_scope`` in
 ``effect_target_prelude.py``: an effect whose metadata points at the whole
-Act but carries NO effect type, with source text that does not explicitly
-say "the whole Act ... is repealed", is rejected by default
+Act but carries NO effect type, with source text that is not exactly the
+closed sentence "The whole Act is repealed.", is rejected by default
 (``uk_effect_empty_type_whole_act_action_rejected``) — lowering must not
 infer a destructive whole-Act action from incidental source text. When the
 active strict-profile carries ``allows_uk_empty_effect_type_whole_act=True``
@@ -25,8 +25,8 @@ from lawvm.uk_legislation.strict_profile import UK_INGESTION_V1, UkStrictProfile
 
 _LIFT_RULE_ID = "uk_strict_profile_lifted_empty_effect_type_whole_act"
 _BLOCK_RULE_ID = "uk_effect_empty_type_whole_act_action_rejected"
-# Source text that does NOT match the explicit "whole Act ... is repealed"
-# guard, so the empty-type whole-Act rejection branch is entered.
+# Source text that is not the closed "The whole Act is repealed." sentence,
+# so the empty-type whole-Act rejection branch is entered.
 _INCIDENTAL_TEXT = "These provisions relate to the operation of the whole Act in practice."
 
 def _empty_type_whole_act_effect() -> UKEffectRecord:
