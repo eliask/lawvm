@@ -6149,6 +6149,7 @@ def test_normalize_and_compile_ops_1734_3_1973_390_declined_clause_reaches_no_pa
     replace chapter 12's title and 12 §, insert 9:12 and 9:13. No parser op is
     emitted for it. The decline is retained through ordinary and strict compilation.
     """
+    from lawvm.finland.frontend_compile import phase_result_to_canonical_op_stage
     from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 
     corpus = get_corpus_store()
@@ -6181,7 +6182,14 @@ def test_normalize_and_compile_ops_1734_3_1973_390_declined_clause_reaches_no_pa
     assert phase2.output == []
     [decline] = [row for row in phase2.findings() if row.detail.get("rule_id") == "fi.johtolause.grammar_decline.v1"]
     assert "uusi 13 §" in str(decline.detail["message"])
-    assert decline.detail["strict_disposition"] == "block"
+    assert decline.kind == "PARSE.FRONTEND_BLOCKING_DIAGNOSTIC"
+    stage = phase_result_to_canonical_op_stage(phase2)
+    assert any(row.blocking and "uusi 13 §" in row.reason for row in stage.residuals)
+    if strict:
+        assert decline.kind in strict_fail_reasons_from_finding_ledger(
+            FINLAND_INGESTION_V1, compiled_ops=(), canonical_ops=(), failures=(),
+            findings=phase2.findings(),
+        )
 
 
 def test_normalize_and_compile_ops_2011_516_2011_582_keeps_short_operative_preamble() -> None:

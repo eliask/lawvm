@@ -1483,7 +1483,7 @@ def _build_finland_frontend_diagnostics(
                     f"({grammar_decline_evidence.reason}); it produced no "
                     f"operations. Clause: {grammar_decline_evidence.source_snippet}"
                 ),
-                blocking=False,
+                blocking=True,
                 strict_disposition="block",
                 quirks_disposition=QuirksDisposition.RECORD,
                 safe_default="account_declined_clause_as_residual_without_operations",
