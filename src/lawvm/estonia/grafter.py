@@ -3879,7 +3879,8 @@ def _extract_old_format_commencement_effects(
             para.itertext()
         ))))
 
-    if not legacy_groups:
+    structured = bool(legacy_groups)
+    if not structured:
         html_texts: list[str] = []
         for el in root.iter():
             if el.tag.rsplit("}", 1)[-1] != "HTMLKonteiner" or not el.text:
@@ -3895,7 +3896,8 @@ def _extract_old_format_commencement_effects(
     item_exception = enabling_exception = False
     for group in (*published_groups, *legacy_groups):
         if opener := _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE.search(group):
-            item_exception |= _EE_COMMENCEMENT_ITEM_EXCEPTION_RE.match(group, pos=opener.end()) is not None
+            if structured:
+                item_exception |= _EE_COMMENCEMENT_ITEM_EXCEPTION_RE.match(group, pos=opener.end()) is not None
             enabling_exception |= _EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(group, pos=opener.end()) is not None
     if item_exception or enabling_exception:
         # Only the entire authored group can bind the exception. The legacy
