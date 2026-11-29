@@ -3557,7 +3557,7 @@ def drill_commencement_provision_saving_exception_unparsed_replay() -> None:
         plan,
         corpus=cast(Any, SimpleNamespace(read_source=lambda sid: amendment_xml if sid == "2006/1" else None)),
         process_muutoslaki=lambda request, sinks: PhaseResult(output=request.state),
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=_pre_scan_repeal_targets,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
