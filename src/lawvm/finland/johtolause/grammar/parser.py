@@ -104,6 +104,7 @@ from lawvm.finland.johtolause.grammar.tail import (
     emit_exception_nodes,
     emit_postfix_insert_nodes,
     recognize_exception,
+    recognize_postfix_chapter,
     recognize_postfix_insert,
 )
 from lawvm.finland.johtolause.lexicon import Token
@@ -1796,7 +1797,7 @@ def _try_recognize_target(
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Try the structural-target families at the cursor, in old-``_target`` order.
 
-    Order: ``insertion → section_ref → containers → pykala_prefix``. Returns
+    Order: ``postfix insertion → insertion → section_ref → containers → pykala_prefix``. Returns
     ``(nodes, family_kind)`` or None when nothing matched. Insertion nodes get
     the batch witness spanning ``(batch_start, cursor)``; the other families
     carry their own recognizer witness.
@@ -1822,6 +1823,16 @@ def _try_recognize_target(
         batch_start < len(scan.cur.tokens)
         and scan.cur.tokens[batch_start].cat == "CITATION_SPAN"
     )
+    if verb is SourceVerb.LISATA:
+        postfix = _try_postfix_insert(scan, part, require_uusi=True)
+        if postfix is not None:
+            _record_non_profile_continuation(
+                observation.observer,
+                "postfix insertion target emitted outside the exact profile",
+                action=verb,
+                span=_surface_node_span(postfix),
+            )
+            return postfix, "insertion"
     try:
         parsed_ins = recognize_insertion(
             scan, chapter, part, verb, started_with_citation_span=started_with_citation_span
@@ -2375,14 +2386,14 @@ def _try_chapter_backref(
     )
 
 
-def _try_postfix_insert(scan: _Scan, part: str) -> list[SurfaceNode] | None:
+def _try_postfix_insert(
+    scan: _Scan, part: str, *, require_uusi: bool = False
+) -> list[SurfaceNode] | None:
     """Recognize a ``[lakiin] [uusi] <num> § lukuun <chap> …`` postfix arm.
 
-    Faithful to the old route-2 trailing-postfix continuation: an optional
-    ``DOC:ILL`` re-anchor (``…, lakiin uusi …``) then an optional ``uusi`` may
-    precede the postfix-chapter insert group. The postfix recognizer requires at
-    least one full ``<num> § lukuun <chap>`` arm (else None). On no match the
-    cursor is fully rewound so the generic continuation handling is unchanged.
+    A first batch requires ``uusi``. A continuation may omit it after an
+    insertion batch established the action. Each postfix chapter governs the
+    sections before it. A later insertion needs its own scope anchor.
     """
     saved = scan.pos
     t = scan.peek()
@@ -2391,10 +2402,25 @@ def _try_postfix_insert(scan: _Scan, part: str) -> list[SurfaceNode] | None:
     t = scan.peek()
     if t and t.cat == "UUSI":
         scan.advance()
+    elif require_uusi:
+        scan.goto(saved)
+        return None
     parsed = recognize_postfix_insert(scan, part)
     if parsed is None:
         scan.goto(saved)
         return None
+    end = scan.pos
+    if _sep(scan) is not None:
+        _skip_sentinels(scan)
+        successor = scan.peek()
+        if (
+            successor is not None
+            and successor.cat not in {"VERB", "END", "END_SENTINEL_SPAN"}
+            and (successor.cat, successor.case) != ("DOC", "ILL")
+            and recognize_postfix_chapter(scan) is None
+        ):
+            raise OutOfScope("unscoped continuation after postfix chapter insertion", token_index=scan.pos)
+    scan.goto(end)
     return emit_postfix_insert_nodes(parsed, part)
 
 

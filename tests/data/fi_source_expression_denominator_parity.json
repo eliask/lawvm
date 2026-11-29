@@ -818,7 +818,7 @@
         "statute_id='2026/87'"
       ],
       "enriched_surface_clause": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
-      "grammar_decline_reason": "undecodable insertion tail (no separator)",
+      "grammar_decline_reason": null,
       "name": "lisataan section list with postfix chapter destinations",
       "observed_clause_ast": "497ec34dafb464ebf928fccbf0bb6f4c7fb3ec7ca7fde2165acf63c01be9aaad",
       "observed_diagnostics": [
@@ -826,12 +826,11 @@
       ],
       "parse_error": null,
       "parsed_ops": "e0ecf5c41ad7e1606cabd28e12b2ee60b4dc56a374502f874ec3e7474c108137",
-      "parser_lane": "legacy_reference_fallback",
-      "population_observation_root": "sha256:e3e665d6d2ed0d9ad1f60ec1dc5e687536ccde2bb046f148791345339d5acf11",
+      "parser_lane": "grammar_owned",
+      "population_observation_root": "sha256:57d378ded17a303efb444d44a9a356e69a4878260c0c8624bbec41516d31a17e",
       "population_status": "withheld",
       "population_terminal_codes": [
-        "unsupported_target_shape",
-        "parser_declined",
+        "non_profile_continuation_consumed",
         "no_expression",
         "multiple_expressions",
         "unsupported_action"
@@ -840,9 +839,7 @@
       "resolved": "653c41105e517c1a02681d7ca2b350ea3a0fcdda92f0956948398cfd6a1138f0",
       "surface_clause": "b5e06cfc81e0d3bb3c17e23436e9d1a4fb23b4b8750866632fdfcbffb5391ee8",
       "text": "lisätään asetukseen uusi 35 a § lukuun 5, 104 a § lukuun 6 ja 133 b § lukuun 7 seuraavasti",
-      "typed_diagnostic_ids": [
-        "fi-johtolause-legacy-reference-fallback-used"
-      ]
+      "typed_diagnostic_ids": []
     },
     {
       "clause_ast": "9c830da7930eb433abe3bcacb3c03e4718ddba5642059bf750351515a2103bb7",

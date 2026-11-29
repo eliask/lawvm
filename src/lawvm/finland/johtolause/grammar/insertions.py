@@ -77,6 +77,7 @@ from lawvm.finland.johtolause.grammar.sections import (
     _part_ctx,
     _sep,
 )
+from lawvm.finland.johtolause.grammar.tail import recognize_postfix_chapter
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.surface_model import (
@@ -2654,10 +2655,7 @@ def _skip_chapter_scoped_heading_residue(scan: _Scan) -> bool:
     return True
 
 
-# Heading-facet / postfix-chapter markers whose presence in a post-``§`` DOC
-# continuation arm means the old parser folds an arm this recogniser cannot
-# reproduce in-batch (heading placement / postfix chapter). Their presence
-# forces the whole DOC insertion to decline.
+# Heading-facet and appendix markers for arms this DOC fold does not own.
 _DOC_CONT_OOS_CATS = frozenset({"EDELLA", "OTSIKKO", "VALIOTSIKKO", "LIITE"})
 
 
@@ -2679,11 +2677,9 @@ def _fold_doc_section_continuation(
     so the driver's loop owns the next arm).  A non-terminal target-first
     heading-placement arm is also handed to the driver when a later DOC-level
     insertion is present, allowing a typed mixed insertion/heading sequence to
-    remain one accountable batch.  Heading-placement and section sub-target
-    continuations are otherwise deliberately rewound for the outer driver, which
-    owns their typed nodes; postfix-chapter and other in-batch folds that this
-    recognizer cannot reproduce still return ``False`` so the caller declines
-    rather than emit a divergent grouping / span.
+    remain one accountable batch. The outer driver also owns postfix-chapter,
+    heading-placement and section sub-target continuations. Other unsupported
+    in-batch folds return ``False`` so the caller declines.
     """
     while True:
         cont_saved = scan.pos
@@ -2759,13 +2755,15 @@ def _fold_doc_section_continuation(
                 # residue encountered before this point.
                 scan.goto(cont_saved)
                 return True
-            # A ``<nums> § lukuun <chap>`` postfix-chapter arm is folded by the old
-            # parser into this batch but is out of scope here — decline.
-            after = scan.peek(1)
-            if after is not None and after.cat == "LUKU" and after.case == "ILL":
+            scan.advance()  # consume § (NOM)
+            # A chapter after § governs this arm. Leave it at the separator for
+            # the postfix insertion recognizer, with its own scope and witness.
+            if recognize_postfix_chapter(scan) is not None:
+                scan.goto(cont_saved)
+                return True
+            if _at_cat_case(scan, "LUKU", "ILL"):
                 scan.goto(cont_saved)
                 return False
-            scan.advance()  # consume § (NOM)
             out_nodes.extend(
                 InsNode(kind=TargetKind.SECTION, label=n + sf, chapter="")
                 for n, sf in more_nums

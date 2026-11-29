@@ -30,6 +30,7 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionSourceReader,
     require_expression_source_reader,
 )
+from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.johtolause_supplements import (
     supplemented_fi_effect_target_evidence,
@@ -3484,6 +3485,19 @@ def test_real_1998_703_reconciles_root_payload_sections_to_fi_chapters() -> None
             pair = lane.source_pair(store, "1998/703")
         except ExpressionLaneSourceMissing:
             pytest.skip("the local archive lacks the FI/SV 1998/703 expression pair")
+        result = parse_clause(get_johtolause(pair.operation_bytes), statute_id="1998/703")
+        assert result.parser_lane == "grammar_owned"
+        assert [(op.action, str(op.target)) for op in extract_legal_ops_from_parse_result(result)] == [
+            (StructuralAction.REPLACE, f"section:{label}")
+            for label in ("15", "17", "18", "24a", "57", "63", "97", "103", "104")
+        ] + [
+            (StructuralAction.INSERT, "section:21a"),
+            (StructuralAction.INSERT, "section:21b"),
+            (StructuralAction.INSERT, "chapter:5/section:35c"),
+            (StructuralAction.INSERT, "chapter:6/section:103a"),
+            (StructuralAction.INSERT, "chapter:6/section:103b"),
+            (StructuralAction.INSERT, "chapter:6/section:104b"),
+        ]
         model = AmendmentSourceModel.from_tree(
             etree.fromstring(pair.operation_bytes),
             source_ref="1998/703",

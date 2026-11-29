@@ -14,8 +14,8 @@ preamble the old parser threads before ``uusi``.
 import pytest
 
 from lawvm.corpus_store import get_corpus_store
-from lawvm.core.semantic_types import FacetKind
-from lawvm.finland.johtolause import parse_clause
+from lawvm.core.semantic_types import FacetKind, StructuralAction
+from lawvm.finland.johtolause import extract_legal_ops_from_parse_result, parse_clause
 from lawvm.finland.johtolause.grammar import parser as new_parser
 from lawvm.finland.johtolause.grammar.diff import parse_text_with
 from lawvm.finland.johtolause.grammar.parser import OutOfScope
@@ -72,6 +72,66 @@ IN_SCOPE_EXAMPLES = [
 @pytest.mark.parametrize("text", IN_SCOPE_EXAMPLES)
 def test_insertion_examples_are_zero_delta(text: str) -> None:
     assert_matches_retired_clause(text)
+
+
+@pytest.mark.parametrize(
+    ("first_chapter", "second_chapter"),
+    [("4 lukuun", "6 a lukuun"), ("lukuun 4", "lukuun 6 a")],
+)
+def test_postfix_chapter_inserts_keep_each_arms_scope(
+    first_chapter: str,
+    second_chapter: str,
+) -> None:
+    result = parse_clause(
+        "lisätään asetukseen uusi 7 a ja 7 b § sekä "
+        f"15 c § {first_chapter} ja 15 c ja 97 a § {second_chapter} "
+        "sekä asetukseen uusi 290 § seuraavasti:"
+    )
+
+    assert result.parser_lane == "grammar_owned"
+    assert [(op.action, str(op.target)) for op in extract_legal_ops_from_parse_result(result)] == [
+        (StructuralAction.INSERT, "section:7a"),
+        (StructuralAction.INSERT, "section:7b"),
+        (StructuralAction.INSERT, "chapter:4/section:15c"),
+        (StructuralAction.INSERT, "chapter:6a/section:15c"),
+        (StructuralAction.INSERT, "chapter:6a/section:97a"),
+        (StructuralAction.INSERT, "section:290"),
+    ]
+
+
+@pytest.mark.parametrize("tail", ["97 b §", "97 b §:ään uusi 2 momentti"])
+def test_postfix_chapter_inserts_decline_unscoped_successor(tail: str) -> None:
+    result = parse_clause(
+        f"lisätään asetukseen uusi 7 a § sekä 15 c § 4 lukuun ja {tail} seuraavasti:"
+    )
+
+    assert result.parser_lane == "grammar_declined"
+    assert extract_legal_ops_from_parse_result(result) == []
+    decline = result.grammar_decline_evidence
+    assert decline is not None
+    assert decline.reason == "unscoped continuation after postfix chapter insertion"
+    assert decline.source_span is not None
+    assert decline.parser_text is not None
+    start, end = decline.source_span
+    assert decline.parser_text[start:end] == "97"
+
+
+def test_archived_1997_450_starts_with_postfix_chapter_inserts() -> None:
+    store = get_corpus_store(readonly=True)
+    try:
+        source = store.read_source("1997/450")
+        if source is None:
+            pytest.skip("the local archive lacks the 1997/450 amendment")
+        result = parse_clause(get_johtolause(source), statute_id="1997/450")
+    finally:
+        store.close()
+
+    assert result.parser_lane == "grammar_owned"
+    assert [(op.action, str(op.target)) for op in extract_legal_ops_from_parse_result(result)] == [
+        (StructuralAction.INSERT, "chapter:5/section:35a"),
+        (StructuralAction.INSERT, "chapter:6/section:104a"),
+        (StructuralAction.INSERT, "chapter:7/section:133b"),
+    ]
 
 
 def test_malformed_section_luku_chapter_insert_is_typed_recovery() -> None:

@@ -253,9 +253,6 @@ CURATED_CASES = [
     },
     {
         "name": "lisataan section list with postfix chapter destinations",
-        # The grammar declines this clause; "expected" is the source reading it
-        # should reach once a production owns the shape.
-        "grammar_decline": "undecodable insertion tail (no separator)",
         "text": (
             "lisätään asetukseen uusi 35 a § lukuun 5, 104 a § lukuun 6 "
             "ja 133 b § lukuun 7 seuraavasti"

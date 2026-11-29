@@ -212,12 +212,13 @@ class ParsedPostfixInsert:
     arms: tuple[tuple[str, str], ...]
 
 
-def _postfix_chapter(scan: _Scan) -> str | None:
+def recognize_postfix_chapter(scan: _Scan) -> str | None:
     """Parse the postfix chapter after the ``§``: ``lukuun N`` or ``N lukuun``.
 
     Returns the chapter label (number + optional suffix) or None (rewinding to
     the position before the chapter on failure).
     """
+    saved = scan.pos
     t = scan.peek()
     # Shape A: § lukuun N  (LUKU:ILL precedes its number).
     if t and t.cat == "LUKU" and t.case == "ILL":
@@ -225,16 +226,14 @@ def _postfix_chapter(scan: _Scan) -> str | None:
         cnum = _number_with_suffix(scan)
         if cnum is not None:
             return cnum[0] + cnum[1]
-        return None
     # Shape B: § N lukuun  (number precedes LUKU:ILL).
-    if t and t.cat == "NUM":
-        saved_b = scan.pos
+    elif t and t.cat == "NUM":
         cnum = _number_with_suffix(scan)
         t2 = scan.peek()
         if cnum is not None and t2 and t2.cat == "LUKU" and t2.case == "ILL":
             scan.advance()
             return cnum[0] + cnum[1]
-        scan.goto(saved_b)
+    scan.goto(saved)
     return None
 
 
@@ -253,7 +252,7 @@ def _postfix_arm(scan: _Scan) -> list[tuple[str, str]] | None:
         scan.goto(arm_saved)
         return None
     scan.advance()  # consume §
-    chap = _postfix_chapter(scan)
+    chap = recognize_postfix_chapter(scan)
     if chap is None:
         scan.goto(arm_saved)
         return None
@@ -325,5 +324,6 @@ __all__ = [
     "emit_exception_nodes",
     "emit_postfix_insert_nodes",
     "recognize_exception",
+    "recognize_postfix_chapter",
     "recognize_postfix_insert",
 ]
