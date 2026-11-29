@@ -7,17 +7,8 @@ import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
-from lawvm.core.provenance import OperationSource
 from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_THROUGH_TAIL,
-    USAmendatoryReport,
-    USAmendmentInstruction,
-    USInstructionStatus,
-)
-from lawvm.us_federal.clause_ast import (
-    ClauseASTDependency,
-    ClauseASTNodeKind,
-    build_clause_ast_from_report,
 )
 from lawvm.us_federal.release_points import (
     IncorporationAccount,
@@ -47,7 +38,6 @@ from lawvm.us_federal.structured_state import (
     compare_structured_after_release,
     run_us_structured_release_point_pilot,
     source_document_to_ir,
-    project_clause_ast_dependencies,
     uslm_bytes_to_structured_state,
 )
 
@@ -1024,81 +1014,6 @@ def test_structured_batch_refuses_reversed_dependency_without_reordering() -> No
     assert result.results[0].finding is not None
     assert result.results[0].finding.rule_id == "us_structured_state_dependency_unresolved"
     assert result.results[1].applied
-
-
-def test_clause_ast_dependencies_project_only_typed_operation_edges() -> None:
-    target_one = LegalAddress(path=(("title", "10"), ("section", "1")))
-    target_two = LegalAddress(path=(("title", "10"), ("section", "2")))
-    first = LegalOperation(
-        op_id="ast-first",
-        sequence=1,
-        action=StructuralAction.REPLACE,
-        target=target_one,
-        group_id="ast-wave",
-        source=OperationSource(statute_id="PL 1-1", raw_text="first"),
-    )
-    second = LegalOperation(
-        op_id="ast-second",
-        sequence=2,
-        action=StructuralAction.REPLACE,
-        target=target_two,
-        group_id="ast-wave",
-        source=OperationSource(statute_id="PL 1-1", raw_text="second"),
-    )
-    report = USAmendatoryReport(
-        statute_id="PL 1-1",
-        enacted="2020-01-01",
-        title_targets=("10",),
-        instructions=(
-            USAmendmentInstruction(
-                instruction_id="ast-first",
-                instruction_status=USInstructionStatus.ACCEPTED,
-                witness_rule_id="synthetic.ast",
-                action="replace",
-                target_address=target_one,
-                operation=first,
-            ),
-            USAmendmentInstruction(
-                instruction_id="ast-second",
-                instruction_status=USInstructionStatus.ACCEPTED,
-                witness_rule_id="synthetic.ast",
-                action="replace",
-                target_address=target_two,
-                operation=second,
-            ),
-        ),
-    )
-    ast = build_clause_ast_from_report(report, source_artifact_id="plaw://1-1")
-    projection = project_clause_ast_dependencies(ast)
-    assert projection.replay_authorized is False
-    assert projection.findings == ()
-    assert projection.dependencies == (
-        StructuredDependency(
-            predecessor_op_id="ast-first",
-            successor_op_id="ast-second",
-            rule_id="us_clause_ast_source_order_dependency",
-        ),
-    )
-
-    operation_node = next(
-        node for node in ast.nodes if node.kind is ClauseASTNodeKind.OPERATION
-    )
-    rejected = replace(
-        ast,
-        dependencies=(
-            *ast.dependencies,
-            ClauseASTDependency(
-                predecessor_id=ast.root_id,
-                successor_id=operation_node.node_id,
-                rule_id="synthetic.container_edge",
-            ),
-        ),
-    )
-    rejected_projection = project_clause_ast_dependencies(rejected)
-    assert any(
-        finding.rule_id == "us_structured_state_clause_ast_dependency_rejected"
-        for finding in rejected_projection.findings
-    )
 
 
 def test_structured_batch_counts_noop_separately_from_refusal() -> None:

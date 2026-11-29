@@ -190,11 +190,6 @@ from lawvm.us_federal.dry_run import (
     build_us_dry_run,
     build_us_dry_run_conserved_account,
 )
-from lawvm.us_federal.clause_ast import (
-    ClauseASTShadowCensus,
-    ClauseASTShadowGateStatus,
-    evaluate_clause_ast_shadow_gate,
-)
 from lawvm.us_federal.sunset import US_SUNSET_REVERSION_RULE_ID
 from lawvm.us_federal.temporal_overlays import (
     US_TEMPORAL_OVERLAY_UNRESOLVED_RULE_ID,
@@ -3716,49 +3711,6 @@ def test_to_jsonable_is_self_describing_and_complete() -> None:
     summary_only = report.to_jsonable(summary_only=True)
     assert "rows" not in summary_only
     assert summary_only["summary"]["north_star"]["coverage_fraction"] == pytest.approx(0.5)
-
-
-def test_production_dry_run_carries_clause_ast_shadow_without_replay_authority() -> None:
-    report = _build()
-    assert len(report.clause_ast_shadows) == 1
-    shadow = report.clause_ast_shadows[0]
-    assert shadow.replay_authorized is False
-    assert shadow.ast.replay_authorized is False
-    assert shadow.ast.source_tree is not None
-    assert shadow.ast.source_tree.replay_authorized is False
-    assert shadow.ast.source_tree.nodes
-    summary = report.summary()
-    assert summary["clause_ast_shadow_count"] == 1
-    assert summary["clause_ast_shadow_census"]["shadows_total"] == 1
-    assert summary["clause_ast_shadow_census"]["source_node_occurrences"] > 0
-    assert summary["clause_ast_shadow_census"]["replay_authorized"] is False
-    assert summary["clause_ast_shadow_gate"]["replay_authorized"] is False
-    assert summary["clause_ast_shadow_gate"]["status"] == "insufficient_evidence"
-    assert summary["clause_ast_shadow_replay_authorized"] is False
-    payload = report.to_jsonable()
-    assert payload["clause_ast_shadows"][0]["replay_authorized"] is False
-    assert payload["clause_ast_shadow_census"]["truth_claim"] == "clause_ast_shadow_census_not_replay_authority"
-    gate = report.clause_ast_shadow_gate(
-        minimum_unique_occurrences=1,
-        required_resolution_percent=0,
-    )
-    assert gate.status.value == "pass"
-    assert gate.replay_authorized is False
-
-
-def test_production_shadow_gate_blocks_duplicate_source_denominator() -> None:
-    report = _build()
-    census = ClauseASTShadowCensus.from_shadows(
-        (*report.clause_ast_shadows, *report.clause_ast_shadows)
-    )
-    gate = evaluate_clause_ast_shadow_gate(
-        census,
-        minimum_unique_occurrences=1,
-        required_resolution_percent=0,
-    )
-    assert gate.status is ClauseASTShadowGateStatus.BLOCKED
-    assert gate.replay_authorized is False
-    assert gate.to_jsonable()["truth_claim"] == "clause_ast_shadow_gate_not_replay_authority"
 
 
 def test_window_error_is_raised_for_a_missing_archive_source() -> None:

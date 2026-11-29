@@ -129,7 +129,6 @@
     "src/lawvm/us_federal/act_name_registry.py": 1,
     "src/lawvm/us_federal/bench.py": 2,
     "src/lawvm/us_federal/classifier_admission.py": 2,
-    "src/lawvm/us_federal/clause_ast.py": 5,
     "src/lawvm/us_federal/codification_ledger.py": 9,
     "src/lawvm/us_federal/dry_run.py": 3,
     "src/lawvm/us_federal/evidence_pack.py": 1,
@@ -547,5 +546,5 @@
     "lawvm.work_inventory_row.v0",
     "lawvm.work_versions.v1"
   ],
-  "total_bare_status": 355
+  "total_bare_status": 350
 }
