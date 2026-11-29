@@ -40,6 +40,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Any
 from collections.abc import Iterable, Iterator
 
@@ -158,7 +159,9 @@ _INDENT_KIND = {
 }
 
 _SUBSECTION_PARSE_AMBIGUOUS = "us_usc_subsection_parse_ambiguous"
-_USC_TITLE_DOCUMENT_CACHE_MAX = 16
+# Each comparison reads two editions of a title. Adjacent windows can reuse one.
+_USC_TITLE_DOCUMENT_CACHE_MAX = 2
+_usc_title_document_cache_lock = Lock()
 _usc_title_document_cache: OrderedDict[
     tuple[str, int | None, str, str],
     "UscSourceDocument",
@@ -662,9 +665,14 @@ def parse_usc_title_document(
     """Parse a USCODE annual-edition title htm into a typed section tree."""
 
     key = (hashlib.sha256(htm_bytes).hexdigest(), title, str(year), str(locator))
-    cached = _usc_title_document_cache.get(key)
+    with _usc_title_document_cache_lock:
+        cached = _usc_title_document_cache.get(key)
+        if cached is not None:
+            _usc_title_document_cache.move_to_end(key)
+        elif len(_usc_title_document_cache) >= _USC_TITLE_DOCUMENT_CACHE_MAX:
+            # Release a retired edition before allocating the next edition's HTML tree.
+            _usc_title_document_cache.popitem(last=False)
     if cached is not None:
-        _usc_title_document_cache.move_to_end(key)
         return _clone_usc_source_document(cached)
 
     parsed = _parse_usc_title_document_uncached(
@@ -673,10 +681,12 @@ def parse_usc_title_document(
         year=year,
         locator=locator,
     )
-    _usc_title_document_cache[key] = parsed
-    _usc_title_document_cache.move_to_end(key)
-    while len(_usc_title_document_cache) > _USC_TITLE_DOCUMENT_CACHE_MAX:
-        _usc_title_document_cache.popitem(last=False)
+    with _usc_title_document_cache_lock:
+        _usc_title_document_cache[key] = parsed
+        _usc_title_document_cache.move_to_end(key)
+        # Another caller may have completed a parse while this one ran.
+        while len(_usc_title_document_cache) > _USC_TITLE_DOCUMENT_CACHE_MAX:
+            _usc_title_document_cache.popitem(last=False)
     return _clone_usc_source_document(parsed)
 
 
