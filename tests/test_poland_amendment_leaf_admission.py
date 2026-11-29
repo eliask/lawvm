@@ -442,7 +442,7 @@ def test_archived_przepis_art_target_reaches_replay_and_day_mismatch_stays_withh
     assert supported.replay_applied_count == 1
     assert supported.compilation.replay.residuals == ()
     assert supported.compilation.replay.state.children[0].text.startswith(
-        "„ Art. 1. Rada Ministrów może"
+        " Art. 1. Rada Ministrów może"
     )
 
     assert date_mismatch.extraction is not None
@@ -505,12 +505,51 @@ def test_archived_quoted_table_name_keeps_its_governing_regulation() -> None:
 
     assert report.extraction is not None and report.compilation is not None
     assert "para_1-pint_5" in report.extraction.target_element_ids
-    assert report.operation_count == report.replay_applied_count == 4
+    assert report.operation_count == report.replay_applied_count == 3
+    assert any(
+        row.rule_id == "POLAND.AST.WHOLE_REPLACEMENT_SCOPE_UNPROVED"
+        and "wprowadzenie do wyliczenia" in row.source_text
+        for row in report.compilation.program.residuals
+    )
+    section_two = next(
+        node for node in report.compilation.replay.state.children[0].children
+        if node.label == "2"
+    )
+    assert len(section_two.children[0].children) >= 2
     assert any(
         row.rule_id == "POLAND.AST.NAMED_PROVISION_SELECTOR_UNADMITTED"
         and "„Dopuszczone standardy pasów/kamizelek ratunkowych”" in row.source_text
         for row in report.compilation.program.residuals
     )
+
+
+def test_rent_deduction_in_new_wording_does_not_repeal_the_article() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive, source_work_id="DU/1919/516", target_work_id="DU/1919/335", strict=True,
+        )
+    assert report.compilation is not None
+    residuals = report.compilation.program.residuals
+    assert any(
+        row.rule_id == "POLAND.AST.REPLACE_UNIT_INCOMPLETE"
+        and "skreśla się dla mieszkań" in row.source_text
+        for row in residuals
+    )
+    # The archived pre-amendment Art. 8 remains until the bare payload is proved.
+    nodes = [report.compilation.replay.state]
+    while nodes:
+        node = nodes.pop()
+        if node.kind.value == "section" and node.label == "8":
+            assert "Jeśli wypuszczający w najem dostarcza" in irnode_to_text(node)
+            break
+        nodes.extend(node.children)
+    else:
+        pytest.fail("Art. 8 was repealed")
 
 
 def test_ambiguous_receipt_path_is_a_blocking_residual_without_state_change() -> None:

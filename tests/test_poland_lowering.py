@@ -81,7 +81,7 @@ def test_semicolon_quoted_replacement_lowers_as_full_unit_replace() -> None:
         ("subsection", "1"),
     )
     assert lowered.operation.payload is not None
-    assert lowered.operation.payload.text.startswith("„ 1. Paszporty zwyczajne")
+    assert lowered.operation.payload.text == " 1. Paszporty zwyczajne podlegają opłacie skarbowej. "
 
 
 def test_lowering_reports_publication_citation_boundary_without_blocking() -> None:
@@ -285,7 +285,7 @@ def test_full_form_paragraph_insert_lowers_to_nested_target() -> None:
         ("subsection", "1"),
     )
     assert lowered.operation.payload is not None
-    assert lowered.operation.payload.text == "„Nowa treść.” ;"
+    assert lowered.operation.payload.text == "Nowa treść."
 
 
 def test_parenthesized_paragraph_insert_lowers_to_nested_target() -> None:

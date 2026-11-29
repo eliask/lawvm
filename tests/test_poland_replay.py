@@ -88,9 +88,7 @@ def test_semicolon_quoted_replacement_replays_at_exact_nested_target() -> None:
 
     assert not result.residuals
     assert result.steps[0].result.applied
-    assert result.state.children[0].children[0].text.startswith(
-        "„ 1. Paszporty zwyczajne"
-    )
+    assert result.state.children[0].children[0].text == " 1. Paszporty zwyczajne podlegają opłacie skarbowej. "
 
 
 def test_source_attested_sentence_delete_replays_at_exact_target() -> None:
@@ -458,6 +456,20 @@ def test_pipeline_preserves_parse_lower_dry_run_and_replay_accounts() -> None:
     ("text", "rule_id"),
     [
         ("Nie uchyla się art. 5.", "POLAND.AST.NEGATED_AMENDMENT_MARKER"),
+        ("Jeżeli warunek zostanie spełniony, uchyla się art. 5.",
+         "POLAND.AST.OPERATIVE_CONDITION_UNRESOLVED"),
+        ("W art. 5, gdy upłynie termin, uchyla się ust. 1.",
+         "POLAND.AST.OPERATIVE_CONDITION_UNRESOLVED"),
+        ("W art. 5 zdanie pierwsze otrzymuje brzmienie: „Nowe zdanie.”",
+         "POLAND.AST.WHOLE_REPLACEMENT_SCOPE_UNPROVED"),
+        ("Z wyjątkiem przepisów przejściowych art. 5 otrzymuje brzmienie: „Nowe.”",
+         "POLAND.AST.WHOLE_REPLACEMENT_SCOPE_UNPROVED"),
+        ("Art. 5 otrzymuje brzmienie: „Nowe zdanie.”; uchyla się art. 6.",
+         "POLAND.AST.REPLACE_UNIT_INCOMPLETE"),
+        ("Art. 5 otrzymuje brzmienie: Nowe zdanie; uchyla się art. 6.",
+         "POLAND.AST.REPLACE_UNIT_INCOMPLETE"),
+        ("Art. 5 otrzymuje brzmienie po spełnieniu warunku: nowe zdanie.",
+         "POLAND.AST.REPLACE_UNIT_INCOMPLETE"),
         ("W art. 5 nie dodaje się wyrazu „nowy”.", "POLAND.AST.NEGATED_AMENDMENT_MARKER"),
         ("uchyla się art. 5 ust. 1.", "POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED"),
         (
@@ -492,6 +504,32 @@ def test_public_program_rejects_clause_from_another_target_work() -> None:
             source_work_id="DU/2025/28", target_work_id="DU/2000/2", strict=True,
         )
     assert before.children[0].text == "old"
+
+
+def test_replacement_wording_owns_its_quoted_verbs_in_strict_replay() -> None:
+    wording = "Jeżeli ustawa stanowi inaczej, nie uchyla się art. 6."
+    result = compile_poland_program(
+        _body(), [PLSourceClause("DU/2025/28", "DU/2000/2", f"Art. 5 otrzymuje brzmienie: „{wording}”.")],
+        source_work_id="DU/2025/28", target_work_id="DU/2000/2", strict=True,
+    )
+    assert len(result.replay.steps) == 1
+    assert result.replay.steps[0].operation.action is StructuralAction.REPLACE
+    assert [(node.label, node.text) for node in result.replay.state.children] == [("5", wording), ("6", "six")]
+
+
+def test_inserted_wording_cannot_change_the_action_on_a_sibling() -> None:
+    wording = "Art. 5a. Uchyla się art. 6."
+    result = compile_poland_program(
+        _body(), [PLSourceClause(
+            "DU/2025/28", "DU/2000/2", f"Po art. 5 dodaje się art. 5a w brzmieniu: „{wording}”.",
+        )],
+        source_work_id="DU/2025/28", target_work_id="DU/2000/2", strict=True,
+    )
+    assert result.program.residuals == ()
+    assert [step.operation.action for step in result.replay.steps] == [StructuralAction.INSERT]
+    assert {node.label: node.text for node in result.replay.state.children} == {
+        "5": "old", "5a": wording, "6": "six",
+    }
 
 
 def test_public_program_preserves_negation_in_the_replacement_words() -> None:
@@ -685,7 +723,7 @@ def test_pipeline_replays_punctuation_insert_sequence() -> None:
     assert all(step.result.applied for step in result.replay.steps)
     assert result.replay.state.children[0].children[0].text == "old;"
     assert result.replay.state.children[0].children[1].label == "3"
-    assert result.replay.state.children[0].children[1].text.startswith("„3)")
+    assert result.replay.state.children[0].children[1].text == "3) nowy"
 
 
 def test_pipeline_replays_punctuation_text_insert_sequence() -> None:
@@ -792,7 +830,7 @@ def test_pipeline_replays_full_form_paragraph_insert_with_scope() -> None:
     assert result.replay.steps[0].result.applied
     article = result.replay.state.children[0]
     assert [child.label for child in article.children] == ["2", "3"]
-    assert article.children[1].text == "„Nowy ustęp.”"
+    assert article.children[1].text == "Nowy ustęp."
 
 
 def test_pipeline_replays_parenthesized_paragraph_insert() -> None:
