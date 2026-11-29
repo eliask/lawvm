@@ -72,6 +72,7 @@ from lawvm.new_zealand.dry_run import (
     NZStructuralMaterializationError,
     NZTextSelectionError,
     _apply_body_text_matches,
+    _descendant_nodes,
     _leaf_source_kind,
     _oracle_partition,
     _oracle_partition_insert,
@@ -80,6 +81,7 @@ from lawvm.new_zealand.dry_run import (
     _parse_archived_version,
     _reextract_structural_insertion_for_proof,
     _reextract_structural_replacement_for_proof,
+    _require_no_subordinate_text_match,
     _resolve_target_nodes,
     _tombstone_node,
     apply_structural_insert_to_nodes,
@@ -1023,6 +1025,13 @@ def _apply_leaf_local_mutation(
     """Swap the verified op's target node in place (repeal / text_replace)."""
 
     proof = op.proof
+    if proof.action in NZ_TEXT_REPLACE_ACTION_STRINGS:
+        try:
+            _require_no_subordinate_text_match(
+                _descendant_nodes(document, proof.selected_source_path), proof.text_old_text,
+            )
+        except NZTextSelectionError as exc:
+            raise NZStructuralMaterializationError(str(exc)) from exc
     new_nodes: list[NZSourceNode] = []
     before_node: NZSourceNode | None = None
     after_node: NZSourceNode | None = None

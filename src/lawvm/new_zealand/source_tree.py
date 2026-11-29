@@ -17,6 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, cast
 
+from lawvm.core.comparison_normalization import normalize_inline_comparison_text
 from lawvm.core.regex_safety import compile_classifier_regex
 
 from lxml import etree
@@ -586,8 +587,10 @@ def _walk_source_subtree_with_context(
     if kind in _TEXT_EXCLUDE_TAGS:
         return
     if kind in _STRUCTURAL_TAGS:
+        defined_term = None
         if kind == "def-para":
-            label = _first_def_term(node)
+            defined_term = _first_def_term(node)
+            label = _def_term_label(defined_term)
             heading = _direct_child_text(node, "heading")
         else:
             label, heading = _direct_label_and_heading_text(node)
@@ -624,7 +627,7 @@ def _walk_source_subtree_with_context(
                 if (text_nodes := amend_instruction_text_nodes_by_candidate.get(node))
                 else ()
             ),
-            body_text_spans=_owned_body_text_spans(node, kind, text, legal_text_cache),
+            body_text_spans=_owned_body_text_spans(node, kind, text, legal_text_cache, defined_term),
         )
         nodes.append(source_node)
         for child in node:
@@ -728,23 +731,18 @@ def _document_metadata(root: etree._Element) -> dict[str, str]:
     return metadata
 
 
-def _first_def_term(node: etree._Element) -> str:
-    """Return the first defined term inside a ``def-para`` as an addressable label.
-
-    The label is the normalized text of the first ``def-term`` descendant. Path
-    segments use ``/`` and ``:`` as separators, so a term carrying either is not
-    a clean addressable label; we drop it (the segment then falls back to the
-    XML id) rather than corrupt the path.
-    """
+def _first_def_term(node: etree._Element) -> etree._Element | None:
+    """Find the publisher's first marked term inside a definition."""
     for descendant in node.iter():
-        if descendant is node:
-            continue
         if isinstance(descendant.tag, str) and _localname_of_tag(descendant.tag) == _DEF_TERM_TAG:
-            term = _normalize_text(descendant.text or "")
-            if term and "/" not in term and ":" not in term:
-                return term
-            return ""
-    return ""
+            return descendant
+    return None
+
+
+def _def_term_label(element: etree._Element | None) -> str:
+    """Use the first term as an address label when it has no path separators."""
+    term = _normalize_text(element.text or "") if element is not None else ""
+    return "" if "/" in term or ":" in term else term
 
 
 def _path_segment(kind: str, label: str, xml_id: str, ordinal: int) -> str:
@@ -1154,7 +1152,8 @@ _BODY_INLINE_TAGS = frozenset({
     "amend.in", "citation", "def-term", "emphasis", "extref", "insertwords",
     "intref", "leg-title", "linkcontent", "quote.in", "sub", "sup",
 })
-_OUTSIDE_BODY_TAGS = _STRUCTURAL_TAGS | {"def-term", "heading", "label", "struckoutwords"}
+_BODY_CONTAINER_TAGS = frozenset({"prov.body", "para", "text"})
+_BODY_ANNOTATION_TAGS = _TEXT_EXCLUDE_TAGS - {"graphic", "eqn-line"}
 
 
 def _owned_body_text_spans(
@@ -1162,10 +1161,16 @@ def _owned_body_text_spans(
     kind: str,
     text: str,
     cache: dict[tuple[etree._Element, bool], str],
+    defined_term: etree._Element | None,
 ) -> tuple[NZTextSpan, ...]:
-    """Map owned body flow onto the published text, keeping structural text outside it."""
-    if kind not in {"prov", "subprov", "label-para", "def-para"}:
+    """Prove that the rendered offsets preserve every directly owned body run."""
+    if kind not in {"prov", "subprov", "label-para", "def-para"} or (node.text or "").strip():
         return ()
+    if kind in _TABLE_CONTINUATION_LEAF_KINDS:
+        next_element = next((item for item in node.itersiblings() if isinstance(item.tag, str)), None)
+        if next_element is not None and _is_table_continuation_para(next_element):
+            # The body also includes the table, which has no owned text offsets.
+            return ()
     spans: list[NZTextSpan] = []
     end = 0
     start: int | None = None
@@ -1177,47 +1182,104 @@ def _owned_body_text_spans(
             spans.append(NZTextSpan(start=start, end=end))
             start = None
 
-    def consume(piece: str, *, owned: bool) -> None:
+    def consume(raw: str, body: list[str] | None = None) -> None:
         nonlocal end, start, complete
-        if not owned:
+        if body is None:
             close()
+        else:
+            body.append(raw)
+        piece = _normalize_text(raw)
         if not piece:
             return
         offset = end + bool(end)
         if not text.startswith(piece, offset):
             complete = False
-        if owned and start is None:
+        if body is not None and start is None:
             start = offset
         end = offset + len(piece)
 
-    def walk(children: Iterable[etree._Element], *, in_body: bool) -> None:
+    def walk(children: Iterable[etree._Element], body: list[str] | None = None) -> None:
         nonlocal complete
         for child in children:
+            if not complete:
+                return
+            tail = child.tail or ""
             tag = _localname_of_tag(child.tag) if isinstance(child.tag, str) else ""
-            if not tag or tag in _TEXT_EXCLUDE_TAGS:
-                close()
-                continue
-            if tag in {"prov.body", "para", "text"}:
-                close()
-                child_in_body = tag != "prov.body"
-                first_piece = _normalize_text(child.text or "")
-                if tag == "text" and not first_piece and not len(child):
-                    spans.append(NZTextSpan(start=end, end=end))
-                consume(first_piece, owned=child_in_body)
-                walk(child, in_body=child_in_body)
-                close()
-            elif in_body and tag in _BODY_INLINE_TAGS and not (tag == "def-term" and kind == "def-para"):
-                consume(_normalize_text(child.text or ""), owned=True)
-                walk(child, in_body=True)
-            else:
-                if tag not in _OUTSIDE_BODY_TAGS:
+            if isinstance(child, (etree._Comment, etree._ProcessingInstruction)) or tag in _BODY_ANNOTATION_TAGS:
+                # The display omits both the annotation and its tail.
+                if tail.strip():
                     complete = False
-                consume(_collect_legal_text(child, is_root=False, cache=cache), owned=False)
-            consume(_normalize_text(child.tail or ""), owned=in_body)
+                elif body is not None:
+                    body.append(tail)
+                continue
+            if tag in _BODY_CONTAINER_TAGS:
+                if body is not None:
+                    complete = False
+                    return
+                if _is_body_paragraph(child, tag):
+                    record_paragraph(child)
+                else:
+                    if (child.text or "").strip():
+                        complete = False
+                    walk(child)
+            elif child is defined_term:
+                # Only the actual leading label is outside the wording. Later
+                # def-term elements can themselves be operative body text.
+                if body is None or start is not None or spans:
+                    complete = False
+                    return
+                consume(_collect_legal_text(child, is_root=False, cache=cache))
+            elif body is not None and tag in _BODY_INLINE_TAGS:
+                consume(child.text or "", body)
+                walk(child, body)
+            elif tag == "struckoutwords" or (tag in {"heading", "label"} and child.getparent() is node):
+                consume(_collect_legal_text(child, is_root=False, cache=cache))
+            elif body is None and tag in _STRUCTURAL_TAGS:
+                # The child is independently addressed. Its own body must be
+                # checked before this scope can supply a writable occurrence.
+                consume(_collect_legal_text(child, is_root=False, cache=cache))
+            else:
+                complete = False
+                return
+            if body is not None:
+                consume(tail, body)
+            elif tail.strip():
+                complete = False
+                return
 
-    walk(_defpara_owned_children(node) if kind == "def-para" else node, in_body=False)
-    close()
+    def record_paragraph(child: etree._Element) -> None:
+        nonlocal complete
+        raw: list[str] = []
+        first_span = len(spans)
+        consume(child.text or "", raw)
+        walk(child, raw)
+        close()
+        if len(spans) == first_span:
+            spans.append(NZTextSpan(start=end, end=end))
+        if len(spans) != first_span + 1:
+            complete = False
+            return
+        span = spans[first_span]
+        source_body = _normalize_text("".join(raw))
+        projected_body = text[span.start:span.end]
+        # Comparison may fold spaces beside punctuation. A new lexical
+        # boundary, as in cat<emphasis>alogue</emphasis>, must withhold the body.
+        if source_body != projected_body and (
+            normalize_inline_comparison_text(source_body) != normalize_inline_comparison_text(projected_body)
+        ):
+            complete = False
+
+    walk(_defpara_owned_children(node) if kind == "def-para" else node)
     return tuple(spans) if complete and end == len(text) else ()
+
+
+def _is_body_paragraph(node: etree._Element, tag: str) -> bool:
+    return tag == "text" or (
+        tag == "para" and not any(
+            isinstance(child.tag, str) and _localname_of_tag(child.tag) in _BODY_CONTAINER_TAGS
+            for child in node
+        )
+    )
 
 
 # Lettered-paragraph leaf kinds whose text may continue into a trailing
@@ -1831,7 +1893,7 @@ def _amend_child_matches_leaf(child: etree._Element, target_leaf_kind: str, norm
     # Read the label by the CHILD's own kind, not the target's: a ``def-para``
     # carries its label as a defined term, every other kind carries a ``<label>``.
     if child_kind == "def-para":
-        child_label = _first_def_term(child)
+        child_label = _def_term_label(_first_def_term(child))
     else:
         child_label = _direct_child_text(child, "label")
     return _normalize_text(child_label) == normalized_label

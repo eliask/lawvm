@@ -408,20 +408,106 @@ def test_oracle_with_the_same_counts_at_different_body_positions_refuses_actual_
 def test_struck_out_text_does_not_count_as_an_operative_occurrence() -> None:
     _assert_instruction_replay(
         "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
-        "A <struckoutwords>alpha</struckoutwords> B alpha C.",
-        "A <struckoutwords>alpha</struckoutwords> B beta C.",
-        True, rendered_after="A alpha B beta C.",
+        "<struckoutwords>alpha</struckoutwords> A B alpha C.",
+        "<struckoutwords>alpha</struckoutwords> A B beta C.",
+        True, rendered_after="alpha A B beta C.",
     )
 
 
 @pytest.mark.parametrize("before", [
     "A <extra>alpha</extra> B alpha C.",
+    "A <struckoutwords>alpha</struckoutwords> B alpha C.",
     "</text></para><extra><para><text>alpha</text></para></extra><para><text>A alpha C.",
 ])
 def test_unclassified_markup_in_a_body_has_no_bound_occurrence(before: str) -> None:
     _assert_instruction_replay(
         "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
         before, "A alpha B beta C.", False, body_bound=False,
+    )
+
+
+@pytest.mark.parametrize("compound", [
+    "<emphasis>cat</emphasis>alogue",
+    "cat<emphasis>alogue</emphasis>",
+])
+@pytest.mark.parametrize(("qualifier", "scope"), [
+    ("where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE),
+    ("in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES),
+])
+def test_inline_markup_cannot_supply_a_missing_word_boundary(
+    compound: str, qualifier: str, scope: NZTextSubstitutionScope,
+) -> None:
+    _assert_instruction_replay(
+        qualifier, scope, f"A {compound} B cat C.", "A catalogue B beta C.",
+        False, operand="cat", body_bound=False,
+    )
+
+
+@pytest.mark.parametrize(("qualifier", "scope", "after", "rendered"), [
+    (
+        "where it first appears",
+        NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "X beta Y A <emphasis>alpha</emphasis> gamma Z.",
+        "X beta Y A alpha gamma Z.",
+    ),
+    (
+        "in both places",
+        NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
+        "X beta Y beta Z.",
+        "X beta Y beta Z.",
+    ),
+])
+def test_real_spaces_across_inline_markup_preserve_the_operative_phrase(
+    qualifier: str, scope: NZTextSubstitutionScope, after: str, rendered: str,
+) -> None:
+    _assert_instruction_replay(
+        qualifier, scope,
+        "X A <emphasis>alpha</emphasis> gamma Y A <emphasis>alpha</emphasis> gamma Z.",
+        after, True, operand="A alpha gamma", rendered_after=rendered,
+    )
+
+
+@pytest.mark.parametrize("before_body_xml", [
+    "A cat X.<para><text>B cat C.</text></para>",
+    "<para>A cat X.<text>B cat C.</text></para>",
+    "<para><text>A cat X.</text> B cat C.</para>",
+    "<para><text>A <notes/>cat X. <emphasis>B</emphasis> cat C.</text></para>",
+    "<para><text>A <!-- keep publisher text -->cat X. <emphasis>B</emphasis> cat C.</text></para>",
+    "<subprov><label>1</label><para><text>A cat X.</text></para></subprov><para><text>B cat C.</text></para>",
+])
+def test_incompletely_mapped_source_scope_cannot_supply_the_first_occurrence(before_body_xml: str) -> None:
+    _assert_instruction_replay(
+        "where it first appears", NZTextSubstitutionScope.INLINE_TEXT_FIRST_PLACE,
+        "", "A cat X. B beta C.", False, operand="cat", body_bound=False, before_body_xml=before_body_xml,
+    )
+
+
+def test_both_places_does_not_ignore_an_occurrence_in_an_independently_addressed_child() -> None:
+    _assert_instruction_replay(
+        "in both places", NZTextSubstitutionScope.INLINE_TEXT_BOTH_PLACES,
+        "", "A beta B beta C.", False, operand="cat", body_bound=False,
+        before_body_xml=(
+            "<para><text>A cat B cat C.</text>"
+            "<label-para><label>a</label><para><text>Cat owners must register a cat.</text></para></label-para>"
+            "</para>"
+        ),
+    )
+
+
+def test_proved_occurrence_above_an_unaffected_child_stays_writable() -> None:
+    def with_child(text: str) -> str:
+        return (
+            f"<para><text>{text}</text>"
+            "<label-para><label>a</label><para><text>The Registrar keeps the register.</text></para></label-para>"
+            "</para>"
+        )
+
+    _assert_instruction_replay(
+        "", NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE,
+        "", "", True, operand="cat",
+        before_body_xml=with_child("A cat B."),
+        after_body_xml=with_child("A beta B."),
+        rendered_after="A beta B. a The Registrar keeps the register.",
     )
 
 
@@ -437,14 +523,17 @@ def _assert_instruction_replay(
     oracle_agrees: bool = True,
     body_bound: bool = True,
     rendered_after: str | None = None,
+    before_body_xml: str | None = None,
+    after_body_xml: str | None = None,
 ) -> None:
     amendment_work_id = "act_public_2019_5"
     heading_xml = f"<heading>{heading}</heading>" if heading else ""
+    verb_object = "the words" if " " in operand else "the word"
     amending_xml = f"""\
 <act><body><prov id="A3"><label>3</label><prov.body>
 <subprov><para><text>
   <citation jurisdiction="nz"><extref href="S108">Section 108</extref></citation>
-  is amended by omitting the word <amend.in>{operand}</amend.in> {qualifier}
+  is amended by omitting {verb_object} <amend.in>{operand}</amend.in> {qualifier}
   and substituting <amend.in>beta</amend.in>.
 </text></para></subprov>
 <subprov><para><text>
@@ -459,11 +548,12 @@ def _assert_instruction_replay(
 </prov.body></prov></body></act>
 """.encode()
 
-    def provision_xml(number: int, text: str) -> str:
+    def provision_xml(number: int, text: str, body_xml: str | None = None) -> str:
         heading_markup = heading_xml if number == 108 else ""
+        body_markup = f"<para><text>{text}</text></para>" if body_xml is None else body_xml
         return f"""
 <prov id="S{number}"><label>{number}</label>{heading_markup}
-  <prov.body><para><text>{text}</text></para></prov.body>
+  <prov.body>{body_markup}</prov.body>
   <notes><history-note id="HN{number}">
     <amended-provision>Section {number}</amended-provision>
     <amending-operation>amended</amending-operation>
@@ -475,11 +565,11 @@ def _assert_instruction_replay(
 </prov>
 """
 
-    def target_xml(main: str, sibling: str, unsupported: str) -> bytes:
-        provisions = provision_xml(108, main) + provision_xml(109, sibling) + provision_xml(110, unsupported)
+    def target_xml(main: str, sibling: str, unsupported: str, main_body: str | None = None) -> bytes:
+        provisions = provision_xml(108, main, main_body) + provision_xml(109, sibling) + provision_xml(110, unsupported)
         return f"<act><body>{provisions}</body></act>".encode()
 
-    after_xml = target_xml(after, "A delta B.", "A theta B kappa C.")
+    after_xml = target_xml(after, "A delta B.", "A theta B kappa C.", after_body_xml)
     target = parse_nz_source_document(after_xml)
     operations = build_operation_surface(
         target, work_id=_WORK_ID, archived_dependency_work_ids=frozenset({amendment_work_id})
@@ -510,7 +600,7 @@ def _assert_instruction_replay(
     assert unsupported_evidence.strict_disposition == "block"
     assert preflight.summary()["preflight_status"] == "blocked_incomplete_candidate_set"
 
-    archive = _archive(after_xml, before_xml=target_xml(before, "A gamma B.", "A theta B theta C."))
+    archive = _archive(after_xml, before_xml=target_xml(before, "A gamma B.", "A theta B theta C.", before_body_xml))
     dry_run = build_dry_run_repeal(
         archive, work_id=_WORK_ID, preflight=preflight, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE
     )

@@ -316,6 +316,8 @@ def test_extractor_absorbs_trailing_table_continuation_sibling() -> None:
     assert "A body that is a board constituted under that Act" in result.root.text
     # The accessibility caption is dropped (presentational metadata).
     assert "small in size" not in result.root.text
+    # The table projection does not prove a complete literal-matching scope.
+    assert result.root.operative_text() == ()
 
 
 # Two lettered paragraphs (d and e), each followed by its OWN table-continuation

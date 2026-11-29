@@ -1829,13 +1829,16 @@ def _dry_run_one_text_replace(
     new_text = patch.replacement
     old_occ_before = normalized_nz_body_occurrence_count(before_target, old_text)
     try:
-        matches = _bind_body_text_matches(before_target, old_text, text_choice, old_occ_before)
+        matches = _bind_body_text_matches(
+            before_target, old_text, text_choice, old_occ_before,
+            descendants=_descendant_nodes(before_doc, resolved_path, document_index_cache=document_index_cache),
+        )
         after_target = _apply_body_text_matches(before_target, matches, old_text, new_text)
-    except NZTextBodyUnbound:
+    except NZTextBodyUnbound as exc:
         return NZDryRunRefusal(
             op_id=op_id,
             rule_id=NZ_DRY_RUN_REFUSED_TEXT_BODY_UNBOUND_RULE_ID,
-            message="dry-run text-replace could not establish the operative body of the target",
+            message=f"dry-run text-replace refused: {exc}",
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
             detail={"selected_source_path": list(resolved_path), "target_excerpt": before_target.text[:400]},
@@ -2055,15 +2058,28 @@ def _oracle_partition_text(
 
 def _bind_body_text_matches(
     node: NZSourceNode, old_text: str, scope: NZTextSubstitutionScope, expected_count: int,
+    *, descendants: tuple[NZSourceNode, ...],
 ) -> tuple[NZTextSpan, ...]:
     if not node.body_text_spans:
         raise NZTextBodyUnbound("the target has no source-owned operative body")
+    _require_no_subordinate_text_match(descendants, old_text)
     matches = tuple(
         match
         for span in node.body_text_spans
         for match in nz_literal_text_matches(node.text, old_text, start=span.start, end=span.end)
     )
     return _select_text_matches(matches, scope, expected_count=expected_count)
+
+
+def _require_no_subordinate_text_match(descendants: tuple[NZSourceNode, ...], old_text: str) -> None:
+    """Prove locality before writing a body while leaving its children alone."""
+    for child in descendants:
+        if _occupancy(child) != "substantive":
+            continue
+        if not child.body_text_spans:
+            raise NZTextBodyUnbound(f"the subordinate body at {'/'.join(child.path)} is unproved")
+        if normalized_nz_body_occurrence_count(child, old_text):
+            raise NZTextBodyUnbound(f"the old text occurs in the subordinate body at {'/'.join(child.path)}")
 
 
 def _apply_body_text_matches(
@@ -2098,8 +2114,12 @@ def _apply_body_text_matches(
 
 def _substitute_node_text(
     node: NZSourceNode, old_text: str, new_text: str, scope: NZTextSubstitutionScope,
+    *, descendants: tuple[NZSourceNode, ...],
 ) -> NZSourceNode:
-    matches = _bind_body_text_matches(node, old_text, scope, normalized_nz_body_occurrence_count(node, old_text))
+    matches = _bind_body_text_matches(
+        node, old_text, scope, normalized_nz_body_occurrence_count(node, old_text),
+        descendants=descendants,
+    )
     return _apply_body_text_matches(node, matches, old_text, new_text)
 
 

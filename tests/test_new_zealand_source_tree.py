@@ -55,6 +55,17 @@ def test_parse_nz_source_document_extracts_nodes_and_history() -> None:
     assert "Section 1: amended" not in prov.text
 
 
+def test_unprojected_provision_root_text_withholds_its_body() -> None:
+    xml = b"""\
+<act><body><prov>Unprojected source prose.
+  <label>1</label><prov.body><para><text>Published body text.</text></para></prov.body>
+</prov></body></act>
+"""
+    (provision,) = parse_nz_source_document(xml).nodes
+    assert provision.text == "1 Published body text."
+    assert provision.operative_text() == ()
+
+
 def test_parse_nz_source_document_builds_one_bound_source_walker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1003,6 +1014,9 @@ def test_def_para_text_keeps_whole_definition_that_defines_two_related_terms() -
     assert node.text == (
         "to vape means to inhale using a vaping device, "
         "and vaping has a corresponding meaning"
+    )
+    assert node.operative_text() == (
+        "means to inhale using a vaping device, and vaping has a corresponding meaning",
     )
 
 

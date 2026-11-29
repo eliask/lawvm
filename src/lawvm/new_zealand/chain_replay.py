@@ -80,6 +80,7 @@ from lawvm.new_zealand.dry_run import (
     _derive_insert_anchor,
     _derive_nested_insert_anchor,
     _derive_top_level_insert_anchor,
+    _descendant_nodes,
     _is_before_tree_dependent_insert_label,
     _leaf_source_kind,
     _leaf_source_label,
@@ -1556,7 +1557,10 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
 
     old_text = patch.selector.match_text
     try:
-        replacement = _substitute_node_text(target, old_text, new_text, op.text_substitution_scope)
+        replacement = _substitute_node_text(
+            target, old_text, new_text, op.text_substitution_scope,
+            descendants=_descendant_nodes(tree.document, target.path),
+        )
     except NZTextBodyUnbound:
         return _skip(SKIP_TEXT_BODY_UNBOUND, op)
     except NZTextOccurrenceMismatch:
