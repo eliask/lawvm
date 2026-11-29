@@ -33,6 +33,14 @@ INGEST_DROPPED_CHILD = "SCAN.XML_INGEST_DROPPED_CHILD"
 INGEST_UNKNOWN_TAG = "SCAN.XML_INGEST_UNKNOWN_TAG"
 INGEST_POSITIONAL_LABEL = "SCAN.XML_INGEST_POSITIONAL_LABEL"
 INGEST_STRUCTURAL_REPAIR = "SCAN.XML_INGEST_STRUCTURAL_REPAIR"
+INGEST_CONTINUATION_MERGE_VETO = "SCAN.XML_INGEST_CONTINUATION_MERGE_VETO"
+
+# A frontend continuation veto: given the first text of a content-only
+# paragraph that the numbered-item continuation merge would otherwise fold into
+# the preceding numbered item, return the id of the frontend drafting rule that
+# keeps it a separate unit, or ``None``.  The language facts such a rule reads
+# belong to the frontend; ingest records the verdict and does not interpret it.
+type ContinuationVeto = Callable[[str], str | None]
 
 # Unknown source tags remain source-pathology evidence, but their text must not
 # cross the XML→IR waist as a bare string masquerading as ``IRNodeKind``.  The
@@ -280,13 +288,6 @@ def xml_element_to_text(el: Any) -> str:
 
 _POSITIONAL_LABEL_KINDS = {IRNodeKind.SUBSECTION, IRNodeKind.PARAGRAPH}
 
-# Finnish criminal-law sentencing formula that opens a loppukappale (closing
-# paragraph after a numbered list).  A content-only paragraph that starts with
-# this phrase must NOT be merged into the preceding numbered item — it is the
-# main predicate of the entire Joka-clause and belongs as a separate wrapUp.
-_SENTENCING_START_RE = re.compile(r"^\s*on tuomittava\b", re.I)
-
-
 def _paragraph_has_num(node: IRNode) -> bool:
     return any(child.kind == IRNodeKind.NUM for child in node.children)
 
@@ -324,7 +325,14 @@ def _paragraph_first_text(node: IRNode) -> str:
 def _merge_split_numbered_paragraph_continuations(
     children: list[IRNode],
     sink: _IngestSink | None = None,
+    continuation_veto: ContinuationVeto | None = None,
 ) -> list[IRNode]:
+    """Fold a content-only paragraph into the preceding unterminated numbered item.
+
+    ``continuation_veto`` lets a frontend keep a candidate paragraph separate
+    (e.g. a closing clause that governs the whole list); each veto is witnessed
+    as ``INGEST_CONTINUATION_MERGE_VETO`` with the frontend rule id.
+    """
     merged: list[IRNode] = []
     for child in children:
         if (
@@ -332,22 +340,32 @@ def _merge_split_numbered_paragraph_continuations(
             and child.kind == IRNodeKind.PARAGRAPH
             and _paragraph_is_content_only(child)
             and not _paragraph_last_text(child).endswith(":")
-            # Do not absorb a criminal-law sentencing loppukappale ("on tuomittava...")
-            # into the preceding numbered item — it must remain as a trailing paragraph
-            # so _hoist_trailing_wrapup_paragraph can promote it to wrapUp.
-            and not _SENTENCING_START_RE.match(_paragraph_first_text(child))
             and merged[-1].kind == IRNodeKind.PARAGRAPH
             and _paragraph_has_num(merged[-1])
             and not _paragraph_ends_with_terminal_punctuation(merged[-1])
         ):
             prev = merged[-1]
+            first_text = _paragraph_first_text(child)
+            veto_rule = continuation_veto(first_text) if continuation_veto is not None else None
+            if veto_rule is not None:
+                if sink is not None:
+                    sink.emit(
+                        INGEST_CONTINUATION_MERGE_VETO,
+                        "audit",
+                        declined_repair="merge_split_numbered_paragraph_continuation",
+                        rule_id=veto_rule,
+                        after_label=prev.label,
+                        snippet=first_text[:400],
+                    )
+                merged.append(child)
+                continue
             if sink is not None:
                 sink.emit(
                     INGEST_STRUCTURAL_REPAIR,
                     "recovery",
                     repair="merge_split_numbered_paragraph_continuation",
                     into_label=prev.label,
-                    merged_snippet=_paragraph_first_text(child)[:400],
+                    merged_snippet=first_text[:400],
                 )
             merged[-1] = IRNode(
                 kind=prev.kind,
@@ -565,11 +583,13 @@ def xml_to_ir_node(
     el: etree._Element,
     label_postprocessor: Callable[[str, str], str] | None = None,
     sink: _IngestSink | None = None,
+    *,
+    continuation_veto: ContinuationVeto | None = None,
 ) -> IRNode:
     if el is None:
         raise ValueError("XML element must not be None")
     return _require_irnode_kind(
-        _xml_to_ir_node_impl(el, label_postprocessor, sink)
+        _xml_to_ir_node_impl(el, label_postprocessor, sink, continuation_veto)
     )
 
 
@@ -577,6 +597,7 @@ def _xml_to_ir_node_impl(
     el: etree._Element,
     label_postprocessor: Callable[[str, str], str] | None = None,
     sink: _IngestSink | None = None,
+    continuation_veto: ContinuationVeto | None = None,
 ) -> IRNode:
     tag_str = _tag(el)
     tag = IRNodeKind(tag_str)
@@ -621,7 +642,9 @@ def _xml_to_ir_node_impl(
             if sink is not None:
                 sink.coverage.record_owned()
         elif child_kind in _STRUCTURAL_TAGS or child_kind in _TEXT_LEAF_TAGS:
-            children.append(_xml_to_ir_node_impl(child, label_postprocessor, sink))
+            children.append(
+                _xml_to_ir_node_impl(child, label_postprocessor, sink, continuation_veto)
+            )
             if sink is not None:
                 sink.coverage.record_owned()
         else:
@@ -682,7 +705,9 @@ def _xml_to_ir_node_impl(
                     children=child.children,
                 )
         if tag == IRNodeKind.SUBSECTION:
-            children = _merge_split_numbered_paragraph_continuations(children, sink)
+            children = _merge_split_numbered_paragraph_continuations(
+                children, sink, continuation_veto
+            )
             children = _rehome_orphaned_letter_paragraphs(children, sink)
 
     return IRNode(

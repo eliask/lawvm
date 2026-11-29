@@ -42,6 +42,7 @@ def _capture_one(statute_id: str) -> list:
     from lawvm.finland.johtolause import extract_legal_ops
     from lawvm.finland.ops import AmendmentOp
     from lawvm.xml_ingest import xml_to_ir_node
+    from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
     from lawvm.finland.corrigendum import get_patch_table
     import lxml.etree as etree
 
@@ -130,7 +131,7 @@ def _capture_one(statute_id: str) -> list:
         tree = etree.fromstring(xml)
         body = tree.find(".//{*}body")
         if body is not None:
-            body_ir = xml_to_ir_node(body, _fi_label_postprocessor)
+            body_ir = xml_to_ir_node(body, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
             secs = _collect_body_sections(body_ir)
             cap.body_section_labels = sorted(secs.keys())
             cap.body_has_omissions = {

@@ -27,6 +27,7 @@ from lawvm.contracts import WireValue
 
 from lawvm.core.ctsf import (
     CTSFResidual,
+    CTSFWordingElider,
     collect_residuals,
     ctsf_equal,
     to_ctsf,
@@ -113,6 +114,7 @@ def residual_set_report(
     sid: str = "",
     replay_index: StateIndex | None = None,
     oracle_index: StateIndex | None = None,
+    wording_elisions: tuple[CTSFWordingElider, ...] = (),
 ) -> CTSFResidualReport:
     """Run commensurability-first → CTSF → typed residual inventory for one pair.
 
@@ -130,6 +132,9 @@ def residual_set_report(
       Phase-2 stub for "content diverges and nothing above typed it"; Phase 3's
       touch-relation attribution refines this into replay_bug/oracle_* — the
       bucket exists so the gate predicate is already defined).
+
+    ``wording_elisions`` (the frontend's wording-elision rules) is forwarded to
+    ``to_ctsf`` for both sides.
     """
     verdict = _empty_verdict()
 
@@ -137,8 +142,12 @@ def residual_set_report(
     oi = oracle_index if oracle_index is not None else StateIndex()
 
     # -- CTSF projection is deferred behind the commensurability short-circuit --
-    replay_ctsf = to_ctsf(replay) if replay is not None else None
-    oracle_ctsf = to_ctsf(oracle) if oracle is not None else None
+    replay_ctsf = (
+        to_ctsf(replay, wording_elisions=wording_elisions) if replay is not None else None
+    )
+    oracle_ctsf = (
+        to_ctsf(oracle, wording_elisions=wording_elisions) if oracle is not None else None
+    )
 
     def _content_equal() -> bool:
         if replay_ctsf is None or oracle_ctsf is None:

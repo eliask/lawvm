@@ -53,6 +53,7 @@ from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.ctsf_fi_rules import FI_CTSF_WORDING_ELISIONS
 from lawvm.finland.fi_fi_checkpoints import (
     FiFiCheckpointCapture,
     FiFiCheckpointResidual,
@@ -4670,8 +4671,16 @@ def attribute_fi_fi_comparisons(
         )
     for section_key in sorted(comparisons):
         comparison = comparisons[section_key]
-        replay_ctsf = to_ctsf(comparison.replay) if comparison.replay is not None else None
-        oracle_ctsf = to_ctsf(comparison.oracle) if comparison.oracle is not None else None
+        replay_ctsf = (
+            to_ctsf(comparison.replay, wording_elisions=FI_CTSF_WORDING_ELISIONS)
+            if comparison.replay is not None
+            else None
+        )
+        oracle_ctsf = (
+            to_ctsf(comparison.oracle, wording_elisions=FI_CTSF_WORDING_ELISIONS)
+            if comparison.oracle is not None
+            else None
+        )
         replay_index, oracle_index = _state_indexes(
             coordinate=coordinate,
             comparison=comparison,
@@ -4682,6 +4691,7 @@ def attribute_fi_fi_comparisons(
             sid=f"{statute_id}:{section_key}",
             replay_index=replay_index,
             oracle_index=oracle_index,
+            wording_elisions=FI_CTSF_WORDING_ELISIONS,
         )
         ctsf_mass = _ctsf_serialized_mass(replay_ctsf, oracle_ctsf)
         verdict = tuple(sorted(report.verdict.items()))

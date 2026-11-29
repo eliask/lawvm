@@ -127,6 +127,21 @@
         "reason": "Added after the pinned full replay artifact as the external citation of a produced plain-section fragment programme. The package import reaches it. It withholds full-work origin and grants no replay, apply, or mutation authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-10-30"
+      },
+      "lawvm.finland.ctsf_fi_rules": {
+        "reason": "Added 2026-11-29 when the Finlex wording elisions left core/ctsf. Live: fi_fi_attribution and the FI bench pass them to to_ctsf. CTSF is comparison-only and grants no replay authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-29"
+      },
+      "lawvm.finland.ingest_continuation_veto": {
+        "reason": "Added 2026-11-29 when the Finnish sentencing-clause merge veto left xml_ingest. Live: fi_xml_to_ir_node and the FI wrapUp hoist call it on every FI base parse.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-29"
+      },
+      "lawvm.finland.ctsf_fi_admission_rules": {
+        "reason": "Added 2026-11-29: admission control pairs for the FI CTSF wording elisions; test-only consumer (admission-gate tests), never on the replay path.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-29"
       }
     },
     "post_snapshot_targeted_additions": {

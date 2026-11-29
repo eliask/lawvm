@@ -129,7 +129,7 @@ def frozen_gate_corpus() -> tuple[GateAnchor, ...]:
     Explicit in-code so the gate has NO hidden input: each anchor is a fixed
     (replay, oracle) pair chosen to exercise every verdict lane the gate reasons
     over — a clean CTSF-equal pass, a state-index short-circuit (typed, non-billable),
-    an editorial-elision agreement (dot-leaders / label-redundant ordinal), a
+    an editorial-elision agreement (dot-leaders), a
     capability-gap (CNF_UNSUPPORTED) row. The baseline snapshots THIS corpus's
     typed-residual set; the gate re-scores it and diffs.
 
@@ -146,18 +146,7 @@ def frozen_gate_corpus() -> tuple[GateAnchor, ...]:
             replay=_sec("5", text="maksu 20"),
             oracle=_sec("5", text="maksu.......... 20"),
         ),
-        # 2. Label-redundant momentti ordinal — CTSF-equal via a witnessed
-        #    editorial elision; still no residual (agreement).
-        GateAnchor(
-            sid="ctsf_gate/momentti_ordinal",
-            replay=SemanticStructureNode(
-                kind="subsection", label="2", facets=_wording("momentin teksti")
-            ),
-            oracle=SemanticStructureNode(
-                kind="subsection", label="2", facets=_wording("2. momentin teksti")
-            ),
-        ),
-        # 3. State-index incommensurable (oracle embedded a future-effective
+        # 2. State-index incommensurable (oracle embedded a future-effective
         #    version) — short-circuits to a typed ``state_index`` residual BEFORE
         #    content comparison; the content divergence is NOT billed. Non-billable.
         GateAnchor(
@@ -167,7 +156,7 @@ def frozen_gate_corpus() -> tuple[GateAnchor, ...]:
             replay_index=StateIndex(as_of="2020-01-01"),
             oracle_index=StateIndex(as_of="2020-06-01", effective_date="2021-06-01"),
         ),
-        # 4. Capability gap — the oracle carries a logical table CTSF v0 cannot
+        # 3. Capability gap — the oracle carries a logical table CTSF v0 cannot
         #    address; a typed ``cnf_unsupported`` residual (a standing gap, not a
         #    content diff). Non-billable.
         GateAnchor(

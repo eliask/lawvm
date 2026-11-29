@@ -125,6 +125,7 @@ def _semantic_state_root(payload: bytes) -> tuple[str, dict[str, str]] | None:
 
     from lawvm.core.ir_helpers import structural_subtree_hash
     from lawvm.xml_ingest import xml_to_ir_node
+    from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
     from lawvm.substrate.transition_graph_replay import _unique_child_label
 
     try:
@@ -134,7 +135,7 @@ def _semantic_state_root(payload: bytes) -> tuple[str, dict[str, str]] | None:
     body_el = tree.find(".//{*}body")
     if body_el is None:
         body_el = tree
-    ir = xml_to_ir_node(body_el, label_postprocessor=None)
+    ir = xml_to_ir_node(body_el, label_postprocessor=None, continuation_veto=fi_numbered_item_continuation_veto)
 
     per_address: dict[str, str] = {}
     used: dict[tuple[str, str], int] = {}

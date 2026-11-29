@@ -2097,8 +2097,9 @@ FINDING_REGISTRY: dict[str, FindingSpec] = {f.code: f for f in (
     # --- XML ingest token-structure observations (self-contained block) ---
     # Non-blocking observations that witness what the XML→IR ingest boundary
     # does at the token_structure plane: dropping a source child element,
-    # encountering an unknown XML tag, assigning a positional label, or
-    # mutating tree shape with a structural-repair heuristic. These turn
+    # encountering an unknown XML tag, assigning a positional label,
+    # mutating tree shape with a structural-repair heuristic, or a frontend
+    # rule declining such a merge. These turn
     # previously silent drops/guesses into witnessed ones reachable from
     # IRStatute.metadata["xml_ingest_observations"]. They are deliberately
     # non-blocking (role=observation) so they do not trip the guard-liveness
@@ -2125,6 +2126,13 @@ FINDING_REGISTRY: dict[str, FindingSpec] = {f.code: f for f in (
                 "an ingest structural-repair heuristic re-parented or merged tree "
                 "shape on a regex/letter-sequence guess; detail.repair names the rule",
                 ("preservation", "ambiguity_resolution"), role="observation"),
+    FindingSpec("SCAN.XML_INGEST_CONTINUATION_MERGE_VETO", "xml_ingest",
+                "audit", "info", "xml_ingest",
+                "a frontend drafting rule kept a content-only paragraph separate "
+                "instead of folding it into the preceding unterminated numbered "
+                "item; detail.rule_id names the frontend rule, detail.snippet the "
+                "paragraph text",
+                ("ambiguity_resolution",), role="observation"),
     # XP-03 — op-coverage totality (runtime parity arm). At the canonical-op
     # lowering waist (#6) every candidate operation MUST lower to exactly one
     # canonical op (coverage.owned) OR a typed candidate-effect residual

@@ -22,6 +22,7 @@ from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_to_ir_node
+from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
@@ -542,7 +543,7 @@ def seed_missing_chapters(
             if label in seedable:
                 continue  # already found a seed (first chronological wins)
             # Parse the chapter element into an IRNode
-            ch_ir = xml_to_ir_node(ch_el, _fi_label_postprocessor)
+            ch_ir = xml_to_ir_node(ch_el, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
             seedable[label] = (amendment_id, ch_ir)
 
     _record_unseeded_implicit_chapter_gaps(containers, seedable, diagnostics_out)

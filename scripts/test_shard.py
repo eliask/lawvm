@@ -1692,6 +1692,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_pathology_observations.py",
         "test_fi_xml_boundary_static.py",
         "test_fi_xml_ir.py",
+        "test_fi_ingest_continuation_veto.py",
         "test_fi_frontend_observations.py",
         "test_fi_grammar_*.py",
         "test_fi_source_expression_population.py",
@@ -2904,6 +2905,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # ``test_core_firewall_no_fi_fiscal_doctrine.py`` precedent after
         # implementation-level Finland paths were lifted out of core.
         "test_core_firewall_no_finland_module_paths.py",
+        "test_core_firewall_no_fi_editorial_language.py",
         # AST-scan §2.3 firewall test — the FI ``he_draft`` document-role idiom
         # (source_role="he_draft") must never leak into ``lawvm.core`` as a
         # machine identifier. Mirrors the sibling firewall no-leak tests above.
@@ -3066,6 +3068,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # newly-migrated label-redundancy rules (+ negative gate test), the
         # parallel residual-set report, and the bench byte-identity guard.
         "test_ctsf_phase2.py",
+        "test_ctsf_frontend_wording_elision.py",
         "test_diagnose_phase.py",
         "test_diff.py",
         "test_dump.py",

@@ -290,6 +290,7 @@ def _neutral_analysis(
     import lxml.etree as etree
 
     from lawvm.xml_ingest import xml_to_ir_node
+    from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 
     try:
         tree = etree.fromstring(xml_bytes)
@@ -303,7 +304,7 @@ def _neutral_analysis(
     body_el = tree.find(".//{*}body")
     if body_el is None:
         body_el = tree
-    ir = xml_to_ir_node(body_el, label_postprocessor=None)
+    ir = xml_to_ir_node(body_el, label_postprocessor=None, continuation_veto=fi_numbered_item_continuation_veto)
     raw: list[str] = []
     normalized: list[str] = []
     for path in _iter_addressed_paths(ir):

@@ -25,6 +25,7 @@ from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.tools.boundary_clock import boundary_live_utc_clock
 from lawvm.tools.drift import _collect_sections, _section_was_touched
 from lawvm.xml_ingest import xml_to_ir_node
+from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -54,7 +55,7 @@ def _parse_body_ir(xml_bytes: bytes) -> IRNode | None:
     # Suppress any stdout from xml_to_ir_node (there shouldn't be any, but
     # grafter helpers occasionally print debug lines)
     with redirect_stdout(io.StringIO()):
-        return xml_to_ir_node(el, _fi_label_postprocessor)
+        return xml_to_ir_node(el, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
 
 
 def _decade(year: int) -> str:
@@ -125,7 +126,7 @@ def analyse_statute(
         return []
     oracle_body = oracle_tree.find(".//{*}body")
     oracle_el = oracle_body if oracle_body is not None else oracle_tree
-    oracle_ir = xml_to_ir_node(oracle_el, _fi_label_postprocessor)
+    oracle_ir = xml_to_ir_node(oracle_el, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
     oracle_secs = collect_sections(oracle_ir)
 
     # --- compare sections present in BOTH base and oracle ---

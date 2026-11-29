@@ -3210,6 +3210,7 @@ def _semantic_section_score(
     """
     from lawvm.core.ir_helpers import irnode_to_text
     from lawvm.core.ctsf import ctsf_telemetry
+    from lawvm.finland.ctsf_fi_rules import FI_CTSF_WORDING_ELISIONS
     from lawvm.semantic.contracts import build_semantic_diff_support
     from lawvm.semantic.event_identity import (
         SemanticDiffEventIdentityContext,
@@ -3391,7 +3392,9 @@ def _semantic_section_score(
             else None
         )
         ctsf_report = (
-            ctsf_telemetry(replay_sem, oracle_sem)
+            ctsf_telemetry(
+                replay_sem, oracle_sem, wording_elisions=FI_CTSF_WORDING_ELISIONS
+            )
             if replay_sem is not None and oracle_sem is not None
             else None
         )

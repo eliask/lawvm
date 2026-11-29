@@ -64,6 +64,7 @@ from lawvm.finland.profile.normalize import (
     _apply_hoist_inline_content_omissions,
     _apply_fi_split_embedded_section_restarts,
 )
+from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandSourceCrosswalkSink,
 )
@@ -721,7 +722,9 @@ def fi_xml_to_ir_node(
                 )
         if tag == IRNodeKind.SUBSECTION:
             children = apply_subsection_post_rules_a(children)
-            children = _merge_split_numbered_paragraph_continuations(children, sink)
+            children = _merge_split_numbered_paragraph_continuations(
+                children, sink, fi_numbered_item_continuation_veto
+            )
             children = apply_subsection_post_rules_b(children)
             children = _rehome_orphaned_letter_paragraphs(children, sink)
             children = apply_subsection_post_rules_c(children)

@@ -23,6 +23,7 @@ import asyncio
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.xml_ingest import xml_to_ir_node
+from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 from lawvm.finland.helpers import _fi_label_postprocessor
 
 LAWVM_DIR = Path(__file__).resolve().parent.parent
@@ -135,7 +136,7 @@ def _extract_amendment_body_sections(xml_bytes: bytes) -> dict[str, IRNode]:
     body = root.find(".//{*}body")
     if body is None:
         return {}
-    ir = xml_to_ir_node(body, _fi_label_postprocessor)
+    ir = xml_to_ir_node(body, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
 
     sections: dict[str, IRNode] = {}
 

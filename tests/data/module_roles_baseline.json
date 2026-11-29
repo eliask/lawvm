@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 113,
-    "live": 1747,
+    "live": 1752,
     "test_only_live": 87
   },
   "replay_counts": {
     "exercised": 242,
-    "cold": 417,
-    "in_scope": 659
+    "cold": 420,
+    "in_scope": 662
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -278,6 +278,7 @@
     "lawvm.finland.compiler_source_selection.universe",
     "lawvm.finland.corpus_paths",
     "lawvm.finland.corrigendum_proof_projector",
+    "lawvm.finland.ctsf_fi_rules",
     "lawvm.finland.delegation",
     "lawvm.finland.divergence_core",
     "lawvm.finland.divergence_heuristics",
@@ -349,6 +350,7 @@
     "lawvm.finland.he_op_equivalence_slice",
     "lawvm.finland.he_operation_claim_overlay",
     "lawvm.finland.he_proposed_effect_reading",
+    "lawvm.finland.ingest_continuation_veto",
     "lawvm.finland.interlink_projection",
     "lawvm.finland.interlink_targets",
     "lawvm.finland.interlinks",
@@ -759,6 +761,21 @@
         "reason": "Added after the pinned full replay artifact as the external citation of a produced plain-section fragment programme. The package import reaches it. It withholds full-work origin and grants no replay, apply, or mutation authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-10-30"
+      },
+      "lawvm.finland.ctsf_fi_rules": {
+        "reason": "Added 2026-11-29 when the Finlex wording elisions left core/ctsf. Live: fi_fi_attribution and the FI bench pass them to to_ctsf. CTSF is comparison-only and grants no replay authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-29"
+      },
+      "lawvm.finland.ingest_continuation_veto": {
+        "reason": "Added 2026-11-29 when the Finnish sentencing-clause merge veto left xml_ingest. Live: fi_xml_to_ir_node and the FI wrapUp hoist call it on every FI base parse.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-29"
+      },
+      "lawvm.finland.ctsf_fi_admission_rules": {
+        "reason": "Added 2026-11-29: admission control pairs for the FI CTSF wording elisions; test-only consumer (admission-gate tests), never on the replay path.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-29"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -925,6 +942,8 @@
     "lawvm.finland.corrigendum": true,
     "lawvm.finland.corrigendum_proof_projector": false,
     "lawvm.finland.corrigendum_records": true,
+    "lawvm.finland.ctsf_fi_admission_rules": false,
+    "lawvm.finland.ctsf_fi_rules": false,
     "lawvm.finland.definition_introducer": true,
     "lawvm.finland.delegation": false,
     "lawvm.finland.divergence_core": false,
@@ -1037,6 +1056,7 @@
     "lawvm.finland.independent_predecessor_capture.native_xml_static_seed": false,
     "lawvm.finland.independent_predecessor_capture.project": false,
     "lawvm.finland.independent_predecessor_capture.validate": false,
+    "lawvm.finland.ingest_continuation_veto": false,
     "lawvm.finland.inline_repeal_stub": true,
     "lawvm.finland.interlink_projection": false,
     "lawvm.finland.interlink_targets": false,

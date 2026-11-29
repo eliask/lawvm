@@ -47,8 +47,8 @@ from lawvm.finland.labels import roman_to_arabic as _roman_to_arabic
 from lawvm.finland.source_normalization_kinds import (
     FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
 )
+from lawvm.finland.ingest_continuation_veto import opens_sentencing_clause
 from lawvm.xml_ingest import (
-    _SENTENCING_START_RE,
     _paragraph_ends_with_terminal_punctuation,
     _paragraph_first_text,
     _paragraph_has_num,
@@ -1435,7 +1435,7 @@ def _apply_hoist_trailing_wrapup_paragraph(children: list[IRNode]) -> list[IRNod
                 else irnode_to_text(node).strip()
             )
             if text:
-                return bool(_SENTENCING_START_RE.match(text))
+                return opens_sentencing_clause(text)
         return False
 
     if not may_attach_post_list_loppukappale(

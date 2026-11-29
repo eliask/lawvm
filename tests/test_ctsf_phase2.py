@@ -15,7 +15,8 @@ import pytest
 
 from lawvm.core.ctsf import collect_elisions, ctsf_equal, to_ctsf
 from lawvm.core.ctsf_admission_gate import check_rule_admission
-from lawvm.core.ctsf_rules import registered_ctsf_rules
+from lawvm.finland.ctsf_fi_admission_rules import fi_ctsf_editorial_rules
+from lawvm.finland.ctsf_fi_rules import FI_CTSF_WORDING_ELISIONS
 from lawvm.core.ctsf_state_index import (
     STATE_INDEX_VERSION,
     CommensurabilityOutcome,
@@ -178,8 +179,8 @@ def test_commensurable_pair_reaches_content_compare():
 
 
 def test_migrated_momentti_ordinal_elision_equates_label_redundant_ordinal():
-    clean = to_ctsf(_node("subsection", "2", text="momentin teksti"))
-    ordinal = to_ctsf(_node("subsection", "2", text="2. momentin teksti"))
+    clean = to_ctsf(_node("subsection", "2", text="momentin teksti"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
+    ordinal = to_ctsf(_node("subsection", "2", text="2. momentin teksti"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     assert ctsf_equal(clean, ordinal)
     assert any(
         e.rule_id == "ctsf.text.momentti_ordinal_elision" for e in collect_elisions(ordinal)
@@ -187,8 +188,8 @@ def test_migrated_momentti_ordinal_elision_equates_label_redundant_ordinal():
 
 
 def test_migrated_digit_item_renesting_equates_flat_and_merged():
-    merged = to_ctsf(_node("item", "3", text="kohdan teksti"))
-    flat = to_ctsf(_node("item", "3", text="3) kohdan teksti"))
+    merged = to_ctsf(_node("item", "3", text="kohdan teksti"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
+    flat = to_ctsf(_node("item", "3", text="3) kohdan teksti"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     assert ctsf_equal(merged, flat)
     assert any(
         e.rule_id == "ctsf.structure.digit_item_renesting_elision"
@@ -199,17 +200,17 @@ def test_migrated_digit_item_renesting_equates_flat_and_merged():
 def test_label_redundant_elision_is_label_aware_not_over_merging():
     # A leading number that does NOT equal the label is genuine content — the
     # elision must NOT fire (falsifier guard).
-    a = to_ctsf(_node("subsection", "2", text="1. tammikuuta alkaen"))
-    b = to_ctsf(_node("subsection", "2", text="tammikuuta alkaen"))
+    a = to_ctsf(_node("subsection", "2", text="1. tammikuuta alkaen"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
+    b = to_ctsf(_node("subsection", "2", text="tammikuuta alkaen"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     assert not ctsf_equal(a, b)
     # and a mismatched digit-item prefix is preserved too
-    c = to_ctsf(_node("item", "3", text="5) muu asia"))
-    d = to_ctsf(_node("item", "3", text="muu asia"))
+    c = to_ctsf(_node("item", "3", text="5) muu asia"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
+    d = to_ctsf(_node("item", "3", text="muu asia"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     assert not ctsf_equal(c, d)
 
 
 def test_two_phase2_rules_pass_four_part_admission_gate():
-    by_id = {r.rule_id: r for r in registered_ctsf_rules()}
+    by_id = {r.rule_id: r for r in fi_ctsf_editorial_rules()}
     for rule_id in (
         "ctsf.text.momentti_ordinal_elision",
         "ctsf.structure.digit_item_renesting_elision",
@@ -222,7 +223,7 @@ def test_phase2_rule_without_control_pairs_is_rejected():
     """Negative: strip a Phase-2 rule's obligations → the gate REJECTS it."""
     from dataclasses import replace
 
-    by_id = {r.rule_id: r for r in registered_ctsf_rules()}
+    by_id = {r.rule_id: r for r in fi_ctsf_editorial_rules()}
     stripped = replace(
         by_id["ctsf.structure.digit_item_renesting_elision"],
         unamended_control_pairs=(),

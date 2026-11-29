@@ -27,7 +27,14 @@ from lawvm.core.ctsf_admission_gate import (
     run_admission_gate,
 )
 from lawvm.core.ctsf_rules import registered_ctsf_rules
+from lawvm.finland.ctsf_fi_admission_rules import fi_ctsf_editorial_rules
+from lawvm.finland.ctsf_fi_rules import FI_CTSF_WORDING_ELISIONS
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
+
+
+def _all_rules():
+    return (*registered_ctsf_rules(), *fi_ctsf_editorial_rules())
+
 
 def _wf(text: str) -> tuple[SemanticStructureFacet, ...]:
     return (SemanticStructureFacet(kind="wording", text=text),)
@@ -110,17 +117,18 @@ def test_unsupported_table_construct_becomes_typed_residual():
 
 
 def test_every_registered_rule_passes_admission_gate():
-    results = run_admission_gate()
+    results = run_admission_gate(_all_rules())
     assert results, "no CTSF rules registered"
     for res in results:
         assert res.admitted, f"{res.rule_id} rejected: {res.failures}"
 
 
 def test_registered_rules_are_exactly_the_five_migrated():
-    ids = {r.rule_id for r in registered_ctsf_rules()}
-    assert ids == {
+    assert {r.rule_id for r in registered_ctsf_rules()} == {
         "ctsf.text.grammar_normalization",
         "ctsf.occupancy.repeal_tombstone_elision",
+    }
+    assert {r.rule_id for r in fi_ctsf_editorial_rules()} == {
         "ctsf.text.aiempi_sanamuoto_elision",
         # Phase 2 (#197):
         "ctsf.text.momentti_ordinal_elision",
@@ -214,9 +222,10 @@ def test_migrated_repeal_tombstone_elision_equates_repealed_units():
 
 
 def test_migrated_aiempi_sanamuoto_elision_strips_former_wording_banner():
-    clean = to_ctsf(_sec("3", text="Uusi teksti tässä."))
+    clean = to_ctsf(_sec("3", text="Uusi teksti tässä."), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     banner = to_ctsf(
-        _sec("3", text="Uusi teksti tässä. Aiempi sanamuoto kuuluu: Vanha teksti oli tämä.")
+        _sec("3", text="Uusi teksti tässä. Aiempi sanamuoto kuuluu: Vanha teksti oli tämä."),
+        wording_elisions=FI_CTSF_WORDING_ELISIONS,
     )
     assert ctsf_equal(clean, banner)
     assert any(
@@ -240,7 +249,7 @@ def test_each_ctsf_rule_binds_to_an_existing_glue_lens():
     from lawvm.tools.spec_ledger_glue import glue_components
 
     glue_ids = {g.glue_id for g in glue_components()}
-    for rule in registered_ctsf_rules():
+    for rule in _all_rules():
         assert rule.ledger_glue_id in glue_ids, (
             f"{rule.rule_id} points at missing glue {rule.ledger_glue_id}"
         )
@@ -249,7 +258,7 @@ def test_each_ctsf_rule_binds_to_an_existing_glue_lens():
 def test_migrated_glue_lenses_point_back_at_registered_rules():
     from lawvm.tools.spec_ledger_glue import glue_components, glue_to_dict
 
-    registered = {r.rule_id for r in registered_ctsf_rules()}
+    registered = {r.rule_id for r in _all_rules()}
     bound = 0
     for g in glue_components(kind="lens"):
         if g.ctsf_rule_id:
@@ -265,7 +274,7 @@ def test_migrated_glue_lenses_point_back_at_registered_rules():
 
 
 def test_ctsf_rules_carry_falsifier_and_ledger_pointer():
-    for rule in registered_ctsf_rules():
+    for rule in _all_rules():
         assert rule.falsifier.strip(), f"{rule.rule_id} has no falsifier"
         assert rule.ledger_glue_id.strip(), f"{rule.rule_id} has no ledger pointer"
 

@@ -2,7 +2,7 @@
 
 A *constructive whitelist* successor to the neutralizer blacklist
 (``_section_diff_is_bench_neutralized`` and the ad-hoc "ignore whitespace /
-dot-leaders / RetainText / 'aiempi sanamuoto'" rules).
+dot-leaders / RetainText / former-wording banner" rules).
 
 Design source:  (§1) and
 .
@@ -42,14 +42,13 @@ commensurability layer, migrating *all* neutralizer rules, and making CTSF the
 gating metric.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
-import re
 from typing import Literal
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
-from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.diff import (
     _is_editorial_or_empty_shell,
     _is_repeal_indicator,
@@ -63,38 +62,6 @@ from lawvm.semantic.model import (
 )
 
 CTSF_VERSION = "v0"
-
-# "Aiempi sanamuoto kuuluu:" — Finlex's former-wording banner: the block from
-# the marker onward is the SUPERSEDED prior wording, an editorial escape hatch
-# a 1-D consolidation uses to show what the text used to say.  No amendment
-# addresses it (§1.1); elide from the marker to end of the wording facet.
-_AIEMPI_SANAMUOTO_MARKER_RE = compile_classifier_regex(
-    r"\s*Aiempi sanamuoto kuuluu:.*$",
-    re.IGNORECASE | re.DOTALL,
-    classifier_id="ctsf.aiempi_sanamuoto_marker",
-)
-
-# Momentti ordinal prefix — Finlex renders a momentti's wording with its own
-# ordinal prefixed ("1. <text>"); LawVM carries that number in the label/badge
-# only.  The prefix is label-redundant presentation (§1.1: the label is addressed
-# separately by the grammar), so a wording whose leading "N." equals the unit's
-# own label has that prefix elided.  Label-aware match built per node.
-_MOMENTTI_ORDINAL_PREFIX_RE = compile_classifier_regex(
-    r"^\s*(\d+)\s*a?\.\s+",
-    re.IGNORECASE,
-    classifier_id="ctsf.momentti_ordinal_prefix",
-)
-
-# Digit-item prefix — a flat Finlex digit-item ("N) <text>") whose N duplicates
-# the item's own label.  LawVM renests these into merged item children carrying
-# the number in the label only (the flat→merged digit-renesting encoding).  The
-# "N) " prefix is label-redundant (the item label is addressed separately), so it
-# is elided when N equals the unit's own label.  Label-aware match built per node.
-_DIGIT_ITEM_PREFIX_RE = compile_classifier_regex(
-    r"^\s*(\d+[a-zäöå]?)\)\s+",
-    re.IGNORECASE,
-    classifier_id="ctsf.digit_item_prefix",
-)
 
 # The disclaimer, exported so telemetry surfaces and docs quote it verbatim.
 CTSF_EQUALITY_DISCLAIMER = (
@@ -252,50 +219,43 @@ def _addressable_child(child: SemanticStructureNode) -> bool:
     return not is_semantic_facet_kind(child.kind)
 
 
-def _elide_label_redundant_prefix(
-    text: str,
-    label: str,
-    address: str,
-    elisions: list[CTSFElisionWitness],
-) -> str:
-    """Elide a leading ordinal / digit-item prefix that duplicates ``label``.
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class CTSFWordingElision:
+    """One editorial span a frontend rule cut from a unit's wording facet.
 
-    One-sided and label-aware: strips a leading ``"N. "`` (momentti ordinal) or
-    ``"N) "`` (flat digit-item) prefix ONLY when ``N`` equals the unit's own
-    ``label``.  The label is compared separately, so a label-redundant leading
-    number is presentation; a leading number that does NOT match the label
-    (a genuine date/list value) is preserved verbatim.  Emits a witness when it
-    strips.  Realizes two migrated rules: ``ctsf.text.momentti_ordinal_elision``
-    (from ``_strip_momentti_ordinal_prefix``) and
-    ``ctsf.structure.digit_item_renesting_elision`` (from
-    ``_is_digit_renesting_mismatch``'s ``N)`` prefix strip).
+    ``rule_id`` names the frontend rule that recognized the span; ``remaining``
+    is the wording after the cut.  Core records a witness of the wording before
+    the cut and does not interpret the span.
     """
-    if not label:
-        return text
-    for pattern, rule_id in (
-        (_MOMENTTI_ORDINAL_PREFIX_RE, "ctsf.text.momentti_ordinal_elision"),
-        (_DIGIT_ITEM_PREFIX_RE, "ctsf.structure.digit_item_renesting_elision"),
-    ):
-        m = pattern.match(text)
-        if m and m.group(1).lower() == label.lower():
-            elisions.append(
-                CTSFElisionWitness(
-                    rule_id=rule_id,
-                    address=address,
-                    witness=ctsf_witness(text),
-                )
-            )
-            return text[m.end():]
-    return text
+
+    rule_id: str
+    remaining: str
 
 
-def to_ctsf(node: SemanticStructureNode, *, _path: str = "") -> CTSFNode:
+# A frontend wording-elision rule: given a unit's wording and the unit's own
+# label, return the editorial span it recognizes, or ``None``.  The language
+# and publisher conventions such a rule reads (banners, ordinal renderings)
+# belong to the frontend; core runs the rules in order and treats each verdict
+# as opaque.  ``to_ctsf`` applies none by default.
+type CTSFWordingElider = Callable[[str, str], CTSFWordingElision | None]
+
+
+def to_ctsf(
+    node: SemanticStructureNode,
+    *,
+    wording_elisions: tuple[CTSFWordingElider, ...] = (),
+    _path: str = "",
+) -> CTSFNode:
     """Project a logical IR node into its Canonical Text-State Form.
 
     One-sided (computed from ``node`` alone, never from a pair) and idempotent on
     its addressable fields.  Editorial content is elided-with-witness; any
     construct CTSF v0 cannot represent addressably becomes a typed
     ``CNF_UNSUPPORTED_*`` residual rather than a silent drop.
+
+    ``wording_elisions`` are the frontend's wording-elision rules, applied in
+    order to each live unit's wording before grammar normalization; each cut
+    emits a witness under the rule's own id.
     """
     label = "" if node.label.startswith("__") else node.label
     address = f"{_path}/{node.kind}:{label}" if _path else f"{node.kind}:{label}"
@@ -329,7 +289,7 @@ def to_ctsf(node: SemanticStructureNode, *, _path: str = "") -> CTSFNode:
     if raw_wording and occupancy == "repealed":
         # ctsf.occupancy.repeal_tombstone_elision — a repealed unit's residual
         # wording is a consolidation tombstone banner / RetainText retained
-        # phrase / "Aiempi sanamuoto kuuluu:" former-wording block.  None of it
+        # phrase / publisher former-wording block.  None of it
         # is addressable (no amendment reads a repealed unit's tombstone text);
         # occupancy=repealed is the whole normative content.  Elide with witness.
         elisions.append(
@@ -340,28 +300,19 @@ def to_ctsf(node: SemanticStructureNode, *, _path: str = "") -> CTSFNode:
             )
         )
     elif raw_wording:
-        # ctsf.text.aiempi_sanamuoto_elision — strip the former-wording banner
-        # (from the marker to end) before normalization; it is not addressable.
-        stripped = _AIEMPI_SANAMUOTO_MARKER_RE.sub("", raw_wording)
-        if stripped != raw_wording:
+        stripped = raw_wording
+        for elide in wording_elisions:
+            cut = elide(stripped, node.label)
+            if cut is None:
+                continue
             elisions.append(
                 CTSFElisionWitness(
-                    rule_id="ctsf.text.aiempi_sanamuoto_elision",
+                    rule_id=cut.rule_id,
                     address=address,
-                    witness=ctsf_witness(raw_wording),
+                    witness=ctsf_witness(stripped),
                 )
             )
-        # label-redundant ordinal elision — elide a leading ordinal that
-        # DUPLICATES the unit's own label: a momentti "N. " prefix (Finlex ordinal
-        # rendering, ctsf.text.momentti_ordinal_elision) or a flat digit-item
-        # "N) " prefix (the flat→merged digit-renesting encoding,
-        # ctsf.structure.digit_item_renesting_elision).  The label is addressed
-        # separately by the
-        # grammar (§1.1), so a leading number equal to the label is presentation.
-        # Label-aware: elide ONLY when the leading N equals node.label, so a
-        # genuine leading number ("1. tammikuuta", "3) muu asia" under a
-        # differently-numbered unit) is never masked.
-        stripped = _elide_label_redundant_prefix(stripped, node.label, address, elisions)
+            stripped = cut.remaining
         normalized_text = _normalize_wording_for_diff(stripped, node.label)
         if normalized_text != stripped:
             elisions.append(
@@ -380,7 +331,9 @@ def to_ctsf(node: SemanticStructureNode, *, _path: str = "") -> CTSFNode:
     for child in node.children:
         if not _addressable_child(child):
             continue
-        child_nodes.append(to_ctsf(child, _path=address))
+        child_nodes.append(
+            to_ctsf(child, wording_elisions=wording_elisions, _path=address)
+        )
 
     return CTSFNode(
         address=address,
@@ -525,14 +478,20 @@ class CTSFTelemetry:
 def ctsf_telemetry(
     replay: SemanticStructureNode | None,
     oracle: SemanticStructureNode | None,
+    *,
+    wording_elisions: tuple[CTSFWordingElider, ...] = (),
 ) -> CTSFTelemetry:
     """Project BOTH sides to CTSF and report equality + typed residual inventory.
 
     Read-only telemetry: computing it changes nothing about replay, the oracle,
-    or the bench headline.
+    or the bench headline.  ``wording_elisions`` is forwarded to ``to_ctsf``.
     """
-    replay_ctsf = to_ctsf(replay) if replay is not None else None
-    oracle_ctsf = to_ctsf(oracle) if oracle is not None else None
+    replay_ctsf = (
+        to_ctsf(replay, wording_elisions=wording_elisions) if replay is not None else None
+    )
+    oracle_ctsf = (
+        to_ctsf(oracle, wording_elisions=wording_elisions) if oracle is not None else None
+    )
     if replay_ctsf is None or oracle_ctsf is None:
         equal = replay_ctsf is None and oracle_ctsf is None
     else:

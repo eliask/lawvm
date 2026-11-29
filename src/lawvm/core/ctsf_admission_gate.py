@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 
 from lawvm.core.ctsf import (
     CTSFNode,
+    CTSFWordingElider,
     collect_elisions,
     ctsf_equal,
     to_ctsf,
@@ -82,7 +83,9 @@ class CTSFEditorialRule:
 
     Migrated from the neutralizer blacklist.  ``ledger_glue_id`` points at its
     #181 spec-ledger glue entry; ``falsifier`` is the Popper-falsifier sentence
-    (also stored in the ledger).
+    (also stored in the ledger).  ``wording_elisions`` are the frontend
+    wording-elision rules the obligations are projected under (the same tuple
+    that frontend passes to ``to_ctsf``).
     """
 
     rule_id: str
@@ -94,6 +97,7 @@ class CTSFEditorialRule:
     quoted_payload_control_pairs: tuple[ControlPair, ...] = ()
     congruence_cases: tuple[CongruenceCase, ...] = ()
     witness_cases: tuple[WitnessCase, ...] = ()
+    wording_elisions: tuple[CTSFWordingElider, ...] = ()
     # Set True for a rule that legitimately has no quoted-payload analogue
     # (e.g. a heading-only or structure-only editorial rule).  Documented, not
     # a silent skip.
@@ -107,9 +111,11 @@ class AdmissionResult:
     failures: tuple[str, ...] = field(default_factory=tuple)
 
 
-def _check_pair(pair: ControlPair) -> str | None:
-    left = to_ctsf(pair.left)
-    right = to_ctsf(pair.right)
+def _check_pair(
+    pair: ControlPair, elisions: tuple[CTSFWordingElider, ...]
+) -> str | None:
+    left = to_ctsf(pair.left, wording_elisions=elisions)
+    right = to_ctsf(pair.right, wording_elisions=elisions)
     equal = ctsf_equal(left, right)
     if equal != pair.must_be_equal:
         want = "equal" if pair.must_be_equal else "distinct"
@@ -117,11 +123,13 @@ def _check_pair(pair: ControlPair) -> str | None:
     return None
 
 
-def _check_congruence(case: CongruenceCase) -> str | None:
+def _check_congruence(
+    case: CongruenceCase, elisions: tuple[CTSFWordingElider, ...]
+) -> str | None:
     # project-then-apply
-    route_a = case.apply_ctsf(to_ctsf(case.pre))
+    route_a = case.apply_ctsf(to_ctsf(case.pre, wording_elisions=elisions))
     # apply-then-project
-    route_b = to_ctsf(case.apply_fn(case.pre))
+    route_b = to_ctsf(case.apply_fn(case.pre), wording_elisions=elisions)
     if not ctsf_equal(route_a, route_b):
         return (
             f"congruence case {case.label!r}: project-then-apply != "
@@ -130,8 +138,10 @@ def _check_congruence(case: CongruenceCase) -> str | None:
     return None
 
 
-def _check_witness(case: WitnessCase) -> str | None:
-    node = to_ctsf(case.node)
+def _check_witness(
+    case: WitnessCase, elisions: tuple[CTSFWordingElider, ...]
+) -> str | None:
+    node = to_ctsf(case.node, wording_elisions=elisions)
     if not collect_elisions(node):
         return (
             f"witness case {case.label!r}: rule discarded a fragment but emitted "
@@ -153,7 +163,7 @@ def check_rule_admission(rule: CTSFEditorialRule) -> AdmissionResult:
     if not rule.unamended_control_pairs:
         failures.append("missing obligation (a): no unamended-unit control pair")
     for pair in rule.unamended_control_pairs:
-        err = _check_pair(pair)
+        err = _check_pair(pair, rule.wording_elisions)
         if err:
             failures.append(err)
 
@@ -164,7 +174,7 @@ def check_rule_admission(rule: CTSFEditorialRule) -> AdmissionResult:
             "(and quoted_payload_not_applicable is False)"
         )
     for pair in rule.quoted_payload_control_pairs:
-        err = _check_pair(pair)
+        err = _check_pair(pair, rule.wording_elisions)
         if err:
             failures.append(err)
 
@@ -172,7 +182,7 @@ def check_rule_admission(rule: CTSFEditorialRule) -> AdmissionResult:
     if not rule.congruence_cases:
         failures.append("missing obligation (c): no congruence case")
     for case in rule.congruence_cases:
-        err = _check_congruence(case)
+        err = _check_congruence(case, rule.wording_elisions)
         if err:
             failures.append(err)
 
@@ -180,7 +190,7 @@ def check_rule_admission(rule: CTSFEditorialRule) -> AdmissionResult:
     if not rule.witness_cases:
         failures.append("missing obligation (d): no projection-witness case")
     for case in rule.witness_cases:
-        err = _check_witness(case)
+        err = _check_witness(case, rule.wording_elisions)
         if err:
             failures.append(err)
 
@@ -200,7 +210,9 @@ def check_rule_admission(rule: CTSFEditorialRule) -> AdmissionResult:
 def run_admission_gate(
     rules: tuple[CTSFEditorialRule, ...] | None = None,
 ) -> tuple[AdmissionResult, ...]:
-    """Run the admission gate over ``rules`` (default: the registered set).
+    """Run the admission gate over ``rules`` (default: the core registered set).
+
+    Frontend rules are passed explicitly by the frontend that registers them.
 
     The shard test asserts every registered rule is admitted; a rule that lacks
     any control pair is rejected here, so the whitelist can never silently accept

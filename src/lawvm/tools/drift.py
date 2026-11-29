@@ -26,6 +26,7 @@ from lxml import etree
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_to_ir_node
+from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 from lawvm.corpus_store import CorpusStore, get_corpus_store
 from lawvm.core.pipeline_capture import CaptureStore
 from lawvm.core.source_witness import SourceWitness
@@ -89,7 +90,7 @@ def _parse_body_ir(xml_bytes: bytes) -> IRNode | None:
     body = tree.find(".//{*}body")
     el = body if body is not None else tree
     with redirect_stdout(io.StringIO()):
-        return xml_to_ir_node(el, _fi_label_postprocessor)
+        return xml_to_ir_node(el, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
 
 
 def _decade(year: int) -> str:
@@ -209,7 +210,7 @@ def _analyse_statute(
         return []
     oracle_body = oracle_tree.find(".//{*}body")
     oracle_el = oracle_body if oracle_body is not None else oracle_tree
-    oracle_ir = xml_to_ir_node(oracle_el, _fi_label_postprocessor)
+    oracle_ir = xml_to_ir_node(oracle_el, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
     oracle_secs = _collect_sections(oracle_ir)
 
     results: list[SectionResult] = []

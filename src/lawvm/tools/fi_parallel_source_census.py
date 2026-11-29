@@ -213,6 +213,7 @@ def _neutral_address_analysis(
 
     from lawvm.tools.export_transition_graph import _iter_addressed_nodes
     from lawvm.xml_ingest import xml_to_ir_node
+    from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 
     try:
         tree = etree.fromstring(xml_bytes)
@@ -221,7 +222,7 @@ def _neutral_address_analysis(
     body_el = tree.find(".//{*}body")
     if body_el is None:
         body_el = tree
-    ir = xml_to_ir_node(body_el, label_postprocessor=None)
+    ir = xml_to_ir_node(body_el, label_postprocessor=None, continuation_veto=fi_numbered_item_continuation_veto)
     universe = frozenset(addr for addr, _n in _iter_addressed_nodes(ir))
     return universe, _fingerprint_node(ir)
 

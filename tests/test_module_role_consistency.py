@@ -40,6 +40,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 # records below add the owner, expiry, and deletion trigger for any intentional
 # exception without widening the baseline.
 DEAD_ALLOWLIST: dict[str, str] = {
+    "lawvm.finland.ctsf_fi_admission_rules": (
+        "Control-pair admission fixtures for the FI CTSF wording-elision rules; "
+        "like core ctsf_rules, its only consumer is the admission-gate tests "
+        "(the production FI CTSF call sites import lawvm.finland.ctsf_fi_rules)."
+    ),
     # ``lawvm.core.promotion_chain_carriers.mint`` and
     # ``lawvm.core.promotion_chain_carriers.source_account_dependency`` are no
     # longer here — the unwired frontier minter, permit, and source-account

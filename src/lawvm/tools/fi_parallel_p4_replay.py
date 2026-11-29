@@ -97,12 +97,13 @@ def _to_ir(payload: bytes) -> Any:
     import lxml.etree as etree
 
     from lawvm.xml_ingest import xml_to_ir_node
+    from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 
     tree = etree.fromstring(payload)
     body = tree.find(".//{*}body")
     if body is None:
         body = tree
-    return xml_to_ir_node(body, label_postprocessor=None)
+    return xml_to_ir_node(body, label_postprocessor=None, continuation_veto=fi_numbered_item_continuation_veto)
 
 
 def _resolve_normalized_path(ir_root: Any, target_address: str) -> tuple[tuple[str, str], ...]:
