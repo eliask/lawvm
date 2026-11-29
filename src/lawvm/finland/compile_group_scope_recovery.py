@@ -1629,6 +1629,7 @@ def _maybe_apply_replace_to_insert_move(
                 FailedOp.from_scope(
                     amendment_id=str(op.source_statute or ""),
                     description=op.description(),
+                    action_type=op.op_type,
                     reason=(
                         "section REPLACE was lowered to INSERT+MOVE because the amendment body "
                         "placed the section under a new letter-suffix chapter"
@@ -1763,6 +1764,7 @@ def _maybe_apply_descendant_body_chapter_scope(
                 FailedOp.from_scope(
                     amendment_id=str(op.source_statute or ""),
                     description=op.description(),
+                    action_type=op.op_type,
                     reason=(
                         "descendant section target rebounded to the source body "
                         "chapter container"
@@ -1986,6 +1988,7 @@ def _maybe_retarget_live_section(
                 FailedOp.from_scope(
                     amendment_id=str(op.source_statute or ""),
                     description=op.description(),
+                    action_type=op.op_type,
                     reason=(
                         "scoped section target rebounded to a body-backed unique live "
                         "section path outside explicit source scope"

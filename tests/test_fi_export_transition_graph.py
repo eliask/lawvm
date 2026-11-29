@@ -31,7 +31,7 @@ from lawvm.finland.interlink_targets import (
     resolve_fi_interlink_target_row,
 )
 from lawvm.finland import transition_graph_replay as fi_transition_graph_replay
-from lawvm.finland.ops import FailedOp
+from lawvm.finland.ops import FailedOp, OpType
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 from lawvm.tools import export_transition_graph as etg
@@ -234,6 +234,7 @@ def _make_bundle() -> etg.ReplayBundle:
             FailedOp.from_scope(
                 amendment_id="12/2015",
                 description="REPLACE 3 §",
+                action_type=OpType.REPLACE,
                 reason="synthetic failure",
                 reason_code="synthetic_failed_op",
                 target_section="3",

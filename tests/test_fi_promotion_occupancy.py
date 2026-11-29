@@ -3881,6 +3881,7 @@ def test_shadow_batch_preserves_partial_sink_evidence_before_occurrence(
     failed = FailedOp(
         amendment_id="1234/2020",
         description="partial failure",
+        action_type=OpType.REPLACE,
         reason="raised before occurrence capture",
         target_section="1",
         target_unit_kind="section",
@@ -6092,6 +6093,7 @@ def test_landed_then_failed_occurrence_keeps_pair_and_blocking_finding(
             FailedOp(
                 amendment_id="1234/2020",
                 description="  synthetic landed failure  ",
+                action_type=OpType.REPLACE,
                 reason="failed after write",
                 target_section="1",
                 target_unit_kind="section",

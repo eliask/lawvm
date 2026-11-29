@@ -1305,6 +1305,7 @@ def test_failed_op_to_compile_failure_preserves_reason_code() -> None:
         FailedOp.from_scope(
             amendment_id="2020/1",
             description="REPLACE 5 §",
+            action_type=OpType.REPLACE,
             reason="_drop_suspicious_partial_whole_section_replaces: suspicious partial whole-section fallback replace",
             reason_code="PARTIAL_WHOLE_SECTION_REPLACE_REJECTED",
             target_section="5",

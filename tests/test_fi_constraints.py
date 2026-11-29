@@ -1357,6 +1357,7 @@ def test_failed_governance_retains_failure_and_occupancy_without_admission() -> 
     failed = FailedOp.from_scope(
         amendment_id="2020/1",
         description="INSERT 76 § 1 mom 4a kohta",
+        action_type=OpType.INSERT,
         reason="item missing",
         reason_code="section_not_found",
         target_section="76",

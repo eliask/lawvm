@@ -290,6 +290,7 @@ def drop_payloadless_source_replace_shadowed_by_same_group_relabel(
                 FailedOp.from_scope(
                     amendment_id=str(op.source_statute or ""),
                     description=str(op.description()),
+                    action_type=op.op_type,
                     reason="payloadless_source_replace_shadowed_by_relabel",
                     reason_code="ELAB.PAYLOADLESS_REPLACE_SHADOWED_BY_RELABEL",
                     target_section=target_norm,

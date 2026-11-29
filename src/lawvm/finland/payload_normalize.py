@@ -1676,6 +1676,7 @@ def _unsupported_payload_rejected_ops(
             FailedOp.from_scope(
                 amendment_id=op.source_statute or "",
                 description=op.description(),
+                action_type=op.op_type,
                 reason=reason,
                 reason_code=reason_code,
                 target_section=str(target.target_section or ""),
@@ -7806,6 +7807,7 @@ def _drop_item_replaces_missing_from_sparse_payload(
             FailedOp.from_scope(
                 amendment_id=op.source_statute or "",
                 description=op.description(),
+                action_type=op.op_type,
                 reason="ELAB.DROP_ITEM_REPLACES_MISSING",
                 target_section=str(target.target_section or ""),
                 target_unit_kind=target.target_unit_kind,
@@ -7973,6 +7975,7 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
             FailedOp.from_scope(
                 amendment_id=op.source_statute or "",
                 description=op.description(),
+                action_type=op.op_type,
                 reason="ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT",
                 target_section=str(target.target_section or ""),
                 target_unit_kind=target.target_unit_kind,
@@ -8994,6 +8997,7 @@ def _rewrite_named_row_table_replaces(
         return FailedOp.from_scope(
             amendment_id=op.source_statute or "",
             description=op.description(),
+            action_type=op.op_type,
             reason=(
                 "ELAB.UNRESOLVED_NAMED_ROW_REPLACE: "
                 f"named_row_target={named_row!r} has no unique live/payload row "
@@ -9452,6 +9456,7 @@ def _rewrite_internal_ordered_list_inserts(
                 FailedOp.from_scope(
                     amendment_id=op.source_statute or "",
                     description=op.description(),
+                    action_type=op.op_type,
                     reason=_INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
                     reason_code="INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED",
                     target_section=str(target.target_section or ""),
@@ -9492,6 +9497,7 @@ def _rewrite_internal_ordered_list_inserts(
                 FailedOp.from_scope(
                     amendment_id=op.source_statute or "",
                     description=op.description(),
+                    action_type=op.op_type,
                     reason=_INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
                     reason_code="INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED",
                     target_section=str(target.target_section or ""),
@@ -9603,6 +9609,7 @@ def _rewrite_named_row_table_repeals(
         return FailedOp.from_scope(
             amendment_id=op.source_statute or "",
             description=op.description(),
+            action_type=op.op_type,
             reason=(
                 "ELAB.UNRESOLVED_NAMED_ROW_REPEAL: "
                 f"named_row_targets={attempted_rows!r}"

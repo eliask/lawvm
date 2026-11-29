@@ -1087,6 +1087,7 @@ def _record_atomic_subsection_wave_block(
             FailedOp.from_scope(
                 amendment_id=request.amendment_id,
                 description=rop.description(),
+                action_type=rop.resolved_action_type,
                 reason=block.reason,
                 reason_code=reason_code,
                 target_section=(
@@ -2031,6 +2032,7 @@ def _apply_required_resolved_op(
                 FailedOp.from_scope(
                     amendment_id=request.amendment_id,
                     description=rop.description(),
+                    action_type=rop.resolved_action_type,
                     reason=reason,
                     reason_code="required_renumber_no_write",
                     target_section=(
@@ -2199,6 +2201,7 @@ def _apply_required_resolved_op(
                 FailedOp.from_scope(
                     amendment_id=request.amendment_id,
                     description=rop.description(),
+                    action_type=rop.resolved_action_type,
                     reason=reason,
                     reason_code=reason_code,
                     target_section=(

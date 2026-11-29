@@ -1308,6 +1308,7 @@ def _apply_intent_section_level(
                 FailedOp.from_scope(
                     amendment_id=rop.resolved_source_statute,
                     description=rop_description,
+                    action_type=rop.resolved_action_type,
                     reason=reason,
                     reason_code=reason_code,
                     target_section=rop.resolved_target_label,
@@ -2156,6 +2157,7 @@ def _record_unhandled_typed_target_failed_op(
         FailedOp.from_scope(
             amendment_id=rop.resolved_source_statute,
             description=rop_description,
+            action_type=rop.resolved_action_type,
             reason=reason,
             reason_code=reason_code,
             target_section=rop.resolved_target_label,
@@ -2990,6 +2992,7 @@ def _apply_intent_relabel(
                 FailedOp.from_scope(
                     amendment_id=rop.resolved_source_statute,
                     description=rop_description,
+                    action_type=rop.resolved_action_type,
                     reason=failure_reason,
                     reason_code=reason_code,
                     target_section=rop.resolved_target_label,
@@ -3742,6 +3745,7 @@ def _apply_intent_move(
                     FailedOp.from_scope(
                         amendment_id=rop.resolved_source_statute,
                         description=rop_description,
+                        action_type=rop.resolved_action_type,
                         reason=failure_reason,
                         reason_code="source_address_ambiguous",
                         target_section=rop.resolved_target_label,
@@ -3955,6 +3959,7 @@ def _apply_canonical_intent(
                 FailedOp.from_scope(
                     amendment_id=rop.resolved_source_statute,
                     description=rop_description,
+                    action_type=rop.resolved_action_type,
                     reason=reason,
                     reason_code=reason_code,
                     target_section=rop.resolved_target_label,

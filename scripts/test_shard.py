@@ -3308,6 +3308,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_critical_path_frontier.py",
         "test_review_delta.py",
         "test_fi_failures.py",
+        "test_fi_failures_typed_scope.py",
         "test_finding_registry.py",
         "test_viewer_finding_catalog.py",
         "test_fi_helpers.py",

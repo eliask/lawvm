@@ -2818,6 +2818,7 @@ def _drop_suspicious_partial_whole_section_replaces(
                 FailedOp.from_scope(
                     amendment_id=op.source_statute or "",
                     description=op.description(),
+                    action_type=op.op_type,
                     reason="_drop_suspicious_partial_whole_section_replaces: suspicious partial whole-section fallback replace",
                     reason_code="PARTIAL_WHOLE_SECTION_REPLACE_REJECTED",
                     target_section=target.target_section or target_norm,
@@ -2942,6 +2943,7 @@ def _drop_suspicious_partial_subsection_shell_replaces(
             FailedOp.from_scope(
                 amendment_id=op.source_statute or "",
                 description=op.description(),
+                action_type=op.op_type,
                 reason="_drop_suspicious_partial_subsection_shell_replaces: stale whole-section shell for subsection-targeted replace",
                 reason_code="STALE_WHOLE_SECTION_SHELL_REJECTED",
                 target_section=target.target_section or target_norm,

@@ -3225,6 +3225,11 @@ class FailedOp:
     reason: str
     target_section: str
     target_unit_kind: TargetUnitKind
+    # Legislative verb of the failed operation (``INSERT``/``REPLACE``/
+    # ``REPEAL``/``RENUMBER``...), carried typed so diagnostics never recover
+    # it from ``description``.  ``None`` only when no operation was formed
+    # (a declined source clause recorded as a failure).
+    action_type: OpType | None
     target_chapter: str | None = None
     target_part: str | None = None
     # Descendant coordinates of the failed target, carried as typed scope so
@@ -3239,6 +3244,8 @@ class FailedOp:
     def __post_init__(self) -> None:
         if self.target_unit_kind not in {"section", "chapter", "part"}:
             raise ValueError(f"FailedOp.target_unit_kind must be explicit neutral scope, got {self.target_unit_kind!r}")
+        if self.action_type is not None and not self.action_type:
+            raise ValueError("FailedOp.action_type must be a verb or None, got an empty string")
 
     @property
     def compat_target_kind_code(self) -> str:
@@ -3274,6 +3281,7 @@ class FailedOp:
         reason_code: str = "",
         target_section: str,
         target_unit_kind: TargetUnitKind,
+        action_type: OpType | None,
         target_chapter: str | None = None,
         target_part: str | None = None,
         target_subsection: str | None = None,
@@ -3291,6 +3299,7 @@ class FailedOp:
             target_subsection=target_subsection,
             target_item=target_item,
             target_unit_kind=target_unit_kind,
+            action_type=action_type,
         )
 
 

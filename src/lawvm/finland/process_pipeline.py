@@ -6788,6 +6788,7 @@ def _process_muutoslaki_resolved_body(
                     FailedOp.from_scope(
                         amendment_id=amendment_id,
                         description=blocked_op.description(),
+                        action_type=blocked_op.resolved_action_type,
                         reason=(
                             "selected Swedish payload expression is absent; "
                             "payload-bearing operation was withheld"

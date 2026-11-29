@@ -7,7 +7,7 @@ from lawvm.finland.source_pathology import (
     build_item_target_structure_absent_pathology,
     build_sparse_item_body_missing_pathology,
 )
-from lawvm.finland.ops import FailedOp
+from lawvm.finland.ops import FailedOp, OpType
 from lawvm.tools import failures
 
 def test_categorize_failure_prefers_typed_source_pathology_over_legacy_heuristic() -> None:
@@ -15,6 +15,9 @@ def test_categorize_failure_prefers_typed_source_pathology_over_legacy_heuristic
     failure = FailedOp(
         amendment_id="1995/451",
         description="REPLACE 16 luku 9 § 1 mom 5a kohta",
+        action_type=OpType.REPLACE,
+        target_subsection="1",
+        target_item="5a",
         reason="no deterministic path",
         target_section="9",
         target_chapter="16",
@@ -40,6 +43,8 @@ def test_categorize_failure_prefers_failed_op_section_not_found_over_final_tree(
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 § 2 mom",
+        action_type=OpType.REPLACE,
+        target_subsection="2",
         reason="master §3 not found",
         reason_code="section_not_found",
         target_section="3",
@@ -56,6 +61,9 @@ def test_categorize_failure_names_absent_detail_master_section() -> None:
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 § 1 mom 2 kohta",
+        action_type=OpType.REPLACE,
+        target_subsection="1",
+        target_item="2",
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_section="3",
@@ -74,6 +82,9 @@ def test_categorize_failure_accepts_irnodekind_enum_values() -> None:
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 § 1 mom 2 kohta",
+        action_type=OpType.REPLACE,
+        target_subsection="1",
+        target_item="2",
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_section="3",
@@ -96,6 +107,9 @@ def test_categorize_failure_distinguishes_missing_item_label_from_gap() -> None:
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 § 1 mom 2 kohta",
+        action_type=OpType.REPLACE,
+        target_subsection="1",
+        target_item="2",
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_section="3",
@@ -116,6 +130,8 @@ def test_categorize_failure_names_existing_momentti_apply_failure() -> None:
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 § 2 mom",
+        action_type=OpType.REPLACE,
+        target_subsection="2",
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_section="3",
@@ -151,6 +167,7 @@ def test_failed_op_derives_neutral_target_unit_kind() -> None:
     failure = FailedOp(
         amendment_id="2024/1",
         description="REPEAL 3 luku",
+        action_type=OpType.REPEAL,
         reason="missing target",
         target_section="3",
         target_part="V",
@@ -168,6 +185,7 @@ def test_save_failure_cache_writes_neutral_schema(tmp_path, monkeypatch) -> None
     failure = FailedOp(
         amendment_id="2024/1",
         description="REPEAL 3 luku",
+        action_type=OpType.REPEAL,
         reason="missing target",
         reason_code="TARGET_NOT_FOUND",
         target_section="3",
@@ -195,6 +213,7 @@ def test_load_failure_cache_accepts_legacy_kind_only_cache(tmp_path, monkeypatch
                 {
                     "amendment_id": "2024/1",
                     "description": "REPEAL 3 luku",
+                    "action_type": "REPEAL",
                     "reason": "missing target",
                     "target_kind": "L",
                     "target_section": "3",
@@ -223,6 +242,7 @@ def test_load_failure_cache_preserves_reason_code(tmp_path, monkeypatch) -> None
                 {
                     "amendment_id": "2024/1",
                     "description": "REPEAL 3 luku",
+                    "action_type": "REPEAL",
                     "reason": "missing target",
                     "reason_code": "TARGET_NOT_FOUND",
                     "target_unit_kind": "chapter",
@@ -242,6 +262,7 @@ def test_load_failure_cache_preserves_reason_code(tmp_path, monkeypatch) -> None
     assert loaded[0].reason_code == "TARGET_NOT_FOUND"
     assert loaded[0].target_part == "V"
     assert loaded[0].target_statute_id == "2023/9"
+    assert loaded[0].action_type is OpType.REPEAL
 
 
 def test_replay_one_for_failures_serializes_reason_code(monkeypatch) -> None:
@@ -257,6 +278,7 @@ def test_replay_one_for_failures_serializes_reason_code(monkeypatch) -> None:
             FailedOp(
                 amendment_id="2024/2",
                 description="REPLACE 3 §",
+                action_type=OpType.REPLACE,
                 reason="source missing",
                 reason_code="SOURCE_NOT_FOUND",
                 target_section="3",
@@ -274,6 +296,7 @@ def test_replay_one_for_failures_serializes_reason_code(monkeypatch) -> None:
             "sid": "2024/1",
             "amendment_id": "2024/2",
             "description": "REPLACE 3 §",
+            "action_type": "REPLACE",
             "reason": "source missing",
             "reason_code": "SOURCE_NOT_FOUND",
             "target_statute_id": "2024/1",
@@ -326,6 +349,7 @@ def test_print_summary_includes_target_statute_id(capsys) -> None:
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 §",
+        action_type=OpType.REPLACE,
         reason="source missing",
         reason_code="SOURCE_NOT_FOUND",
         target_section="3",
@@ -345,6 +369,7 @@ def test_print_detail_includes_target_statute_and_reason(capsys) -> None:
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 §",
+        action_type=OpType.REPLACE,
         reason="master §3 not found",
         reason_code="section_not_found",
         target_section="3",
@@ -366,6 +391,9 @@ def test_print_detail_projects_source_pathology_to_claim_kind(capsys) -> None:
     failure = FailedOp(
         amendment_id="1995/451",
         description="REPLACE 16 luku 9 § 1 mom 5a kohta",
+        action_type=OpType.REPLACE,
+        target_subsection="1",
+        target_item="5a",
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_section="9",
@@ -404,6 +432,9 @@ def test_materialization_probe_marks_final_item_present() -> None:
     failure = FailedOp(
         amendment_id="2014/190",
         description="REPLACE 1 luku 5 § 1 mom 1 kohta",
+        action_type=OpType.REPLACE,
+        target_subsection="1",
+        target_item="1",
         reason="item target subsection has no paragraph children",
         reason_code="item_no_paragraphs",
         target_section="5",
@@ -422,6 +453,9 @@ def test_detail_json_emits_machine_readable_proof_lane(capsys) -> None:
     failure = FailedOp(
         amendment_id="1995/451",
         description="REPLACE 16 luku 9 § 1 mom 5a kohta",
+        action_type=OpType.REPLACE,
+        target_subsection="1",
+        target_item="5a",
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_section="9",
@@ -465,6 +499,7 @@ def test_detail_mode_uses_cached_failures_without_full_replay(monkeypatch) -> No
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 §",
+        action_type=OpType.REPLACE,
         reason="source missing",
         target_section="3",
         target_unit_kind="section",
@@ -504,6 +539,7 @@ def test_detail_mode_keeps_parallel_failure_scan_before_master_context(monkeypat
     failure = FailedOp(
         amendment_id="2024/2",
         description="REPLACE 3 §",
+        action_type=OpType.REPLACE,
         reason="source missing",
         target_section="3",
         target_unit_kind="section",

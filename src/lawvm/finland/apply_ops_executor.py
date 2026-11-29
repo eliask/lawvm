@@ -927,6 +927,7 @@ def _apply_ops_to_tree_typed(
                     FailedOp.from_scope(
                         amendment_id=amendment_id,
                         description=rop.description(),
+                        action_type=rop.resolved_action_type,
                         reason=(
                             "A required chapter transfer did not qualify its "
                             "named occupant; the operation stays unresolved "

@@ -12247,6 +12247,7 @@ def normalize_and_compile_ops(
             failed = FailedOp.from_scope(
                 amendment_id=amendment_id,
                 description=op.description(),
+                action_type=op.op_type,
                 reason=f"{source} rejected by strict profile (allows_target_guessing=False)",
                 target_section=_frontend_target_view(op.target_selector).target_section or "",
                 target_unit_kind=_frontend_target_view(op.target_selector).target_unit_kind,
@@ -12774,6 +12775,7 @@ def normalize_and_compile_ops(
         failed = FailedOp.from_scope(
             amendment_id=amendment_id,
             description=clause_description,
+            action_type=None,
             reason=(
                 "canonical item-shift clause did not authorize exactly one REPEAL op; "
                 "resolve the parser decline or ambiguous/unbound lowering candidates"

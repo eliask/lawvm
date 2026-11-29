@@ -1390,6 +1390,7 @@ def _filter_ops_by_constraints(
                     FailedOp.from_scope(
                         amendment_id=op.source_statute or "",
                         description=op.description(),
+                        action_type=op.op_type,
                         reason=f"{constraint.__name__}: {reason}",
                         reason_code=_CONSTRAINT_REASON_CODES.get(constraint.__name__, ""),
                         target_section=_constraint_target_view(op.target_selector).target_section or "",

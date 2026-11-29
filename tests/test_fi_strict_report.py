@@ -10,7 +10,7 @@ from lawvm.core.regex_recognition_coverage import (
     RegexRecognitionCoverage,
 )
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
-from lawvm.finland.ops import FailedOp
+from lawvm.finland.ops import FailedOp, OpType
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.tools import strict_report
 from lawvm.finland.op_provenance import serialized_provenance_from_bags
@@ -940,6 +940,7 @@ def test_to_json_preserves_failed_op_rule_and_scope_detail() -> None:
     failed_op = FailedOp.from_scope(
         amendment_id="2020/1",
         description="replace chapter-scoped section",
+        action_type=OpType.REPLACE,
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_unit_kind="section",
@@ -1097,6 +1098,7 @@ def test_format_report_includes_compact_proof_gate_summary() -> None:
     failed_op = FailedOp.from_scope(
         amendment_id="2020/1",
         description="replace chapter-scoped section",
+        action_type=OpType.REPLACE,
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_unit_kind="section",
@@ -1702,6 +1704,7 @@ def test_format_report_surfaces_failed_op_reason_code() -> None:
     failed_op = FailedOp.from_scope(
         amendment_id="2020/1",
         description="replace chapter-scoped section",
+        action_type=OpType.REPLACE,
         reason="no deterministic path",
         reason_code="no_deterministic_path",
         target_unit_kind="section",

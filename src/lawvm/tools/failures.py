@@ -22,7 +22,7 @@ from typing import Any
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.elaboration_context import TargetUnitKind
-from lawvm.finland.ops import FailedOp
+from lawvm.finland.ops import FailedOp, OpType
 from lawvm.finland.xml_statute import XMLStatute
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.source_pathology_proof_registry import source_pathology_proof_rule
@@ -150,6 +150,7 @@ def _save_failure_cache(label: str, failures: list[FailedOp]) -> Path:
         records.append({
             "amendment_id": f.amendment_id,
             "description": f.description,
+            "action_type": f.action_type,
             "reason": f.reason,
             "reason_code": f.reason_code,
             "target_statute_id": f.target_statute_id,
@@ -187,6 +188,7 @@ def _load_failure_cache(label: str) -> list[FailedOp] | None:
             target_subsection=r.get("target_subsection"),
             target_item=r.get("target_item"),
             target_unit_kind=_failure_target_unit_kind(r),
+            action_type=_failure_action_type(r),
         ))
     return failures
 
@@ -203,6 +205,16 @@ def _failure_target_unit_kind(record: dict[str, Any]) -> TargetUnitKind:
     if compat_target_kind_code in {"P", "A"}:
         return "section"
     raise ValueError(f"Unsupported legacy failure target_kind code: {compat_target_kind_code!r}")
+
+
+def _failure_action_type(record: dict[str, Any]) -> OpType | None:
+    if "action_type" not in record:
+        raise ValueError(
+            "failure record has no action_type; it predates the typed failure "
+            "schema, so regenerate the cache with --save-cache"
+        )
+    action_type = record["action_type"]
+    return None if action_type is None else OpType(action_type)
 
 
 # ---------------------------------------------------------------------------
@@ -238,6 +250,7 @@ def _replay_one_for_failures(
             "sid": sid,
             "amendment_id": f.amendment_id,
             "description": f.description,
+            "action_type": f.action_type,
             "reason": f.reason,
             "reason_code": f.reason_code,
             "target_statute_id": sid,
@@ -369,6 +382,7 @@ def _collect_failures_parallel(
                     target_subsection=r.get("target_subsection"),
                     target_item=r.get("target_item"),
                     target_unit_kind=_failure_target_unit_kind(r),
+                    action_type=_failure_action_type(r),
                 ))
 
     if verbose:
@@ -469,31 +483,25 @@ class FailureDetailRow:
 
 
 def _failure_target_label(f: FailedOp) -> str:
-    target_paragraph, target_item = _parse_desc_fields(f.description)
-    if target_item is not None and target_paragraph is not None:
-        return f"{f.target_section} § {target_paragraph} mom {target_item} kohta"
-    if target_paragraph is not None:
-        return f"{f.target_section} § {target_paragraph} mom"
+    """Render the source-pathology ``target_label`` form from typed scope."""
+    if f.target_item is not None and f.target_subsection is not None:
+        return f"{f.target_section} § {f.target_subsection} mom {f.target_item} kohta"
+    if f.target_subsection is not None:
+        return f"{f.target_section} § {f.target_subsection} mom"
     return f"{f.target_section} §"
 
 
-def _parse_desc_fields(desc: str) -> tuple[int | None, str | None]:
-    """Extract (target_paragraph, target_item) from a description string.
+def _subsection_ordinal(f: FailedOp) -> int | None:
+    """Return the failed target's momentti ordinal, or None for a lettered label.
 
-    AmendmentOp.description() appends:
-      " N mom"   when target_paragraph is set
-      " X kohta" when target_item is set
-    Returns (paragraph_int_or_None, item_str_or_None).
+    The detail probes index the final tree's subsections by position, so only a
+    decimal label names a position.  A lettered label (``3a``) is reported as
+    its own category rather than guessed onto a position.
     """
-    paragraph: int | None = None
-    item: str | None = None
-    m_mom = re.search(r'\b(\d+)\s+mom\b', desc)
-    if m_mom:
-        paragraph = int(m_mom.group(1))
-    m_kohta = re.search(r'\b(\S+)\s+kohta\b', desc)
-    if m_kohta:
-        item = m_kohta.group(1)
-    return paragraph, item
+    label = f.target_subsection
+    if label is None or not label.isdecimal():
+        return None
+    return int(label)
 
 
 def _failure_reason_category(f: FailedOp) -> str | None:
@@ -506,9 +514,6 @@ def _failure_reason_category(f: FailedOp) -> str | None:
     reason_code = (f.reason_code or "").strip().lower()
     if reason_code:
         return f"failed_op:{reason_code}"
-    reason = f.reason.strip().lower()
-    if reason.startswith("master §") and reason.endswith("not found"):
-        return "failed_op:section_not_found"
     return None
 
 
@@ -529,27 +534,29 @@ def _categorize_failure(
     Source-pathology categories project to registered proof rules, while other
     replay failures remain in the generic failed-operation resolution lane.
     """
-    desc = f.description
-
     if source_pathologies:
         match = next((code for source_statute, code, target_label in source_pathologies if source_statute == f.amendment_id and target_label == _failure_target_label(f)), None)
         if match:
             return f"source_pathology:{match}"
 
     # RENUMBER ops — distinct structural category
-    if desc.startswith("RENUMBER"):
+    if f.action_type is OpType.RENUMBER:
         return "renumber"
 
     reason_category = _failure_reason_category(f)
     if reason_category and reason_category != "failed_op:no_deterministic_path":
         return reason_category
 
-    target_paragraph, target_item = _parse_desc_fields(desc)
+    target_item = f.target_item
 
     # Find the target section in master.ir
     sec_node = master.find_section(f.target_section, f.target_chapter)
     if sec_node is None:
         return "target_section_absent_in_detail_master"
+
+    target_paragraph = _subsection_ordinal(f)
+    if f.target_subsection is not None and target_paragraph is None:
+        return f"mom_label_not_ordinal(label={f.target_subsection})"
 
     if target_item is not None:
         # This is a kohta op
@@ -579,16 +586,12 @@ def _categorize_failure(
         # Label not found — distinguish an out-of-range numeric target from a
         # missing/synthetic label inside an otherwise populated paragraph list.
         max_label_idx = len(paras)
-        item_label = str(target_item)
-        try:
-            want_idx = int(re.sub(r'[^\d]', '', item_label) or "0")
-        except ValueError:
-            want_idx = 0
-        if want_idx > max_label_idx:
-            return f"kohta_label_gap(max={max_label_idx},want={want_idx})"
-        if want_idx > 0:
+        if target_item.isdecimal():
+            want_idx = int(target_item)
+            if want_idx > max_label_idx:
+                return f"kohta_label_gap(max={max_label_idx},want={want_idx})"
             return f"kohta_label_missing(count={max_label_idx},want={want_idx})"
-        return f"kohta_label_missing(count={max_label_idx},want={item_label})"
+        return f"kohta_label_missing(count={max_label_idx},want={target_item})"
 
     if target_paragraph is not None:
         # This is a mom (momentti/subsection) op
@@ -638,7 +641,7 @@ def _materialization_probe_for_failure(
             detail="no replayed target statute master was available for final-tree probing",
         )
 
-    target_paragraph, target_item = _parse_desc_fields(failure.description)
+    target_item = failure.target_item
     sec_node = master.find_section(failure.target_section, failure.target_chapter)
     if sec_node is None:
         return FailureMaterializationProbe(
@@ -646,11 +649,21 @@ def _materialization_probe_for_failure(
             target_present=False,
             detail="target section is absent from the final materialized tree",
         )
-    if target_paragraph is None:
+    if failure.target_subsection is None:
         return FailureMaterializationProbe(
             probe_status="target_section_present",
             target_present=True,
             detail="target section is present in the final materialized tree",
+        )
+    target_paragraph = _subsection_ordinal(failure)
+    if target_paragraph is None:
+        return FailureMaterializationProbe(
+            probe_status="target_subsection_label_not_ordinal",
+            target_present=False,
+            detail=(
+                f"target subsection label {failure.target_subsection} names no "
+                "position among the final subsections"
+            ),
         )
 
     subsecs = [c for c in sec_node.children if _node_kind_value(c) == "subsection"]
@@ -721,8 +734,8 @@ def _detail_rows(
             cat = _categorize_failure(fo, master, pathologies_by_sid.get(sid))
         else:
             # No master available (section not found in any replayed statute) —
-            # still categorize what we can from the description alone
-            if fo.description.startswith("RENUMBER"):
+            # still categorize what the typed failure carries
+            if fo.action_type is OpType.RENUMBER:
                 cat = "renumber"
             elif reason_category := _failure_reason_category(fo):
                 cat = reason_category
@@ -856,6 +869,24 @@ def _print_detail(
         _print_detail_rows(rows)
 
 
+_UNIT_SHAPE_LABEL = {"section": "§", "chapter": "luku", "part": "osa"}
+
+
+def _failure_target_shape(f: FailedOp) -> str:
+    """Group a failure by verb and typed target depth, labels elided."""
+    parts = [f.action_type.value if f.action_type is not None else "(no operation)"]
+    if f.target_part is not None and f.target_unit_kind != "part":
+        parts.append("X osa")
+    if f.target_chapter is not None and f.target_unit_kind == "section":
+        parts.append("X luku")
+    parts.append(f"X {_UNIT_SHAPE_LABEL[f.target_unit_kind]}")
+    if f.target_subsection is not None:
+        parts.append("X mom")
+    if f.target_item is not None:
+        parts.append("X kohta")
+    return " ".join(parts)
+
+
 def _print_summary(failures: list[FailedOp], pattern: str | None, top: int) -> None:
     """Print structured failure analysis."""
     if pattern:
@@ -873,15 +904,7 @@ def _print_summary(failures: list[FailedOp], pattern: str | None, top: int) -> N
     for f in failures:
         target_counts[f.target_section] += 1
 
-    # Pattern analysis
-    desc_patterns: Counter[str] = Counter()
-    for f in failures:
-        m = re.match(r'(INSERT|REPLACE|REPEAL)\s+(\S+)\s+\u00a7\s+(.+)', f.description)
-        if m:
-            rest_norm = re.sub(r'\d+', 'N', m.group(3))
-            desc_patterns[f'{m.group(1)} X \u00a7 {rest_norm}'] += 1
-        else:
-            desc_patterns[f.description] += 1
+    target_shapes: Counter[str] = Counter(_failure_target_shape(f) for f in failures)
 
     print(f"Total failures: {len(failures)}")
     print()
@@ -891,9 +914,9 @@ def _print_summary(failures: list[FailedOp], pattern: str | None, top: int) -> N
         print(f"  {count:4d}  {reason}")
     print()
 
-    print(f"=== Description patterns (top {top}) ===")
-    for pat, count in desc_patterns.most_common(top):
-        print(f"  {count:3d}  {pat}")
+    print(f"=== Target shapes (top {top}) ===")
+    for shape, count in target_shapes.most_common(top):
+        print(f"  {count:3d}  {shape}")
     print()
 
     print(f"=== Amendment sources (top {top}) ===")
