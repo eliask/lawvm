@@ -96,6 +96,7 @@ Sound prefilter (``build_regex_prefilter`` / ``compile_classifier_regex``):
 import importlib
 import re
 from dataclasses import dataclass, field
+from enum import Enum
 from functools import lru_cache
 from collections.abc import Iterable, Iterator
 from typing import (
@@ -479,6 +480,10 @@ try:
     _ANY_ALL: _SreOpcode | None = _sre_opcode(_sre.ANY_ALL)
 except AttributeError:
     _ANY_ALL = None
+_ALL_REPEAT_OPS: frozenset[_SreOpcode] = frozenset(
+    {_sre_opcode(_sre.MAX_REPEAT), _sre_opcode(_sre.MIN_REPEAT)}
+    | ({_POSSESSIVE_REPEAT} if _POSSESSIVE_REPEAT is not None else set())
+)
 
 
 class _PrefilterOkResult(NamedTuple):
@@ -861,6 +866,9 @@ def _compile_flat_literal_alternative_checks(
 class PrefilteredPattern:
     """Wraps a compiled ``re.Pattern`` with a sound prefilter plan.
 
+    ``test(text)`` is the classifier verdict (match anywhere, no groups); the
+    ``re.Pattern``-shaped methods remain for existing callers.
+
     Before calling the full regex engine, ``search``/``match``/``fullmatch``/
     ``finditer``/``findall`` evaluate the plan against the text.  If the plan
     fails the call is short-circuited and the appropriate empty value returned.
@@ -985,6 +993,10 @@ class PrefilteredPattern:
             else:
                 self._stats.rejected += 1
         return _PrefilterOkResult(passed, npos, nep)
+
+    def test(self, string: str) -> bool:
+        """Whether the pattern matches anywhere in ``string`` — a classifier's verdict, no groups."""
+        return self.search(string) is not None
 
     def search(
         self,
@@ -1121,7 +1133,7 @@ def compile_classifier_regex(
     classifier_id: str,
     enable_prefilter: Literal[True] = True,
     required_literals: tuple[str, ...] = (),
-) -> re.Pattern[str] | PrefilteredPattern: ...
+) -> PrefilteredPattern: ...
 
 
 def compile_classifier_regex(
@@ -1166,13 +1178,11 @@ def compile_classifier_regex(
         ValueError: If ``lawvm_regex_risks()`` detects backtracking risks.
 
     Returns:
-        A ``PrefilteredPattern`` if a plan was derived, otherwise a plain
-        ``re.Pattern``.
+        A ``PrefilteredPattern`` (with ``.test()``); its plan is ``TRUE`` when
+        no precondition could be derived. ``enable_prefilter=False`` returns the
+        plain ``re.Pattern``.
     """
-    risks = lawvm_regex_risks(pattern, flags)
-    if risks:
-        joined = "\n  - ".join(risks)
-        raise ValueError(f"unsafe classifier regex {classifier_id!r}: {pattern!r}\n  - {joined}")
+    rx = _compile_checked(pattern, flags, kind="classifier", regex_id=classifier_id)
     if type(required_literals) is not tuple:
         raise TypeError("required_literals must be an exact tuple of strings")
     explicit_parts: list[Lit] = []
@@ -1182,7 +1192,6 @@ def compile_classifier_regex(
             if type(literal) is not str or not literal:
                 raise TypeError(f"required_literals must contain non-empty exact strings; index={index}")
             explicit_parts.append(Lit(literal, literal_flags))
-    rx = re.compile(pattern, flags)
     if not enable_prefilter:
         return rx
     plan = build_regex_prefilter(pattern, flags)
@@ -1193,9 +1202,207 @@ def compile_classifier_regex(
         else:
             plan = _simplify(And(parts=(plan, explicit_plan)))
     if plan is None:
-        return rx
+        # No derivable precondition: the wrapper still carries ``.test()``.
+        return PrefilteredPattern(rx, TRUE)
     stats = _PREFILTER_TELEMETRY.setdefault(classifier_id, RegexPrefilterStats())
     return PrefilteredPattern(rx, plan, stats)
+
+
+
+# ---------------------------------------------------------------------------
+# Capability-split constructors: lexeme, scanner, literal locator.
+# ---------------------------------------------------------------------------
+
+
+def _compile_checked(pattern: str, flags: int, *, kind: str, regex_id: str) -> re.Pattern[str]:
+    """The one compile path of every constructor: the mandatory safety lint, then ``re.compile``."""
+    risks = lawvm_regex_risks(pattern, flags)
+    if risks:
+        joined = "\n  - ".join(risks)
+        raise ValueError(f"unsafe {kind} regex {regex_id!r}: {pattern!r}\n  - {joined}")
+    return re.compile(pattern, flags)
+
+
+def _sre_tokens_under(sub: _SreWalkable) -> list[_SreToken]:
+    """Every parser token in ``sub``, descending into groups, branches, repeats and lookarounds."""
+    tokens: list[_SreToken] = []
+    for op, arg in _subpattern_data(sub):
+        tokens.append((op, arg))
+        if op == _sre.SUBPATTERN:
+            tokens.extend(_sre_tokens_under(_arg_subpattern(arg)[3]))
+        elif op == _sre.BRANCH:
+            for branch in _arg_branch(arg)[1]:
+                tokens.extend(_sre_tokens_under(branch))
+        elif op in _ALL_REPEAT_OPS:
+            tokens.extend(_sre_tokens_under(_arg_repeat(arg)[2]))
+        elif _ATOMIC_GROUP is not None and op == _ATOMIC_GROUP:
+            tokens.extend(_sre_tokens_under(_arg_walkable(arg)))
+        elif op in (_sre.ASSERT, _sre.ASSERT_NOT):
+            tokens.extend(_sre_tokens_under(_arg_assert(arg)[1]))
+        elif op == _GROUPREF_EXISTS:
+            _g, yes_b, no_b = _arg_groupref_exists(arg)
+            tokens.extend(_sre_tokens_under(yes_b))
+            if no_b is not None:
+                tokens.extend(_sre_tokens_under(no_b))
+    return tokens
+
+
+def _has_wildcard_repeat(parsed: _SreSubPatternHolder) -> bool:
+    """Whether some repeat in the pattern repeats ``.`` (any character), directly or nested."""
+    wildcard = {_sre.ANY} | ({_ANY_ALL} if _ANY_ALL is not None else set())
+    for op, arg in _sre_tokens_under(parsed):
+        if op in _ALL_REPEAT_OPS:
+            if any(inner in wildcard for inner, _ in _sre_tokens_under(_arg_repeat(arg)[2])):
+                return True
+    return False
+
+
+def _is_named_group_alternation(parsed: _SreSubPatternHolder, rx: re.Pattern[str]) -> bool:
+    """Whether every top-level alternative of the pattern is exactly one named group."""
+    named = set(rx.groupindex.values())
+    top = _subpattern_data(parsed)
+    if len(top) != 1:
+        return False
+    op, arg = top[0]
+    branches = _arg_branch(arg)[1] if op == _sre.BRANCH else [parsed]
+    for branch in branches:
+        items = _subpattern_data(branch)
+        if len(items) != 1 or items[0][0] != _sre.SUBPATTERN:
+            return False
+        if _arg_subpattern(items[0][1])[0] not in named:
+            return False
+    return True
+
+
+class Lexeme:
+    """A whole-string matcher for one owned lexical value (a label, eId, href, date, token text).
+
+    Only ``fullmatch`` is offered: a lexeme decides what one already-isolated
+    string is, it never searches inside running text.
+    """
+
+    __slots__ = ("_rx", "lexeme_id", "pattern")
+
+    def __init__(self, rx: re.Pattern[str], lexeme_id: str) -> None:
+        self._rx = rx
+        self.lexeme_id = lexeme_id
+        self.pattern = rx.pattern
+
+    @override
+    def __repr__(self) -> str:
+        return f"Lexeme({self.lexeme_id!r}, {self.pattern!r})"
+
+    def fullmatch(self, value: str) -> re.Match[str] | None:
+        return self._rx.fullmatch(value)
+
+
+def compile_lexeme_regex(pattern: str, flags: int = 0, *, lexeme_id: str) -> Lexeme:
+    """Compile a lexeme regex: safety lint, and no repeated wildcard anywhere in the pattern."""
+    rx = _compile_checked(pattern, flags, kind="lexeme", regex_id=lexeme_id)
+    if _has_wildcard_repeat(_parse_sre(pattern, flags)):
+        raise ValueError(f"lexeme regex {lexeme_id!r} repeats a wildcard: {pattern!r}")
+    return Lexeme(rx, lexeme_id)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ScanToken:
+    """One scanner token: the named group that matched and its character span."""
+
+    kind: str
+    start: int
+    end: int
+
+
+class Scanner:
+    """A lexer over running text: each match is one token named by its group."""
+
+    __slots__ = ("_rx", "pattern", "scanner_id")
+
+    def __init__(self, rx: re.Pattern[str], scanner_id: str) -> None:
+        self._rx = rx
+        self.scanner_id = scanner_id
+        self.pattern = rx.pattern
+
+    @override
+    def __repr__(self) -> str:
+        return f"Scanner({self.scanner_id!r}, {self.pattern!r})"
+
+    def tokens(self, text: str) -> tuple[ScanToken, ...]:
+        """Every token in ``text``, left to right. Characters no group matches are not emitted."""
+        out: list[ScanToken] = []
+        for match in self._rx.finditer(text):
+            kind = match.lastgroup
+            if kind is None or match.end() == match.start():
+                raise ValueError(
+                    f"scanner {self.scanner_id!r} produced an unnamed or empty token at {match.start()}"
+                )
+            out.append(ScanToken(kind=kind, start=match.start(), end=match.end()))
+        return tuple(out)
+
+
+def compile_scanner_regex(pattern: str, flags: int = 0, *, scanner_id: str) -> Scanner:
+    """Compile a scanner regex: an alternation of named groups, each group one token kind."""
+    rx = _compile_checked(pattern, flags, kind="scanner", regex_id=scanner_id)
+    if not _is_named_group_alternation(_parse_sre(pattern, flags), rx):
+        raise ValueError(
+            f"scanner regex {scanner_id!r}: every top-level alternative must be one named group: {pattern!r}"
+        )
+    return Scanner(rx, scanner_id)
+
+
+class LiteralPolicy(Enum):
+    """How many occurrences of a literal a locator accepts."""
+
+    UNIQUE = "unique"
+    """Exactly one occurrence; none or several is a miss the caller must report."""
+    EACH = "each"
+    """Every non-overlapping occurrence, left to right; none is a miss."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LiteralLocation:
+    """Where a literal occurs in a text, and whether that satisfies the locator's policy."""
+
+    needle: str
+    policy: LiteralPolicy
+    occurrences: tuple[tuple[int, int], ...]
+
+    @property
+    def satisfied(self) -> bool:
+        if self.policy is LiteralPolicy.UNIQUE:
+            return len(self.occurrences) == 1
+        return len(self.occurrences) > 0
+
+
+class LiteralLocator:
+    """Finds an exact literal inside an already-resolved text, under a uniqueness policy."""
+
+    __slots__ = ("needle", "policy")
+
+    def __init__(self, needle: str, policy: LiteralPolicy) -> None:
+        self.needle = needle
+        self.policy = policy
+
+    @override
+    def __repr__(self) -> str:
+        return f"LiteralLocator({self.needle!r}, {self.policy.value})"
+
+    def locate(self, text: str) -> LiteralLocation:
+        occurrences: list[tuple[int, int]] = []
+        start = text.find(self.needle)
+        while start != -1:
+            occurrences.append((start, start + len(self.needle)))
+            start = text.find(self.needle, start + len(self.needle))
+        return LiteralLocation(needle=self.needle, policy=self.policy, occurrences=tuple(occurrences))
+
+
+def literal_locator(needle: str, policy: LiteralPolicy) -> LiteralLocator:
+    """A locator for an exact literal (no regex): the replacement for ``re.search(re.escape(...))``."""
+    if type(needle) is not str or not needle:
+        raise ValueError("literal_locator needs a non-empty literal")
+    if not isinstance(policy, LiteralPolicy):
+        raise TypeError("literal_locator policy must be a LiteralPolicy")
+    return LiteralLocator(needle, policy)
 
 
 # ---------------------------------------------------------------------------

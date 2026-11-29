@@ -2513,6 +2513,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_regex_perf_gate.py",
         "test_regex_prefilter.py",
         "test_regex_ratchet.py",
+        "test_regex_capability_constructors.py",
         # The shared recognizer kernel and rule registry every frontend grammar builds on.
         "test_core_recognizer.py",
         "test_core_rule_registry.py",

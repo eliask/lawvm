@@ -701,10 +701,17 @@ class TestCompileClassifierRegex:
         )
         assert isinstance(result, PrefilteredPattern)
 
-    def test_safe_pattern_no_prefilter(self) -> None:
-        """Pattern that produces no plan returns bare re.Pattern."""
-        result = compile_classifier_regex(r".{0,100}", 0, classifier_id="test_no_plan")
-        assert isinstance(result, re.Pattern)
+    def test_safe_pattern_no_plan_is_wrapped_with_true_plan(self) -> None:
+        """A pattern with no derivable precondition is still a classifier with .test()."""
+        result = compile_classifier_regex(r"\d{4}", 0, classifier_id="test_no_plan")
+        assert isinstance(result, PrefilteredPattern)
+        assert result.test("year 2024") and not result.test("no digits")
+        assert "test_no_plan" not in dump_prefilter_stats()
+
+    def test_classifier_test_agrees_with_search(self) -> None:
+        result = compile_classifier_regex(r"repeal(?:ed)?\b", 0, classifier_id="test_verdict")
+        for text in ("is repealed here", "repeal", "repealing", "nothing"):
+            assert result.test(text) is (result.search(text) is not None)
 
     def test_unsafe_pattern_raises(self) -> None:
         with pytest.raises(ValueError, match="unsafe classifier regex"):
