@@ -927,24 +927,28 @@ def has_only_leaf_stable_scope_renumbers(
     return True
 
 
-def interacting_migration_dates(
+def interacting_migration_events(
     events: tuple[MigrationEvent, ...], *, as_of: str = ""
-) -> frozenset[str]:
+) -> tuple[MigrationEvent, ...]:
     """Find waves with independently addressed enclosing and specific moves."""
-    scopes = {
-        (event.effective, event.from_address)
-        for event in events if not as_of or not event.effective or event.effective <= as_of
-    }
-    dates: set[str] = set()
-    for event in events:
+    active = tuple(
+        event for event in events
+        if event.from_address != event.to_address
+        and (not as_of or not event.effective or event.effective <= as_of)
+    )
+    endpoints: dict[tuple[str, LegalAddress], set[int]] = {}
+    for index, event in enumerate(active):
         for address in (event.from_address, event.to_address):
-            ancestor = address.parent()
-            while ancestor is not None:
-                if (event.effective, ancestor) in scopes:
-                    dates.add(event.effective)
-                    break
-                ancestor = ancestor.parent()
-    return frozenset(dates)
+            endpoints.setdefault((event.effective, address), set()).add(index)
+    related: set[int] = set()
+    for (effective, address), members in endpoints.items():
+        ancestor = address.parent()
+        while ancestor is not None:
+            parents = endpoints.get((effective, ancestor))
+            if parents and (parents != members or len(parents) > 1):
+                related.update(parents | members)
+            ancestor = ancestor.parent()
+    return tuple(event for index, event in enumerate(active) if index in related)
 
 
 def choose_materialization_lineage_decision(
@@ -972,7 +976,7 @@ def choose_materialization_lineage_decision(
 
     Callers may still own the predicate classification itself.
     """
-    if interacting_migration_dates(migration_events):
+    if interacting_migration_events(migration_events):
         # Moving the rows first loses the pre-wave source and destination
         # occupancy needed by the dated materializer.
         return MaterializationLineageDecision(

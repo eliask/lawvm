@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace as dc_replace
 from datetime import date, timedelta
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, NamedTuple, Never, assert_never, final
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_selection import _RawQueryPopulation, TimelineRawQueryObservation, TimelineRawQueryRejection
@@ -83,7 +83,7 @@ from lawvm.core.timeline_lineage import (
     affecting_acts as _affecting_acts,
     current_address_from_migration_events as _current_address_from_migration_events,
     diff_statute as _diff_statute,
-    interacting_migration_dates,
+    interacting_migration_events,
     lineage_address_chain as _lineage_address_chain_helper,
     lineage_segments as _lineage_segments_helper,
     modified_by_act as _modified_by_act,
@@ -8703,19 +8703,20 @@ def _materialize_pit_ex_captured(
 
     detached_wave: tuple[MigrationEvent, ...] = ()
     if lineage_plan is not None and lineage_plan.mode != "raw_with_migrations":
-        detached_dates = interacting_migration_dates(lineage_plan.migration_events, as_of=as_of)
-        if detached_dates:
-            detached_wave = tuple(event for event in lineage_plan.migration_events if event.effective in detached_dates)
-            migration_events = tuple(event for event in migration_events if event.effective not in detached_dates)
-            selection_migration_events = tuple(event for event in selection_migration_events if event.effective not in detached_dates)
-    interacting_dates = interacting_migration_dates(migration_events, as_of=as_of)
+        detached_wave = interacting_migration_events(lineage_plan.migration_events, as_of=as_of)
+        if detached_wave:
+            migration_events = tuple(event for event in migration_events if event not in detached_wave)
+            selection_migration_events = tuple(event for event in selection_migration_events if event not in detached_wave)
+    interacting = interacting_migration_events(migration_events, as_of=as_of)
     prewave = None
-    if interacting_dates:
+    query_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] = {}
+    if interacting:
         prior = None
         synthesized: set[LegalAddress] = set()
-        effective = min(interacting_dates)
-        # A full earlier migration cut requires verified assignments. This raw
-        # compatibility receiver can independently observe the first dated wave.
+        effective = min(event.effective for event in interacting)
+        # A previous move in the same region needs verified assignment
+        # history. An independently addressed region has the same pre-wave
+        # occupants with or without those earlier moves.
         try:
             wave_date = date.fromisoformat(effective)
         except ValueError:
@@ -8725,8 +8726,7 @@ def _materialize_pit_ex_captured(
             and wave_date is not None
             and wave_date > date.min
             and wave_date.isoformat() == effective
-            and len(interacting_dates) == 1
-            and not any(not event.effective or event.effective < effective for event in migration_events)
+            and all(event.effective == effective for event in interacting)
         ):
             before_wave = (wave_date - timedelta(days=1)).isoformat()
             prior = _materialize_pit_ex_captured(
@@ -8740,7 +8740,21 @@ def _materialize_pit_ex_captured(
                 _admit_absences=_admit_absences,
                 _synthesized_addresses=synthesized,
             )
-        prewave = MigrationPrewaveOccupancy.observe(interacting_dates, prior, synthesized - base_addresses, base_addresses)
+        prewave = MigrationPrewaveOccupancy.observe(
+            interacting, prior, synthesized - base_addresses, base_addresses,
+            earlier_events=tuple(event for event in migration_events if not event.effective or event.effective < effective),
+        )
+        newer_selected = {
+            state.address: state.version for state in selection_states
+            if state.version is not None and state.version.effective > effective
+        }
+        if prior is not None and newer_selected:
+            query_ownership = selected_timeline_snapshot_ownership(
+                newer_selected,
+                version_index_account=version_index_account,
+                version_deltas=version_deltas,
+                timelines=timelines,
+            )
     materialization_projection = _project_materialization_selection_states(
         selection_states,
         migration_events,
@@ -8748,6 +8762,7 @@ def _materialize_pit_ex_captured(
         source_suppression_events=selection_migration_events,
         timeline_issue_sink=selection_issues,
         prewave=prewave,
+        query_ownership=query_ownership,
     )
     # Projection owns frozen maps; enrichment owns mutable working copies.
     active = dict(materialization_projection.active)
@@ -9338,6 +9353,7 @@ def _materialize_pit_ex_captured(
         emit_warnings=False,
         record_issue=_record_timeline_issue,
         snapshot_ownership=snapshot_ownership,
+        migration_arrivals=materialization_projection.migration_arrivals,
     )
 
     statute_id = base.statute_id if base else "unknown/unknown"

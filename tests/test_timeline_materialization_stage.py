@@ -2902,6 +2902,7 @@ def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> N
 @pytest.mark.parametrize("case", [
     "base", "covered", "masked", "masked_timeline", "vacated", "direct",
     "other_arrival", "carried_arrival", "carried_extraction", "copied_source", "later_wave", "detached",
+    "independent_earlier", "later_replacement", "later_replacement_reintroduces", "same_day_replacement",
 ])
 def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
     def address(part: str, chapter: str = "", section: str = "") -> LegalAddress:
@@ -2979,6 +2980,17 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
         base_nodes = (part("A", "1", section("1", "base-only source")),)
     if case == "later_wave":
         events += (move("later", destination, free, day="2021-01-01"),)
+    if case == "independent_earlier":
+        other = address("R", "8", "1")
+        timelines[other] = row(other, section("1", "disjoint earlier rule"))
+        events += (move("earlier", other, free, day="2019-01-01"),)
+    if case in {"later_replacement", "later_replacement_reintroduces", "same_day_replacement"}:
+        day = "2020-01-01" if case == "same_day_replacement" else "2020-02-01"
+        children = (section("3", "covering sibling"),)
+        if case == "later_replacement_reintroduces":
+            children += (section("2", "new wording at reused label"),)
+        slot = address("D")
+        timelines[slot] = row(slot, part("D", "4", *children), day=day, whole=True)
 
     base = IRStatute(statute_id="2018/1", title="Test law", body=IRNode(kind=IRNodeKind.BODY, children=base_nodes))
 
@@ -3004,13 +3016,24 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
         )
         assert plan.timeline_source == "raw"
         after = materialize_pit_ex(
-            plan.timelines, "2021-01-01" if case == "later_wave" else "2020-01-01",
+            plan.timelines, "2021-01-01" if case == "later_wave" else "2020-03-01",
             base=base, lineage_plan=plan.lineage_plan if case != "detached" else MaterializationLineagePlan(
                 mode="rekeyed_only", migration_events=wave,
             ),
         )
         expected = {outside: "independent wording"}
-        if case == "carried_extraction":
+        if case == "independent_earlier":
+            expected.update({destination: "moving wording", free: "disjoint earlier rule"})
+            assert after.materialization_status == "materialized"
+        elif case in {"later_replacement", "later_replacement_reintroduces"}:
+            immediate = materialize_pit_ex(plan.timelines, "2020-01-01", base=base, lineage_plan=plan.lineage_plan)
+            assert immediate.materialization_status == "materialized"
+            assert sections(immediate)[destination] == "moving wording"
+            assert after.materialization_status == "materialized"
+            expected[address("D", "4", "3")] = "covering sibling"
+            if case == "later_replacement_reintroduces":
+                expected[destination] = "new wording at reused label"
+        elif case == "carried_extraction":
             expected.update({
                 free: "native wording",
                 address("D", "4", "3"): "covering sibling",
@@ -3025,9 +3048,13 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
                 expected[address("D", "4", "3")] = "covering sibling"
             assert after.materialization_status == "materialized"
         else:
-            if case == "carried_arrival":
+            if case in {"carried_arrival", "same_day_replacement"}:
                 expected[address("D", "4", "3")] = "covering sibling"
             assert after.materialization_status == "degraded_timeline_issues"
+            if case == "same_day_replacement":
+                immediate = materialize_pit_ex(plan.timelines, "2020-01-01", base=base, lineage_plan=plan.lineage_plan)
+                assert immediate.ambiguous_addresses == after.ambiguous_addresses
+                assert sections(immediate) == expected
             if case != "detached":
                 withheld = free if case == "later_wave" else destination
                 assert withheld in after.ambiguous_addresses
@@ -3039,6 +3066,66 @@ def test_dated_migration_uses_pre_wave_occupants(case: str) -> None:
             else:
                 assert any("from rekeyed timelines" in issue.message for issue in after.issues if issue.blocking)
         assert sections(after) == expected
+
+
+@pytest.mark.parametrize("root", [None, "supplements"])
+def test_dated_arrival_preserves_the_exact_ordinal_and_compartment(root: str | None) -> None:
+    from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
+
+    kind = IRNodeKind.PART if root is None else IRNodeKind.APPENDIX
+
+    def address(*labels: str) -> LegalAddress:
+        return LegalAddress(path=tuple(zip((kind.value, "chapter", "section"), labels, strict=False)), root=root)
+
+    def container(label: str, chapter: str, *nodes: IRNode) -> IRNode:
+        return IRNode(kind=kind, label=label, children=(IRNode(kind=IRNodeKind.CHAPTER, label=chapter, children=nodes),))
+
+    source, destination, sibling = address("A", "1", "1"), address("D", "4", "2"), address("D", "4", "3")
+    moving = IRNode(kind=IRNodeKind.SECTION, label="1", text="Moving text")
+    peer = IRNode(kind=IRNodeKind.SECTION, label="1", text="Ordinal peer")
+    retained = IRNode(kind=IRNodeKind.SECTION, label="3", text="Unrelated sibling")
+    origin = container("A", "1", moving, peer) if root is None else container("A", "1", moving)
+    if root is None:
+        source = dc_replace(source, ordinals=((2, 1),))
+    target = container("D", "4", retained)
+    base = IRStatute(
+        statute_id="2018/1", title="Test law",
+        body=IRNode(kind=IRNodeKind.BODY, children=(origin, target) if root is None else ()),
+        supplements=(origin, target) if root is not None else (),
+    )
+    timelines = {
+        slot: ProvisionTimeline(address=slot, versions=(ProvisionVersion(
+            content=node, effective="2018-01-01", source=OperationSource(statute_id="2018/1"),
+            snapshot_ownership="node_only" if slot == source else "complete_subtree",
+        ),))
+        for slot, node in ((source, moving), (address("A"), origin), (address("D"), target))
+    }
+    events = tuple(MigrationEvent(
+        event_id=f"move-{index}", kind="move", from_address=old, to_address=new,
+        effective="2020-01-01", source_statute="2020/1",
+    ) for index, (old, new) in enumerate((
+        (source, address("B", "3", "2")),
+        (address("B", "3"), address("C", "4")),
+        (address("C"), address("D")),
+    )))
+
+    def sections(day: str, wave: tuple[MigrationEvent, ...]) -> dict[LegalAddress, str]:
+        result = materialize_pit_ex(timelines, day, base=base, migration_events=wave)
+        assert result.materialization_status == "materialized"
+        return {
+            slot: node.text
+            for slot, node in _iter_statute_nodes_with_address(result.statute, preserve_compartment_roots=True)
+            if node.kind is IRNodeKind.SECTION
+        }
+
+    expected_before = {source: moving.text, sibling: retained.text}
+    expected_after = {destination: moving.text, sibling: retained.text}
+    if root is None:
+        expected_before[dc_replace(source, ordinals=((2, 2),))] = peer.text
+        expected_after[address("A", "1", "1")] = peer.text
+    for wave in (events, events[::-1]):
+        assert sections("2019-12-31", wave) == expected_before
+        assert sections("2020-01-01", wave) == expected_after
 
 
 def test_dated_section_heading_does_not_follow_a_chapter_heading_move() -> None:

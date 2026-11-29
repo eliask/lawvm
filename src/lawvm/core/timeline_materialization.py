@@ -2,9 +2,9 @@
 
 from collections.abc import Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Self
 from collections.abc import Callable, Sequence
 
 from lawvm.core.duplicate_child_classification import (
@@ -28,6 +28,7 @@ from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.node_kind_registry import spec_for
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.timeline_addresses import (
     _address_prefix_matches,
     _iter_statute_nodes_with_address,
@@ -42,6 +43,7 @@ from lawvm.core.timeline_lineage import (
     LineageSegment,
     LineageBranchAmbiguityError,
     LineageCycleError,
+    _address_identity_prefix_matches,
     lineage_segments,
     replace_address_prefix,
 )
@@ -181,41 +183,45 @@ class MaterializationSelectionProjection:
 
 
 def _migration_scope_contains(outer: LegalAddress, inner: LegalAddress) -> bool:
-    return (
-        inner.root == outer.root
-        and inner.path[:len(outer.path)] == outer.path
-        and all(inner.ordinal_at(depth) == ordinal for depth, ordinal in outer.ordinals)
-        and (outer.special is None or inner == outer)
-    )
+    return _address_identity_prefix_matches(inner, outer)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class MigrationPrewaveOccupancy:
     """Visible structural occurrences at the immediately preceding legal date."""
 
-    dates: frozenset[str]
+    enclosing_wave: tuple[MigrationEvent, ...]
     visible: Mapping[LegalAddress, IRNode] | None
     unresolved: tuple[LegalAddress, ...] = ()
     obscured_sources: frozenset[LegalAddress] = frozenset()
     unverified_base_addresses: frozenset[LegalAddress] = frozenset()
 
+    def __post_init__(self) -> None:
+        if self.visible is not None:
+            object.__setattr__(self, "visible", MappingProxyType(dict(self.visible)))
+
     @classmethod
     def observe(
-        cls, dates: frozenset[str], cut: MaterializationResult | None,
+        cls, enclosing_wave: tuple[MigrationEvent, ...], cut: MaterializationResult | None,
         synthesized: set[LegalAddress],
         unverified_base_addresses: set[LegalAddress],
-    ) -> "MigrationPrewaveOccupancy":
+        *,
+        earlier_events: tuple[MigrationEvent, ...],
+    ) -> Self:
         if cut is None or any(issue.blocking and issue.address is None for issue in cut.issues):
-            return cls(dates=dates, visible=None, unverified_base_addresses=frozenset(unverified_base_addresses))
+            return cls(enclosing_wave=enclosing_wave, visible=None, unverified_base_addresses=frozenset(unverified_base_addresses))
         return cls(
-            dates=dates,
+            enclosing_wave=enclosing_wave,
             visible={
                 address: node for address, node in _iter_statute_nodes_with_address(
                     cut.statute, preserve_compartment_roots=True,
                 )
                 if address not in synthesized
             },
-            unresolved=tuple(issue.address for issue in cut.issues if issue.blocking and issue.address is not None),
+            unresolved=tuple(dict.fromkeys((
+                *(issue.address for issue in cut.issues if issue.blocking and issue.address is not None),
+                *(endpoint for event in earlier_events for endpoint in (event.from_address, event.to_address)),
+            ))),
             obscured_sources=frozenset(
                 issue.address for issue in cut.issues
                 if issue.kind == "selected_address_filtered_from_active_set" and issue.address is not None
@@ -236,10 +242,15 @@ class _MigrationArrival:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _MigrationPlacement:
-    arrivals: dict[LegalAddress, LegalAddress]
+    arrivals: Mapping[LegalAddress, LegalAddress]
     blocked: frozenset[LegalAddress]
     uncovered_sources: frozenset[LegalAddress]
     transported_vacancies: frozenset[LegalAddress] = frozenset()
+    superseded: Mapping[LegalAddress, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "arrivals", MappingProxyType(dict(self.arrivals)))
+        object.__setattr__(self, "superseded", MappingProxyType(dict(self.superseded)))
 
 
 def withhold_detached_migration_scopes(
@@ -278,6 +289,7 @@ def _check_migration_arrivals(
     *,
     migration_events: tuple[MigrationEvent, ...],
     as_of: str,
+    query_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership],
     issues: list[TimelineIssue] | None,
 ) -> _MigrationPlacement:
     """Bind each arrival to its pre-wave occurrence and simultaneous departure."""
@@ -304,7 +316,7 @@ def _check_migration_arrivals(
                 continue
             destination = route[-1].to_address
             if destination == address or not any(
-                segment.event is not None and segment.event.effective in occupancy.dates
+                any(event in occupancy.enclosing_wave for event in segment.migration_events)
                 for segment in route
             ):
                 continue
@@ -330,7 +342,7 @@ def _check_migration_arrivals(
     arrivals = tuple(by_origin.values())
     guarded = {
         arrival.destination for arrival in arrivals
-        if any(event.effective in occupancy.dates for event in arrival.events)
+        if any(event in occupancy.enclosing_wave for event in arrival.events)
     }
     if not guarded:
         return _MigrationPlacement(arrivals={}, blocked=frozenset(), uncovered_sources=frozenset(uncovered_sources))
@@ -348,7 +360,24 @@ def _check_migration_arrivals(
             indexed_slots.setdefault((address.root, address.path), []).append(address)
     blocked: dict[LegalAddress, str] = {}
     requires_vacating: dict[LegalAddress, _MigrationArrival] = {}
-    effective = next(iter(occupancy.dates)) if len(occupancy.dates) == 1 else ""
+    effective = occupancy.enclosing_wave[0].effective
+    newer_complete = {
+        state.address: state.version.effective
+        for state in states
+        if state.version is not None and state.version.source is not None
+        and state.version.content is not None and state.version.effective > effective
+        and query_ownership.get(state.address) is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+        and state.address not in outgoing
+    } if effective and visible is not None else {}
+    superseded: dict[LegalAddress, str] = {}
+    for destination in guarded:
+        latest = max(event.effective for arrival in by_destination[destination] for event in arrival.events)
+        owner: LegalAddress | None = destination
+        while owner is not None and newer_complete.get(owner, "") <= latest:
+            owner = owner.parent()
+        if owner in newer_complete:
+            superseded[destination] = newer_complete[owner]
+    guarded.difference_update(superseded)
     late_or_unresolved = tuple(
         state.address for state in states
         if state.materialization_status.startswith("ambiguous")
@@ -361,6 +390,7 @@ def _check_migration_arrivals(
             continue
         arrival = arrivals_here[0]
         subjects = (arrival.origin, destination)
+        route_scopes = tuple(endpoint for event in arrival.events for endpoint in (event.from_address, event.to_address))
         if (
             not effective
             or visible is None
@@ -372,11 +402,20 @@ def _check_migration_arrivals(
             or arrival.origin not in visible
             or arrival.origin in uncovered_sources
             or arrival.origin in occupancy.obscured_sources
-            or any(subject.special is not None or subject.root is not None or subject.ordinals for subject in subjects)
+            or arrival.origin.root != destination.root
+            or destination.root not in {None, STATUTE_SUPPLEMENTS_ROOT_LABEL}
+            or destination.ordinals
+            or any(subject.special is not None for subject in subjects)
             or any(
                 _migration_scope_contains(address, subject)
                 or _migration_scope_contains(subject, address)
-                for address in (*occupancy.unresolved, *late_or_unresolved)
+                for address in occupancy.unresolved
+                for subject in (*subjects, *route_scopes)
+            )
+            or any(
+                _migration_scope_contains(address, subject)
+                or _migration_scope_contains(subject, address)
+                for address in late_or_unresolved
                 for subject in subjects
             )
         ):
@@ -445,6 +484,7 @@ def _check_migration_arrivals(
         blocked=frozenset(blocked),
         uncovered_sources=frozenset(uncovered_sources),
         transported_vacancies=frozenset(transported_vacancies),
+        superseded=superseded,
     )
 
 
@@ -2452,10 +2492,12 @@ def materialize_root_nodes(
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
     snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
+    migration_arrivals: frozenset[LegalAddress] = frozenset(),
 ) -> tuple[IRNode, ...]:
     """Materialize one rooted top-level IRNode list with timeline overlays applied."""
     if snapshot_ownership is not None:
         ownership_token = _SNAPSHOT_OWNERSHIP.set(snapshot_ownership)
+        arrival_token = _MIGRATION_ARRIVALS.set(migration_arrivals)
         try:
             return _materialize_root_nodes_with_ownership(
                 base_nodes,
@@ -2467,6 +2509,7 @@ def materialize_root_nodes(
                 record_issue=record_issue,
             )
         finally:
+            _MIGRATION_ARRIVALS.reset(arrival_token)
             _SNAPSHOT_OWNERSHIP.reset(ownership_token)
     return _materialize_root_nodes_with_ownership(
         base_nodes,
@@ -2606,6 +2649,7 @@ def project_materialization_selection_states(
     source_suppression_events: tuple[MigrationEvent, ...] = (),
     timeline_issue_sink: list[TimelineIssue] | None = None,
     prewave: MigrationPrewaveOccupancy | None = None,
+    query_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
 ) -> MaterializationSelectionProjection:
     """Project materialization selections onto the address visible at ``as_of``."""
     if not migration_events:
@@ -2768,18 +2812,28 @@ def project_materialization_selection_states(
     placement = (
         _check_migration_arrivals(
             arrivals, prewave, selection_states, migration_events=migration_events,
-            as_of=as_of, issues=timeline_issue_sink,
+            as_of=as_of, query_ownership=query_ownership or {}, issues=timeline_issue_sink,
         )
         if prewave is not None else None
     )
     admitted = placement.arrivals if placement is not None else {}
     blocked = placement.blocked if placement is not None else frozenset()
     uncovered_sources = placement.uncovered_sources if placement is not None else frozenset()
-    selected = {state.address: state.version for state in selection_states if state.version is not None} if admitted else {}
+    superseded = placement.superseded if placement is not None else {}
+    selected = (
+        {state.address: state.version for state in selection_states if state.version is not None}
+        if admitted or superseded else {}
+    )
     for address, bucket in sorted(
         projected.items(),
         key=lambda item: legal_address_sort_key(item[0]),
     ):
+        if address in superseded:
+            native = selected.get(address)
+            if native is not None and native.effective >= superseded[address]:
+                active[address] = clean_timeline_content(native.content)
+                active_versions[address] = native
+            continue
         if address in blocked:
             bucket.ambiguous = True
         proved = selected.get(admitted.get(address, address)) if address in admitted else None
