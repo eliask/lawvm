@@ -60,6 +60,27 @@ def test_parse_usc_title_document_cache_reuses_sections_with_fresh_report(
     assert third.report.findings == []
 
 
+def test_adjacent_edition_windows_release_retired_title_before_parsing(
+    fixture_bytes: bytes, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_tree._usc_title_document_cache.clear()
+    real_parse = source_tree._parse_usc_title_document_uncached
+    cached_during_parse: list[tuple[str, ...]] = []
+
+    def observed_parse(data: bytes, *, title: int | None, year: str, locator: str):
+        cached_during_parse.append(tuple(doc.year for doc in source_tree._usc_title_document_cache.values()))
+        return real_parse(data, title=title, year=year, locator=locator)
+
+    monkeypatch.setattr(source_tree, "_parse_usc_title_document_uncached", observed_parse)
+    before, shared, shared_again, after = (
+        parse_usc_title_document(fixture_bytes, year=year) for year in ("2020", "2021", "2021", "2022")
+    )
+    assert shared.sections is shared_again.sections
+    assert before.sections == after.sections
+    assert cached_during_parse == [(), ("2020",), ("2021",)]
+    assert tuple(doc.year for doc in source_tree._usc_title_document_cache.values()) == ("2021", "2022")
+
+
 def test_us_source_normalize_text_fast_path_preserves_semantics() -> None:
     already_normalized = "This text is already normalized."
 
