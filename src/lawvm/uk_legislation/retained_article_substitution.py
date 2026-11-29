@@ -176,7 +176,7 @@ def _unique_enacted_regulation(body: ET._Element, regulation: ET._Element, label
         ):
             continue
         numbers = candidate.iterfind(f"{{{_LEG_NS}}}Pnumber")
-        if any(" ".join("".join(number.itertext()).split()) == label for number in numbers):
+        if any(" ".join("".join(map(str, number.itertext())).split()) == label for number in numbers):
             return False
     return True
 
