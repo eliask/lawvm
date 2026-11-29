@@ -54,7 +54,6 @@ from lawvm.switzerland.payload_surface import (
     payload_from_modification,
     payload_from_partial_article_item_modification,
     payload_from_partial_article_modification,
-    payload_from_partial_article_repeal,
     payload_rebased_to_current_article,
     payload_from_source_unit,
 )
@@ -1053,18 +1052,22 @@ def test_paragraph_range_scanner_closes_each_native_language_spelling() -> None:
     assert scan_paragraph_range(
         "Art. 32e Abs. 3–6",
         marker_pattern=_DE_PARAGRAPH_MARKER_RE,
+        article_pattern=_DE_ARTICLE_RE, continuation_pattern=_DE_ARTICLE_CONTINUATION_RE,
     ) == ("3", "4", "5", "6")
     assert scan_paragraph_range(
         "Art. 32e al. 3 à 6",
         marker_pattern=_FR_PARAGRAPH_MARKER_RE,
+        article_pattern=_FR_ARTICLE_RE, continuation_pattern=_FR_ARTICLE_CONTINUATION_RE,
     ) == ("3", "4", "5", "6")
     assert scan_paragraph_range(
         "Art. 32e cpv. 3 a 6",
         marker_pattern=_IT_PARAGRAPH_MARKER_RE,
+        article_pattern=_IT_ARTICLE_RE, continuation_pattern=_IT_ARTICLE_CONTINUATION_RE,
     ) == ("3", "4", "5", "6")
     assert scan_paragraph_range(
         "Art. 32e Abs. 3 bis 6",
         marker_pattern=_DE_PARAGRAPH_MARKER_RE,
+        article_pattern=_DE_ARTICLE_RE, continuation_pattern=_DE_ARTICLE_CONTINUATION_RE,
     ) == ()
 
 
@@ -1073,9 +1076,9 @@ def test_partial_article_repeal_payload_removes_only_explicit_range() -> None:
     source = parse_source_document(
         artifact,
         b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        b"<act><mod><ref>Art. 32e Abs. 3\xe2\x80\x936</ref><quotedStructure>"
-        b"<paragraph>Aufgehoben</paragraph>"
-        b"</quotedStructure></mod></act></akomaNtoso>",
+        b"<act><body><p><mod><ref>Art. 32e Abs. 3\xe2\x80\x936</ref><quotedStructure>"
+        b"<paragraph><content><p>Aufgehoben</p></content></paragraph>"
+        b"</quotedStructure></mod></p></body></act></akomaNtoso>",
     )
     before = parse_source_document(
         artifact,
@@ -1089,14 +1092,13 @@ def test_partial_article_repeal_payload_removes_only_explicit_range() -> None:
         b"<paragraph eId='art_32e__para_6'><num>6</num><content>six</content></paragraph>"
         b"</article></act></akomaNtoso>",
     )
-    modification = source.by_local_name("mod")[0]
-    payload = payload_from_partial_article_repeal(
-        source,
-        before,
-        modification.unit_id,
-        article_label="32e",
-        paragraph_labels=("3", "4", "5", "6"),
-    )
+    candidate, = parse_de_document(
+        source, before_document=before, effect_date=date(2025, 4, 1),
+        target_work=adapt_work_ref("https://fedlex.data.admin.ch/eli/cc/1984/1122_1122_1122"),
+    ).ready_candidates
+    assert candidate.action is StructuralAction.REPLACE
+    payload = candidate.payload
+    assert payload is not None
 
     assert [
         child.label
@@ -1114,9 +1116,9 @@ def test_partial_article_repeal_payload_rejects_unlisted_before_paragraph() -> N
     source = parse_source_document(
         artifact,
         b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        b"<act><mod><ref>Art. 32e Abs. 3\xe2\x80\x936</ref><quotedStructure>"
-        b"<paragraph>Aufgehoben</paragraph>"
-        b"</quotedStructure></mod></act></akomaNtoso>",
+        b"<act><body><p><mod><ref>Art. 32e Abs. 3\xe2\x80\x936</ref><quotedStructure>"
+        b"<paragraph><content><p>Aufgehoben</p></content></paragraph>"
+        b"</quotedStructure></mod></p></body></act></akomaNtoso>",
     )
     before = parse_source_document(
         artifact,
@@ -1125,15 +1127,80 @@ def test_partial_article_repeal_payload_rejects_unlisted_before_paragraph() -> N
         b"<paragraph eId='art_32e__para_1'><num>1</num><content>one</content></paragraph>"
         b"</article></act></akomaNtoso>",
     )
-    modification = source.by_local_name("mod")[0]
-    with pytest.raises(ValueError, match="before_paragraph_missing"):
-        payload_from_partial_article_repeal(
-            source,
-            before,
-            modification.unit_id,
-            article_label="32e",
-            paragraph_labels=("3", "4", "5", "6"),
+    account = parse_de_document(
+        source, before_document=before, effect_date=date(2025, 4, 1),
+        target_work=adapt_work_ref("https://fedlex.data.admin.ch/eli/cc/1984/1122_1122_1122"),
+    )
+    assert not account.ready_candidates
+    candidate, = account.candidates
+    assert candidate.residual_ids == ("ch.parser.de.payload_unowned",)
+
+
+@pytest.mark.parametrize("case", [
+    "bare", "article_range", "reference_qualifier", "paragraph_qualifier", "wording", "outer_sibling",
+    "paragraph_condition", "footnote", "nested_quote", "foreign_reference",
+])
+def test_swiss_replay_requires_a_complete_whole_article_repeal(case: str) -> None:
+    lane_inputs = (
+        (CHLanguage.DE, parse_de_document, "und", "Aufgehoben", "Die Verordnung bleibt aufgehoben."),
+        (CHLanguage.FR, parse_fr_document, "et", "Abrogés", "L’ordonnance reste abrogée."),
+        (CHLanguage.IT, parse_it_document, "e", "Abrogati", "L’ordinanza rimane abrogata."),
+    )
+    target = adapt_work_ref("https://fedlex.data.admin.ch/eli/cc/1984/1122_1122_1122")
+    effective = date(2025, 4, 1)
+    accounts = []
+    for language, parser, conjunction, marker, wording in lane_inputs:
+        reference = f"Art. 10 {conjunction} 11"
+        if case == "article_range":
+            reference = "Art. 10–11"
+        elif case == "reference_qualifier":
+            reference += " only in part"
+        elif case == "paragraph_qualifier":
+            range_reference = {CHLanguage.DE: "Abs. 3–6", CHLanguage.FR: "al. 3 à 6", CHLanguage.IT: "cpv. 3–6"}
+            reference = f"Art. 10 only in part {range_reference[language]}"
+        content = (
+            f"<paragraph><content><p>{wording}</p></content></paragraph>"
+            if case == "wording" else f"<paragraph><content><p><i>{marker}</i></p></content></paragraph>"
         )
+        if case == "footnote":
+            content = f"<paragraph><content><p><authorialNote>{marker}</authorialNote></p></content></paragraph>"
+        extra = "<p>Only with later approval.</p>" if case == "outer_sibling" else ""
+        ref_attr = " href='https://fedlex.data.admin.ch/eli/cc/2007/249'" if case == "foreign_reference" else ""
+        mod = f"<mod><ref{ref_attr}>{reference}</ref><quotedStructure>{content}</quotedStructure>{extra}</mod>"
+        if case == "nested_quote":
+            mod = f"<quotedStructure><paragraph><content><p>{mod}</p></content></paragraph></quotedStructure>"
+        condition = "Only with later approval: " if case == "paragraph_condition" else ""
+        source = parse_source_document(_artifact(language), (
+            '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            f"<act><body><level><p>{condition}{mod}</p></level></body></act></akomaNtoso>"
+        ).encode())
+        before_document = None
+        if case == "paragraph_qualifier":
+            paragraphs = "".join(f"<paragraph><num>{n}</num><content>old</content></paragraph>" for n in range(1, 7))
+            before_document = parse_source_document(_artifact(language), (
+                '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+                f"<act><body><article><num>10</num>{paragraphs}</article></body></act></akomaNtoso>"
+            ).encode())
+        accounts.append(parser(source, target_work=target, effect_date=effective, before_document=before_document))
+
+    lowered = []
+    for label in ("10", "11"):
+        selected = tuple(account.select_target_label(label).selected for account in accounts)
+        alignment = build_alignment(selected, work_id="ch:cc:1984/1122", legal_time_scope=effective.isoformat())
+        admission = admit_cross_language(selected, alignment)
+        if case == "bare":
+            lowered.extend(lower_admitted_operation(admission))
+        else:
+            assert admission.occurrence is None
+            assert all(not account.ready_candidates for account in accounts)
+            assert all(any(item.residual_ids for item in account.candidates) for account in accounts)
+
+    before = IRNode(IRNodeKind.BODY, children=tuple(IRNode(IRNodeKind.SECTION, label) for label in ("10", "11", "12")))
+    states = tuple(CHExpressionState.from_root(account.expression, before) for account in accounts)
+    replay = dry_run_admitted_operations(states, tuple(lowered), effect_date=effective)
+    expected = ("12",) if case == "bare" else ("10", "11", "12")
+    assert tuple(tuple(node.label for node in state.root.children) for state in replay.expression_states) == (expected,) * 3
+    assert len(replay.dry_runs) == (6 if case == "bare" else 0)
 
 
 def test_source_profile_is_distinct_from_unapproved_legal_policy() -> None:

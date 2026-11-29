@@ -1,9 +1,9 @@
-from typing import cast
 """Typed construction helpers shared by the three Swiss language lanes."""
 
 from datetime import date
 import re
 from re import Pattern
+from typing import cast
 
 from lawvm.core.expression_account import LegalExpressionRef, LegalWorkRef
 from lawvm.core.ir import LegalAddress
@@ -18,8 +18,8 @@ from lawvm.switzerland.amendment_surface import (
     CHTargetCandidate,
     CHTemporalSurface,
 )
-from lawvm.switzerland.payload_surface import CHPayloadSurface, CHSectionRebirthSource
-from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnitKind
+from lawvm.switzerland.payload_surface import CHPayloadSurface, CHRepealFrame, CHSectionRebirthSource
+from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind
 
 _ClassifierPattern = Pattern[str] | PrefilteredPattern
 
@@ -46,6 +46,7 @@ def scan_article_labels(
     *,
     article_pattern: _ClassifierPattern,
     continuation_pattern: _ClassifierPattern,
+    complete: bool = False,
 ) -> tuple[str, ...]:
     """Scan one article-reference family into an ordered label account.
 
@@ -60,7 +61,7 @@ def scan_article_labels(
 
     if type(text) is not str:
         raise TypeError("article reference text must be str")
-    first = article_pattern.search(text)
+    first = article_pattern.match(text) if complete else article_pattern.search(text)
     if first is None:
         return ()
     labels = [first.group(1)]
@@ -71,6 +72,8 @@ def scan_article_labels(
             break
         labels.append(continuation.group(1))
         cursor = continuation.end()
+    if complete and (text[cursor:].strip() or len(set(labels)) != len(labels)):
+        return ()
     return tuple(labels)
 
 
@@ -120,6 +123,8 @@ def scan_paragraph_range(
     text: str,
     *,
     marker_pattern: _ClassifierPattern,
+    article_pattern: _ClassifierPattern,
+    continuation_pattern: _ClassifierPattern,
 ) -> tuple[str, ...]:
     """Recognize one finite paragraph range after a language marker.
 
@@ -131,6 +136,13 @@ def scan_paragraph_range(
         raise TypeError("paragraph range text must be str")
     marker = marker_pattern.search(text)
     if marker is None:
+        return ()
+    if len(scan_article_labels(
+        text[:marker.start()].strip().removesuffix(",").rstrip(),
+        article_pattern=article_pattern,
+        continuation_pattern=continuation_pattern,
+        complete=True,
+    )) != 1:
         return ()
     return paragraph_range_labels(text[marker.end() :].strip())
 
@@ -287,6 +299,94 @@ def modification_clauses(document: CHSourceDocument) -> tuple[CHModificationClau
         )
         rows.append(CHModificationClause(clause, modification.unit_id, quoted_id))
     return tuple(rows)
+
+
+def _standalone_repeal_quote(
+    document: CHSourceDocument, row: CHModificationClause, quote: CHSourceUnit,
+) -> bool:
+    """Recognize the physical Fedlex frame for an unqualified repeal marker."""
+    mod = document.unit(row.modification_unit_id)
+    if mod.parent_id is None or len(mod.child_ids) != 2 or mod.child_ids[1] != quote.unit_id:
+        return False
+    reference = document.unit(mod.child_ids[0])
+    if (
+        reference.local_name != "ref"
+        or any(
+            (key == "href" and value) or (key.rsplit("}", 1)[-1] == "role" and value != "modification-reference")
+            for _, key, value in reference.attributes
+        )
+        or any(text.strip() for text in (mod.direct_text, reference.tail_text, quote.tail_text))
+    ):
+        return False
+    parent = document.unit(mod.parent_id)
+    if parent.local_name != "p" or parent.child_ids != (mod.unit_id,) or mod.tail_text.strip():
+        return False
+    namespace = document.unit(document.root_unit_id).namespace_uri
+    containers = {"p", "content", "level", "body", "mainBody", "doc", "component", "components", "act", "akomaNtoso"}
+    while True:
+        if (
+            parent.local_name not in containers or parent.namespace_uri != namespace
+            or parent.direct_text.strip() or parent.tail_text.strip()
+        ):
+            return False
+        if parent.parent_id is None:
+            break
+        parent = document.unit(parent.parent_id)
+    if mod.namespace_uri != namespace or quote.namespace_uri != namespace:
+        return False
+    pending = [reference]
+    while pending:
+        unit = pending.pop()
+        if unit.namespace_uri != namespace:
+            return False
+        children = tuple(document.unit(child_id) for child_id in unit.child_ids)
+        if any(child.local_name not in {"i", "sup", "inline"} for child in children):
+            return False
+        pending.extend(children)
+    marker = quote
+    for name in ("paragraph", "content", "p"):
+        if len(marker.child_ids) != 1 or marker.direct_text.strip():
+            return False
+        marker = document.unit(marker.child_ids[0])
+        if marker.local_name != name or marker.namespace_uri != namespace or marker.tail_text.strip():
+            return False
+    if not marker.child_ids:
+        return True
+    if len(marker.child_ids) != 1 or marker.direct_text.strip():
+        return False
+    italic = document.unit(marker.child_ids[0])
+    return (
+        italic.local_name == "i" and italic.namespace_uri == namespace
+        and not italic.child_ids and not italic.tail_text.strip()
+    )
+
+
+def read_repeal_frame(
+    document: CHSourceDocument, row: CHModificationClause, *,
+    singular: str, plural: str, article_pattern: _ClassifierPattern,
+    continuation_pattern: _ClassifierPattern, paragraph_pattern: _ClassifierPattern,
+) -> CHRepealFrame | None:
+    """Bind a complete article list or one qualified paragraph range to a bare marker."""
+    if row.quoted_structure_unit_id is None:
+        return None
+    quote = document.unit(row.quoted_structure_unit_id)
+    marker = quote.full_text.strip().removesuffix(".").casefold()
+    if marker not in {singular, plural}:
+        return None
+    if _standalone_repeal_quote(document, row, quote):
+        text = row.clause.text
+        articles = scan_article_labels(
+            text, article_pattern=article_pattern, continuation_pattern=continuation_pattern, complete=True,
+        )
+        if articles and marker == (singular if len(articles) == 1 else plural):
+            return CHRepealFrame(quote, articles)
+        if marker == plural and (paragraphs := scan_paragraph_range(
+            text, marker_pattern=paragraph_pattern,
+            article_pattern=article_pattern, continuation_pattern=continuation_pattern,
+        )):
+            articles = scan_article_labels(text, article_pattern=article_pattern, continuation_pattern=continuation_pattern)
+            return CHRepealFrame(quote, articles, paragraphs)
+    return CHRepealFrame(quote)
 
 
 def adjacent_heading_placement_insert_labels(
