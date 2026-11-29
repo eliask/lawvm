@@ -4812,12 +4812,26 @@ def check_se_official_replay(
             if destination_label and destination_key in covered_targets:
                 continue
             label = destination_label or label
+        scoped_section = op.target.leaf_kind() == "section" and len(op.target.path) > 1
+        replay_node = _se_exact_replay_node(replayed, op.target) if scoped_section else None
+        post_node = _se_exact_replay_node(comparison_post_statute, op.target) if scoped_section else None
+        if scoped_section and replay_node is None and op.action is not StructuralAction.REPEAL:
+            is_heading = op.target.special is FacetKind.HEADING
+            rows.append({
+                "target_kind": "heading" if is_heading else "section",
+                "section": label,
+                "target_path": str(op.target),
+                "match": False,
+                "classification": "content_mismatch",
+                "limitation": "replay_target_missing",
+                "replay_text": "",
+                "post_text": irnode_to_text(post_node) if post_node is not None else "",
+            })
+            continue
         if op.target.leaf_kind() == "section" and op.target.special is FacetKind.HEADING:
             replay_text = replay_headings.get(label, "")
             post_text = post_headings.get(label, "")
-            if len(op.target.path) > 1:
-                replay_node = _se_exact_replay_node(replayed, op.target)
-                post_node = _se_exact_replay_node(comparison_post_statute, op.target)
+            if scoped_section:
                 replay_text = replay_node.text if replay_node is not None else ""
                 post_text = post_node.text if post_node is not None else ""
             official_raw_text = official_headings.get(label, "")
@@ -4869,9 +4883,7 @@ def check_se_official_replay(
         replay_text = replay_sections.get(label, "")
         post_text = post_sections.get(label, "")
         current_raw_text = current_raw_sections.get(label, "")
-        if len(op.target.path) > 1:
-            replay_node = _se_exact_replay_node(replayed, op.target)
-            post_node = _se_exact_replay_node(comparison_post_statute, op.target)
+        if scoped_section:
             replay_text = irnode_to_text(replay_node) if replay_node is not None else ""
             post_text = irnode_to_text(post_node) if post_node is not None else ""
             current_raw_text = ""

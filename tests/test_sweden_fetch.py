@@ -1,7 +1,7 @@
 from typing import override
 import sqlite3
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 from typing import cast
 
@@ -4527,6 +4527,37 @@ def test_sweden_legal_operation_roundtrips_typed_text_patch() -> None:
     assert replayed.text_patch.selector.match_text == "typed text"
     assert replayed.text_patch.selector.occurrence == 3
     assert replayed.text_patch.replacement == "typed replacement"
+
+
+def test_sweden_operation_rows_preserve_every_typed_address_coordinate() -> None:
+    op = LegalOperation(
+        op_id="se-address-coordinates",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("chapter", "3"), ("section", "2")),
+            special=FacetKind.HEADING,
+            ordinals=((1, 2),),
+        ),
+        destination=LegalAddress(path=(("section", "5"),), root="supplements", ordinals=((0, 1),)),
+    )
+    stored = json.loads(json.dumps(se_legal_operation_to_dict(op)))
+    recovered = se_legal_operation_from_dict(stored)
+    assert (recovered.target, recovered.destination) == (op.target, op.destination)
+    assert recovered.target.special is FacetKind.HEADING
+    anchor = LegalAddress(path=(("section", "4"),), root="supplements")
+    insert = replace(op, action=StructuralAction.INSERT, destination=None, anchor=anchor)
+    assert se_legal_operation_from_dict(json.loads(json.dumps(se_legal_operation_to_dict(insert)))).anchor == anchor
+
+    # Archive rows written before those coordinates were present.
+    stored["target"] = {"path": [["section", "1"]], "special": None}
+    stored["anchor"] = None
+    stored["destination"] = {"path": [["section", "2"]], "special": None}
+    ordinary = se_legal_operation_from_dict(stored)
+    assert ordinary.target == LegalAddress(path=(("section", "1"),))
+    assert ordinary.anchor is None
+    assert ordinary.destination == LegalAddress(path=(("section", "2"),))
+    assert se_legal_operation_to_dict(ordinary)["destination"] == stored["destination"]
 
 
 def test_se_section_text_map_includes_subsection_item_text() -> None:

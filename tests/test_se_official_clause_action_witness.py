@@ -6,6 +6,7 @@ exactly one quoted pair and explicitly named plain sections; otherwise the act
 is an unsupported effect plan whose frontier detail names the refusal.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -177,7 +178,11 @@ def _compile_real(sfs_id: str):
 ])
 def test_real_heading_and_new_section_share_the_printed_chapter(sfs_id, base, chapter, section, text) -> None:
     from lawvm.sweden.fetch import _se_resolve_chain_step_effects, open_se_archive
-    from lawvm.sweden.grafter import apply_se_ops_conserved, se_legal_operation_from_dict
+    from lawvm.sweden.grafter import (
+        apply_se_ops_conserved,
+        se_legal_operation_from_dict,
+        se_legal_operation_to_dict,
+    )
 
     with open_se_archive(_ARCHIVE, readonly=True) as archive:
         effects = _se_resolve_chain_step_effects(archive, sfs_id, replay_base_sfs_id=base)
@@ -205,6 +210,18 @@ def test_real_heading_and_new_section_share_the_printed_chapter(sfs_id, base, ch
     at = next(i for i, node in enumerate(scope.children) if node.label == section)
     assert scope.children[at - 1].text == text
     assert scope.children[at] == insert.payload
+    for unsupported in (
+        replace(insert.target, ordinals=((0, 2),)),
+        replace(insert.target, root="supplements"),
+    ):
+        requested = replace(insert, target=unsupported)
+        from_archive = se_legal_operation_from_dict(se_legal_operation_to_dict(requested))
+        assert from_archive.target == requested.target
+        refused = apply_se_ops_conserved(statute, (from_archive, heading), emit_receipts=True)
+        assert refused.statute.body is statute.body
+        assert refused.applied_ops == refused.write_receipts == ()
+        assert len(refused.skipped_items) == 2
+
     occupied = apply_se_ops_conserved(replay.statute, (insert, heading), emit_receipts=True)
     assert occupied.statute.body is replay.statute.body
     assert occupied.applied_ops == occupied.write_receipts == ()

@@ -1658,27 +1658,39 @@ def _record_se_official_act_payload_row_diagnostic(
     )
 
 
+def _se_legal_address_to_dict(address: LegalAddress | None) -> dict[str, WireValue] | None:
+    if address is None:
+        return None
+    row: dict[str, WireValue] = {
+        "path": [list(step) for step in address.path],
+        "special": address.special.value if address.special else None,
+    }
+    if address.ordinals:
+        row["ordinals"] = [list(frame) for frame in address.ordinals]
+    if address.root is not None:
+        row["root"] = address.root
+    return row
+
+
+def _se_legal_address_from_dict(row: dict[str, Any]) -> LegalAddress:
+    return LegalAddress(
+        path=tuple((str(kind), str(label)) for kind, label in row.get("path", [])),
+        special=FacetKind(row["special"]) if row.get("special") else None,
+        ordinals=tuple((index, ordinal) for index, ordinal in row.get("ordinals", [])),
+        root=row.get("root"),
+    )
+
+
 def se_legal_operation_to_dict(op: LegalOperation) -> dict[str, Any]:
     patch = op.text_patch
     data = {
         "op_id": op.op_id,
         "sequence": op.sequence,
         "action": op.action.value,
-        "target": {
-            "path": [list(step) for step in op.target.path],
-            "special": op.target.special.value if op.target.special else None,
-        },
+        "target": _se_legal_address_to_dict(op.target),
         "payload": op.payload.to_jsonable_dict() if op.payload is not None else None,
-        "anchor": (
-            {"path": [list(step) for step in op.anchor.path], "special": op.anchor.special}
-            if op.anchor is not None
-            else None
-        ),
-        "destination": (
-            {"path": [list(step) for step in op.destination.path], "special": op.destination.special}
-            if op.destination is not None
-            else None
-        ),
+        "anchor": _se_legal_address_to_dict(op.anchor),
+        "destination": _se_legal_address_to_dict(op.destination),
         "source": _se_operation_source_to_dict(op.source) if op.source is not None else None,
         "applicability": [
             _se_scope_predicate_to_dict(predicate) for predicate in op.applicability
@@ -1707,29 +1719,15 @@ def se_legal_operation_from_dict(data: dict[str, Any]) -> LegalOperation:
     # collapse (§2.1 O6) — action strings "text_replace" / "text_repeal" — still
     # round-trip; both alias to StructuralAction.TEXT_PATCH.
     action = structural_action_from_str(action_str)
-    target_dict = data.get("target") or {}
-    target = LegalAddress(
-        path=tuple((str(kind), str(label)) for kind, label in target_dict.get("path", [])),
-        special=FacetKind(target_dict["special"]) if target_dict.get("special") else None,
-    )
+    target = _se_legal_address_from_dict(data.get("target") or {})
     payload = irnode_from_dict(data["payload"]) if isinstance(data.get("payload"), dict) else None
     source = OperationSource(**data["source"]) if isinstance(data.get("source"), dict) else None
-    anchor_dict = data.get("anchor") or {}
-    anchor = (
-        LegalAddress(
-            path=tuple((str(kind), str(label)) for kind, label in anchor_dict.get("path", [])),
-            special=FacetKind(anchor_dict["special"]) if anchor_dict.get("special") else None,
-        )
-        if isinstance(anchor_dict, dict) and anchor_dict.get("path")
-        else None
-    )
-    destination_dict = data.get("destination") or {}
+    anchor_dict = data.get("anchor")
+    anchor = _se_legal_address_from_dict(anchor_dict) if isinstance(anchor_dict, dict) and anchor_dict else None
+    destination_dict = data.get("destination")
     destination = (
-        LegalAddress(
-            path=tuple((str(kind), str(label)) for kind, label in destination_dict.get("path", [])),
-            special=FacetKind(destination_dict["special"]) if destination_dict.get("special") else None,
-        )
-        if isinstance(destination_dict, dict) and destination_dict.get("path")
+        _se_legal_address_from_dict(destination_dict)
+        if isinstance(destination_dict, dict) and destination_dict
         else None
     )
     text_patch_data = data.get("text_patch")
@@ -5180,7 +5178,7 @@ class _SESectionPlacement:
 
 def _bind_se_section_placement(body: IRNode, target: LegalAddress) -> _SESectionPlacement:
     """Bind a named container or an unscoped citation with one existing anchor."""
-    if target.ordinals or not target.leaf_label():
+    if target.root is not None or target.ordinals or not target.leaf_label():
         raise tree_ops.MissingPathError(f"Unsupported Sweden section coordinate {target}")
     scope = target.path[:-1]
     if scope:
