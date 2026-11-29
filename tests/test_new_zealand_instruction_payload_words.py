@@ -30,6 +30,7 @@ _NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAW
 _AMBIGUOUS_REPLACE_SPLIT_RULE = "nz_instruction_semantics_blocked_text_substitution_ambiguous_split"
 _AMBIGUOUS_OMITTING_SPLIT_RULE = "nz_instruction_semantics_blocked_omitting_substituting_ambiguous_split"
 _AMBIGUOUS_SCOPE_RULE = "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution"
+_FOLLOWING_CLAUSE_RULE = "nz_instruction_semantics_blocked_following_clause_in_substitution_text"
 
 
 def _target_xml(section_text: str) -> bytes:
@@ -136,12 +137,42 @@ def test_replace_with_two_unquoted_separators_is_refused_not_split_at_the_first(
 
 
 def test_replace_with_separator_inside_double_quotes_is_not_counted() -> None:
-    row, _report = _compile(
+    # The "with" inside the quoted old text is not a separator. The quotes stay
+    # part of the old and new text: dropping them would emit a substitution the
+    # quoted words do not authorize. The latest text has neither quoted span, so
+    # the effect row does not emit.
+    row, report = _compile(
         "The Minister must notify the board.",
         "In section 21, replace “consult with” with “notify”.",
     )
     assert row.instruction_subfamily_status == "candidate_direct_single_text_substitution"
     assert (row.old_text, row.new_text) == ("“consult with”", "“notify”")
+    assert report.rows[0].candidate_status == "blocked"
+    assert report.rows[0].operation is None
+    assert report.rows[0].blocking_rule_id == "nz_text_replace_candidate_latest_oracle_witness_unavailable"
+
+
+def test_single_quotes_do_not_hide_a_separator() -> None:
+    clause = "In section 21, replace 'the Minister with the board' with 'the Secretary'."
+    row, report = _compile("The plan must be approved by the Secretary.", clause)
+    assert row.instruction_subfamily_status == "blocked_text_substitution_ambiguous_split"
+    assert (row.old_text, row.new_text) == ("", "")
+    _assert_strict_block(report, _AMBIGUOUS_REPLACE_SPLIT_RULE, clause)
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "In section 21, replace the Minister with— the Secretary acting with the board.",
+        "In section 21, replace the Minister with, the Secretary with the board.",
+    ],
+)
+def test_punctuated_with_is_an_occurrence_and_never_the_split(clause: str) -> None:
+    row, report = _compile("The Secretary acting with the board approves the plan.", clause)
+    assert row.instruction_subfamily_status == "blocked_text_substitution_ambiguous_split"
+    assert row.explicit_target_citation == "section 21"
+    assert (row.old_text, row.new_text) == ("", "")
+    _assert_strict_block(report, _AMBIGUOUS_REPLACE_SPLIT_RULE, clause)
 
 
 def test_replace_with_unbalanced_quotes_is_refused() -> None:
@@ -221,6 +252,126 @@ def test_replace_with_each_place_inside_old_text_is_refused() -> None:
     _assert_strict_block(report, _AMBIGUOUS_SCOPE_RULE, clause)
 
 
+@pytest.mark.parametrize(
+    ("clause", "old_text", "new_text"),
+    [
+        (
+            "In section 21, replace the Minister with the Secretary wherever it appears.",
+            "the Minister",
+            "the Secretary wherever it appears",
+        ),
+        (
+            "In section 21, replace the Minister with the Secretary in both places.",
+            "the Minister",
+            "the Secretary in both places",
+        ),
+        (
+            "In section 21, replace the Minister with the Secretary in the second place.",
+            "the Minister",
+            "the Secretary in the second place",
+        ),
+        (
+            "In section 21, replace the Minister with the Secretary where it first appears.",
+            "the Minister",
+            "the Secretary where it first appears",
+        ),
+        (
+            "In section 21, replace the Minister with the Secretary at the first occurrence.",
+            "the Minister",
+            "the Secretary at the first occurrence",
+        ),
+        (
+            "In section 21, replace the Minister with the Secretary in every instance.",
+            "the Minister",
+            "the Secretary in every instance",
+        ),
+        (
+            "Wherever it appears, in section 21, replace the Minister with the Secretary.",
+            "the Minister",
+            "the Secretary",
+        ),
+        (
+            "In each case, in section 21, replace the Minister with the Secretary.",
+            "the Minister",
+            "the Secretary",
+        ),
+        (
+            "Section 21 is amended by omitting the Minister in both places where it appears "
+            "and substituting the Secretary.",
+            "the Minister in both places where it appears",
+            "the Secretary",
+        ),
+        (
+            "Section 21 is amended by omitting the Minister where it first appears and substituting the Secretary.",
+            "the Minister where it first appears",
+            "the Secretary",
+        ),
+        (
+            "In each case, section 21 is amended by omitting the Minister and substituting the Secretary.",
+            "the Minister",
+            "the Secretary",
+        ),
+        (
+            "Section 21 is amended by omitting the Minister each time and substituting the Secretary.",
+            "the Minister each time",
+            "the Secretary",
+        ),
+        (
+            "Section 21 is amended by omitting the first-occurring reference and substituting the later reference.",
+            "the first-occurring reference",
+            "the later reference",
+        ),
+        (
+            "Section 21 is amended by omitting the Minister on every occasion and substituting the Secretary.",
+            "the Minister on every occasion",
+            "the Secretary",
+        ),
+        (
+            "Section 21 is amended by omitting all places and substituting the Secretary.",
+            "all places",
+            "the Secretary",
+        ),
+    ],
+)
+def test_occurrence_scope_outside_the_two_read_positions_is_refused(
+    clause: str, old_text: str, new_text: str
+) -> None:
+    # Only a trailing "in each place" on the new text, or a trailing
+    # "in each place [where it appears]" on the old text, is an each-place
+    # instruction. The same family elsewhere in the clause, including the
+    # words before the old text, has no occurrence to apply it to.
+    row, report = _compile("The Secretary decides the later reference.", clause)
+    assert row.instruction_subfamily_status == "blocked_multiple_occurrence_text_substitution"
+    assert row.text_substitution_scope == "inline_text_scope_ambiguous"
+    assert (row.old_text, row.new_text) == (old_text, new_text)
+    _assert_strict_block(report, _AMBIGUOUS_SCOPE_RULE, clause)
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "In section 21, replace the Minister with the Secretary. In section 22, repeal subsection (2).",
+        "In section 21, replace the Minister with the Secretary. 2 By omitting the board.",
+        "In section 21, replace the Minister with the Secretary: (b) By omitting the old duty.",
+    ],
+)
+def test_old_or_new_text_running_into_a_following_instruction_is_refused(clause: str) -> None:
+    row, report = _compile("The Secretary decides.", clause)
+    assert row.instruction_subfamily_status == "blocked_following_clause_in_substitution_text"
+    assert row.instruction_subfamily_rule_id == _FOLLOWING_CLAUSE_RULE
+    assert (row.old_text, row.new_text) == ("", "")
+    _assert_strict_block(report, _FOLLOWING_CLAUSE_RULE, clause)
+
+
+def test_a_following_sentence_that_is_not_an_instruction_still_lowers() -> None:
+    new_text = "the Secretary. The board must consult"
+    _row, report = _compile(
+        f"The plan must be approved by {new_text}.",
+        f"In section 21, replace the Minister with {new_text}.",
+    )
+    assert _emitted_patch(report) == ("the Minister", new_text, 1)
+
+
 # --- typed <amend.in> instructions ------------------------------------------------
 
 
@@ -289,6 +440,116 @@ def test_typed_insert_naming_both_positions_is_refused() -> None:
     assert row.instruction_subfamily_status == "blocked_typed_amend_in_insert_anchor_unparsed"
     assert report.rows[0].operation is None
     assert report.operation_evidence_rows()[0].to_dict()["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "in the first place where it appears",
+        "in both places",
+        "where it first appears",
+        "in the second place",
+    ],
+)
+def test_typed_instruction_with_an_unreadable_occurrence_phrase_is_refused(phrase: str) -> None:
+    # These phrases name an occurrence the typed instruction cannot store.
+    # The row is refused rather than lowered as one occurrence.
+    body = (
+        "is amended by omitting <amend.in>the Minister</amend.in> "
+        f"{phrase} and substituting <amend.in>the Secretary</amend.in>."
+    )
+    row, report = _compile("The Secretary decides.", f"In {_typed(body)}")
+    assert row.instruction_subfamily_status == "blocked_multiple_occurrence_text_substitution"
+    assert row.text_substitution_scope == "inline_text_scope_ambiguous"
+    assert (row.old_text, row.new_text) == ("the Minister", "the Secretary")
+    assert report.rows[0].operation is None
+    evidence = report.operation_evidence_rows()[0].to_dict()
+    assert evidence["strict_disposition"] == "block"
+    assert evidence["detail"]["instruction_subfamily_rule_id"] == _AMBIGUOUS_SCOPE_RULE
+    assert phrase in evidence["detail"]["payload_match_texts"][0]
+
+
+def test_typed_occurrence_phrase_in_a_sibling_instruction_refuses_the_exact_substitution() -> None:
+    # The phrase governs the other instruction of the same provision. Nothing
+    # on the typed instruction records which sibling it governs, so the unread
+    # wording refuses this exact substitution as well.
+    target_xml = b"""\
+<act>
+  <body>
+    <prov id="S21"><label>21</label><heading>Target</heading>
+      <prov.body>
+        <subprov id="S21-1"><label>1</label><para><text>The Authority reviews.</text></para></subprov>
+        <subprov id="S21-2"><label>2</label><para><text>The Secretary decides.</text></para></subprov>
+      </prov.body>
+      <notes>
+        <history-note id="HN1">
+          <amended-provision>Section 21(1)</amended-provision>
+          <amending-operation>amended</amending-operation>
+          <amending-provision href="A3">section 3</amending-provision>
+          <amending-leg>Example Amendment Act 2025</amending-leg>
+          Section 21(1): amended by section 3 of the Example Amendment Act 2025 (2025 No 4).
+        </history-note>
+        <history-note id="HN2">
+          <amended-provision>Section 21(2)</amended-provision>
+          <amending-operation>amended</amending-operation>
+          <amending-provision href="A3">section 3</amending-provision>
+          <amending-leg>Example Amendment Act 2025</amending-leg>
+          Section 21(2): amended by section 3 of the Example Amendment Act 2025 (2025 No 4).
+        </history-note>
+      </notes>
+    </prov>
+  </body>
+</act>
+"""
+    amendment_xml = b"""\
+<act>
+  <body>
+    <prov id="A3"><label>3</label><heading>Amendment</heading>
+      <prov.body>
+        <subprov><label>1</label><para><text>
+          <citation jurisdiction="nz"><extref href="DLM1">Section 21(1)</extref></citation>
+          is amended by omitting <amend.in>the Board</amend.in> in the first place where it appears
+          and substituting <amend.in>the Authority</amend.in>.
+        </text></para></subprov>
+        <subprov><label>2</label><para><text>
+          <citation jurisdiction="nz"><extref href="DLM2">Section 21(2)</extref></citation>
+          is amended by omitting <amend.in>the Minister</amend.in>
+          and substituting <amend.in>the Secretary</amend.in>.
+        </text></para></subprov>
+      </prov.body>
+    </prov>
+  </body>
+</act>
+"""
+    target_document = parse_nz_source_document(target_xml)
+    operation_surface = build_operation_surface(
+        target_document,
+        work_id="act_public_2020_1",
+        archived_dependency_work_ids=frozenset({"act_public_2025_4"}),
+    )
+    payload_surface = build_payload_surface(
+        operation_surface,
+        dependency_documents={"act_public_2025_4": parse_nz_source_document(amendment_xml)},
+    )
+    effect_readiness = build_effect_readiness_surface(operation_surface, payload_surface)
+    workqueue = build_instruction_workqueue(
+        operation_surface, payload_surface, effect_readiness, target_document
+    )
+    report = build_effect_candidate_surface(operation_surface, payload_surface, effect_readiness, workqueue)
+    by_target = {row.target_address: row for row in report.rows}
+
+    exact = by_target["section:21/subsection:2"]
+    assert exact.candidate_status == "blocked"
+    assert exact.operation is None
+    assert exact.instruction_subfamily_rule_id == _AMBIGUOUS_SCOPE_RULE
+    assert (exact.old_text, exact.new_text) == ("the Minister", "the Secretary")
+    evidence = report.operation_evidence_rows_for((exact,))[0].to_dict()
+    assert evidence["strict_disposition"] == "block"
+
+    scoped = by_target["section:21/subsection:1"]
+    assert scoped.candidate_status == "blocked"
+    assert scoped.operation is None
+    assert scoped.instruction_subfamily_rule_id == _AMBIGUOUS_SCOPE_RULE
 
 
 def test_typed_verb_word_inside_payload_does_not_pick_the_verb() -> None:

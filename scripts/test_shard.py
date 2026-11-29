@@ -1146,6 +1146,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_new_zealand_effect_readiness.py",
         "test_new_zealand_instruction_payload_words.py",
         "test_new_zealand_instruction_workqueue.py",
+        "test_new_zealand_substitution_scope_refusal.py",
         "test_new_zealand_oracle_normalization.py",
         "test_new_zealand_self_consistency.py",
         "test_nz_surface_reuse.py",

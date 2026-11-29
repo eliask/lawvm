@@ -521,15 +521,21 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
         "quoted text (or its quotes do not balance), so the old/new boundary cannot be placed; the "
         "first occurrence is not taken (§1.7)."
     ),
+    "nz_instruction_semantics_blocked_following_clause_in_substitution_text": (
+        "Refusal: the old or new text of a prose substitution runs into a following numbered, lettered "
+        "or sentence-initial instruction, so the clause end was not found; the remainder is not taken "
+        "as replacement text (§1.5)."
+    ),
     "nz_instruction_semantics_blocked_target_citation_mismatch": (
         "Refusal: the explicit target citation in the operative phrase does not match the resolved "
         "target address — the lowering refuses rather than silently rebinding to a different target (§1.1)."
     ),
     "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution": (
         "Refusal: the occurrence scope is ambiguous (neither a single-occurrence nor an explicitly "
-        "each-place scope; e.g. 'in each place' or 'wherever' inside the old or new text rather than "
-        "at the instruction's scope position) — ambiguity is refused rather than resolved by parser "
-        "order (§1.7)."
+        "each-place scope; e.g. occurrence wording such as 'in both places', 'in the second place', "
+        "'where it first appears', 'wherever' or 'in each case' inside the old or new text or the "
+        "clause words rather than at the instruction's scope position) — ambiguity is refused rather "
+        "than resolved by parser order (§1.7)."
     ),
     "nz_instruction_semantics_blocked_structural_replacement_payload": (
         "Refusal: the payload is a structural replacement ('replace with:' whole-provision shape) that "
