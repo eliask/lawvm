@@ -138,7 +138,7 @@ def test_dry_run_refuses_the_pending_operation_instead_of_applying_it() -> None:
     before = (_FIXTURES / "usc-dryrun-before.htm").read_bytes()
     after = (_FIXTURES / "usc-dryrun-after.htm").read_bytes()
 
-    def _window(prefix: str) -> list[str]:
+    def _window(prefix: str):
         body = (
             '<section identifier="/us/pl/99/2/s1"><num value="1">SEC. 1. </num>'
             f"<content>{prefix}"
@@ -157,12 +157,28 @@ def test_dry_run_refuses_the_pending_operation_instead_of_applying_it() -> None:
             before_year="2023",
             after_year="2024",
         )
-        return [refusal.rule_id for refusal in report.refusals]
+        return report
 
-    assert US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID in _window(
-        "Effective upon the termination of the national emergency, "
+    # The dry-run temporal consumer has no permissive mode: pending conditional
+    # operations are always refused before mutation.  The unconditioned control
+    # reaches the same consumer and materializes the supported change.
+    pending = _window("Effective upon the termination of the national emergency, ")
+    assert any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+        for refusal in pending.refusals
     )
-    assert US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID not in _window("")
+    pending_rows = [row for row in pending.rows if row.section_key == "99:10"]
+    assert not any("19-year" in row.materialized_text for row in pending_rows)
+
+    unconditioned = _window("")
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+        for refusal in unconditioned.refusals
+    )
+    unconditioned_rows = [
+        row for row in unconditioned.rows if row.section_key == "99:10"
+    ]
+    assert any("19-year" in row.materialized_text for row in unconditioned_rows)
 
 
 def test_heading_naming_an_effective_date_does_not_defer_the_instruction() -> None:
