@@ -10,7 +10,7 @@ timeline-integrity break.
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from typing import Protocol, TypeIs, runtime_checkable
+from typing import Protocol, runtime_checkable
 from collections.abc import Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -32,7 +32,7 @@ type OccupancyObservationKey = tuple[LegalAddress, TemporalOperationSelectorKey]
 
 
 def occupancy_observation_key(
-    address: LegalAddress | None, source: str, op_id: object,
+    address: LegalAddress | None, source: str, op_id: str | None,
 ) -> OccupancyObservationKey | None:
     if address is None or not source or type(op_id) is not str or not op_id or op_id != op_id.strip():
         return None
@@ -153,10 +153,6 @@ class _TimelineBreakLike(Protocol):
     def rule_id(self) -> str: ...
 
 
-def _is_timeline_break_like(item: object) -> TypeIs[_TimelineBreakLike]:
-    return isinstance(item, _TimelineBreakLike)
-
-
 def materialize_temporal_write_windows(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     ops: Iterable[LegalOperation],
@@ -175,7 +171,7 @@ def materialize_temporal_write_windows(
     windows_by_address: dict[LegalAddress, list[_TimelineBreakLike]] = {}
     violations: dict[OccupancyObservationKey, list[_TimelineBreakLike]] = {}
     for item in breaks:
-        if not _is_timeline_break_like(item):
+        if not isinstance(item, _TimelineBreakLike):
             continue
         if item.scope == "window" and item.target_address is not None:
             windows_by_address.setdefault(item.target_address, []).append(item)
@@ -189,7 +185,7 @@ def materialize_temporal_write_windows(
     unresolved: list[_TimelineBreakLike] = []
     settled: set[OccupancyObservationKey] = set()
     for item in breaks:
-        if not _is_timeline_break_like(item) or item.scope != "window":
+        if not isinstance(item, _TimelineBreakLike) or item.scope != "window":
             unresolved.append(item)
             continue
         window = _interval_for_window(item, op_list)
