@@ -1,12 +1,14 @@
 """An amending section number, an appendix, or a quote cannot supply a body target."""
 
 import pytest
+from lxml import etree
 
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.estonia.fetch import _DEFAULT_RT_DB, open_rt_archive
 from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
 from lawvm.estonia.peg import extract_ee_ops
+from lawvm.estonia.target_resolution import strip_direct_target_title_prefix
 
 
 def _archived_clause(
@@ -241,3 +243,78 @@ def test_archive_repeal_binds_the_complete_local_calendar_date(suffix: str, effe
     else:
         assert operation.source is not None and operation.source.effective == effective
         assert [child.text for child in applied.statute.body.children[0].children] == ["", "Iseseisev norm"]
+
+
+
+def test_archived_abbreviated_title_preserves_its_own_repeal_list() -> None:
+    title = "Eesti NSV tsiviilkoodeks"
+    amendment_id = "174795"
+    if not _DEFAULT_RT_DB.is_file():
+        pytest.skip("Riigi Teataja archive unavailable")
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        raw_amendment = archive.get(f"https://www.riigiteataja.ee/akt/{amendment_id}.xml")
+        raw_other = archive.get("https://www.riigiteataja.ee/akt/33709.xml")
+    assert raw_amendment and raw_other
+    ops = parse_ee_amendment_ops(raw_amendment, f"ee/{amendment_id}", target_title=title)
+    expected = [*range(162, 195), *range(206, 280), 299, 347, *range(350, 450), *range(452, 470), 474, 475, 477, 478]
+    assert [(op.action, op.target.path) for op in ops] == [
+        (StructuralAction.REPEAL, (("section", str(label)),)) for label in expected
+    ]
+    for rival in ("Eesti NSV töökoodeks", "Eesti NSV kriminaalkoodeks"):
+        assert not parse_ee_amendment_ops(raw_amendment, f"ee/{amendment_id}", target_title=rival)
+    live = IRStatute(statute_id="ee/code", title=title, body=IRNode(kind=IRNodeKind.BODY, children=tuple(
+        IRNode(kind=IRNodeKind.SECTION, label=str(label), text=f"Jõus § {label}") for label in (162, 195, 478)
+    )))
+    selected = [op for op in ops if op.target.path in {(("section", "162"),), (("section", "478"),)}]
+    result = apply_ee_ops_conserved(live, selected)
+    assert len(result.applied_ops) == 2
+    assert [(node.label, node.text) for node in result.statute.body.children] == [
+        ("162", ""), ("195", "Jõus § 195"), ("478", ""),
+    ]
+
+    # Pärimisseadus § 174(1) independently uses the same abbreviation and
+    # journals for a different range, 531–565. The full act's legacy HTML
+    # work-selection route is separate from this exact clause test.
+    xml = etree.fromstring(raw_other)
+    html_block, = (element.text for element in xml.iter() if etree.QName(element).localname == "HTMLKonteiner")
+    assert html_block
+    html_body = etree.HTML(html_block)
+    paragraphs = [
+        " ".join("".join(str(part) for part in element.itertext()).split())
+        for element in html_body.iter("p")
+    ]
+    original, = (
+        text.removeprefix("(1) ")
+        for text in paragraphs if "ENSV tsiviilkoodeksi" in text and "531–565" in text
+    )
+    operand, bound = strip_direct_target_title_prefix(original, title)
+    assert bound and operand == "§-d 531–565 tunnistatakse kehtetuks."
+    assert strip_direct_target_title_prefix(original, "Eesti NSV töökoodeks") == (original, False)
+
+
+def test_archived_repeal_accounts_for_each_unlowered_independent_member() -> None:
+    if not _DEFAULT_RT_DB.is_file():
+        pytest.skip("Riigi Teataja archive unavailable")
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        raw = archive.get("https://www.riigiteataja.ee/akt/174795.xml")
+    assert raw
+    title = "Elamuseadus"
+    ops = parse_ee_amendment_ops(raw, "ee/174795", target_title=title)
+    mixed = [op for op in ops if op.raw_text.startswith("paragrahvid 1–6, § 8 punkt 3")]
+    assert len([op for op in mixed if op.action is StructuralAction.REPEAL]) == 49
+    assert {
+        op.payload.attrs["unconsumed_text"]
+        for op in mixed if op.action is StructuralAction.META and op.payload is not None
+    } == {"section:8/item:3", "section:17/subsection:1"}
+
+
+
+@pytest.mark.parametrize("qualifier", ["Ainult vormil", "Üksnes lisas 2"])
+def test_archived_qualified_prefix_cannot_borrow_the_regulation_citation(qualifier: str) -> None:
+    title = "Koolieelse lasteasutuse nõustamise tingimused ja kord sisehindamise küsimustes"
+    intro = "<p>Haridus- ja teadusministri\n\n13. augusti 2009. a määruse nr 62"
+    operation, = _archived_clause("113092012001", title, qualifier, transfer=(
+        intro, f"<p>{qualifier} {intro[3:]}",
+    ))
+    assert operation.action is StructuralAction.META
+    assert qualifier in operation.raw_text

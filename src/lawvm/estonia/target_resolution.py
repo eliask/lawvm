@@ -39,7 +39,8 @@ from lawvm.estonia.act_identity_registry import (
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
     _EE_REGULATION_CITATION_DATE,
-    _ee_generic_body_repeal_targets,
+    _read_ee_repeal_subject,
+    _strip_leading_quoted_act_reference,
     _ee_has_relative_section_target,
     _ee_parse_residual_op,
     _ee_mask_quoted_spans,
@@ -1289,6 +1290,7 @@ def new_format_lower_op_texts(
             effective,
             target_title,
             title_matcher=title_matcher,
+            repeal_work_heading=source.title,
         )
         if last_section and not has_section_ref(original_op_text) and _is_relative_section_instruction(effective):
             last_sect_raw = last_section.replace("_", " ")
@@ -2111,7 +2113,7 @@ def _strip_bound_repeal_publication_citation(text: str) -> str:
     if not text.startswith("("):
         return text
     citation, separator, tail = text[1:].partition(") ")
-    if separator and _is_printed_journal_citation(citation) and _ee_generic_body_repeal_targets(tail) is not None:
+    if separator and _is_printed_journal_citation(citation) and _read_ee_repeal_subject(tail) is not None:
         return tail
     return text
 
@@ -2122,13 +2124,14 @@ def strip_direct_target_title_prefix(
     *,
     title_matcher: Callable[[str, str], bool] = title_matches_para,
     quoted_title_context: str = "",
+    repeal_work_heading: str = "",
 ) -> tuple[str, bool]:
     """Strip an explicit target-act lead-in before a structural target."""
-    if not text or not (target_title or quoted_title_context):
+    if not text or not (target_title or quoted_title_context or repeal_work_heading):
         return text, False
     normalized = " ".join(text.split())
     title = " ".join(target_title.casefold().split())
-    work_heading = " ".join(quoted_title_context.casefold().split())
+    work_heading = " ".join(repeal_work_heading.casefold().split())
     genitives = {
         title.removesuffix(nominative) + genitive
         for nominative, genitive in (
@@ -2141,12 +2144,19 @@ def strip_direct_target_title_prefix(
         governed_title = work_heading.removesuffix(" muutmine")
         if is_specific_direct_target_fragment(governed_title):
             genitives.add(governed_title)
-    for prefix in genitives:
+    for prefix in tuple(genitives):
+        # Historical titles abbreviate Eesti NSV as ENSV. The rest of the
+        # title still has to agree exactly with the selected work.
+        if prefix.startswith("eesti nsv "):
+            genitives.add("ensv " + prefix.removeprefix("eesti nsv "))
+        elif prefix.startswith("ensv "):
+            genitives.add("eesti nsv " + prefix.removeprefix("ensv "))
+    for prefix in sorted(genitives):
         parts = normalized.split(" ", len(prefix.split()))
         if len(parts) != len(prefix.split()) + 1 or " ".join(parts[:-1]).casefold() != prefix:
             continue
         operand = _strip_bound_repeal_publication_citation(parts[-1])
-        if _ee_generic_body_repeal_targets(operand) is not None:
+        if _read_ee_repeal_subject(operand) is not None:
             return operand, True
     match = re.match(
         r"^[A-ZÜÕÖÄ].{0,360}?\b"
@@ -2162,6 +2172,14 @@ def strip_direct_target_title_prefix(
     tail = re.sub(r"\s+", " ", match.group("tail")).strip()
     if not tail or not title_matcher(target_title or quoted_title_context, quoted_title):
         return text, False
+    operative_tail = _strip_bound_repeal_publication_citation(tail)
+    if _read_ee_repeal_subject(operative_tail) is not None:
+        # The complete issuer/title grammar must consume this exact prefix.
+        # The permissive legacy title finder also matches fronted restrictions.
+        cited = _strip_leading_quoted_act_reference(text)
+        if cited is None or " ".join(cited.split()) != tail:
+            return text, False
+        return operative_tail, True
     if not re.match(
         r"(?:\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\.\s*,?\s*)?"
         r"(?:\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*(?:\.\s*,?\s*(?:ja\s+)?)?|"
@@ -2841,6 +2859,7 @@ def old_format_lower_op_texts(
             target_title,
             title_matcher=title_matches_para,
             quoted_title_context=source.title,
+            repeal_work_heading=source.title,
         )
         explicit_target = _old_format_effective_has_section_ref(effective)
         section = block_section if block_section is not None else last_section

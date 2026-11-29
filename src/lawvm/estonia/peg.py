@@ -1583,23 +1583,22 @@ def _classify_verb(text: str) -> str:
     return "unknown"
 
 
-_EE_EFFECTIVE_MONTHS = {
-    "jaanuarist": "01",
-    "veebruarist": "02",
-    "märtsist": "03",
-    "aprillist": "04",
-    "maist": "05",
-    "juunist": "06",
-    "juulist": "07",
-    "augustist": "08",
-    "septembrist": "09",
-    "oktoobrist": "10",
-    "novembrist": "11",
-    "detsembrist": "12",
-}
+_EE_MONTH_FORMS = (
+    ("jaanuar", "jaanuarist"),
+    ("veebruar", "veebruarist"),
+    ("märts", "märtsist"),
+    ("aprill", "aprillist"),
+    ("mai", "maist"),
+    ("juuni", "juunist"),
+    ("juuli", "juulist"),
+    ("august", "augustist"),
+    ("september", "septembrist"),
+    ("oktoober", "oktoobrist"),
+    ("november", "novembrist"),
+    ("detsember", "detsembrist"),
+)
 _EE_LOCAL_EFFECTIVE_DATE_RE = compile_classifier_regex(
-    r"\balates\s+(?P<year>[0-9]{4})\.\s*aasta\s+(?P<day>[0-9]{1,2})\.\s*"
-    r"(?P<month>" + "|".join(_EE_EFFECTIVE_MONTHS) + r")\b",
+    r"\balates\s+(?P<year>\d{4})\.\s*aasta\s+(?P<day>\d{1,2})\.\s*(?P<month>[A-Za-zÕÄÖÜŠŽõäöüšž]+)",
     re.IGNORECASE,
     classifier_id="estonia.peg.clause_local_effective_date",
     enable_prefilter=False,
@@ -1607,15 +1606,21 @@ _EE_LOCAL_EFFECTIVE_DATE_RE = compile_classifier_regex(
 
 
 def _extract_clause_local_effective_date(text: str, *, whole: bool = False) -> str:
-    """Read one calendar date from the authored `alates …` formula."""
+    """Read an authored date. The complete repeal frame requires its exact elative form."""
     match = _EE_LOCAL_EFFECTIVE_DATE_RE.fullmatch(text) if whole else _EE_LOCAL_EFFECTIVE_DATE_RE.search(text)
     if match is None:
         return ""
-    year, month, day = match.group("year", "month", "day")
-    try:
-        return date(int(year), int(_EE_EFFECTIVE_MONTHS[month.casefold()]), int(day)).isoformat()
-    except ValueError:
-        return ""
+    year, token, day = match.group("year", "month", "day")
+    month = token.casefold()
+    for number, (legacy_prefix, elative) in enumerate(_EE_MONTH_FORMS, 1):
+        if not whole and month.startswith(legacy_prefix):
+            return f"{year}-{number:02d}-{int(day):02d}"
+        if whole and month == elative:
+            try:
+                return date(int(year), number, int(day)).isoformat()
+            except ValueError:
+                return ""
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -3764,7 +3769,7 @@ _EE_REPEAL_SENTENCE_RE = compile_classifier_regex(
 )
 
 
-def _ee_generic_body_repeal_targets(text: str) -> _EERepealSubject | None:
+def _read_ee_repeal_subject(text: str) -> _EERepealSubject | None:
     """Consume a full section-led repeal list, including inherited local parents."""
     normalized = " ".join(_normalize_ee_parse_text(text).casefold().split()).rstrip(".;")
     effective = ""
@@ -4787,12 +4792,15 @@ def extract_ee_ops(
     clause = _ee_enacting_clause(per_op_clause_text)
     ops = _extract_ee_ops_inner(clause, source, seq_start)
     has_structural_repeal = any(
-        op.action is StructuralAction.REPEAL and op.witness_rule_id != _EE_UNPARSED_OPERATION_CLAUSE_RULE
+        op.action is StructuralAction.REPEAL and op.witness_rule_id not in {
+            _EE_UNPARSED_OPERATION_CLAUSE_RULE, _EE_PLURAL_ITEM_REPLACE_MISSING_LABEL_REPEAL_RULE,
+        }
         for op in ops
     )
     if has_structural_repeal:
-        repeal = _ee_generic_body_repeal_targets(clause.operand or "")
-        if repeal is None or not _ee_repeal_proposals_have_complete_subject(ops, repeal):
+        repeal = _read_ee_repeal_subject(clause.operand or "")
+        proposed = _ee_proposed_repeal_members(ops)
+        if repeal is None or proposed is None or not proposed <= repeal.body_members:
             ops = [_ee_parse_residual_op(
                 per_op_clause_text, source, seq_start, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
                 parser_action="repeal", unconsumed=per_op_clause_text,
@@ -4800,6 +4808,17 @@ def extract_ee_ops(
         else:
             if repeal.effective:
                 ops = [replace(op, source=replace(op.source or source, effective=repeal.effective)) for op in ops]
+            absent_members = sorted(
+                repeal.body_members - proposed, key=lambda member: (str(member.address), member.sentence_indexes),
+            )
+            for member in absent_members:
+                unresolved = str(member.address)
+                if member.sentence_indexes:
+                    unresolved += f" sentences {tuple(index + 1 for index in member.sentence_indexes)}"
+                ops.append(_ee_parse_residual_op(
+                    per_op_clause_text, source, seq_start + len(ops), rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                    parser_action="repeal", unconsumed=unresolved,
+                ))
             if repeal.appendix_labels:
                 ops.append(_ee_parse_residual_op(
                     per_op_clause_text, source, seq_start + len(ops), rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
@@ -4826,7 +4845,7 @@ def extract_ee_ops(
 
 
 
-def _ee_repeal_proposals_have_complete_subject(ops: list[LegalOperation], source: _EERepealSubject) -> bool:
+def _ee_proposed_repeal_members(ops: list[LegalOperation]) -> frozenset[_EERepealMember] | None:
     from lawvm.estonia.ee_instruction_waist import read_sentence_target_meta
 
     members: set[_EERepealMember] = set()
@@ -4836,14 +4855,14 @@ def _ee_repeal_proposals_have_complete_subject(ops: list[LegalOperation], source
         elif op.action is StructuralAction.REPLACE and op.payload is not None and not op.payload.text:
             sentence = read_sentence_target_meta(op.payload)
             if sentence is None or not sentence.sentence_indexes or op.payload.children:
-                return False
+                return None
             member = _EERepealMember(address=op.target, sentence_indexes=tuple(sentence.sentence_indexes))
         else:
-            return False
+            return None
         if member in members:
-            return False
+            return None
         members.add(member)
-    return members == source.body_members
+    return frozenset(members)
 
 def _ee_per_op_clause_text(op_text: str) -> str:
     """The per-op verbatim instruction text used as provenance footing.
@@ -5118,7 +5137,7 @@ def _extract_ee_ops_inner(
             provenance_tags=(clean_before_act_ref_strip[:400], rule),
             witness_rule_id=rule,
         )]
-    if clause.printed_section_operand and action == "repeal" and _ee_generic_body_repeal_targets(clean) is None:
+    if clause.printed_section_operand and action == "repeal" and _read_ee_repeal_subject(clean) is None:
         return [_ee_parse_residual_op(
             clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
             parser_action=action, unconsumed=clean,
