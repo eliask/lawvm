@@ -24,7 +24,7 @@ import sys
 from typing import Any
 
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.finland.editorial_notice import opens_with_repeal_notice
+from lawvm.finland.editorial_notice import complete_repeal_notice
 
 importlib.import_module("lawvm.finland.section_resolver")
 
@@ -115,7 +115,7 @@ _TULEE_VOIMAAN_DATE_RE = compile_classifier_regex(
 # of the span.  Substantive text that says "on kumottu" mid-sentence without a
 # cited repealing act is not a marker.
 def _is_repeal_marker_text(text: str) -> bool:
-    return opens_with_repeal_notice(text or "")
+    return complete_repeal_notice(text or "") is not None
 
 
 def _local_tag(el: Any) -> str:

@@ -18,11 +18,7 @@ import pytest
 from lxml import etree
 
 from lawvm.corpus_store import resolve_farchive_path
-from lawvm.finland.inline_repeal_stub import (
-    _is_paragraph_level_kumottu_stub,
-    extract_paragraph_stub_amendment_id,
-    extract_paragraph_stub_target_range,
-)
+from lawvm.finland.inline_repeal_stub import _detect_fi_inline_repeal_stub
 from lawvm.semantic.projection import semantic_structure_from_oracle
 
 # ---------------------------------------------------------------------------
@@ -53,7 +49,7 @@ def _make_repeal_stub(
 
 
 # ---------------------------------------------------------------------------
-# Detector: _is_paragraph_level_kumottu_stub
+# Projection detector
 # ---------------------------------------------------------------------------
 
 class TestIsParagraphLevelKumottuStub:
@@ -62,7 +58,7 @@ class TestIsParagraphLevelKumottuStub:
         para = _make_repeal_stub(
             text="2 kohta on kumottu A:lla 25.11.2021/1030.",
         )
-        assert _is_paragraph_level_kumottu_stub(para) is True
+        assert _detect_fi_inline_repeal_stub(para) is not None
 
     def test_range_kohta_match(self) -> None:
         """'1–2 kohta on kumottu A:lla 25.11.2021/1030.' → match (range form)."""
@@ -70,7 +66,7 @@ class TestIsParagraphLevelKumottuStub:
             eid="chp_1__sec_3__subsec_1__para_1v20211030",
             text="1\u20132 kohta on kumottu A:lla 25.11.2021/1030.",
         )
-        assert _is_paragraph_level_kumottu_stub(para) is True
+        assert _detect_fi_inline_repeal_stub(para) is not None
 
     def test_hyphen_range_match(self) -> None:
         """ASCII hyphen range '1-2 kohta ...' also matches."""
@@ -78,14 +74,14 @@ class TestIsParagraphLevelKumottuStub:
             eid="chp_1__sec_3__subsec_1__para_1v20211030",
             text="1-2 kohta on kumottu A:lla 25.11.2021/1030.",
         )
-        assert _is_paragraph_level_kumottu_stub(para) is True
+        assert _detect_fi_inline_repeal_stub(para) is not None
 
     def test_muutettu_no_match(self) -> None:
         """'muutettu' (amended) is NOT a repeal stub."""
         para = _make_repeal_stub(
             text="2 kohta on muutettu A:lla 25.11.2021/1030.",
         )
-        assert _is_paragraph_level_kumottu_stub(para) is False
+        assert _detect_fi_inline_repeal_stub(para) is None
 
     def test_numbered_paragraph_no_match(self) -> None:
         """A <paragraph> with a <num> child is NOT a repeal stub."""
@@ -95,7 +91,7 @@ class TestIsParagraphLevelKumottuStub:
             include_num=True,
             num_text="2)",
         )
-        assert _is_paragraph_level_kumottu_stub(para) is False
+        assert _detect_fi_inline_repeal_stub(para) is None
 
     def test_plain_paragraph_eid_match(self) -> None:
         """A plain paragraph eId can carry an italic Finlex repeal stub."""
@@ -103,7 +99,7 @@ class TestIsParagraphLevelKumottuStub:
             eid="chp_1__sec_3__subsec_1__para_2",  # no vYYYYMMDD suffix
             text="2 kohta on kumottu A:lla 25.11.2021/1030.",
         )
-        assert _is_paragraph_level_kumottu_stub(para) is True
+        assert _detect_fi_inline_repeal_stub(para) is not None
 
     def test_no_italic_no_match(self) -> None:
         """The repeal text without <i> wrapper is not matched."""
@@ -111,13 +107,13 @@ class TestIsParagraphLevelKumottuStub:
             text="2 kohta on kumottu A:lla 25.11.2021/1030.",
             include_italic=False,
         )
-        assert _is_paragraph_level_kumottu_stub(para) is False
+        assert _detect_fi_inline_repeal_stub(para) is None
 
     def test_non_breaking_space_tolerated(self) -> None:
         """Non-breaking spaces inside the text do not break detection."""
         text_with_nbsp = "2\u00a0kohta\u00a0on\u00a0kumottu\u00a0A:lla\u00a025.11.2021/1030."
         para = _make_repeal_stub(text=text_with_nbsp)
-        assert _is_paragraph_level_kumottu_stub(para) is True
+        assert _detect_fi_inline_repeal_stub(para) is not None
 
     def test_momentti_form_matches(self) -> None:
         """'2 momentti on kumottu A:lla ...' is also a valid repeal stub."""
@@ -125,7 +121,7 @@ class TestIsParagraphLevelKumottuStub:
             eid="chp_1__sec_3__subsec_1__para_2v20211030",
             text="2 momentti on kumottu A:lla 25.11.2021/1030.",
         )
-        assert _is_paragraph_level_kumottu_stub(para) is True
+        assert _detect_fi_inline_repeal_stub(para) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -141,17 +137,23 @@ class TestExtractHelpers:
             '<ref href="#entryIntoForce_20211030">25.11.2021/1030</ref>.</i></p></content>'
             '</paragraph>'
         )
-        assert extract_paragraph_stub_amendment_id(para) == "2021/1030"
+        observation = _detect_fi_inline_repeal_stub(para)
+        assert observation is not None
+        assert observation["amendment_id"] == "2021/1030"
 
     def test_amendment_id_from_plain_text_fallback(self) -> None:
         """Amendment id extracted from plain text when no <ref>."""
         para = _make_repeal_stub(text="2 kohta on kumottu A:lla 25.11.2021/1030.")
-        assert extract_paragraph_stub_amendment_id(para) == "2021/1030"
+        observation = _detect_fi_inline_repeal_stub(para)
+        assert observation is not None
+        assert observation["amendment_id"] == "2021/1030"
 
     def test_target_range_single(self) -> None:
         """Single kohta target → list of one."""
         para = _make_repeal_stub(text="2 kohta on kumottu A:lla 25.11.2021/1030.")
-        assert extract_paragraph_stub_target_range(para) == [2]
+        observation = _detect_fi_inline_repeal_stub(para)
+        assert observation is not None
+        assert observation["target_range"] == [2]
 
     def test_target_range_range(self) -> None:
         """Range kohta target → list covering range."""
@@ -159,7 +161,9 @@ class TestExtractHelpers:
             eid="chp_1__sec_3__subsec_1__para_1v20211030",
             text="1\u20132 kohta on kumottu A:lla 25.11.2021/1030.",
         )
-        assert extract_paragraph_stub_target_range(para) == [1, 2]
+        observation = _detect_fi_inline_repeal_stub(para)
+        assert observation is not None
+        assert observation["target_range"] == [1, 2]
 
 
 # ---------------------------------------------------------------------------
@@ -187,6 +191,34 @@ def _make_subsection_with_stub() -> etree._Element:
 
 
 class TestProjectionStripping:
+    def test_finlex_deferred_commencement_and_prior_wording_banner(self) -> None:
+        # Law 1996/1094, chapter 2, sections 5 and 6.
+        para = _make_repeal_stub(text=(
+            "4 kohta on kumottu L:lla 19.11.2004/983, joka tulee voimaan "
+            "A:lla säädettävänä ajankohtana. Aiempi sanamuoto kuuluu:"
+        ))
+        observation = _detect_fi_inline_repeal_stub(para)
+        assert observation is not None
+        assert observation["target_range"] == [4]
+        assert observation["amendment_id"] == "2004/983"
+
+    @pytest.mark.parametrize("inside_italics", [True, False])
+    def test_provision_after_notice_stays_in_projected_wording(self, inside_italics: bool) -> None:
+        subsection = _make_subsection_with_stub()
+        italics = subsection.find(".//i")
+        assert italics is not None
+        tail = " Lupa on voimassa viisi vuotta."
+        if inside_italics:
+            italics.text = (italics.text or "") + tail
+        else:
+            italics.tail = tail
+        observations: list[dict] = []
+        projected = semantic_structure_from_oracle(subsection, _observations_out=observations)
+        assert projected is not None
+        child = next(child for child in projected.children if tail.strip() in child.text)
+        assert child.label_basis != "editorial_repeal_notice"
+        assert not observations
+
     def test_stub_absent_from_children(self) -> None:
         """The repeal stub paragraph must not appear in the projected children."""
         subsec = _make_subsection_with_stub()

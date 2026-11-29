@@ -18,7 +18,7 @@ from lawvm.finland.editorial_notice import (
     own_notice_source_amendment_id,
     finlex_editorial_notice_ordinals,
     is_finlex_editorial_notice_text,
-    opens_with_repeal_notice,
+    complete_repeal_notice,
     scan_finlex_editorial_notices,
 )
 from lawvm.semantic import projection
@@ -79,7 +79,7 @@ def test_bare_on_kumottu_in_prose_is_not_a_notice() -> None:
     prose = "Jos sopimus on kumottu lailla tai asetuksella, sovelletaan mitä L:lla 5/2020 säädetään."
 
     assert not contains_repeal_notice(prose)
-    assert not opens_with_repeal_notice(prose)
+    assert complete_repeal_notice(prose) is None
     assert not contains_repeal_notice("Päätös, joka on kumottu hallinto-oikeudessa, ei ole täytäntöönpanokelpoinen.")
 
 

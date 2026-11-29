@@ -195,7 +195,10 @@ def is_finlex_editorial_notice_text(text: str, kind: str = "") -> bool:
         return False
     if _WHOLE_NODE_NOTICE_RE.match(stripped):
         return True
-    return bool(_REPEAL_VERB_RE.search(stripped) and _ABBREVIATED_AUTHORITY_RE.search(stripped))
+    if not (_REPEAL_VERB_RE.search(stripped) and _ABBREVIATED_AUTHORITY_RE.search(stripped)):
+        return False
+    notice = leading_unit_repeal_notice(stripped)
+    return notice is None or _MARKER_TAIL_RE.fullmatch(stripped[notice.end :]) is not None
 
 
 def finlex_editorial_notice_ordinals(text: str) -> list[int] | None:
@@ -265,7 +268,7 @@ def leading_unit_repeal_notice(text: str) -> FinlexEditorialNotice | None:
 _MARKER_TAIL_RE = compile_classifier_regex(
     rf"\s*+(?:v\.\s++\d{{4}}\s*+)?+"
     rf"(?:,\s*+joka\s++(?:tulee|tuli)\s++voimaan\s++(?:{_DATE}"
-    r"|(?:valtioneuvoston\s++)?+(?:asetuksella|lailla)\s++säädettävänä\s++ajankohtana)"
+    r"|(?:(?:valtioneuvoston\s++)?+asetuksella|lailla|A:lla)\s++säädettävänä\s++ajankohtana)"
     rf"|,\s*+joka\s++on\s++voimassa\s++{_DATE}\s++alkaen)?+"
     r"(?:,\s*+ks\.\s++[^.\n]{1,200}+)?+"
     r"[\s,.]*+(?:Aiempi\s++sanamuoto\s++kuuluu\s*+:?+\s*+)?+",
@@ -275,8 +278,8 @@ _MARKER_TAIL_RE = compile_classifier_regex(
 )
 
 
-def opens_with_repeal_notice(text: str) -> bool:
-    """Return True when the whole of ``text`` is a cited repeal marker.
+def complete_repeal_notice(text: str) -> FinlexEditorialNotice | None:
+    """Return the cited repeal marker that accounts for the whole text.
 
     The notice opens the text (see ``_opening_prefix_kind``), names its unit
     or an abbreviated authority ("A:lla"), and is followed only by its
@@ -287,11 +290,12 @@ def opens_with_repeal_notice(text: str) -> bool:
     stripped = text.strip()
     for notice, _prefix_kind in _opening_notices(stripped):
         if notice.kind != "repeal" or not notice.citation:
-            return False
+            return None
         if notice.unit is None and ":" not in notice.authority:
-            return False
-        return _MARKER_TAIL_RE.fullmatch(stripped[notice.end :]) is not None
-    return False
+            return None
+        if _MARKER_TAIL_RE.fullmatch(stripped[notice.end :]):
+            return notice
+    return None
 
 
 def contains_repeal_notice(text: str) -> bool:
