@@ -506,6 +506,7 @@ _CORRIGENDUM_XHTML = b"<html><body><p>Article 2 is replaced.</p></body></html>"
 def _offline_cellar(
     monkeypatch, base, base_payload, *, amender=_AMENDER, amender_payload=None, formats=("xhtml", "fmx4"),
 ):
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     smoke = _load_smoke_module()
     relations = (
         f"<AMENDED_BY_WORK><URI><IDENTIFIER>{amender}</IDENTIFIER></URI></AMENDED_BY_WORK>"
@@ -536,7 +537,6 @@ def _run_replay_cli(celex, cache_dir, *, pit_date=None):
 
 
 def test_formex_amender_reaches_cli_and_dated_replay(monkeypatch, tmp_path, capsys) -> None:
-    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     smoke = _load_smoke_module()
     fetched = _offline_cellar(monkeypatch, _BASE, smoke._BASELINE_FORMEX, amender_payload=_REPLACEMENT_FORMEX)
     _run_replay_cli(_BASE, tmp_path)
@@ -573,7 +573,6 @@ def test_formex_amender_reaches_cli_and_dated_replay(monkeypatch, tmp_path, caps
 
 
 def test_formex_annex_replacement_reaches_dated_replay(monkeypatch, tmp_path, capsys) -> None:
-    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     smoke = _load_smoke_module()
     base = smoke._BASELINE_FORMEX.replace(
         b"</ACT>",
@@ -662,7 +661,6 @@ def test_formex_annex_replacement_reaches_dated_replay(monkeypatch, tmp_path, ca
 
 
 def test_selected_formex_without_operations_is_refused(monkeypatch, tmp_path) -> None:
-    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     smoke = _load_smoke_module()
     fetched = _offline_cellar(monkeypatch, _BASE, smoke._BASELINE_FORMEX, amender_payload=smoke._BASELINE_FORMEX)
     with pytest.raises(RuntimeError, match="eu_replay_empty_operative_extraction"):
@@ -679,7 +677,6 @@ def test_formex_consolidation_cannot_be_the_replay_baseline(monkeypatch, tmp_pat
 
 
 def test_formex_consolidation_cannot_supply_amending_operations(monkeypatch, tmp_path) -> None:
-    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     smoke = _load_smoke_module()
     base = smoke._BASELINE_FORMEX.replace(
         b"</ACT>",
@@ -708,7 +705,6 @@ def test_formex_consolidation_cannot_supply_amending_operations(monkeypatch, tmp
 def test_formex_amender_with_unresolved_instruction_refuses_partial_replay(
     monkeypatch, tmp_path
 ) -> None:
-    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     smoke = _load_smoke_module()
     data = _REPLACEMENT_FORMEX.replace(
         b"</ENACTING.TERMS>",
@@ -721,7 +717,6 @@ def test_formex_amender_with_unresolved_instruction_refuses_partial_replay(
 
 
 def test_xhtml_only_baseline_and_residual_still_use_legacy_route(monkeypatch, tmp_path, capsys) -> None:
-    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     base = b'<html><body><p class="oj-ti-art">Article 2</p><p>Legacy baseline.</p></body></html>'
     _offline_cellar(monkeypatch, _BASE, base, formats=("xhtml",))
     _run_replay_cli(_BASE, tmp_path)
