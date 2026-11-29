@@ -598,49 +598,16 @@ def _canonical_archive_available() -> bool:
     return (Path(root) / "data" / "us_federal.farchive").exists()
 
 
-# Opt-in env flag to run the WHOLE corpus through the SERIAL builder in a single
-# process (the historical path). The default real-corpus test below runs the full
-# corpus through the PARALLEL builder (byte-identical ledger, same assertions) so the
-# shard stays fast; this flag exists only for an explicit single-process reproduction.
-_FULL_CORPUS_SERIAL = os.environ.get("LAWVM_US_FULL_CORPUS_TEST") == "1"
-
-# Worker count for the parallelized real-corpus ledger build. Bounded so the test
-# stays well under the local Linux environment memory ceiling (each worker holds an open farchive handle).
-_SPEC_LEDGER_TEST_WORKERS = min(8, (os.cpu_count() or 2))
-
-
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
 )
 def test_real_corpus_builds_a_ranked_ledger_with_every_fired_rule_cataloged() -> None:
-    """Full real corpus, ranked + every-fired-rule-cataloged — parallelized.
-
-    The POINT of this test is the ledger SHAPE over the *whole* real corpus (rules
-    ranked contradicted-desc, no legacy_unknown blind spots, the amendatory family
-    visible). Coverage is therefore NOT sampled: every included window is evaluated.
-    Only the EXECUTION MODEL changes — the windows are sharded across worker processes
-    via :func:`build_us_spec_ledger_parallel`, whose determinism contract makes the
-    resulting ledger byte-identical to the serial builder (pinned by the dedicated
-    parallel-vs-serial test below). The corpus grew to 175+ windows (the title-42
-    ACA-era window alone composes 800+ Public Laws); serial evaluation was ~15-20 min.
-    Set ``LAWVM_US_FULL_CORPUS_TEST=1`` to run the full sweep through the single-process
-    serial builder instead.
-    """
+    """Rank every fired rule over all windows in the current pytest worker."""
     from lawvm.us_federal.bench import load_corpus
-    from lawvm.us_federal.sources import open_us_federal_farchive
 
     windows = load_corpus(DEFAULT_CORPUS)
-    if _FULL_CORPUS_SERIAL:
-        archive = open_us_federal_farchive(readonly=True)
-        try:
-            ledger = build_us_spec_ledger(archive, windows)
-        finally:
-            archive.close()
-    else:
-        ledger = build_us_spec_ledger_parallel(
-            windows, workers=_SPEC_LEDGER_TEST_WORKERS
-        )
+    ledger = build_us_spec_ledger_parallel(windows, workers=1)
 
     assert isinstance(ledger, SpecLedger)
     assert ledger.jurisdiction == "us"
