@@ -105,6 +105,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_flat_part_repeal_span": "A flat part-level repeal span removes the whole addressed part subtree as a single structural repeal.",
     "ee_compound_section_item_subsection_repeal": "A compound clause naming a section item and a subsection repeals both the item and the subsection (living spec §30).",
     "ee_cross_act_transitional_section_repeal": "A cross-act transitional repeal helper handles only act-named whole-section lists, never mixed section/subsection clauses (living spec §69).",
+    "ee_cross_act_transitional_repeal_unlowered": "An act-named cross-act transitional repeal with unread governing scope or an incomplete set of matching final operations is reported and withheld.",
 
     # --- Renumber / move semantics ----------------------------------------------------
     "ee_chapter_heading_insert_after_section": "A chapter-heading insert positioned after a section inserts the heading at that boundary without absorbing the section.",
@@ -127,6 +128,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_text_replace_quoted_legal_title_protection": "A quoted legal title inside replacement payload is protected from being treated as the replaced old text.",
     "ee_textual_invalidation_as_text_delete": "A textual-invalidation clause ('jäetakse välja') lowers to a text delete, not a structural repeal.",
     "ee_direct_title_global_text_replace": "A direct-title clause stating a global rewrite compiles to a statute-wide text replace on the named act.",
+    "ee_global_text_replace_exclusion_unconsumed": "A statute-wide text replace whose 'välja arvatud' exception list is not read completely is not lowered at all, so no excepted provision is rewritten.",
     "ee_global_text_replace_statute_and_annex_scope": "A statute-wide 'tekstis' text replace also rewrites the act's annexes in scope.",
     "ee_global_text_replace_statute_and_annex_heading_scope": "A statute-and-annex text replace extends to annex headings as well as annex body text.",
     "ee_global_title_text_rewrite_no_payload_composition": "A global title rewrite uses typed text-rewrite semantics and does not compose a structural payload.",
@@ -232,6 +234,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_unstructured_single_clause_amendment_body": "An unstructured single-clause amendment body is lowered as one operative clause, not dropped for lacking item markup.",
 
     # --- Unparsed / unsupported coverage debt -----------------------------------------
+    "ee_instruction_exception_unread": "An instruction whose unquoted words carry an exception (välja arvatud, v.a, erandina, peale) is not lowered unless it is a statute-wide text replacement with a fully read exclusion set; no excepted provision is taken as the target.",
     "ee_unparsed_operation_clause": "An unclassifiable source instruction is preserved as a META coverage-debt carrier, not silently dropped (living spec §79).",
     "ee_old_format_unparsed_meta_rejected": "An old-format clause that cannot be parsed into a body op is rejected as meta with a recorded reason.",
     "ee_plaintext_numbered_clause_split": "A flat plaintext body splits into its numbered clauses, each recognized as a separate operative instruction (living spec §71.1).",

@@ -46,7 +46,7 @@ import html
 import re
 import sys
 import unicodedata
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from lawvm.core.provenance import compute_source_anchor
@@ -62,6 +62,7 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.semantic_types import FacetKind, is_text_patch_delete, is_text_patch_replace
+from lawvm.core.tree_ops import default_label_sort_key
 from lawvm.core.unicode_folds import CF_FORMAT_CPS, PD_DASH_CPS, ZS_NON_ASCII_SPACE_CPS
 from lawvm.estonia.text_morphology import (
     _EE_ARUANDED_ARUANNE_FORMS_RULE,
@@ -489,7 +490,7 @@ def parse_target(text: str) -> LegalAddress | None:
 
         # Subitem: alampunkt(i/is) K  (rarely targeted directly)
         m_subitem = re.search(
-            r'\balampunkt[i|is]?\s+(\d[\d¹²³]*|[a-z][\d]*)',
+            r'\balampunkt(?:i|is|ist|iga)?\s+(\d[\d¹²³]*|[a-z][\d]*)',
             local_scope, re.IGNORECASE
         )
         if m_subitem:
@@ -3584,77 +3585,228 @@ def _extract_appendix_table_categories(text: str) -> list[str]:
     return deduped
 
 
-def _extract_global_text_replace_exclusions(text: str) -> list[tuple[tuple[str, str], ...]]:
-    """Extract explicit provision exclusions from statute-wide replace clauses."""
-    m = re.search(r'\bvälja\s+arvatud\s+(.+?)\s*,\s*asendatakse\b', text, re.IGNORECASE)
-    if not m:
-        return []
+_EE_GLOBAL_TEXT_REPLACE_EXCLUSION_UNCONSUMED_RULE = "ee_global_text_replace_exclusion_unconsumed"
+_EE_EXCLUSION_CLAUSE_RE = compile_classifier_regex(
+    r"\bvälja\s{1,3}arvatud\s{1,3}(?P<clause>[^\s„“”\"«»][^„“”\"«»]{0,600}?),\s{0,3}asendatakse\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.global_text_replace.exclusion_clause",
+    enable_prefilter=False,
+)
+_EE_INSTRUCTION_EXCEPTION_UNREAD_RULE = "ee_instruction_exception_unread"
+# "välja arvatud" is the form the exclusion reader reads; "v.a", "erandina" and
+# "peale <provision>" are exception markers it does not read yet.
+_EE_EXCEPTION_MARKER_RE = compile_classifier_regex(
+    r"\bvälja\s{1,3}arvatud\b|\bv\.\s?a\b|\berandina\b|\bpeale\s{1,3}(?:§|paragrahv|lõi|punkt|alapunkt|peatük|osa\b|jagu|jao\b)",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.instruction.exception_marker",
+    enable_prefilter=False,
+)
+_EE_PAYLOAD_INTRO_RE = compile_classifier_regex(
+    r"\b(?:järgmises|järgnevas)\s{1,3}sõnastuses\b|\bjärgmiselt\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.instruction.payload_intro",
+    enable_prefilter=False,
+)
+_EE_QUOTED_SPAN_RE = compile_classifier_regex(
+    r"[„“\"«][^„“”\"«»]{0,20000}[”“\"»]",
+    classifier_id="estonia.peg.global_text_replace.quoted_span",
+    enable_prefilter=False,
+)
+_EE_EXCLUSION_LABEL = r"(?:\d{1,4} \d{1,2}|\d{1,4}[" + _EE_SUPERSCRIPT_DIGIT_CLASS + r"]{1,3}|\d{1,4})"
+_EE_EXCLUSION_LIST_SEPARATOR_RE = compile_classifier_regex(
+    r" ?, ?| (?:ja|ning) ",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.global_text_replace.exclusion_list_separator",
+    enable_prefilter=False,
+)
+_EE_EXCLUSION_RANGE_SEPARATOR_RE = compile_classifier_regex(
+    r" ?[" + _EE_DASH_CLASS + r"] ?| kuni ",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.global_text_replace.exclusion_range_separator",
+    enable_prefilter=False,
+)
+_EE_EXCLUSION_LABEL_RE = compile_classifier_regex(
+    _EE_EXCLUSION_LABEL,
+    classifier_id="estonia.peg.global_text_replace.exclusion_label",
+    enable_prefilter=False,
+)
+_EE_EXCLUSION_ITEM_PREFIX_RE = compile_classifier_regex(
+    r"§(?:[" + _EE_DASH_CLASS + r"](?:s|des))? ?",
+    classifier_id="estonia.peg.global_text_replace.exclusion_item_prefix",
+    enable_prefilter=False,
+)
+_EE_EXCLUSION_SUBSECTION_HEAD_RE = compile_classifier_regex(
+    r"(?P<section>" + _EE_EXCLUSION_LABEL + r") (?:lõikes|lõike|lõigetes) ",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.global_text_replace.exclusion_subsection_head",
+    enable_prefilter=False,
+)
+_EE_EXCLUSION_HEADING_RE = compile_classifier_regex(
+    r"(?P<section>" + _EE_EXCLUSION_LABEL + r") pealkirja(?:s|st)?",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.global_text_replace.exclusion_heading",
+    enable_prefilter=False,
+)
 
-    exclusions: list[tuple[tuple[str, str], ...]] = []
-    excluded_clause = m.group(1).strip()
-    consumed_spans: list[tuple[int, int]] = []
 
-    for subsection_match in re.finditer(
-        r'§(?:-s|-des)?\s*(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+(?:lõikes?|lõigetes)\s+(.+?)'
-        r'(?=(?:\s*,\s*§|\s+(?:ja|ning)\s+§|$))',
-        excluded_clause,
-        re.IGNORECASE,
-    ):
-        sec_label = _normalize_num(subsection_match.group(1))
-        subsection_labels = _expand_ee_numeric_list(subsection_match.group(2))
-        for sub_label in subsection_labels:
-            exclusions.append((
-                ("section", sec_label),
-                ("subsection", sub_label),
-            ))
-        consumed_spans.append(subsection_match.span())
-
-    if consumed_spans:
-        parts_source: list[str] = []
-        last = 0
-        for start, end in consumed_spans:
-            parts_source.append(excluded_clause[last:start])
-            last = end
-        parts_source.append(excluded_clause[last:])
-        excluded_clause = " ".join(parts_source)
-        excluded_clause = re.sub(r'(?:\s*,\s*){2,}', ', ', excluded_clause)
-        excluded_clause = re.sub(r'^\s*(?:,\s*)+', '', excluded_clause)
-        excluded_clause = re.sub(r'(?:,\s*)?(?:ja|ning)\s*$', '', excluded_clause, flags=re.IGNORECASE)
-        excluded_clause = excluded_clause.strip(" ,")
-
-    for section_match in re.finditer(
-        r'§(?:-s|-des)?\s*((?:\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)(?:\s*(?:,|ja|ning)\s*\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)*)'
-        r'(?=(?:\s*,\s*§|\s+(?:ja|ning)\s+§|$))',
-        excluded_clause,
-        re.IGNORECASE,
-    ):
-        for sec_label in _expand_ee_numeric_list(section_match.group(1)):
-            exclusions.append((("section", sec_label),))
-
-    seen: set[tuple[tuple[str, str], ...]] = set()
-    deduped: list[tuple[tuple[str, str], ...]] = []
-    for path in exclusions:
-        if path in seen:
-            continue
-        seen.add(path)
-        deduped.append(path)
-    return sorted(deduped, key=lambda path: (len(path), path))
+def _parse_complete_ee_label_list(raw: str) -> list[str] | None:
+    """Labels of a ``N, M ja K–L`` list, with each part and range read in full."""
+    labels: list[str] = []
+    for part in _EE_EXCLUSION_LIST_SEPARATOR_RE.split(raw):
+        bounds = _EE_EXCLUSION_RANGE_SEPARATOR_RE.split(part)
+        if len(bounds) > 2 or not all(_EE_EXCLUSION_LABEL_RE.fullmatch(bound) for bound in bounds):
+            return None
+        if len(bounds) == 2 and default_label_sort_key(_normalize_num(bounds[0])) > default_label_sort_key(
+            _normalize_num(bounds[1])
+        ):
+            return None
+        expanded = _expand_ee_numeric_list(part)
+        if not expanded:
+            return None
+        labels.extend(expanded)
+    return labels
 
 
-def _extract_global_text_replace_heading_exclusions(text: str) -> list[tuple[tuple[str, str], ...]]:
-    """Extract heading-only exclusions from statute-wide replace clauses."""
-    m = re.search(r'\bvälja\s+arvatud\s+(.+?)\s*,\s*asendatakse\b', text, re.IGNORECASE)
-    if not m:
-        return []
-    excluded_clause = m.group(1).strip()
+@dataclass(frozen=True)
+class _EEGlobalTextReplaceExclusions:
+    """Provision exclusions read from one statute-wide replace clause.
+
+    ``marker_snippet`` is the clause text from the first exception marker on the
+    instruction surface (empty when there is none). ``unconsumed`` is the part
+    of the exception text that no exclusion shape accounts for. A non-empty
+    value means the exception set is not known, so the replacement must not be
+    lowered with a partial exception set.
+    """
+
+    paths: tuple[tuple[tuple[str, str], ...], ...] = ()
+    heading_paths: tuple[tuple[tuple[str, str], ...], ...] = ()
+    unconsumed: str = ""
+    marker_snippet: str = ""
+
+
+def _ee_mask_quoted_spans(clean: str) -> str:
+    """Blank quoted text while keeping offsets into the source."""
+    surface = clean
+    while True:
+        blanked = _EE_QUOTED_SPAN_RE.sub(lambda quoted: " " * len(quoted.group(0)), surface)
+        if blanked == surface:
+            break
+        surface = blanked
+    return surface
+
+
+def _ee_instruction_surface(clean: str) -> str:
+    """The instruction words of a clause: quoted payload blanked, unquoted payload cut off.
+
+    Quoted spans become equal-length spaces (innermost first, so a quote nested
+    in another quote does not leave the outer payload visible) and the text from
+    a payload introduction (``järgmiselt``, ``järgmises sõnastuses``) on is
+    dropped, so offsets into the result index ``clean``.
+    """
+    surface = _ee_mask_quoted_spans(clean)
+    # lawvm-regex: owning_parser instruction/payload boundary of the exception reader; it selects no target
+    intro = _EE_PAYLOAD_INTRO_RE.search(surface)
+    return surface[: intro.start()] if intro is not None else surface
+
+
+def _extract_global_text_replace_exclusions(text: str) -> _EEGlobalTextReplaceExclusions:
+    """Read the exception markers of a statute-wide replace clause.
+
+    Only one shape is read: a single ``välja arvatud …, asendatakse`` clause whose
+    pieces, split at each ``§``, are exactly ``§ N lõikes L…`` (subsection
+    exclusions), ``§ N pealkirjas`` (heading exclusion) or ``§-des N…`` (section
+    exclusions), each list expanding to at least one label. Every other marker
+    occurrence on the instruction surface (a second ``välja arvatud``, an
+    exception after the verb, ``v.a``, ``erandina``, ``peale``) and every
+    unread piece is returned as ``unconsumed``.
+    """
+    clean = _normalize_ee_parse_text(text)
+    surface = _ee_instruction_surface(clean)
+    markers = list(_EE_EXCEPTION_MARKER_RE.finditer(surface))
+    if not markers:
+        return _EEGlobalTextReplaceExclusions()
+
+    def _marker_snippet(marker: "re.Match[str]") -> str:
+        return " ".join(clean[marker.start():marker.start() + 300].split())
+
+    first = markers[0]
+    marker_snippet = " ".join(clean[max(0, first.start() - 150):first.start() + 250].split())
+    clause_match = _EE_EXCLUSION_CLAUSE_RE.match(surface, first.start())
+    if clause_match is None:
+        return _EEGlobalTextReplaceExclusions(
+            unconsumed="; ".join(_marker_snippet(m) for m in markers),
+            marker_snippet=marker_snippet,
+        )
+    unconsumed = [_marker_snippet(m) for m in markers[1:]]
+    clause = " ".join(clause_match.group("clause").split())
+    if not clause.startswith("§"):
+        return _EEGlobalTextReplaceExclusions(
+            unconsumed="; ".join([clause, *unconsumed]),
+            marker_snippet=marker_snippet,
+        )
+
     paths: list[tuple[tuple[str, str], ...]] = []
-    for section_heading_match in re.finditer(
-        r'§(?:-s)?\s*(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+pealkirja(?:s|st)?\b',
-        excluded_clause,
-        re.IGNORECASE,
-    ):
-        paths.append((("section", _normalize_num(section_heading_match.group(1))),))
-    return sorted(set(paths), key=lambda path: (len(path), path))
+    heading_paths: list[tuple[tuple[str, str], ...]] = []
+    for piece in clause.split("§")[1:]:
+        item = ("§" + piece).strip().removesuffix(",").strip()
+        for separator in (" ja", " ning"):
+            item = item.removesuffix(separator)
+        prefix = _EE_EXCLUSION_ITEM_PREFIX_RE.match(item)
+        rest = item[prefix.end():] if prefix is not None else item
+        heading = _EE_EXCLUSION_HEADING_RE.fullmatch(rest)
+        subsection_head = _EE_EXCLUSION_SUBSECTION_HEAD_RE.match(rest)
+        if heading is not None:
+            heading_paths.append((("section", _normalize_num(heading.group("section"))),))
+            continue
+        if subsection_head is not None:
+            labels = _parse_complete_ee_label_list(rest[subsection_head.end():])
+            section_label = _normalize_num(subsection_head.group("section"))
+            if labels is not None:
+                paths.extend((("section", section_label), ("subsection", label)) for label in labels)
+                continue
+        else:
+            labels = _parse_complete_ee_label_list(rest)
+            if labels is not None:
+                paths.extend((("section", label),) for label in labels)
+                continue
+        unconsumed.append(item)
+    return _EEGlobalTextReplaceExclusions(
+        paths=tuple(sorted(set(paths), key=lambda path: (len(path), path))),
+        heading_paths=tuple(sorted(set(heading_paths), key=lambda path: (len(path), path))),
+        unconsumed="; ".join(unconsumed),
+        marker_snippet=marker_snippet,
+    )
+
+
+def _ee_parse_residual_op(
+    clean: str,
+    source: OperationSource,
+    seq: int,
+    *,
+    rule_id: str,
+    parser_action: str,
+    unconsumed: str,
+) -> LegalOperation:
+    """A clause the parser cannot lower completely, kept as an unparsed-clause residual."""
+    return LegalOperation(
+        op_id=f"ee-unparsed-{seq}-{source.statute_id}",
+        sequence=seq,
+        action=StructuralAction.META,
+        target=LegalAddress(path=()),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=clean,
+            attrs={
+                "source_family": _EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                "parser_action": parser_action,
+                "residual_rule": rule_id,
+                "unconsumed_text": unconsumed[:400],
+            },
+        ),
+        source=source,
+        provenance_tags=(clean[:400], rule_id),
+        witness_rule_id=rule_id,
+    )
 
 
 def _normalize_text_replace_args(
@@ -4602,6 +4754,76 @@ def mint_ee_source_anchors(ops: list[LegalOperation]) -> list[LegalOperation]:
     return anchored
 
 
+_EE_STATUTE_REF = (
+    r'(?:'
+    r'[\wÕÄÖÜŠŽõäöüšž-]*'
+    r'(?:seadus|seadustik|koodeks|määrus)[a-z]*'
+    r')'
+)
+
+
+def _ee_statute_wide_text_replace_match(clean: str) -> "re.Match[str] | None":
+    """Match the statute-wide text-replacement forms ("seaduse tekstis asendatakse …")."""
+    statute_ref = _EE_STATUTE_REF
+    return re.search(
+        rf'\b{statute_ref}\s+kogu\s+teksti[s]?\s+asendatakse'
+        rf'|\b{statute_ref}\s+asendatakse\s+kogu\s+teksti\s+ulatuses'
+        rf'|\b{statute_ref}\s+asendatakse\s+läbivalt'
+        rf'|\b{statute_ref}\s+teksti[s]?\s+asendatakse'
+        rf'|\b{statute_ref}\s+teksti[s]?\s*,\s*välja\s+arvatud\s+[^„“”"]+?\s+asendatakse'
+        rf'|\b{statute_ref}\s+pealkirjas\s+ja\s+(?:{statute_ref}\s+)?teksti[s]?\s+asendatakse(?:\s+läbivalt)?'
+        rf'|\b{statute_ref}\s+ja\s+selle\s+lisades\s+asendatakse'
+        rf'|\b{statute_ref}\s+(?:ning|ja)\s+selle\s+lis[a-z]*(?:\s+\d[\d\s_]*)?\s+pealkirjas\s+asendatakse(?:\s+läbivalt)?'
+        rf'|\b{statute_ref}\s*,\s*välja\s+arvatud\s+[^„“”"]+?\s+asendatakse\s+(?:sõna[a-z]*|sõnu|arv[a-z]*|aastaarv[a-z]*|tekstiosa[a-z]*|lauseosa[a-z]*|number[a-z]*)'
+        rf'|\b{statute_ref}\s+\d+[^§]*peatüki[s]?\s+(?:pealkirjas\s+)?asendatakse'
+        rf'|\b{statute_ref}\s+asendatakse\s+(?:sõna[a-z]*|arv[a-z]*|aastaarv[a-z]*|tekstiosa[a-z]*|lauseosa[a-z]*|number[a-z]*)',
+        clean,
+        re.IGNORECASE,
+    )
+
+
+def _ee_exception_gate_residual(
+    clean: str,
+    source: OperationSource,
+    seq: int,
+    action: str,
+    exclusions: _EEGlobalTextReplaceExclusions | None = None,
+) -> LegalOperation | None:
+    """Fail closed on an instruction whose unquoted words carry an exception marker.
+
+    An exception (``välja arvatud``, ``v.a``, ``erandina``, ``peale <provision>``)
+    narrows what the instruction may touch. It is admitted only for a
+    statute-wide text replacement whose exception list the exclusion reader
+    reads completely; that replacement then carries the exclusion set. Any other
+    such clause becomes one residual, before any target search can mistake an
+    excepted provision for the target.
+    """
+    if exclusions is None:
+        exclusions = _extract_global_text_replace_exclusions(clean)
+    if not exclusions.marker_snippet:
+        return None
+    statute_wide = _ee_statute_wide_text_replace_match(clean) is not None
+    if statute_wide and not exclusions.unconsumed:
+        return None
+    if statute_wide:
+        return _ee_parse_residual_op(
+            clean,
+            source,
+            seq,
+            rule_id=_EE_GLOBAL_TEXT_REPLACE_EXCLUSION_UNCONSUMED_RULE,
+            parser_action=action,
+            unconsumed=exclusions.unconsumed,
+        )
+    return _ee_parse_residual_op(
+        clean,
+        source,
+        seq,
+        rule_id=_EE_INSTRUCTION_EXCEPTION_UNREAD_RULE,
+        parser_action=action,
+        unconsumed=exclusions.marker_snippet,
+    )
+
+
 def _extract_ee_ops_inner(
     op_text: str,
     source: OperationSource,
@@ -4631,6 +4853,14 @@ def _extract_ee_ops_inner(
         source = replace(source, effective=local_effective)
 
     action = _classify_verb(clean)
+
+    exclusions = _extract_global_text_replace_exclusions(clean)
+    exception_residual = _ee_exception_gate_residual(clean, source, seq, action, exclusions)
+    if exception_residual is not None:
+        return [exception_residual]
+    # An admitted exception belongs to a statute-wide replacement; only that
+    # branch below carries the exclusion set.
+    exception_admitted = bool(exclusions.marker_snippet)
 
     if action == "replace":
         _handled = _handle_ee_item_renumber_before_replace(clean, source, seq)
@@ -4673,7 +4903,7 @@ def _extract_ee_ops_inner(
             local_seq += 1
         return lowered
 
-    _handled = _handle_ee_textosa_heading_relabel(clean, source, seq)
+    _handled = None if exception_admitted else _handle_ee_textosa_heading_relabel(clean, source, seq)
     if _handled is not None:
         return _handled
 
@@ -4685,12 +4915,7 @@ def _extract_ee_ops_inner(
     # Also: "seaduses asendatakse sõna X sõnaga Y" (inessive directly + asendatakse + noun)
     # Target is the whole statute (empty path); may generate multiple text_replace
     # ops when the clause contains several quoted OLD→NEW pairs.
-    statute_ref = (
-        r'(?:'
-        r'[\wÕÄÖÜŠŽõäöüšž-]*'
-        r'(?:seadus|seadustik|koodeks|määrus)[a-z]*'
-        r')'
-    )
+    statute_ref = _EE_STATUTE_REF
     title_and_text_global = re.search(
         rf'\b{statute_ref}\s+pealkirjas\s+ja\s+(?:{statute_ref}\s+)?teksti[s]?\s+asendatakse(?:\s+läbivalt)?',
         clean,
@@ -4710,21 +4935,20 @@ def _extract_ee_ops_inner(
     )
     if title_delete_global is not None:
         return _handle_ee_statute_title_text_delete(clean, source, seq, title_delete_global)
-    if re.search(
-        rf'\b{statute_ref}\s+kogu\s+teksti[s]?\s+asendatakse'
-        rf'|\b{statute_ref}\s+asendatakse\s+kogu\s+teksti\s+ulatuses'
-        rf'|\b{statute_ref}\s+asendatakse\s+läbivalt'
-        rf'|\b{statute_ref}\s+teksti[s]?\s+asendatakse'
-        rf'|\b{statute_ref}\s+teksti[s]?\s*,\s*välja\s+arvatud\s+[^.]+?\s+asendatakse'
-        rf'|\b{statute_ref}\s+pealkirjas\s+ja\s+(?:{statute_ref}\s+)?teksti[s]?\s+asendatakse(?:\s+läbivalt)?'
-        rf'|\b{statute_ref}\s+ja\s+selle\s+lisades\s+asendatakse'
-        rf'|\b{statute_ref}\s+(?:ning|ja)\s+selle\s+lis[a-z]*(?:\s+\d[\d\s_]*)?\s+pealkirjas\s+asendatakse(?:\s+läbivalt)?'
-        rf'|\b{statute_ref}\s*,\s*välja\s+arvatud\s+[^.]+?\s+asendatakse\s+(?:sõna[a-z]*|sõnu|arv[a-z]*|aastaarv[a-z]*|tekstiosa[a-z]*|lauseosa[a-z]*|number[a-z]*)'
-        rf'|\b{statute_ref}\s+\d+[^§]*peatüki[s]?\s+(?:pealkirjas\s+)?asendatakse'
-        rf'|\b{statute_ref}\s+asendatakse\s+(?:sõna[a-z]*|arv[a-z]*|aastaarv[a-z]*|tekstiosa[a-z]*|lauseosa[a-z]*|number[a-z]*)',
-        clean, re.IGNORECASE,
-    ):
+    if _ee_statute_wide_text_replace_match(clean) is not None:
         heading_targets = _extract_explicit_heading_targets(clean)
+        if (exclusions.paths or exclusions.heading_paths) and heading_targets:
+            # The chapter-heading rewrite below carries no exclusion set.
+            return [
+                _ee_parse_residual_op(
+                    clean,
+                    source,
+                    seq,
+                    rule_id=_EE_GLOBAL_TEXT_REPLACE_EXCLUSION_UNCONSUMED_RULE,
+                    parser_action="text_replace",
+                    unconsumed="exclusions on a chapter-heading rewrite",
+                )
+            ]
         if (
             heading_targets
             and all(target.path and target.path[0][0] == "chapter" for target in heading_targets)
@@ -4764,8 +4988,6 @@ def _extract_ee_ops_inner(
         for old_t, new_t in pairs:
             payload = IRNode(kind=IRNodeKind.CONTENT, text=new_t or "")
             scope_chapters = _extract_global_text_replace_chapter_scope(clean)
-            exclusions = _extract_global_text_replace_exclusions(clean)
-            heading_exclusions = _extract_global_text_replace_heading_exclusions(clean)
             statute_and_annex_scope = re.search(
                 rf'\b{statute_ref}\s+ja\s+selle\s+lisades\s+asendatakse',
                 clean,
@@ -4778,7 +5000,7 @@ def _extract_ee_ops_inner(
                 old_t,
                 new_t,
                 scope_chapters=tuple(scope_chapters),
-                exclude_paths=tuple(exclusions),
+                exclude_paths=exclusions.paths,
                 source_family=(
                     "ee_global_text_replace_statute_and_annex_scope"
                     if statute_and_annex_scope
@@ -4803,12 +5025,12 @@ def _extract_ee_ops_inner(
                         "rewrite_scope_surface": "title_and_text",
                     },
                 )
-            if heading_exclusions:
+            if exclusions.heading_paths:
                 payload = replace(
                     payload,
                     attrs={
                         **payload.attrs,
-                        "exclude_heading_paths": heading_exclusions,
+                        "exclude_heading_paths": list(exclusions.heading_paths),
                     },
                 )
             ops.append(LegalOperation(
@@ -7956,11 +8178,52 @@ def _extract_ee_ops_inner(
     return ops
 
 
+@dataclass(frozen=True)
+class EEHtmlDiscardedBlock:
+    """Text of an HTMLKonteiner block that the item split did not assign to any item.
+
+    ``after_item`` is the index of the item the block followed, or None when the
+    block came before the first item. ``text`` is the block's full plain text;
+    ``snippet`` is its first 400 characters for diagnostics.
+    """
+
+    text: str
+    after_item: int | None
+
+    @property
+    def snippet(self) -> str:
+        return self.text[:400]
+
+
+@dataclass(frozen=True)
+class EEHtmlOpItemSplit:
+    """Numbered op texts of one HTMLKonteiner block plus the blocks the split left out.
+
+    ``discarded`` covers the bold-marker split completely. In the plain-paragraph
+    fallback it covers the ``<p>`` paragraphs only: text outside ``<p>`` elements
+    is not accounted for there.
+    """
+
+    items: tuple[str, ...]
+    discarded: tuple[EEHtmlDiscardedBlock, ...]
+
+
 def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = False) -> list[str]:
+    """Numbered op texts of an HTMLKonteiner block; see :func:`split_html_op_items`.
+
+    The discarded blocks are not returned here, so every current caller still
+    drops them; routing them to registered residuals at the callers is open work.
+    """
+    return list(split_html_op_items(html_cdata, allow_plain_paragraph_items=allow_plain_paragraph_items).items)
+
+
+def split_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = False) -> EEHtmlOpItemSplit:
     """Split an HTMLKonteiner CDATA block into individual numbered op texts.
 
-    Each item starts with <b>N)</b> or <p><b>N)</b>.
-    Returns a list of stripped plain-text op strings (HTML tags removed).
+    Each item starts with <b>N)</b> or <p><b>N)</b>. Items are stripped
+    plain-text op strings (HTML tags removed). Every non-empty block that does
+    not start with an item marker is returned in ``discarded`` (plain-paragraph
+    fallback: only ``<p>`` paragraphs are accounted for).
     """
     import html as _html
 
@@ -8028,15 +8291,20 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
         flags=re.IGNORECASE,
     )
 
-    result = []
+    def _discard(text: str, items: list[str]) -> EEHtmlDiscardedBlock:
+        return EEHtmlDiscardedBlock(text=text, after_item=len(items) - 1 if items else None)
+
+    result: list[str] = []
+    result_discarded: list[EEHtmlDiscardedBlock] = []
     for block in blocks:
         text = _html_block_to_item_text(block)
         if text and re.match(r'\(?\d+\)', text):
             result.append(text)
-    if result and not allow_plain_paragraph_items:
-        return result
+        elif text:
+            result_discarded.append(_discard(text, result))
+    bold_split = EEHtmlOpItemSplit(items=tuple(result), discarded=tuple(result_discarded))
     if not allow_plain_paragraph_items:
-        return result
+        return bold_split
 
     # Some new-format RT amendment HTML uses plain paragraph starts such as
     # <p>1) paragrahvi ...</p> instead of bold/strong item labels. Treat those
@@ -8045,7 +8313,7 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
     # payloads and subsection payloads are deliberately excluded.
     paragraph_blocks = re.findall(r"<p\b[^>]*>.*?</p>", html_cdata, flags=re.DOTALL | re.IGNORECASE)
     if not paragraph_blocks:
-        return result
+        return bold_split
 
     item_start = compile_classifier_regex(
         r"^\d+\)\s*("
@@ -8064,6 +8332,7 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
     )
     grouped_blocks: list[str] = []
     current: list[str] = []
+    fallback_discarded: list[EEHtmlDiscardedBlock] = []
 
     def _has_open_replacement_quote(text: str) -> bool:
         # Plain paragraph splitting is only a fallback for old RT HTML. If an
@@ -8087,6 +8356,8 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
             continue
         if current:
             current.append(paragraph)
+        elif paragraph_text:
+            fallback_discarded.append(_discard(paragraph_text, []))
     if current:
         grouped_blocks.append("".join(current))
 
@@ -8095,11 +8366,16 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
         text = _html_block_to_item_text(block)
         if text and re.match(r"\d+\)", text):
             fallback_result.append(text)
+        elif text:
+            fallback_discarded.append(_discard(text, fallback_result))
     if result and fallback_result and len(fallback_result) == len(result):
-        return [
-            rich if len(rich) >= len(fallback) else fallback
-            for rich, fallback in zip(result, fallback_result, strict=True)
-        ]
+        return EEHtmlOpItemSplit(
+            items=tuple(
+                rich if len(rich) >= len(fallback) else fallback
+                for rich, fallback in zip(result, fallback_result, strict=True)
+            ),
+            discarded=bold_split.discarded,
+        )
     if len(fallback_result) > 1 or not result:
-        return fallback_result
-    return result
+        return EEHtmlOpItemSplit(items=tuple(fallback_result), discarded=tuple(fallback_discarded))
+    return bold_split

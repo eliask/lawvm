@@ -42,8 +42,9 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import groupby
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 import xml.etree.ElementTree as ET
 
 if TYPE_CHECKING:
@@ -113,6 +114,11 @@ from lawvm.estonia.peg import (
     _instruction_preamble,
     _normalize_num,
     _attribute_generic_structural_ops,
+    _ee_exception_gate_residual,
+    _ee_instruction_surface,
+    _ee_mask_quoted_spans,
+    _normalize_ee_parse_text,
+    _parse_complete_ee_label_list,
     extract_ee_ops,
     mint_ee_source_anchors,
     parse_html_op_items,
@@ -254,6 +260,7 @@ from lawvm.estonia.grafter_parse import (  # noqa: F401
 
 _EE_REPEATED_SECTION_HEADING_BODY_RULE = "ee_repeated_section_heading_body_split"
 _EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE = "ee_cross_act_transitional_section_repeal"
+_EE_CROSS_ACT_TRANSITIONAL_REPEAL_UNLOWERED_RULE = "ee_cross_act_transitional_repeal_unlowered"
 
 # ---------------------------------------------------------------------------
 # Context-inheritance helpers for amendment item loops
@@ -867,7 +874,7 @@ def _parse_ee_amendment_ops_body(
         target_title=target_title,
         adjudications_out=adjudications_out,
     )
-    cross_act_transitional_ops = _parse_cross_act_transitional_section_repeals(
+    cross_act_transitional_ops, cross_act_unlowered_repeals = _parse_cross_act_transitional_section_repeals(
         root,
         source_id=source_id,
         target_title=target_title,
@@ -1659,6 +1666,13 @@ def _parse_ee_amendment_ops_body(
         final_ops = _merge_frontloaded_ops(leading_ops, parsed_ops)
     else:
         final_ops = parsed_ops
+    final_ops = _record_unlowered_cross_act_transitional_repeals(
+        adjudications_out,
+        cross_act_unlowered_repeals,
+        final_ops=final_ops,
+        source_id=source_id,
+        target_title=target_title,
+    )
     _emit_unrecognized_source_shape_if_zero_ops(
         adjudications_out,
         parsed_ops=final_ops,
@@ -1675,16 +1689,99 @@ def _space_flexible_literal(text: str) -> str:
 
 @lru_cache(maxsize=512)
 def _ee_cross_act_repeal_re(target_title: str) -> "re.Pattern[str] | None":
-    """Compile (cached) a cross-act transitional-repeal pattern for the given act title."""
     title_pattern = _space_flexible_literal(target_title)
     if not title_pattern:
         return None
     return re.compile(
-        title_pattern
-        + r"[”\"']?\s+§\s*[" + _EE_DASH_CLASS + r"]d\s+"
-        + r"(?P<labels>.+?)\s+tunnistatakse\s+kehtetuks\b",
+        r"(?<!\w)" + title_pattern
+        + r"[”\"']?\s+(?P<instruction>§\s*[" + _EE_DASH_CLASS + r"]d\s+"
+        + r"(?P<labels>.{1,1600}?)\s+(?P<verb>tunnistatakse\s+kehtetuks)\b)",
         re.IGNORECASE,
     )
+
+
+_EE_CROSS_ACT_REPEAL_GROUP_SEPARATOR_RE = compile_classifier_regex(
+    r"\s{0,3},\s{0,3}(?=§)|\s{1,3}(?:ja|ning)\s{1,3}(?=§)",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.cross_act_repeal.group_separator",
+    enable_prefilter=False,
+)
+_EE_CROSS_ACT_REPEAL_SUBSECTION_MARKER_RE = compile_classifier_regex(
+    r" l[oõ]iked? ",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.cross_act_repeal.subsection_marker",
+    enable_prefilter=False,
+)
+_EE_CROSS_ACT_REPEAL_CHILD_MARKER_RE = compile_classifier_regex(
+    r"\bl[oõ]i(?:ge|ked|ke|kes|kest|gete)\b|\bpunkt(?:i|id|e)?\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.cross_act_repeal.child_marker",
+    enable_prefilter=False,
+)
+_EE_CROSS_ACT_REPEAL_CONDITION_RE = compile_classifier_regex(
+    r"(?:^|[.;]\s{0,3})kui\b|\btingimusel\s{1,3}et\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.cross_act_repeal.condition",
+    enable_prefilter=False,
+)
+
+
+def _ee_cross_act_repeal_targets(text: str) -> tuple[LegalAddress, ...]:
+    """Read the complete section/subsection list, or leave the targets unknown."""
+    groups = _EE_CROSS_ACT_REPEAL_GROUP_SEPARATOR_RE.split(_normalize_ee_parse_text(text))
+    sections = _parse_complete_ee_label_list(groups[0])
+    if not sections:
+        return ()
+    targets = [LegalAddress(path=(("section", label),)) for label in sections]
+    for group in groups[1:]:
+        if group.lower().startswith("§–d "):
+            labels = _parse_complete_ee_label_list(group[4:])
+            if not labels:
+                return ()
+            targets.extend(LegalAddress(path=(("section", label),)) for label in labels)
+            continue
+        # lawvm-regex: owning_parser — separates the section citation from its subsection list.
+        marker = _EE_CROSS_ACT_REPEAL_SUBSECTION_MARKER_RE.search(group)
+        if marker is None:
+            return ()
+        sections = _parse_complete_ee_label_list(group[1:marker.start()].strip())
+        labels = _parse_complete_ee_label_list(group[marker.end():])
+        if not sections or len(sections) != 1 or not labels:
+            return ()
+        targets.extend(
+            LegalAddress(path=(("section", sections[0]), ("subsection", label))) for label in labels
+        )
+    return tuple(dict.fromkeys(targets))
+
+
+@dataclass(frozen=True)
+class _EECrossActTransitionalRepealClause:
+    """One source paragraph and the instruction an alternate lowerer may have read."""
+
+    witness: str
+    instruction: str
+    reason: str
+    amendment_section: str = ""
+    targets: tuple[LegalAddress, ...] = ()
+    flattened_instruction: str = ""
+    quote_context: str = ""
+
+
+def _ee_cross_act_repeal_paragraphs(
+    node: XmlElement, amendment_section: str = "",
+) -> Iterator[tuple[str, str]]:
+    """Yield individual XML body paragraphs with their enclosing amendment section."""
+    tag = node.tag.rsplit("}", 1)[-1]
+    if tag == "paragrahv":
+        amendment_section = next(
+            (str(child.text or "").strip() for child in node if child.tag.rsplit("}", 1)[-1] == "paragrahvNr"),
+            "",
+        )
+    if tag == "tavatekst":
+        yield " ".join(" ".join(node.itertext()).split()), amendment_section
+        return
+    for child in node:
+        yield from _ee_cross_act_repeal_paragraphs(child, amendment_section)
 
 
 def _parse_cross_act_transitional_section_repeals(
@@ -1692,57 +1789,175 @@ def _parse_cross_act_transitional_section_repeals(
     *,
     source_id: str,
     target_title: str,
-) -> list[LegalOperation]:
-    """Extract explicit transitional clauses repealing sections of the target act.
-
-    Example source shape:
-    ``[target act title]” §-d 2-4, 6 ja 7 tunnistatakse kehtetuks``.
-    This is not target guessing: the source sentence names the target act title
-    and the exact section list.
-    """
-    if not target_title:
-        return []
-    text = " ".join(raw.strip() for raw in root.itertext() if raw and raw.strip())
-    text = re.sub(r"\s+", " ", text.replace("\xa0", " ")).strip()
-    if not text:
-        return []
+) -> tuple[list[LegalOperation], tuple[_EECrossActTransitionalRepealClause, ...]]:
+    """Read complete act-named repeal instructions within individual paragraphs."""
     pattern = _ee_cross_act_repeal_re(target_title)
     if pattern is None:
-        return []
+        return [], ()
     ops: list[LegalOperation] = []
-    for match in pattern.finditer(text):
-        labels_surface = match.group("labels").strip(" .;")
-        if re.search(r"\bl[oõ]i(?:ge|ked|ke|kes|kest|gete)\b|\bpunkt(?:i|id|e)?\b", labels_surface, re.IGNORECASE):
+    unlowered: list[_EECrossActTransitionalRepealClause] = []
+    source = OperationSource(statute_id=source_id, title=target_title)
+    for amendment_section, paragraphs in groupby(_ee_cross_act_repeal_paragraphs(root), key=lambda row: row[1]):
+        witnesses = [text for text, _section in paragraphs]
+        if not any(pattern.search(text) for text in witnesses):
             continue
-        labels = _expand_ee_numeric_list(labels_surface)
-        if not labels:
-            continue
-        witness = match.group(0).strip()
-        for label in labels:
-            normalized = _normalize_num(label)
-            if not normalized:
-                continue
-            seq = len(ops) + 1
-            ops.append(
-                LegalOperation(
-                    op_id=f"ee-cross-act-transitional-section-repeal-{seq}-{source_id}",
-                    sequence=seq,
-                    action=StructuralAction.REPEAL,
-                    target=LegalAddress(path=(("section", normalized),)),
-                    source=OperationSource(
-                        statute_id=source_id,
-                        title=target_title,
-                        raw_text=witness[:500],
-                    ),
-                    provenance_tags=(
-                        _EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE,
-                        f"target_title: {target_title}",
-                        witness[:500],
-                    ),
-                    witness_rule_id=_EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE,
-                )
+        # Quotes may span sibling paragraphs. Their scope suppresses an
+        # operation, but the act citation and repeal verb must be in one
+        # paragraph and its own wording supplies any exceptions.
+        source_context = "\n".join(witnesses)
+        masked = _ee_mask_quoted_spans(source_context)
+        offset = 0
+        unmatched_open_quote = False
+        for witness in witnesses:
+            start = offset
+            paragraph = masked[start:start + len(witness)]
+            surface = _ee_instruction_surface(paragraph)
+            offset += len(witness) + 1
+            for match in pattern.finditer(witness):
+                labels_surface = match["labels"]
+                reason = ""
+                targets: tuple[LegalAddress, ...] = ()
+                prefix = surface[:match.start("instruction")]
+                if (
+                    unmatched_open_quote
+                    or not surface[match.start("verb"):match.end("verb")].strip()
+                    or any(quote in prefix for quote in '„“”"«»')
+                ):
+                    reason = "quoted_or_payload_repeal"
+                elif _ee_exception_gate_residual(surface, source, 1, "repeal") is not None:
+                    reason = (
+                        "exception_in_provision_list"
+                        if _ee_exception_gate_residual(labels_surface, source, 1, "repeal") is not None
+                        else "exception_in_governing_clause"
+                    )
+                # lawvm-regex: owning_parser — a conditional preamble cannot authorize immediate repeal.
+                elif _EE_CROSS_ACT_REPEAL_CONDITION_RE.search(prefix):
+                    reason = "conditional_repeal_clause"
+                elif witness[match.end():].strip(" .;"):
+                    reason = "repeal_clause_tail_unreadable"
+                else:
+                    targets = _ee_cross_act_repeal_targets(labels_surface)
+                    if not targets:
+                        reason = (
+                            "subsection_or_item_scoped_repeal"
+                            if _EE_CROSS_ACT_REPEAL_CHILD_MARKER_RE.search(labels_surface)
+                            else "section_list_unreadable"
+                        )
+                    elif any(len(target.path) > 1 for target in targets):
+                        reason = "subsection_or_item_scoped_repeal"
+                if reason:
+                    unlowered.append(_EECrossActTransitionalRepealClause(
+                        witness=witness,
+                        instruction=match["instruction"],
+                        reason=reason,
+                        amendment_section=amendment_section,
+                        targets=targets,
+                        flattened_instruction=source_context[start + match.start("instruction"):],
+                        quote_context=source_context if reason == "quoted_or_payload_repeal" else "",
+                    ))
+                    continue
+                for target in targets:
+                    seq = len(ops) + 1
+                    ops.append(
+                        LegalOperation(
+                            op_id=f"ee-cross-act-transitional-section-repeal-{seq}-{source_id}",
+                            sequence=seq,
+                            action=StructuralAction.REPEAL,
+                            target=target,
+                            source=replace(source, raw_text=witness),
+                            provenance_tags=(
+                                _EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE,
+                                f"target_title: {target_title}",
+                            ),
+                            witness_rule_id=_EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE,
+                        )
+                    )
+            unmatched_open_quote |= any(quote in paragraph for quote in '„“"«')
+    return ops, tuple(unlowered)
+
+
+def _record_unlowered_cross_act_transitional_repeals(
+    adjudications_out: list[CompileAdjudication] | None,
+    clauses: tuple[_EECrossActTransitionalRepealClause, ...],
+    *,
+    final_ops: list[LegalOperation],
+    source_id: str,
+    target_title: str,
+) -> list[LegalOperation]:
+    """Conserve complete outcomes for repeal clauses also seen by other lowerers."""
+    if not clauses:
+        return final_ops
+
+    def normalized(text: str) -> str:
+        return " ".join(_normalize_ee_parse_text(text).split()).casefold().rstrip(' .;,”»"')
+
+    by_surface: dict[str, list[int]] = {}
+    for index, op in enumerate(final_ops):
+        if op.action is StructuralAction.REPEAL and op.witness_rule_id != _EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE:
+            by_surface.setdefault(normalized(op.raw_text or (op.source.raw_text if op.source else "")), []).append(index)
+    source_occurrences = Counter((clause.amendment_section, normalized(clause.instruction)) for clause in clauses)
+    rejected: set[int] = set()
+    for clause in clauses:
+        whole = normalized(clause.witness)
+        instruction = normalized(clause.instruction)
+        body = normalized(clause.witness[clause.witness.index(clause.instruction):])
+        matching: set[int] = set()
+        owned_targets: set[LegalAddress] = set()
+        for key in {whole, instruction, body}:
+            for index in by_surface.get(key, ()):
+                op_section = _old_format_provenance_value(final_ops[index], "old_format_amendment_section:")
+                if op_section and clause.amendment_section and op_section != clause.amendment_section:
+                    continue
+                matching.add(index)
+                if key == whole or (op_section and op_section == clause.amendment_section):
+                    owned_targets.add(final_ops[index].target)
+        # The old amendment-section path can flatten later sibling text into
+        # the candidate. It identifies an operation to withhold, never one
+        # that proves the complete targets of the source paragraph.
+        flattened = normalized(clause.flattened_instruction)
+        if flattened and flattened != body and clause.amendment_section:
+            matching.update(
+                index for index in by_surface.get(flattened, ())
+                if _old_format_provenance_value(final_ops[index], "old_format_amendment_section:")
+                == clause.amendment_section
             )
-    return ops
+        if (
+            clause.targets
+            and source_occurrences[(clause.amendment_section, instruction)] == 1
+            and owned_targets == set(clause.targets)
+            and all(final_ops[index].target in owned_targets for index in matching)
+        ):
+            continue
+        rejected.update(matching)
+        if adjudications_out is None:
+            continue
+        adjudications_out.append(
+            CompileAdjudication(
+                kind=_EE_CROSS_ACT_TRANSITIONAL_REPEAL_UNLOWERED_RULE,
+                message=(
+                    "The complete scope of this transitional repeal was not established, "
+                    "so its repeal operations were withheld."
+                ),
+                source_statute=source_id,
+                blocking=False,
+                phase="parse",
+                detail=diagnostic_detail(
+                    rule_id=_EE_CROSS_ACT_TRANSITIONAL_REPEAL_UNLOWERED_RULE,
+                    phase="parse",
+                    family="cross_act_transitional_repeal",
+                    blocking=False,
+                    strict_disposition="block",
+                    quirks_disposition=QuirksDisposition.RECORD,
+                    reason="repeal_target_population_unproved" if clause.targets and matching else clause.reason,
+                    target_title=target_title,
+                    clause_snippet=clause.witness[:400],
+                    clause_text=clause.witness,
+                    quote_context=clause.quote_context,
+                    withheld_op_ids=[final_ops[index].op_id for index in sorted(matching)],
+                ),
+            )
+        )
+    return [op for index, op in enumerate(final_ops) if index not in rejected]
 
 
 def _parse_constitutional_review_ops(
@@ -2620,6 +2835,22 @@ def _parse_old_format_direct_title_unnumbered_text_replace_ops(
         ):
             continue
 
+        exception_residual = _ee_exception_gate_residual(
+            body_text,
+            OperationSource(statute_id=source_id, title=target_title, raw_text=body_text[:200]),
+            1,
+            "text_replace",
+        )
+        if exception_residual is not None:
+            return [
+                replace(
+                    exception_residual,
+                    provenance_tags=(
+                        *exception_residual.provenance_tags,
+                        f"old_format_target_header:{header_text[:160]}",
+                    ),
+                )
+            ]
         direct_rewrite_op = _direct_title_rewrite_op(body_text)
         if direct_rewrite_op is not None:
             return [

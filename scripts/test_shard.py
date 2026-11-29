@@ -1006,6 +1006,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_blame_provision_walk.py",
         "test_ee_instruction_waist.py",
         "test_ee_parser_normalization.py",
+        "test_ee_global_text_replace_exclusion_fail_closed.py",
+        "test_ee_cross_act_transitional_repeal_finding.py",
+        "test_ee_html_op_item_split_accounting.py",
+        "test_ee_subitem_target_case_forms.py",
         "test_ee_same_moment_ambiguity.py",
         # Wave 0 ordering-kernel cutover parallel-run equality gate (EE).
         "test_ee_order_ops_parallel_run.py",
