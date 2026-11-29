@@ -25,6 +25,7 @@ import pytest
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.api.domain import check_state_payload_status_relations
 from lawvm.core.certified_transition import certified_tree_transitions_from_receipt
+from lawvm.core.effect_lifecycle import legal_address_wire
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -1001,14 +1002,41 @@ def test_status_relation_accepts_each_honest_producer_shape(
     check_state_payload_status_relations(honest_status_payloads[status])
 
 
-def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity() -> None:
-    address = LegalAddress(path=(("section", "7"),))
+def test_draft_04_accepts_an_occupancy_finding_with_its_historical_chapter() -> None:
+    address = LegalAddress(path=(("chapter", "2"), ("section", "7")))
+    diagnostic = "APPLY.OCCUPANCY_POLICY_VIOLATION"
+    refusal = TimelineBreak(
+        amendment_id="2020/900", diagnostic_code=diagnostic, scope="address",
+        target_unit_kind="section", target_section="7", target_chapter="2",
+        effective="2020-06-01", reason="absent",
+    )
+    payload = build_provision_state_response(
+        timelines={address: ProvisionTimeline(address=address, versions=[_status_fixture_version("7 §")])},
+        statute_id="2000/1", jurisdiction="fi", provision="chapter:2/section:7",
+        as_of="2020-07-01", timeline_breaks=(refusal,),
+    )
+    finding: JsonObj = {
+        "diagnostic_code": diagnostic, "source_refs": ["fi.finlex.alkup.2020.900"],
+        "detail": {"target_label": "7", "current_occupancy": "absent", "ctx_label": "REPEAL 2 luku 7 §"},
+    }
+    check_state_payload_status_relations(payload)
+    assert _projection_status_matches_bundle_ledger(payload, finding_rows=[finding], residual_rows=[])
+    finding["detail"]["ctx_label"] = "REPEAL 3 luku 7 §"
+    assert not _projection_status_matches_bundle_ledger(payload, finding_rows=[finding], residual_rows=[])
+
+
+@pytest.mark.parametrize("structured_target", (False, True))
+def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
+    structured_target: bool,
+) -> None:
+    address = LegalAddress(path=(("chapter", "2"), ("section", "7")))
     timeline_break = TimelineBreak(
         amendment_id="2020/900",
         diagnostic_code="TEMPORAL.WINDOW_UNMATERIALIZED",
         scope="window",
         target_unit_kind="section",
         target_section="7",
+        target_chapter="2",
         effective="2020-06-01",
         reason="temporally_bounded_overlay_insert",
         window_start="2020-06-01",
@@ -1026,23 +1054,29 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         },
         statute_id="2000/1",
         jurisdiction="fi",
-        provision="section:7",
+        provision="chapter:2/section:7",
         as_of="2020-07-01",
         timeline_breaks=(timeline_break,),
     )
+    detail: JsonObj = {
+        "target_label": "7",
+        "target_chapter": "2",
+        "incoming_source_statute": "2020/900",
+        "incoming_effective": "2020-06-01",
+        "incoming_expires": "2021-01-01",
+        "occupant_source_statute": "2020/901",
+        "occupant_effective": "2021-01-01",
+        "rule_id": "temporally_bounded_overlay_insert",
+    }
     owner_finding: JsonObj = {
         "diagnostic_code": "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT",
         "source_refs": ["fi.finlex.alkup.2020.900"],
-        "detail": {
-            "target_label": "7",
-            "incoming_source_statute": "2020/900",
-            "incoming_effective": "2020-06-01",
-            "incoming_expires": "2021-01-01",
-            "occupant_source_statute": "2020/901",
-            "occupant_effective": "2021-01-01",
-            "rule_id": "temporally_bounded_overlay_insert",
-        },
+        "detail": detail,
     }
+    if structured_target:
+        del detail["target_label"]
+        del detail["target_chapter"]
+        detail["target_address"] = legal_address_wire(address)
 
     check_state_payload_status_relations(payload)
     # This is an inclusion-consistency relation only. A true result is never
@@ -1052,7 +1086,12 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         finding_rows=[owner_finding],
         residual_rows=[],
     )
-    owner_finding["detail"]["target_label"] = "8"
+    if structured_target:
+        detail["target_address"] = legal_address_wire(
+            LegalAddress(path=(("chapter", "9"), ("section", "7")))
+        )
+    else:
+        detail["target_chapter"] = "9"
     assert not _projection_status_matches_bundle_ledger(
         payload,
         finding_rows=[owner_finding],

@@ -82,6 +82,8 @@ import time
 from collections import Counter, defaultdict
 from typing import Any
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.timeline_addresses import legal_address_identity_token
+from lawvm.timeline_integrity import occupancy_address_from_detail, occupancy_display_labels
 
 # ---------------------------------------------------------------------------
 # Signal taxonomy
@@ -398,17 +400,15 @@ def _project_structured(
 # ---------------------------------------------------------------------------
 
 _OCCUPANCY_FINDING_KIND = "APPLY.OCCUPANCY_POLICY_VIOLATION"
-# ctx_label is e.g. "[1992/1167] REPEAL 136a §" or "[1992/1439] INSERT 2 luku 17 §".
-_OCCUPANCY_SCOPE = re.compile(r"(?P<chapter>\d+[a-z]?\s*luku)?\s*(?P<section>\d+[a-z]?\s*§)")
 
 
-def _occupancy_scope(ctx_label: str, target_label: str) -> str:
-    m = _OCCUPANCY_SCOPE.search(ctx_label or "")
-    if m is not None:
-        chapter = (m.group("chapter") or "").strip()
-        section = (m.group("section") or "").strip()
-        return " ".join(p for p in (chapter, section) if p)
-    return f"{target_label} §" if target_label else ""
+def _occupancy_scope(chapter: str, section: str) -> str:
+    parts = []
+    if chapter:
+        parts.append(f"{chapter} luku")
+    if section:
+        parts.append(f"{section} §")
+    return " ".join(parts)
 
 
 class _OccupancyObservation:
@@ -481,18 +481,21 @@ def _occupancy_rows_from_findings(
         legacy_action = str(detail.get("legacy_action", ""))
         current = str(detail.get("current_occupancy", ""))
         allowed = sorted(str(c) for c in (detail.get("allowed_from") or []))
-        ctx_label = str(detail.get("ctx_label", ""))
-        target_label = str(detail.get("target_label", ""))
-        description = _AMENDMENT_TOKEN.sub("", ctx_label).strip() or (
-            f"{legacy_action} {target_label} §".strip()
-        )
+        target = occupancy_address_from_detail(detail)
+        target_label, chapter = occupancy_display_labels(detail, target)
+        scope = _occupancy_scope(chapter, target_label)
+        if target is not None and (
+            target.root is not None or target.ordinals
+            or any(kind not in {"section", "chapter"} for kind, _ in target.path)
+        ):
+            scope = legal_address_identity_token(target)
         rows.append({
             "statute_id": statute_id,
             "amendment_id": str(finding.source_statute or amendment_id),
             "signal_type": "occupancy_violation",
             "category": _occupancy_category(legacy_action, current),
-            "description": description,
-            "target_scope": _occupancy_scope(ctx_label, target_label),
+            "description": f"{legacy_action} {scope}".strip(),
+            "target_scope": scope,
             "reason": (
                 f"§{target_label} is {current}, "
                 f"not in allowed_from {{{', '.join(allowed)}}}"
