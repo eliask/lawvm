@@ -66,6 +66,8 @@ def _forbid_apply(monkeypatch) -> None:
 
 
 def test_unavailable_affecting_act_is_not_a_complete_replay(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
+
     def fail_fetch():
         raise RuntimeError("cellar down")
 
@@ -89,6 +91,7 @@ def test_unavailable_affecting_act_is_not_a_complete_replay(monkeypatch, tmp_pat
 
 
 def test_empty_fetch_is_not_a_complete_replay(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     _prepare(monkeypatch, tmp_path, acts=[_ACT], fetch=lambda: "")
     _forbid_apply(monkeypatch)
 
@@ -102,9 +105,8 @@ def test_empty_fetch_is_not_a_complete_replay(monkeypatch, tmp_path) -> None:
         eu_replay.main(_cli_args(tmp_path))
 
 
-def test_nonempty_source_with_empty_operative_list_is_not_a_complete_replay(
-    monkeypatch, tmp_path
-) -> None:
+def test_nonempty_source_with_empty_operative_list_is_not_a_complete_replay(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     source = "This Regulation concerns administrative cooperation and enters into force today."
     _prepare(monkeypatch, tmp_path, acts=[_ACT], fetch=lambda: source)
     _forbid_apply(monkeypatch)
@@ -128,6 +130,7 @@ def test_nonempty_source_with_empty_operative_list_is_not_a_complete_replay(
 
 
 def test_unsupported_verb_with_no_ops_is_not_a_complete_replay(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     _prepare(
         monkeypatch,
         tmp_path,
@@ -174,6 +177,7 @@ def test_cli_refuses_empty_extraction_even_if_a_body_is_set() -> None:
 
 
 def test_regex_residual_only_is_not_a_successful_replay(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     _prepare(
         monkeypatch,
         tmp_path,

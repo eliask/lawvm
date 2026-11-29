@@ -1,5 +1,8 @@
 """EU replay pipeline-focused regression tests."""
 import hashlib
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1950,6 +1953,79 @@ def test_archive_mode_refuses_same_valid_date_for_a_different_article(tmp_path, 
         assert operation.source is not None and operation.source.effective == "2012-01-01"
     finally:
         replay.close()
+
+
+def test_cli_refuses_same_valid_date_attached_to_article_2(tmp_path: Path) -> None:
+    """Ordinary eu-replay must exit nonzero, name the checked refusal, and print no article."""
+    archive_path = _require_archive(_eu_cellar_archive_path())
+    base_celex = "32007R1547"
+    amender_celex = "32010R1126"
+    notice = _archived_witness(archive_path, base_celex, "notice")
+    location = b"{AR|http://publications.europa.eu/resource/authority/fd_370/AR} 1</REFERENCE_TO_MODIFIED_LOCATION>"
+    assert notice.count(location) == 1
+    changed_notice = notice.replace(location, location.replace(b"} 1", b"} 2"))
+    changed_archive = _write_archive(
+        tmp_path / "different-article.farchive",
+        {
+            _enacted_locator(base_celex, "notice"): changed_notice,
+            _enacted_locator(base_celex, "fmx4"): _archived_witness(archive_path, base_celex, "fmx4"),
+            _enacted_locator(amender_celex, "fmx4"): _archived_witness(archive_path, amender_celex, "fmx4"),
+        },
+    )
+    tripwire = tmp_path / "tripwire"
+    tripwire.mkdir()
+    (tripwire / "sitecustomize.py").write_text(
+        "import socket\n"
+        "def _refuse(self, address):\n"
+        "    raise RuntimeError(f'network tripwire: {address!r}')\n"
+        "socket.socket.connect = _refuse\n"
+        "socket.socket.connect_ex = _refuse\n"
+        "def _create_connection(*args, **kwargs):\n"
+        "    raise RuntimeError('network tripwire')\n"
+        "socket.create_connection = _create_connection\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["LAWVM_EU_FARCHIVE_DB"] = str(changed_archive)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(tripwire), str(repo_root / "src"), env.get("PYTHONPATH", "")]
+    )
+    cache_dir = tmp_path / "cache"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys\n"
+            "from lawvm.runtime_frame_reserve import cli_main\n"
+            "sys.argv = ['lawvm', 'eu-replay', '32007R1547', '--pit-date', '2012-01-01', "
+            "'--cache-dir', sys.argv[1]]\n"
+            "cli_main()\n",
+            str(cache_dir),
+        ],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    combined = proc.stdout + proc.stderr
+    assert proc.returncode != 0
+    assert (
+        "EU replay cannot answer a dated query without the amending operations' application dates."
+        in combined
+    )
+    assert "network tripwire" not in combined
+    for phrase in (
+        "Republic of Cape Verde",
+        "No 980/2005",
+        "No 732/2008",
+        "1 January 2011",
+        "1 January 2012",
+    ):
+        assert phrase not in proc.stdout
+        assert phrase not in proc.stderr
 
 
 _FIXTURE_BASE = "32019R0042"

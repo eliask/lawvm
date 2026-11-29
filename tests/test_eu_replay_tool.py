@@ -7,9 +7,16 @@ from types import SimpleNamespace
 import pytest
 
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import cli
 from lawvm.tools import eu_replay
+
+
+@pytest.fixture(autouse=True)
+def _unset_eu_archive_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
 
 def test_cli_parser_accepts_eu_replay_command() -> None:
     parser = cli._build_parser()
@@ -373,3 +380,213 @@ def test_cli_dispatches_eu_replay(monkeypatch, capsys) -> None:
     assert captured["celex"] == "32016R0679"
     assert captured["pit_date"] == "2026-01-01"
     assert "EU_REPLAY_DISPATCHED" in capsys.readouterr().out
+
+
+def _sample_replayed_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="32000R0000",
+        title="",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="The list cites Regulation (EC) No 980/2005 .",
+                ),
+            ),
+        ),
+    )
+
+
+def _replay_namespace(**overrides: object) -> Namespace:
+    values: dict[str, object] = {
+        "command": "eu-replay",
+        "celex": "32000R0000",
+        "pit_date": "2012-01-01",
+        "cache_dir": ".tmp",
+        "format": "text",
+        "json": False,
+    }
+    values.update(overrides)
+    return Namespace(**values)
+
+
+def test_unconfigured_replay_does_not_pass_an_archive_or_print_articles(monkeypatch, capsys) -> None:
+    captured: dict[str, object] = {}
+    statute = _sample_replayed_statute()
+
+    def _fake_replay_statute(_self, celex: str, cutoff_date: str | None = None):
+        return SimpleNamespace(
+            celex=celex,
+            ops=[],
+            adjudications=[],
+            timelines={},
+            replayed=statute,
+            error=None,
+        )
+
+    class _FakePipeline:
+        def __init__(self, cache_dir, **kwargs: object) -> None:
+            captured["kwargs"] = kwargs
+
+        replay_statute = _fake_replay_statute
+
+    monkeypatch.setitem(sys.modules, "lawvm.eu.pipeline", types.SimpleNamespace(EUReplayPipeline=_FakePipeline))
+
+    eu_replay.main(_replay_namespace())
+
+    assert captured["kwargs"] == {}
+    output = capsys.readouterr().out
+    assert output.startswith("EU Replay")
+    assert "980/2005" not in output
+    assert "Article 1" not in output
+
+
+def test_configured_archive_prints_materialized_article_in_text_mode(monkeypatch, tmp_path, capsys) -> None:
+    archive = tmp_path / "eu.farchive"
+    archive.write_bytes(b"archive")
+    monkeypatch.setenv("LAWVM_EU_FARCHIVE_DB", str(archive))
+    captured: dict[str, object] = {}
+    statute = _sample_replayed_statute()
+
+    def _fake_replay_statute(_self, celex: str, cutoff_date: str | None = None):
+        assert cutoff_date == "2012-01-01"
+        return SimpleNamespace(
+            celex=celex,
+            ops=[1],
+            adjudications=[],
+            timelines={},
+            replayed=statute,
+            error=None,
+        )
+
+    class _FakePipeline:
+        def __init__(self, cache_dir, **kwargs: object) -> None:
+            captured["kwargs"] = kwargs
+
+        def close(self) -> None:
+            captured["closed"] = True
+
+        replay_statute = _fake_replay_statute
+
+    monkeypatch.setitem(sys.modules, "lawvm.eu.pipeline", types.SimpleNamespace(EUReplayPipeline=_FakePipeline))
+
+    eu_replay.main(_replay_namespace())
+
+    assert captured["kwargs"] == {"source_archive": archive}
+    assert captured["closed"] is True
+    output = capsys.readouterr().out
+    assert "Article 1\nThe list cites Regulation (EC) No 980/2005." in output
+
+
+def test_configured_archive_leaves_machine_readable_output_unchanged(monkeypatch, tmp_path, capsys) -> None:
+    archive = tmp_path / "eu.farchive"
+    archive.write_bytes(b"archive")
+    monkeypatch.setenv("LAWVM_EU_FARCHIVE_DB", str(archive))
+    statute = _sample_replayed_statute()
+
+    def _fake_replay_statute(_self, celex: str, cutoff_date: str | None = None):
+        return SimpleNamespace(
+            celex=celex,
+            ops=[],
+            adjudications=[],
+            timelines={},
+            replayed=statute,
+            error=None,
+        )
+
+    class _FakePipeline:
+        def __init__(self, cache_dir, **kwargs: object) -> None:
+            self.source_archive = kwargs.get("source_archive")
+
+        def close(self) -> None:
+            return None
+
+        replay_statute = _fake_replay_statute
+
+    monkeypatch.setitem(sys.modules, "lawvm.eu.pipeline", types.SimpleNamespace(EUReplayPipeline=_FakePipeline))
+
+    eu_replay.main(_replay_namespace(format="json"))
+    payload = json.loads(capsys.readouterr().out)
+    assert set(payload) == {
+        "celex",
+        "ops",
+        "adjudications",
+        "adjudication_kinds",
+        "text_duplication_phases",
+        "adjudications_data",
+        "timelines",
+        "evidence",
+    }
+    assert "980/2005" not in json.dumps(payload)
+
+    eu_replay.main(_replay_namespace(format="markdown"))
+    markdown = capsys.readouterr().out
+    assert markdown.startswith("# EU Replay Report")
+    assert "980/2005" not in markdown
+
+
+def test_unreadable_archive_fails_before_the_pipeline(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LAWVM_EU_FARCHIVE_DB", str(tmp_path / "missing.farchive"))
+
+    class _FakePipeline:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            raise AssertionError("pipeline constructed for an unreadable archive")
+
+    monkeypatch.setitem(sys.modules, "lawvm.eu.pipeline", types.SimpleNamespace(EUReplayPipeline=_FakePipeline))
+
+    with pytest.raises(RuntimeError, match="unreadable archive"):
+        eu_replay.main(_replay_namespace())
+
+
+def test_unreadable_directory_fails_before_the_pipeline(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LAWVM_EU_FARCHIVE_DB", str(tmp_path))
+
+    class _FakePipeline:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            raise AssertionError("pipeline constructed for an unreadable archive")
+
+    monkeypatch.setitem(sys.modules, "lawvm.eu.pipeline", types.SimpleNamespace(EUReplayPipeline=_FakePipeline))
+
+    with pytest.raises(RuntimeError, match="without a network fallback"):
+        eu_replay.main(_replay_namespace())
+
+
+def test_archive_refusal_prints_no_article_text(monkeypatch, tmp_path, capsys) -> None:
+    archive = tmp_path / "eu.farchive"
+    archive.write_bytes(b"archive")
+    monkeypatch.setenv("LAWVM_EU_FARCHIVE_DB", str(archive))
+    closed = {"value": False}
+
+    def _fake_replay_statute(_self, celex: str, cutoff_date: str | None = None):
+        return SimpleNamespace(
+            celex=celex,
+            ops=[],
+            adjudications=[],
+            timelines=None,
+            replayed=_sample_replayed_statute(),
+            error=(
+                "EU replay cannot answer a dated query without the amending operations' "
+                "application dates."
+            ),
+        )
+
+    class _FakePipeline:
+        def __init__(self, cache_dir, **kwargs: object) -> None:
+            assert kwargs["source_archive"] == archive
+
+        def close(self) -> None:
+            closed["value"] = True
+
+        replay_statute = _fake_replay_statute
+
+    monkeypatch.setitem(sys.modules, "lawvm.eu.pipeline", types.SimpleNamespace(EUReplayPipeline=_FakePipeline))
+
+    with pytest.raises(RuntimeError, match="cannot answer a dated query"):
+        eu_replay.main(_replay_namespace())
+
+    assert closed["value"] is True
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "980/2005" not in captured.err

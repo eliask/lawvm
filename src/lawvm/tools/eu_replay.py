@@ -1,5 +1,6 @@
 """lawvm eu-replay -- EU CELEX replay with adjudication summary."""
 import json
+import os
 from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
@@ -154,7 +155,50 @@ def _success_refusal(result: object) -> str | None:
     return None
 
 
+_EU_ARCHIVE_ENV = "LAWVM_EU_FARCHIVE_DB"
+
+
+def _explicit_source_archive() -> Path | None:
+    """Read-only archive named by ``LAWVM_EU_FARCHIVE_DB``, or None when unset.
+
+    Unset keeps the Cellar route. A set but unreadable path fails here, before
+    the pipeline is constructed, so replay cannot fall back to the network.
+    """
+    if not os.environ.get(_EU_ARCHIVE_ENV):
+        return None
+    from lawvm.ingest.farchive_paths import resolve_farchive_path
+
+    path, _rule = resolve_farchive_path("eu_cellar.farchive", explicit_env=_EU_ARCHIVE_ENV)
+    if not path.is_file() or not os.access(path, os.R_OK):
+        raise RuntimeError(
+            f"{_EU_ARCHIVE_ENV} names an unreadable archive ({path}); "
+            "refusing EU replay without a network fallback"
+        )
+    return path
+
+
+def _print_materialized_articles(replayed: object) -> None:
+    from lawvm.core.ir import IRNodeKind, IRStatute
+
+    if not isinstance(replayed, IRStatute):
+        return
+    lines: list[str] = []
+    for node in replayed.body.children:
+        if node.kind is not IRNodeKind.SECTION:
+            continue
+        text = " ".join(node.text.split()).replace(" .", ".")
+        if node.label:
+            lines.append(f"Article {node.label}")
+        if text:
+            lines.append(text)
+    if not lines:
+        return
+    print()
+    print("\n".join(lines))
+
+
 def main(args: "argparse.Namespace") -> None:
+    source_archive = _explicit_source_archive()
     from lawvm.eu.pipeline import EUReplayPipeline
 
     celex: str = args.celex
@@ -164,8 +208,16 @@ def main(args: "argparse.Namespace") -> None:
         output_format = "json"
     cache_dir = Path(getattr(args, "cache_dir", ".cache/eu_replay"))
 
-    pipeline = EUReplayPipeline(cache_dir=cache_dir)
-    result = pipeline.replay_statute(celex, cutoff_date=pit_date)
+    if source_archive is None:
+        pipeline = EUReplayPipeline(cache_dir=cache_dir)
+    else:
+        pipeline = EUReplayPipeline(cache_dir=cache_dir, source_archive=source_archive)
+    try:
+        result = pipeline.replay_statute(celex, cutoff_date=pit_date)
+    finally:
+        close = getattr(pipeline, "close", None)
+        if close is not None:
+            close()
     refusal = _success_refusal(result)
     if refusal:
         raise RuntimeError(refusal)
@@ -233,3 +285,5 @@ def main(args: "argparse.Namespace") -> None:
                 if phase:
                     line += f" phase={phase}"
             print(line)
+    if source_archive is not None:
+        _print_materialized_articles(result.replayed)

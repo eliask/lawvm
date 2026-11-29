@@ -26,6 +26,7 @@ def _article_statute() -> IRStatute:
 
 
 def test_two_verb_regex_acts_are_not_a_successful_replay(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("LAWVM_EU_FARCHIVE_DB", raising=False)
     (tmp_path / f"{_CELEX}_baseline.xhtml").write_text("<dummy/>")
     monkeypatch.setattr(
         EUReplayPipeline,
