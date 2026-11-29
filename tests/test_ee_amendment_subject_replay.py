@@ -1,10 +1,13 @@
 """An amending section number, an appendix, or a quote cannot supply a body target."""
 
+import re
+
 import pytest
 from lxml import etree
 
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.tree_ops import resolve_required
 from lawvm.estonia.fetch import _DEFAULT_RT_DB, open_rt_archive
 from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
 from lawvm.estonia.peg import extract_ee_ops
@@ -25,6 +28,70 @@ def _archived_clause(
         raw = raw.replace(old, new)
     ops = parse_ee_amendment_ops(raw, f"ee/{act}", target_title=title)
     return [op for op in ops if snippet in (op.raw_text or (op.source.raw_text if op.source else ""))]
+
+
+@pytest.mark.parametrize("sibling_order", ["published", "reversed", "limited_table"])
+@pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
+def test_archived_dotted_siblings_keep_their_own_structural_subject(sibling_order: str) -> None:
+    title = "Eesti Vabariigi omandireformi aluste seadus"
+    act = "28561"
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        original = archive.get(f"https://www.riigiteataja.ee/akt/{act}.xml")
+    assert original
+    raw = original.decode()
+    repeal = re.search(r"<p>\s*8\.\s+Tunnistatakse kehtetuks §-d\s+38 ja\s+39\.\s*</p>", raw)
+    replacement_group = re.search(r"<p>\s*7\.\s+Paragrahvis\s+37:\s*</p>", raw)
+    assert repeal and replacement_group
+    if sibling_order == "reversed":
+        raw = (
+            raw[:replacement_group.start()] + repeal.group()
+            + raw[replacement_group.start():repeal.start()] + raw[repeal.end():]
+        )
+    elif sibling_order == "limited_table":
+        raw = raw[:repeal.start()] + repeal.group().replace(
+            "Tunnistatakse kehtetuks", "Ainult tabelis tunnistatakse kehtetuks",
+        ) + raw[repeal.end():]
+    operations = [
+        operation for operation in parse_ee_amendment_ops(raw.encode(), f"ee/{act}", target_title=title)
+        if "old_format_amendment_section:33" in operation.provenance_tags
+    ]
+    def section(number: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SECTION, label=number, children=tuple(
+                IRNode(kind=IRNodeKind.SUBSECTION, label=str(i), text=f"Sätte {number} lõige {i}.")
+                for i in range(1, 5)
+            ),
+        )
+    base = IRStatute(
+        statute_id="ee/proov", title=title,
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(
+            section(str(number)) for number in range(32, 41)
+        ) + (section("35_2"),)),
+    )
+    findings = []
+    result = apply_ee_ops_conserved(base, operations, adjudications_out=findings)
+    restored = resolve_required(result.statute.body, (("section", "37"), ("subsection", "2")))
+    assert restored.text.startswith("Rahvakapitali obligatsioonid on nimelised ja pärandatavad.")
+    assert "kehtetuks" not in restored.text
+    assert resolve_required(result.statute.body, (("section", "37"), ("subsection", "3"))) == section("37").children[2]
+    assert resolve_required(result.statute.body, (("section", "35"), ("subsection", "2"))).text.startswith(
+        "Munitsipaalomandis oleva vara erastamist korraldab"
+    )
+    assert resolve_required(result.statute.body, (("section", "35_2"),)) == section("35_2")
+    assert resolve_required(result.statute.body, (("section", "40"),)) == section("40")
+    sibling_ops = [operation for operation in result.applied_ops if operation.target.path in (
+        (("section", "38"),), (("section", "39"),),
+    )]
+    if sibling_order == "limited_table":
+        assert not sibling_ops
+        assert resolve_required(result.statute.body, (("section", "38"),)) == section("38")
+        assert any(finding.kind == "ee_replay_unparsed_operation_skipped" and finding.blocking for finding in findings)
+    else:
+        assert [(operation.action, operation.target.path) for operation in sibling_ops] == [
+            (StructuralAction.REPEAL, (("section", "38"),)),
+            (StructuralAction.REPEAL, (("section", "39"),)),
+        ]
+        assert not findings
 
 
 @pytest.mark.parametrize("title", ["", "Korteriühistuseadus"])

@@ -48,6 +48,7 @@ from lawvm.estonia.peg import (
     _extract_quoted_content,
     _instruction_preamble,
     _normalize_num,
+    _parse_complete_ee_label_list,
     _quoted_span_end,
     ee_has_appendix_subject,
     extract_ee_ops,
@@ -89,6 +90,11 @@ _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RE = compile_classifier_regex(
     classifier_id="estonia.target_resolution.explicit_section_block",
     enable_prefilter=False,
 )
+_EE_OLD_FORMAT_DOTTED_ITEM_RE = compile_classifier_regex(
+    r"(?P<number>[1-9][0-9]{0,2})\. (?P<clause>\S.*)",
+    classifier_id="estonia.target_resolution.old_format_dotted_item",
+    enable_prefilter=False,
+)
 _EE_RELATIVE_SECTION_TEXT_RE = compile_classifier_regex(
     r"(?:pealkir(?:i|jas?|jast)|senine tekst|tekstis|sissejuhata\w{1,6} lauseosa)\b",
     re.IGNORECASE,
@@ -99,6 +105,12 @@ _EE_SECTION_BLOCK_TEXT_CHANGE_RE = compile_classifier_regex(
     r"(?:asendatakse|jäetakse välja)\s{1,5}(?:sõna(?:d|ga)?|tekstiosa|arv(?:ud)?)\b",
     re.IGNORECASE,
     classifier_id="estonia.target_resolution.section_block_text_change",
+    enable_prefilter=False,
+)
+_EE_SECTION_BLOCK_ORDINAL_REPEAL_RE = compile_classifier_regex(
+    r"tunnistatakse kehtetuks [1-9][0-9]{0,3}\. lõige[.;]?",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.section_block_ordinal_repeal",
     enable_prefilter=False,
 )
 _EE_OLD_FORMAT_WRAPPER_SCOPE_INHERITED_RULE = "ee_old_format_wrapper_scope_inherited"
@@ -298,6 +310,7 @@ def _is_relative_section_instruction(text: str, *, section_block: bool = False) 
         or _EE_RELATIVE_SECTION_TEXT_RE.match(preamble) is not None
         # lawvm-regex: owning_parser a bare text edit is relative only in an explicit block.
         or (section_block and _EE_SECTION_BLOCK_TEXT_CHANGE_RE.match(preamble) is not None)
+        or (section_block and _EE_SECTION_BLOCK_ORDINAL_REPEAL_RE.fullmatch(preamble) is not None)
     )
 
 
@@ -1956,6 +1969,8 @@ def split_old_format_paragraph_sections(html: str) -> list[str]:
 
 def split_old_format_wrapper_blocks(section_html: str) -> list[str]:
     """Split a target old-format act section by nested §-wrapper paragraphs."""
+    if dotted_blocks := _split_old_format_dotted_item_blocks(section_html):
+        return dotted_blocks
     paras = re.findall(r"<p\b[^>]*>.*?</p>", section_html, flags=re.DOTALL | re.IGNORECASE)
     if not paras:
         return []
@@ -2258,6 +2273,8 @@ def _old_format_explicit_section_block(header_text: str) -> str | None:
         if not wrapper[1:].strip().isdecimal():
             return None
         header_text = heading_text.lstrip(" \x01")
+    elif (numbered := _EE_OLD_FORMAT_DOTTED_ITEM_RE.fullmatch(header_text)) is not None:
+        header_text = numbered["clause"]
     heading = _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RE.fullmatch(header_text)
     return _normalize_num(heading.group("section")) if heading is not None else None
 
@@ -2446,6 +2463,12 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
     instruction from the stripped block body, mirroring the legacy fallback in
     ``grafter.py``.
     """
+    if _EE_OLD_FORMAT_DOTTED_ITEM_RE.fullmatch(block_header_text) is not None:
+        if _old_format_explicit_section_block(block_header_text) is None:
+            # The dot-numbered sibling is a whole instruction. Its quotation
+            # ends inside this block, before any later sibling is considered.
+            body = strip_old_format_html_text(content_block)
+            return [body if body.startswith(block_header_text) else f"{block_header_text} {body}".strip()]
     item_source_block = content_block
     if _old_format_header_names_specific_act(block_header_text):
         first_para_m = re.match(r"\s*(<p\b[^>]*>.*?</p>)", content_block, re.DOTALL | re.IGNORECASE)
@@ -2753,6 +2776,31 @@ def old_format_split_content_blocks(content_section: str, work_header_text: str,
     return content_blocks, use_block_header
 
 
+def _split_old_format_dotted_item_blocks(content: str) -> list[str]:
+    """Keep dot-numbered siblings separate from parenthesized child clauses."""
+    starts: list[int] = []
+    saw_parent = False
+    start = 0
+    for paragraph in re.finditer(r"<p\b[^>]*>.*?</p>", content, flags=re.IGNORECASE | re.DOTALL):
+        surface = strip_old_format_html_text(paragraph.group())
+        dotted = _EE_OLD_FORMAT_DOTTED_ITEM_RE.fullmatch(surface)
+        if dotted is None:
+            continue
+        explicit_parent = _old_format_explicit_section_block(surface) is not None
+        preceding = strip_old_format_html_text(content[start:paragraph.start()])
+        if _has_unclosed_payload_quote_after_formula(preceding):
+            continue
+        start = paragraph.start()
+        starts.append(start)
+        saw_parent |= explicit_parent
+    # A relative parent is the evidence for this two-level layout.
+    if not saw_parent or len(starts) < 2:
+        return []
+    if starts[0] > 0:
+        starts.insert(0, 0)
+    return [content[start:end] for start, end in zip(starts, [*starts[1:], len(content)], strict=True)]
+
+
 def old_format_prepare_work_section(
     work_section: str,
     *,
@@ -2817,6 +2865,7 @@ def old_format_lower_op_texts(
     global_seq = seq_start
     last_section = initial_last_section
     block_section = _old_format_explicit_section_block(section_block_header)
+    dotted = _EE_OLD_FORMAT_DOTTED_ITEM_RE.fullmatch(section_block_header)
 
     for op_text in op_texts:
         rule_tags: list[str] = []
@@ -2830,6 +2879,15 @@ def old_format_lower_op_texts(
             op_text = op_text[end + len(_OP_TEXT_RULE_SUFFIX):]
         amendment_item_label = old_format_item_label(op_text)
         effective = op_text
+        unproved_dotted_clause = False
+        if dotted is not None:
+            if op_text.startswith(section_block_header) and block_section is None:
+                effective = op_text.removeprefix(dotted["number"] + ". ")
+                amendment_item_label = dotted["number"]
+                unproved_dotted_clause = not dotted["clause"].casefold().startswith((
+                    "paragrahv ", "paragrahvi ", "paragrahvid ", "paragrahvist ", "§",
+                    "tunnistatakse kehtetuks ",
+                ))
         normalization_rule_id: str | None = None
         strip_outer_payload_quote = False
         direct_prefix_stripped = False
@@ -2913,7 +2971,25 @@ def old_format_lower_op_texts(
             direct_header_instruction = old_format_direct_header_target_section_instruction(effective)
             if direct_header_instruction is not None:
                 effective, normalization_rule_id, strip_outer_payload_quote = direct_header_instruction
-        ops = extract_ee_ops(effective, source, seq_start=global_seq)
+        if unproved_dotted_clause:
+            ops = [_ee_parse_residual_op(
+                op_text, source, global_seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                parser_action="dotted_item", unconsumed=op_text,
+            )]
+        else:
+            ops = extract_ee_ops(effective, source, seq_start=global_seq)
+        if dotted is not None and any(
+            op.action is not StructuralAction.META
+            and (
+                not op.target.path
+                or (block_section is not None and op.target.path[0] != ("section", block_section))
+            )
+            for op in ops
+        ):
+            ops = [_ee_parse_residual_op(
+                op_text, source, global_seq, rule_id="ee_relative_block_operand_unresolved",
+                parser_action="dotted_item", unconsumed=op_text,
+            )]
         if inherited_block_section:
             clause = old_format_strip_item_label(op_text)
             # A block supplies a parent. Only a more specific operand or
@@ -3098,12 +3174,24 @@ def ee_published_single_work_title(root: XmlElement, ns_str: str) -> str:
     return ""
 
 
+_EE_SINGLE_WORK_AMENDMENT_LIST_RE = compile_classifier_regex(
+    r"(?P<work>[^§]{3,220}(?:seaduse|seadustiku|koodeksi|määruse))\s{1,4}§\s{0,4}"
+    r"(?P<labels>[\d,_¹²³⁴⁵⁶⁷⁸⁹⁰ ja–-]{1,150}) (?:muutmine|muudatused:)",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.single_work_amendment_list",
+    enable_prefilter=False,
+)
+
+
 def ee_single_work_fragment(text: str) -> str:
     """Read the work in an operative chapeau, before its provision operand."""
     if text.lstrip().startswith(("„", "“", "«", '"')):
         return ""
     fragment = extract_intro_statute_fragment(text)
     work = fragment.partition(" §")[0].strip()
+    if not work and (intro := _EE_SINGLE_WORK_AMENDMENT_LIST_RE.fullmatch(text)):
+        if _parse_complete_ee_label_list(intro["labels"].strip()):
+            work = intro["work"]
     return work if is_specific_direct_target_fragment(work) else ""
 
 

@@ -4994,7 +4994,8 @@ def extract_ee_ops(
 
 
 _EE_STRUCTURAL_TABLE_COORDINATE_RE = compile_classifier_regex(
-    r"\b(?:tabeli[a-zõäöü]{0,10}"
+    r"\b(?:tabeli|tabelis|tabelist|tabelisse|tabelites|tabelirea|tabelireas|tabelireast"
+    r"|tabelirida|tabeliveeru|tabeliveerus|tabeliveerust|tabelipealkirja|tabelipealkirjas"
     r"|veerus|veerust|veergu|real|reast|ridades|lahtris|lahtrist|lahtrisse)\b",
     re.IGNORECASE,
     classifier_id="estonia.peg.structural_table_coordinate",
@@ -5076,6 +5077,34 @@ class _EEEnactingClause:
     printed_section_operand: bool
 
 
+_EE_VERB_FIRST_REPEAL_PARENT_RE = compile_classifier_regex(
+    r"(?:§|paragrahvi) [1-9][0-9]{0,3}",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.verb_first_section_repeal",
+    enable_prefilter=False,
+)
+_EE_LEGACY_SUBSECTION_ORDINAL_RE = compile_classifier_regex(
+    r"(?P<section>(?:§|paragrahvi) [1-9][0-9]{0,3}) (?P<subsection>[1-9][0-9]{0,3})\. lõige\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.legacy_subsection_ordinal",
+    enable_prefilter=False,
+)
+
+
+def _read_ee_legacy_structural_operand(operand: str) -> str:
+    parent, repeal, tail = (" " + operand.casefold().rstrip(".;")).partition(" tunnistatakse kehtetuks ")
+    if repeal and tail and (not parent or _EE_VERB_FIRST_REPEAL_PARENT_RE.fullmatch(parent.strip())):
+        subject = f"{parent.strip()} {tail}".strip()
+        subject = _EE_LEGACY_SUBSECTION_ORDINAL_RE.sub(r"\g<section> lõige \g<subsection>", subject, count=1)
+        canonical = subject + " tunnistatakse kehtetuks"
+        if _read_ee_repeal_subject(canonical) is not None:
+            return canonical
+    ordinal = _EE_LEGACY_SUBSECTION_ORDINAL_RE.match(operand)
+    if ordinal is not None and operand[ordinal.end():].casefold().startswith(" muudetakse ja sõnastatakse järgmiselt:"):
+        return f"{ordinal['section']} lõige {ordinal['subsection']}{operand[ordinal.end():]}"
+    return operand
+
+
 def _ee_enacting_clause(text: str) -> _EEEnactingClause:
     governed = _strip_leading_clause_wrapper(text)
     printed = governed != text and (
@@ -5084,9 +5113,10 @@ def _ee_enacting_clause(text: str) -> _EEEnactingClause:
     )
     if printed:
         text = governed
+    operand = _strip_leading_quoted_act_reference(text)
     return _EEEnactingClause(
         text=text,
-        operand=_strip_leading_quoted_act_reference(text),
+        operand=_read_ee_legacy_structural_operand(operand) if operand else operand,
         printed_section_operand=printed,
     )
 
