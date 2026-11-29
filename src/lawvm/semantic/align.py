@@ -1,10 +1,10 @@
-import re
 from typing import Any
 
 from rapidfuzz.distance import Indel
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.model import (
+    PrintedOrdinalReader,
     _FACET_KINDS,
     _WORDING_FACET_KIND,
     AlignedSemanticNode,
@@ -88,7 +88,6 @@ _ALIGNMENT_WS_RE = compile_classifier_regex(
     classifier_id="semantic.align.whitespace",
     enable_prefilter=False,
 )
-_ALIGNMENT_LEADING_ORDINAL_RE = re.compile(r"^\s*\d+(?:\.\d+)*[.)]\s+")
 
 
 def _is_positional_fallback_label(node: SemanticStructureNode) -> bool:
@@ -102,7 +101,7 @@ def _is_positional_fallback_label(node: SemanticStructureNode) -> bool:
     return node.label.isdigit() or node.label.startswith("__ord_")
 
 
-def _alignment_text(node: SemanticStructureNode) -> str:
+def _alignment_text(node: SemanticStructureNode, ordinal_reader: PrintedOrdinalReader | None) -> str:
     """Return the local wording witness used by comparison-only alignment.
 
     This is deliberately a projection witness, not a legal identity.  Child
@@ -117,7 +116,7 @@ def _alignment_text(node: SemanticStructureNode) -> str:
     # wording while replay carries it structurally in the label/NUM node.  It
     # is a comparison-only presentation witness, so remove one leading ordinal
     # before content anchoring.  Replay authority never consumes this value.
-    return _ALIGNMENT_LEADING_ORDINAL_RE.sub("", text, count=1)
+    return ordinal_reader(text, node.label, "alignment") if ordinal_reader is not None else text
 
 
 def _alignment_similarity_text(left_text: str, right_text: str) -> float:
@@ -140,6 +139,7 @@ def _alignment_similarity_text(left_text: str, right_text: str) -> float:
 def _fallback_content_anchor_pairs(
     left: list[tuple[int, SemanticStructureNode]],
     right: list[tuple[int, SemanticStructureNode]],
+    ordinal_reader: PrintedOrdinalReader | None,
 ) -> list[tuple[tuple[int, SemanticStructureNode], tuple[int, SemanticStructureNode], str]]:
     """Pair unique equal wording anchors before considering ordinal labels.
 
@@ -151,11 +151,11 @@ def _fallback_content_anchor_pairs(
     left_by_text: dict[str, list[tuple[int, SemanticStructureNode]]] = {}
     right_by_text: dict[str, list[tuple[int, SemanticStructureNode]]] = {}
     for entry in left:
-        text = _alignment_text(entry[1])
+        text = _alignment_text(entry[1], ordinal_reader)
         if text:
             left_by_text.setdefault(text, []).append(entry)
     for entry in right:
-        text = _alignment_text(entry[1])
+        text = _alignment_text(entry[1], ordinal_reader)
         if text:
             right_by_text.setdefault(text, []).append(entry)
     pairs: list[tuple[tuple[int, SemanticStructureNode], tuple[int, SemanticStructureNode], str]] = []
@@ -169,6 +169,7 @@ def _fallback_content_anchor_pairs(
 def _sequence_alignment_pairs(
     left: list[tuple[int, SemanticStructureNode]],
     right: list[tuple[int, SemanticStructureNode]],
+    ordinal_reader: PrintedOrdinalReader | None,
 ) -> list[tuple[tuple[int, SemanticStructureNode], tuple[int, SemanticStructureNode], str]]:
     """Return only an unambiguous minimum-edit alignment of fallback siblings.
 
@@ -193,8 +194,8 @@ def _sequence_alignment_pairs(
         costs[rows][j] = 1.0 + costs[rows][j + 1]
     # Materialize each local witness once.  ``_alignment_text`` carries only
     # comparison prose, never a legal identity or replay authority.
-    left_texts = [_alignment_text(node) for _index, node in left]
-    right_texts = [_alignment_text(node) for _index, node in right]
+    left_texts = [_alignment_text(node, ordinal_reader) for _index, node in left]
+    right_texts = [_alignment_text(node, ordinal_reader) for _index, node in right]
     similarities = [
         [
             _alignment_similarity_text(left_texts[i], right_texts[j])
@@ -254,6 +255,7 @@ def _sequence_alignment_pairs(
 def align_semantic_children(
     left_children: tuple[SemanticStructureNode, ...] | list[SemanticStructureNode],
     right_children: tuple[SemanticStructureNode, ...] | list[SemanticStructureNode],
+    *, ordinal_reader: PrintedOrdinalReader | None = None,
 ) -> list[tuple[SemanticStructureNode | None, SemanticStructureNode | None, str]]:
     aligned_indexed: list[
         tuple[int | None, int | None, SemanticStructureNode | None, SemanticStructureNode | None, str]
@@ -286,7 +288,7 @@ def align_semantic_children(
                 )
                 and not (
                     _ORDINAL_FALLBACK_BASIS in {child.label_basis, candidate.label_basis}
-                    and _alignment_text(child) != _alignment_text(candidate)
+                    and _alignment_text(child, ordinal_reader) != _alignment_text(candidate, ordinal_reader)
                 )
             ),
             None,
@@ -363,7 +365,7 @@ def align_semantic_children(
             continue
 
         for left_entry, right_entry, basis in _fallback_content_anchor_pairs(
-            left_kind, right_kind
+            left_kind, right_kind, ordinal_reader
         ):
             aligned_indexed.append(
                 (left_entry[0], right_entry[0], left_entry[1], right_entry[1], basis)
@@ -380,7 +382,7 @@ def align_semantic_children(
         # evidence.  ``ordinal_fallback`` is a source/projection witness only;
         # it is never a semantic match basis.
         for left_entry, right_entry, basis in _sequence_alignment_pairs(
-            left_remaining, right_remaining
+            left_remaining, right_remaining, ordinal_reader
         ):
             aligned_indexed.append(
                 (left_entry[0], right_entry[0], left_entry[1], right_entry[1], basis)
@@ -413,6 +415,7 @@ def align_semantic_trees(
     right: SemanticStructureNode | None,
     *,
     match_basis: str | None = None,
+    ordinal_reader: PrintedOrdinalReader | None = None,
 ) -> AlignedSemanticNode | None:
     if left is None and right is None:
         return None
@@ -431,8 +434,8 @@ def align_semantic_trees(
                 # than granting the ordinal fallback semantic match status.
                 basis = (
                     _CONTENT_ANCHOR_BASIS
-                    if _alignment_text(left) == _alignment_text(right)
-                    and _alignment_text(left)
+                    if _alignment_text(left, ordinal_reader) == _alignment_text(right, ordinal_reader)
+                    and _alignment_text(left, ordinal_reader)
                     else "ambiguous"
                 )
             else:
@@ -443,11 +446,11 @@ def align_semantic_trees(
         basis = "ambiguous"
     left_children = _structural_children(left)
     right_children = _structural_children(right)
-    aligned_structural_children = align_semantic_children(left_children, right_children)
+    aligned_structural_children = align_semantic_children(left_children, right_children, ordinal_reader=ordinal_reader)
     children = tuple(
         child
         for child in (
-            align_semantic_trees(left_child, right_child, match_basis=child_basis)
+            align_semantic_trees(left_child, right_child, match_basis=child_basis, ordinal_reader=ordinal_reader)
             for left_child, right_child, child_basis in aligned_structural_children
         )
         if child is not None

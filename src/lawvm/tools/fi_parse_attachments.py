@@ -137,7 +137,7 @@ def parse_attachments_into_store(
     """
     spec = resolve_pipeline(transcription_modality=modality, fold_profile=FI_FOLD_PROFILE)  # raises if backend down
     if verbose:
-        print(f"  route: {spec.pipeline_id} ({spec.version}) | workers={workers}", flush=True)
+        print(f"  route: {spec.pipeline_id} ({spec.storage_version}) | workers={workers}", flush=True)
 
     items: list[tuple[str, str]] = []
     for i, (loc, role) in enumerate(iter_finlex_pdf_locators(finlex_path, kind=kind)):

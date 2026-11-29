@@ -29,6 +29,7 @@ from lawvm.ingest.llm_backends.vision_producer import (
     PageAppraisal,
     VisionPageProducer,
 )
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE
 from lawvm.ingest.page_elements import PageElementProducer, PageElements, PageLine
 from lawvm.ingest.page_level import (
     PAGE_LINE_BINDING_LOST_RULE_ID,
@@ -814,6 +815,8 @@ def test_struct_ingest_reuses_notes_from_the_first_page_walk(monkeypatch: pytest
     calls = {"n": 0}
 
     class _Producer:
+        fold_profile = DEFAULT_FOLD_PROFILE
+
         def page_elements(self, pdf_bytes: bytes, page_num: int) -> PageElements:
             del pdf_bytes
             calls["n"] += 1

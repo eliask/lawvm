@@ -23,6 +23,7 @@ from lawvm.ingest.llm_backends.vision_producer import (
     StructPageResult,
     VisionPageProducer,
 )
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE
 from lawvm.ingest.page_elements import (
     EmbeddedImage,
     PageElements,
@@ -465,6 +466,8 @@ class _RecordingStructVision:
 
 
 class _FakePageProducer:
+    fold_profile = DEFAULT_FOLD_PROFILE
+
     def __init__(self, pages):
         self._pages = pages
 
@@ -478,7 +481,7 @@ def test_struct_ingest_composes_pages_and_collects_images(monkeypatch) -> None:
     ei = EmbeddedImage(element=_img(1), raw_bytes=b"\x89PNGdata", bit_exact_source=True)
     monkeypatch.setattr(
         ai, "reading_order_pages_from_pdf",
-        lambda b, max_pages=200: ["\n".join(_LINES), "second page text"],
+        lambda b, *, max_pages, fold_profile: ["\n".join(_LINES), "second page text"],
     )
     pages = [
         PageElements(page_num=1, lines=_LINES, images=(ei,)),
@@ -518,9 +521,58 @@ def test_struct_ingest_rejects_non_struct_modality() -> None:
 
     with pytest.raises(ValueError):
         ai.struct_document_ingest(
-            _manifestation(), vision=object(), page_element_producer=object(),
+            _manifestation(), vision=object(), page_element_producer=None,
             transcription_modality="not_a_struct_lane",
         )
+
+
+def test_archived_compound_has_consistent_page_witnesses_and_separate_cached_readings(tmp_path) -> None:
+    from dataclasses import replace
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
+    from lawvm.finland.source_document.pdf_profiles import load_manifestation_from_farchive
+    from lawvm.ingest.page_elements import PageElementProducer
+    from lawvm.ingest.parsed_store import ParsedIrStore, PipelineSpec, parse_struct_and_cache
+    from lawvm.ingest.struct_wire import StructBuildNode, StructBuildResult
+
+    archive = Path("data/finlex.farchive")
+    if not archive.exists():
+        pytest.skip("Finlex source PDF archive is unavailable")
+    source = load_manifestation_from_farchive(
+        "finlex://sd-cons/1997/979/fin@19991058/media/2822.pdf",
+        farchive_path=str(archive), source_role="attachment",
+    )
+    assert source.artifact_digest == "761753e9bebaf4e2db0275aa8fbb0fcb32b11599c35120618df5ad412082bce5"
+
+    class TitleReader:
+        def propose_page_struct(self, manifestation, page_num, page_elements, *, leaf_mode):
+            title = next(line for line in page_elements.lines if "kemikaalien luokitusperusteista" in line)
+            paragraph = StructBuildNode(SourceDocumentNodeKind.PARAGRAPH, title)
+            return StructPageResult(build=StructBuildResult(roots=(paragraph,)), raw_content="", images=())
+
+    class CompareReadings:
+        def adjudicate(self, region, candidates):
+            proposal, independent = candidates
+            assert proposal.text in independent.text.splitlines()
+            return SimpleNamespace(assurance=AssuranceTier.MULTI_WITNESS_ADJUDICATED)
+
+    neutral = PipelineSpec(
+        pipeline_id="struct_span", version="v1", vision=TitleReader(), adjudicator=CompareReadings(),
+        transcription_modality="struct_span", page_element_producer=PageElementProducer(),
+    )
+    finlex = replace(neutral, page_element_producer=PageElementProducer(fold_profile=FI_FOLD_PROFILE))
+    store = ParsedIrStore(str(tmp_path / "readings.farchive"))
+    try:
+        for spec, words in ((neutral, "sosiaalija terveysministeriön"), (finlex, "sosiaali- ja terveysministeriön")):
+            fresh = parse_struct_and_cache(source, store, spec=spec, max_pages=1)
+            assert not fresh.cache_hit and words in str(fresh.ir)
+            assert fresh.manifest["assurance_summary"] == {"MULTI_WITNESS_ADJUDICATED": 2}
+            cached = parse_struct_and_cache(source, store, spec=spec, max_pages=1)
+            assert cached.cache_hit and cached.ir == fresh.ir
+    finally:
+        store.close()
 
 
 # --------------------------------------------------------------------------- #
@@ -588,7 +640,7 @@ def test_resolve_pipeline_version_folds_every_output_determining_input(monkeypat
     from lawvm.ingest.parsed_store import resolve_pipeline
 
     def _version(**kw):
-        return resolve_pipeline(transcription_modality="struct_span", **kw).version
+        return resolve_pipeline(transcription_modality="struct_span", **kw).storage_version
 
     _patch_backends(monkeypatch, vlm="vlm-A", adj="adj-A", scale=2.0)
     base = _version()

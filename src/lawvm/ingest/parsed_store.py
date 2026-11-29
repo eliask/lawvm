@@ -383,7 +383,15 @@ class PipelineSpec:
     # defacsimile lane, Level 2 degrades to the deterministic ``compose_pages``
     # fallback (Decision 8) — a typed method, not a route switch.
     defacsimile_adjudicator: object = None
-    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE
+
+    @property
+    def storage_version(self) -> str:
+        """Bind each stored page witness to the vocabulary of its actual reading producer."""
+        if self.page_element_producer is None:
+            return self.version
+        seams = self.page_element_producer.fold_profile.compound_seams
+        vocabulary = json.dumps([sorted(seams.conjunctions), sorted(seams.vowels)], ensure_ascii=False)
+        return f"{self.version}+reading.v2={prompt_fingerprint(vocabulary)}"
 
 
 class _TolerantVision:
@@ -664,10 +672,6 @@ def resolve_pipeline(
         f"+verify={int(verify_pass)}"
         f"{modality_tag}+{ADJUDICATED_COMPOSE_VERSION}"
     )
-    # Archive records bind the source-reading vocabulary as well as the model.
-    seams = fold_profile.compound_seams
-    vocabulary = json.dumps([sorted(seams.conjunctions), sorted(seams.vowels)], ensure_ascii=False)
-    version += f"+seams={prompt_fingerprint(vocabulary)}"
     # The converged de-facsimile lane resolves a Level-2 ``DeFacsimileAdjudicator``
     # and composes the version tag with its model id (Decision 10). UNLIKE the L1
     # vision backend, the L2 adjudicator does NOT fail-loud when unreachable: Level 2
@@ -700,7 +704,6 @@ def resolve_pipeline(
         adjudicator=_TolerantAdjudicator(adjudicator),
         transcription_modality=transcription_modality,
         page_element_producer=page_producer,
-        fold_profile=fold_profile,
         defacsimile_adjudicator=defacsimile_adjudicator,
     )
 
@@ -797,6 +800,7 @@ def parse_struct_pdf_to_ir(
     from lawvm.ingest.adjudicated_ingest import struct_document_ingest
     from lawvm.ingest.page_elements import image_blob_name
 
+    version = spec.storage_version
     result = struct_document_ingest(
         manifestation,
         vision=spec.vision,
@@ -811,7 +815,7 @@ def parse_struct_pdf_to_ir(
         e = img.element  # ty: ignore[unresolved-attribute]
         blob_name = image_blob_name(e.index, e.media_type)
         locator = parsed_image_locator(
-            manifestation.artifact_digest, spec.pipeline_id, spec.version, blob_name
+            manifestation.artifact_digest, spec.pipeline_id, version, blob_name
         )
         store.put_image(
             locator,
@@ -834,7 +838,7 @@ def parse_struct_pdf_to_ir(
             }
         )
     stitched = _inject_image_locators(
-        result.document.root, manifestation.artifact_digest, spec.pipeline_id, spec.version
+        result.document.root, manifestation.artifact_digest, spec.pipeline_id, version
     )
     terminated, total = result.terminator_stats
     manifest = {
@@ -843,7 +847,7 @@ def parse_struct_pdf_to_ir(
         "source_role": manifestation.source_role,
         "media_type": manifestation.media_type,
         "pipeline_id": spec.pipeline_id,
-        "pipeline_version": spec.version,
+        "pipeline_version": version,
         "transcription_modality": spec.transcription_modality,
         "producers": ["vision_struct", "reading_order", "page_elements"],
         "page_count": result.document.page_count,
@@ -894,8 +898,13 @@ def parse_defacsimile_pdf_to_ir(
     from lawvm.ingest.page_elements import image_blob_name
     from lawvm.ingest.page_level import build_page_simulacra
 
+    version = spec.storage_version
     digest = manifestation.artifact_digest
-    ro_pages = reading_order_pages_from_pdf(manifestation.source_bytes, max_pages=max_pages, fold_profile=spec.fold_profile)
+    if spec.page_element_producer is None:
+        raise ValueError("De-facsimile ingestion requires a page-element producer")
+    ro_pages = reading_order_pages_from_pdf(
+        manifestation.source_bytes, max_pages=max_pages, fold_profile=spec.page_element_producer.fold_profile,
+    )
 
     # -- Level 1: faithful per-page simulacra (persisted immutable evidence). --
     simulacra = build_page_simulacra(
@@ -909,7 +918,7 @@ def parse_defacsimile_pdf_to_ir(
     )
     for sim in simulacra:
         store.put_page_simulacrum(
-            page_simulacrum_locator(digest, spec.pipeline_id, spec.version, sim.page_num),
+            page_simulacrum_locator(digest, spec.pipeline_id, version, sim.page_num),
             sim,
             source_digest=digest,
         )
@@ -945,7 +954,7 @@ def parse_defacsimile_pdf_to_ir(
                     continue
                 seen_index.add(e.index)
                 blob_name = image_blob_name(e.index, e.media_type)
-                locator = parsed_image_locator(digest, spec.pipeline_id, spec.version, blob_name)
+                locator = parsed_image_locator(digest, spec.pipeline_id, version, blob_name)
                 store.put_image(
                     locator,
                     img.raw_bytes,
@@ -972,10 +981,10 @@ def parse_defacsimile_pdf_to_ir(
                     "typography_failure: "
                     + json.dumps(failure.to_dict(), ensure_ascii=False, sort_keys=True)
                 )
-    stitched = _inject_image_locators(doc.root, digest, spec.pipeline_id, spec.version)
+    stitched = _inject_image_locators(doc.root, digest, spec.pipeline_id, version)
 
     # -- Ledger: persist the full audit blob (verify_ledger already gated it). --
-    ledger_locator = defacsimile_ledger_locator(digest, spec.pipeline_id, spec.version)
+    ledger_locator = defacsimile_ledger_locator(digest, spec.pipeline_id, version)
     ledger_digest = store.put_ledger(ledger_locator, doc.ledger, source_digest=digest)
 
     ledger_summary = defacsimile_manifest_summary(doc.ledger)
@@ -987,7 +996,7 @@ def parse_defacsimile_pdf_to_ir(
         "source_role": manifestation.source_role,
         "media_type": manifestation.media_type,
         "pipeline_id": spec.pipeline_id,
-        "pipeline_version": spec.version,
+        "pipeline_version": version,
         "transcription_modality": spec.transcription_modality,
         "producers": ["vision_struct", "reading_order", "page_elements", "defacsimile"],
         "page_count": doc.page_count,
@@ -1241,7 +1250,7 @@ def parse_struct_and_cache(
             parsed_at=parsed_at,
         )
     locator = parsed_ir_locator(
-        manifestation.artifact_digest, spec.pipeline_id, spec.version, max_pages=max_pages
+        manifestation.artifact_digest, spec.pipeline_id, spec.storage_version, max_pages=max_pages
     )
     if not force:
         cached = store.get(locator)
@@ -1282,7 +1291,7 @@ def parse_defacsimile_and_cache(
             f"modality; got {spec.transcription_modality!r}"
         )
     locator = parsed_ir_locator(
-        manifestation.artifact_digest, spec.pipeline_id, spec.version, max_pages=max_pages
+        manifestation.artifact_digest, spec.pipeline_id, spec.storage_version, max_pages=max_pages
     )
     if not force:
         cached = store.get(locator)

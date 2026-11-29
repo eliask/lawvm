@@ -1,10 +1,10 @@
-from collections.abc import Callable
 from functools import lru_cache
 import re
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.align import align_semantic_facets, align_semantic_trees
 from lawvm.semantic.model import (
+    PrintedOrdinalReader,
     SemanticDiffEvent,
     SemanticDiffResult,
     SemanticDiffStats,
@@ -154,9 +154,6 @@ def _normalize_heading_for_diff(text: str) -> str:
     # this presentation rule; legal-state labels remain untouched.
     text = _SECTION_SIGN_SPACING_RE.sub(" § ", text)
     return text.rstrip(". ")
-
-
-type PrintedOrdinalReader = Callable[[str, str, str], str]
 
 
 @lru_cache(maxsize=8192)
@@ -434,7 +431,7 @@ def semantic_diff_stats(
                 continue
             visit(child)
 
-    visit(align_semantic_trees(left, right))
+    visit(align_semantic_trees(left, right, ordinal_reader=ordinal_reader))
     return SemanticDiffStats(structural=structural, label=label, text=text, editorial=editorial)
 
 
@@ -738,5 +735,5 @@ def semantic_diff_events(
                 continue
             visit(child, node_path)
 
-    visit(align_semantic_trees(left, right), SemanticPath())
+    visit(align_semantic_trees(left, right, ordinal_reader=ordinal_reader), SemanticPath())
     return tuple(events)

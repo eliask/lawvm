@@ -32,7 +32,7 @@ Discipline (AGENTS.md §1.9, §1.10): typed carriers; the per-page node building
 and tier assignment are pure and testable without a server.
 """
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile
 from lawvm.core.source_document.adjudication import Adjudicator
@@ -44,6 +44,17 @@ from lawvm.core.source_document.ir import (
     SourceDocumentNode,
     SourceDocumentNodeKind,
 )
+
+if TYPE_CHECKING:
+    from lawvm.ingest.page_elements import PageElements
+
+
+class _ProfiledPageProducer(Protocol):
+    @property
+    def fold_profile(self) -> FoldProfile: ...
+
+    def page_elements(self, pdf_bytes: bytes, page_num: int) -> "PageElements": ...
+
 
 def reading_order_pages_from_pdf(
     pdf_bytes: bytes, *, max_pages: int = 500, fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE
@@ -232,7 +243,7 @@ def struct_document_ingest(
     manifestation: SourceManifestation,
     *,
     vision: "object",
-    page_element_producer: "object",
+    page_element_producer: _ProfiledPageProducer | None,
     adjudicator: Adjudicator | None = None,
     max_pages: int = 200,
     transcription_modality: str = "struct_span",
@@ -252,7 +263,11 @@ def struct_document_ingest(
             f"{transcription_modality!r} (one of {tuple(_STRUCT_LEAF_MODE)})"
         )
     leaf_mode = _STRUCT_LEAF_MODE[transcription_modality]
-    ro_pages = reading_order_pages_from_pdf(manifestation.source_bytes, max_pages=max_pages)
+    if page_element_producer is None:
+        raise ValueError("Structured page ingestion requires a page-element producer")
+    ro_pages = reading_order_pages_from_pdf(
+        manifestation.source_bytes, max_pages=max_pages, fold_profile=page_element_producer.fold_profile,
+    )
     pages: list[tuple[SourceDocumentNode, ...]] = []
     images_by_digest: dict = {}
     findings: list[str] = []
@@ -270,7 +285,7 @@ def struct_document_ingest(
             locator=f"page={page_num}",
             page_num=page_num,
         )
-        page_elements = page_element_producer.page_elements(  # ty: ignore[unresolved-attribute]
+        page_elements = page_element_producer.page_elements(
             manifestation.source_bytes, page_num
         )
         page_notes.extend(getattr(page_elements, "notes", ()))

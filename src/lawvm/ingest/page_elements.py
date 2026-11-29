@@ -776,9 +776,13 @@ class PageElementProducer:
     """
 
     def __init__(self, *, rasterize_dpi: int = RASTERIZE_DPI, fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE) -> None:
-        self.fold_profile = fold_profile
+        self._fold_profile = fold_profile
         self._dpi = rasterize_dpi
         self._typography_failures: list[TypographyReadFailure] = []
+
+    @property
+    def fold_profile(self) -> FoldProfile:
+        return self._fold_profile
 
     @property
     def typography_failures(self) -> tuple[TypographyReadFailure, ...]:

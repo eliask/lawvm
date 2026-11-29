@@ -2,12 +2,12 @@ import json
 from typing import Any
 
 from lawvm.semantic.align import align_semantic_trees
-from lawvm.semantic.diff import PrintedOrdinalReader, semantic_diff, semantic_diff_events
+from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.event_identity import (
     SemanticDiffEventIdentityContext,
     semantic_diff_event_id,
 )
-from lawvm.semantic.model import SemanticDiffEvent
+from lawvm.semantic.model import PrintedOrdinalReader, SemanticDiffEvent
 from lawvm.semantic.normalize_structure import normalize_structure_for_viewer
 
 SEMANTIC_CONTRACT_VERSION = "semantic-v1"
@@ -81,7 +81,7 @@ def build_semantic_support(
     if oracle_structure is not None:
         item["oracle"] = oracle_structure
     if replay_semantic is not None or oracle_semantic is not None:
-        aligned = align_semantic_trees(replay_semantic, oracle_semantic)
+        aligned = align_semantic_trees(replay_semantic, oracle_semantic, ordinal_reader=ordinal_reader)
         diff = semantic_diff(replay_semantic, oracle_semantic, ordinal_reader=ordinal_reader)
         events = semantic_diff_events(replay_semantic, oracle_semantic, ordinal_reader=ordinal_reader)
         if section_oracle_diagnosis:

@@ -15,6 +15,7 @@ network / NO PDF lib / NO model. Asserts the integration wiring:
 from datetime import datetime, timezone
 
 from lawvm.core.source_document.extraction import SourceManifestation
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE
 from lawvm.ingest.page_elements import PageElements, PageLine
 from lawvm.ingest.parsed_store import (
     DEFACSIMILE_MODALITY,
@@ -70,6 +71,8 @@ class _FakeVision:
 
 
 class _FakePageProducer:
+    fold_profile = DEFAULT_FOLD_PROFILE
+
     def page_elements(self, pdf_bytes, page_num):
         body = _PAGE_BODY[page_num]
         return PageElements(
@@ -101,7 +104,7 @@ def _reading_order(monkeypatch) -> None:
     """Stub the pypdfium reading-order extraction (no PDF lib) with two pages."""
     import lawvm.ingest.parsed_store as ps
 
-    def _fake_ro(pdf_bytes, *, max_pages=500):
+    def _fake_ro(pdf_bytes, *, max_pages, fold_profile):
         return [_PAGE_BODY[1] + "\n1", _PAGE_BODY[2] + "\n2"]
 
     monkeypatch.setattr(
@@ -130,14 +133,14 @@ def test_defacsimile_lane_produces_ir_simulacra_ledger_and_cache_hits(tmp_path, 
 
         # 2. Per-page simulacra persisted (immutable Level-1 evidence, Decision 11).
         for page_num in (1, 2):
-            loc = page_simulacrum_locator(_DIGEST, _PIPELINE, _VERSION, page_num)
+            loc = page_simulacrum_locator(_DIGEST, _PIPELINE, _spec().storage_version, page_num)
             sim = store.get_page_simulacrum(loc)
             assert sim is not None
             assert sim.page_num == page_num
 
         # 3. A VERIFIED ledger persisted as a sibling blob (Decision 5), and the
         #    manifest carries its histograms + locator/digest.
-        ledger_loc = defacsimile_ledger_locator(_DIGEST, _PIPELINE, _VERSION)
+        ledger_loc = defacsimile_ledger_locator(_DIGEST, _PIPELINE, _spec().storage_version)
         ledger = store.get_ledger(ledger_loc)
         assert ledger is not None  # the fold's ledger round-trips
         summary = rec.manifest["defacsimile_summary"]
@@ -162,7 +165,7 @@ def test_defacsimile_lane_rejoins_the_seam_paragraph_via_fallback(tmp_path, monk
     store = ParsedIrStore(str(tmp_path / "parsed.farchive"))
     try:
         rec = parse_defacsimile_and_cache(_manifestation(), store, spec=_spec())
-        ledger = store.get_ledger(defacsimile_ledger_locator(_DIGEST, _PIPELINE, _VERSION))
+        ledger = store.get_ledger(defacsimile_ledger_locator(_DIGEST, _PIPELINE, _spec().storage_version))
         assert ledger is not None
         # A ledger over 2 pages of simulacra is always well-formed (verify_ledger
         # gated the write); the op histogram is a dict of the fold's claims.

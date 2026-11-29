@@ -50,13 +50,13 @@ from typing import Literal
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
 from lawvm.semantic.diff import (
-    PrintedOrdinalReader,
     _is_editorial_or_empty_shell,
     _is_repeal_indicator,
     _normalize_heading_for_diff,
     _normalize_wording_for_diff,
 )
 from lawvm.semantic.model import (
+    PrintedOrdinalReader,
     SemanticStructureNode,
     _node_wording_facet,
     is_semantic_facet_kind,

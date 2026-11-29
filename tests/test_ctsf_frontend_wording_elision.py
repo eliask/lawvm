@@ -68,6 +68,24 @@ def test_literal_ordinal_survives_shared_semantic_comparison_and_ctsf() -> None:
     assert ctsf_equal(to_ctsf(clean), to_ctsf(printed, wording_elisions=FI_CTSF_WORDING_ELISIONS))
 
 
+def test_exact_content_anchors_use_the_frontends_printed_ordinal_rule() -> None:
+    from lawvm.finland.ctsf_fi_rules import fi_printed_ordinal_wording
+    from lawvm.semantic.contracts import build_semantic_support
+
+    def section(label: str, wording: str) -> SemanticStructureNode:
+        child = SemanticStructureNode(
+            kind="subsection", label=label, label_basis="ordinal_fallback", text=wording,
+        )
+        return SemanticStructureNode(kind="section", label="1", children=(child,))
+
+    for prefix in ("9.", "9)", "1.2."):
+        left, right = section("1", "Details"), section("2", f"{prefix} Details")
+        neutral = build_semantic_support(left, right)
+        finnish = build_semantic_support(left, right, ordinal_reader=fi_printed_ordinal_wording)
+        assert neutral["aligned"]["children"][0]["match_basis"] != "content_anchor"
+        assert finnish["aligned"]["children"][0]["match_basis"] == "content_anchor"
+
+
 def test_fi_elisions_cut_banner_with_witness_of_pre_cut_wording() -> None:
     banner = to_ctsf(_unit("section", "3", _BANNER), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     assert banner.normalized_text == "Uusi teksti tässä"

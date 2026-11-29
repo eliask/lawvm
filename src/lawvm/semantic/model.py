@@ -1,12 +1,15 @@
 from dataclasses import dataclass, field
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.core.table_model import TableBody
+
+type PrintedOrdinalReader = Callable[[str, str, str], str]
+
 
 _CANONICAL_STRUCTURE_KIND = {
     "section": "section",

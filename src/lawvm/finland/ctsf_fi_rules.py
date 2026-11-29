@@ -64,6 +64,11 @@ def fi_former_wording_elision(text: str, label: str) -> CTSFWordingElision | Non
 
 def fi_printed_ordinal_wording(text: str, label: str, match_basis: str = "") -> str:
     """Read the printed dot ordinal on a Finlex unit or an aligned list entry."""
+    if match_basis == "alignment":
+        ordinal, space, remainder = text.partition(" ")
+        if space and ordinal.endswith((".", ")")) and all(part.isdecimal() for part in ordinal[:-1].split(".")):
+            return remainder
+        return text
     match = _SEMANTIC_ORDINAL_PREFIX_RE.match(text)
     if match is not None and (
         match[1].casefold() == label.casefold()

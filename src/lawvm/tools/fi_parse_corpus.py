@@ -202,7 +202,7 @@ def _defacsimile_ab_locator_for(source_digest: str, gold_digest: str) -> str:
     from lawvm.ingest.parsed_store import defacsimile_ab_locator, resolve_pipeline
 
     spec = resolve_pipeline(transcription_modality="defacsimile", vision_max_tokens=3000, fold_profile=FI_FOLD_PROFILE)
-    return defacsimile_ab_locator(source_digest, spec.pipeline_id, spec.version, gold_digest)
+    return defacsimile_ab_locator(source_digest, spec.pipeline_id, spec.storage_version, gold_digest)
 
 
 def _process_one(

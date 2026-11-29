@@ -16,8 +16,7 @@ from rapidfuzz.distance import Indel
 
 from lawvm.contracts import WireValue
 from lawvm.core.ctsf import ctsf_normalize_event_text
-from lawvm.semantic.diff import PrintedOrdinalReader
-from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
+from lawvm.semantic.model import PrintedOrdinalReader, SemanticDiffEvent, SemanticPath
 
 SEMANTIC_EVENT_ACCOUNT_RULE_ID = "core.semantic_event_account.literal_ordinal.v1"
 
