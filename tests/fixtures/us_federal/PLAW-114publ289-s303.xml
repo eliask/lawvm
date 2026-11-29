@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>Public Law 114–289: To prepare the National Park Service for its Centennial in 2016 and for a second century of promoting and protecting the natural, historic, and cultural resources of our National Parks for the enjoyment of present and future generations, and for other purposes.</dc:title>
+    <docNumber>289</docNumber>
+    <approvedDate>2016-12-16</approvedDate>
+    <congress>114</congress>
+  </meta>
+  <main>
+<section xmlns="http://schemas.gpo.gov/xml/uslm" id="d225154e1160" identifier="/us/pl/114/289/tIII/s303" role="instruction" style="-uslm-lc:I658143"><num class="fontsize12" value="303">SEC. 303. </num><sidenote><p class="leftAlign firstIndent0 fontsize8" id="x5615a7cf-e851-11f0-a1e4-69761a48a15a" style="-uslm-lc:I658180"><ref href="/us/usc/t54/s102301">54 USC 102301 note</ref>.</p></sidenote><heading>VOLUNTEERS IN THE PARKS.</heading><content style="-uslm-lc:I658120">  Subject to the availability of appropriations, <ref href="/us/usc/t54/s102301/d">section 102301(d) of title 54, United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> “<quotedText>not more than $7,000,000</quotedText>” and <amendingAction type="insert">inserting</amendingAction> “<quotedText>not more than $9,000,000</quotedText>”.<page identifier="/us/stat/130/1488">130 STAT. 1488</page></content></section>
+  </main>
+</pLaw>

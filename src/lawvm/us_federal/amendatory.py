@@ -1035,17 +1035,20 @@ APPLICABILITY_AT_ENACTMENT_RULE_ID = (
 CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID = (
     "us_amendatory_conditional_no_force_or_effect_scope"
 )
-# Commencement prose that no date production owns (``Effective upon the
-# termination of the national emergency, section ... is amended``, or a sibling
-# Effective Date clause whose condition the parser cannot reduce to a date)
-# keeps the operation pending.  Defaulting it to enactment would make a
-# conditional amendment look immediately in force.
+# Commencement or condition wording in the prose governing an instruction that
+# no date production consumes (``Upon the termination of the national
+# emergency, section ... is amended``; a chapeau ``Effective on the transfer
+# date, section 8127 ... is amended—``; ``Effective January 1, 2027, if the
+# Secretary certifies ...``), or a sibling Effective Date clause the parser
+# cannot reduce to a date, keeps the operation pending.  Defaulting it to
+# enactment would make a conditional amendment look immediately in force.
 UNRECOGNIZED_EFFECTIVE_CONDITION_RULE_ID = (
     "us_amendatory_effective_condition_unrecognized"
 )
 # A positive-law target whose enacted prose and converter ``<ref>`` href name
 # different units.  The prose address stays the target; the contradiction is
-# reported so a strict consumer can refuse the operation.
+# carried on the operation and the instruction finding as evidence.  No
+# consumer refuses the operation on it yet.
 PROSE_HREF_DISAGREEMENT_RULE_ID = "us_amendatory_target_prose_href_disagree"
 # A non-amendatory sibling may state that the amendments made by its enclosing
 # subsection take effect on a concrete date (for example, ``The amendments made
@@ -2348,6 +2351,78 @@ def _has_effective_date_phrase(text: str) -> bool:
     )
 
 
+# The effective-date productions whose text :func:`_parse_effective_date` reads.
+# A governing-prose span one of them matches is consumed; the commencement
+# condition reader looks only at what is left.
+_EFFECTIVE_DATE_PRODUCTION_RES = (
+    _EFFECTIVE_OR_TAKE_EFFECT_AFTER_RE,
+    _EFFECTIVE_UPON_EXPIRATION_RE,
+    _EFFECTIVE_ON_ENACTMENT_WITH_APPLY_RE,
+    _EFFECTIVE_OR_TAKE_EFFECT_ON_RE,
+    _EFFECTIVE_ABSOLUTE_RE,
+    _LOCAL_EFFECTIVE_DATE_REFERENCE_RE,
+    _APPLICATION_BEGINNING_SCOPE_RE,
+    _CROSS_ACT_EFFECTIVE_DATE_PREFIX_RE,
+)
+_COMMENCEMENT_LEAD_WORDS = ("shall take effect", "takes effect", "take effect", "effective")
+
+
+def _unconsumed_commencement_condition(prose: str) -> bool:
+    """True when ``prose`` states a condition no effective-date production read.
+
+    ``prose`` is governing instruction prose with quoted operands removed.  Each
+    production match is cut out together with the ``effective`` / ``take
+    effect`` word that introduces it; a commencement or condition word that
+    survives (``Effective January 1, 2027, if the Secretary certifies ...``)
+    means the source states more than the parsed date.
+    """
+    rest = prose
+    for production in _EFFECTIVE_DATE_PRODUCTION_RES:
+        while (match := production.search(rest)) is not None:
+            start = match.start()
+            head = rest[:start].rstrip()
+            for lead in _COMMENCEMENT_LEAD_WORDS:
+                if head.casefold().endswith(lead):
+                    start = len(head) - len(lead)
+                    break
+            rest = f"{rest[:start]} {rest[match.end():]}"
+    return _COMMENCEMENT_CONDITION_TRIGGER_RE.search(rest) is not None
+
+
+def _governing_instruction_prose(
+    unit: ET.Element,
+    section: ET.Element,
+    xml_parent_of: Mapping[ET.Element, ET.Element | None],
+) -> tuple[str, ...]:
+    """Unquoted prose of every ancestor from ``section`` down to ``unit``'s parent.
+
+    A chapeau such as ``Effective on the transfer date, section 8127 of title 38
+    ... is amended—`` governs each child instruction.  Each ancestor contributes
+    the text it owns: structural child units, quoted operands, sidenotes, page
+    stamps, numbers and headings are omitted.  Outermost first.
+    """
+    segments: list[str] = []
+    node = None if unit is section or _localname(unit.tag) == "section" else (
+        xml_parent_of.get(unit)
+    )
+    while node is not None:
+        # A quoted container is payload: an instruction inside it is governed
+        # by the quoted text, not by the prose of the act that quotes it.
+        if _localname(node.tag) in _NON_TARGET_REF_CONTAINER_TAGS:
+            break
+        prose = _unquoted_instruction_text(
+            node, "", omit_tags=_ANCESTOR_PROSE_OMIT_TAGS
+        )
+        if prose:
+            segments.append(prose)
+        # The nearest enclosing section bounds the governing prose; converter
+        # output can nest one section element inside another.
+        if node is section or _localname(node.tag) == "section":
+            break
+        node = xml_parent_of.get(node)
+    return tuple(reversed(segments))
+
+
 def _parse_applicability_at_enactment_scope(
     text: str,
 ) -> _ApplicabilityAtEnactmentScope | None:
@@ -2684,13 +2759,21 @@ _NO_FORCE_EFFECT_SCOPE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.no_force_or_effect_scope",
 )
-# Commencement vocabulary in the instruction's own prose, read with typed quoted
-# operands removed so a payload's ``effective`` cannot defer the instruction.
-# A hit that no date production resolves keeps the operation pending.
-_EFFECTIVE_CONDITION_TRIGGER_RE = compile_classifier_regex(
-    r"\b(?:effective|takes?\s+effect|contingent\s+(?:on|upon))\b",
+# Commencement and condition vocabulary in the prose that governs an
+# instruction (its own unquoted prose and every ancestor chapeau).  The date
+# productions below are removed from that prose first; any of these words left
+# over is a condition no production read, and the operation stays pending.
+# The vocabulary is deliberately wide: a false hit over-retains, a miss would
+# put conditional text in force.
+_COMMENCEMENT_CONDITION_TRIGGER_RE = compile_classifier_regex(
+    r"\b(?:effective|takes?\s+effect|operative|contingent\s+(?:on|upon)|subject\s+to|unless|until"
+    r"|if|when|whenever|upon\s+the|beginning\s+(?:on|after)|beginning\s+with(?!\s*[“\"])"
+    r"|on\s+and\s+after"
+    r"|as\s+of\s+the|on\s+the\s+(?:date|day|later|earlier|first|last)"
+    r"|after\s+the\s+(?:date|expiration|termination|end|close|effective)"
+    r"|shall\s+apply|shall\s+not\s+apply|terminat\w{0,8}|expir\w{0,8})\b",
     re.IGNORECASE,
-    classifier_id="us.amendatory.effective_condition_trigger",
+    classifier_id="us.amendatory.commencement_condition_trigger",
 )
 
 # USLM tags that wrap statutory text being inserted/amended by an amendatory
@@ -4696,6 +4779,16 @@ _EDITORIAL_PRUNE_TAGS = frozenset({"page"})
 # Commencement prose also drops unit numbers and headings.
 _INSTRUCTION_PROSE_OMIT_TAGS = _NON_TARGET_REF_CONTAINER_TAGS | _EDITORIAL_PRUNE_TAGS
 _COMMENCEMENT_PROSE_OMIT_TAGS = _INSTRUCTION_PROSE_OMIT_TAGS | {"num", "heading"}
+# An ancestor's own prose also leaves out its structural child units.
+_ANCESTOR_PROSE_OMIT_TAGS = _COMMENCEMENT_PROSE_OMIT_TAGS | {
+    "subsection",
+    "paragraph",
+    "subparagraph",
+    "clause",
+    "subclause",
+    "item",
+    "subitem",
+}
 
 
 def _is_editorial_sidenote(
@@ -13279,13 +13372,26 @@ def _lower_instruction(
     classification_index: Any = None,
     cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
     codification_body_payloads: Mapping[str, USCodificationBodyPayload] | None = None,
+    governing_prose: tuple[str, ...] = (),
 ) -> USAmendmentInstruction:
     # The section-level applicability recognizer deliberately suppresses the
     # sibling heading from ``effective_text``.  Keep the ordinary leaf prose as
     # the parser input, and only expose the observation when no concrete/future
     # effective date was found on the leaf itself.
     applicability_scope_applied = applicability_scope is not None and not effective_text
-    effective_scope_text = raw_text if applicability_scope_applied else effective_text or raw_text
+    # The prose that governs this instruction: every ancestor chapeau and the
+    # leaf's own prose, with quoted operands, numbers and headings removed.  The
+    # date productions read it instead of the raw unit text, so a date inside a
+    # struck or inserted operand is never the instruction's commencement.
+    commencement_prose = _unquoted_instruction_text(
+        source_unit, raw_text, omit_tags=_COMMENCEMENT_PROSE_OMIT_TAGS
+    )
+    governing_text = " ".join((*governing_prose, commencement_prose))
+    effective_scope_text = (
+        governing_text
+        if applicability_scope_applied
+        else effective_text or governing_text
+    )
     has_conditional_no_force_scope = (
         _NO_FORCE_EFFECT_SCOPE_RE.search(effective_scope_text) is not None
     )
@@ -13314,7 +13420,11 @@ def _lower_instruction(
     has_local_effective_date_reference = (
         _LOCAL_EFFECTIVE_DATE_REFERENCE_RE.search(effective_scope_text) is not None
     )
-    expires = _parse_sunset_expiry(expires_text or raw_text, enacted)
+    # A sunset date inside a quoted operand belongs to the inserted text, not
+    # to this instruction.  Reading it as the operation's expiry, once that
+    # same date is no longer the operation's effective date, puts enactment
+    # after the expiry and the temporal record rejects the operation.
+    expires = _parse_sunset_expiry(expires_text or commencement_prose, enacted)
     # The each-place and commencement recognizers read the instruction's own
     # prose with typed quoted operands removed, so a payload's words cannot
     # widen the selector or defer the operation.  Commencement prose also drops
@@ -13325,37 +13435,31 @@ def _lower_instruction(
             source_unit, raw_text, omit_tags=_INSTRUCTION_PROSE_OMIT_TAGS
         )
     )
-    commencement_prose = _unquoted_instruction_text(
-        source_unit, raw_text, omit_tags=_COMMENCEMENT_PROSE_OMIT_TAGS
-    )
-    # Commencement prose that no date production resolved: an ancestor/sibling
-    # effective-date scope that did not reduce to a date, or the leaf's own
-    # commencement vocabulary.  The named conditions below carry their own rules.
-    effective_condition_witness = (
-        ""
-        if effective
-        or has_conditional_no_force_scope
+    # A commencement or condition word left in the governing prose after the
+    # date productions are removed is a condition nothing read: the operation
+    # stays pending even when a date was parsed beside it.  An ancestor or
+    # sibling effective-date scope that did not reduce to a date is the other
+    # unread condition.  The named conditions below carry their own rules.
+    named_pending_condition = (
+        has_conditional_no_force_scope
         or has_cross_act_effective_condition
         or has_local_effective_date_reference
-        else effective_text
-        if effective_text
-        else commencement_prose
-        if _EFFECTIVE_CONDITION_TRIGGER_RE.search(commencement_prose) is not None
+    )
+    effective_condition_witness = next(
+        (
+            segment
+            for segment in (*governing_prose, commencement_prose)
+            if _unconsumed_commencement_condition(segment)
+        ),
+        "",
+    ) or (
+        effective_text
+        if effective_text and not effective and not named_pending_condition
         else ""
     )
-    # An effective-date condition was recognized but could not be reduced to a
-    # concrete ISO date.  Mark the operation as pending a condition rather than
-    # defaulting to the enactment date, which would make a future-conditional
-    # amendment look immediately in force.
     legal_status = (
         PENDING_CONDITION_STATUS
-        if (
-            effective_condition_witness
-            or has_conditional_no_force_scope
-            or has_cross_act_effective_condition
-            or has_local_effective_date_reference
-        )
-        and not effective
+        if effective_condition_witness or (named_pending_condition and not effective)
         else COMMENCED_STATUS
     )
     source = OperationSource(
@@ -18774,9 +18878,10 @@ def _lower_instruction(
         elif effective_condition_witness and finding is None:
             finding = _finding(
                 UNRECOGNIZED_EFFECTIVE_CONDITION_RULE_ID,
-                "commencement prose was not reduced to a date by any effective-date "
-                "production; the operation stays pending instead of defaulting to "
-                f"enactment; witness={effective_condition_witness[:400]!r}",
+                "governing prose states a commencement or condition that no "
+                "effective-date production consumed; the operation stays pending "
+                "instead of defaulting to enactment; "
+                f"witness={effective_condition_witness[:400]!r}",
             )
         elif inherited_via_prior_sibling and finding is None:
             finding = _finding(
@@ -21149,6 +21254,7 @@ def _lower_plaw_amendatory_body(
         section,
     ) in unit_records:
         actions = _amending_actions(unit)
+        governing_prose = _governing_instruction_prose(unit, section, xml_parent_of)
         unit_phrase, unit_href = _first_usc_ref(unit)
         # The leaf's OWN ref/prose is canonical; the section-level ref is only a
         # last resort (it would mis-target a leaf that amends a sibling section).
@@ -21304,6 +21410,7 @@ def _lower_plaw_amendatory_body(
                     classification_index=classification_index,
                     cross_act_effective_dates=cross_act_effective_dates,
                     codification_body_payloads=codification_body_payloads,
+                    governing_prose=governing_prose,
                 )
                 if fanout_rule:
                     fanned = _stamp_instruction_provenance(fanned, fanout_rule)
@@ -21377,6 +21484,7 @@ def _lower_plaw_amendatory_body(
             classification_index=classification_index,
             cross_act_effective_dates=cross_act_effective_dates,
             codification_body_payloads=codification_body_payloads,
+            governing_prose=governing_prose,
         )
         # Whole-title each-place strike re-scope (#220, AIA §20(j) family): the
         # generic resolution above may have latched onto an incidental section
