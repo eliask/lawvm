@@ -326,6 +326,59 @@ def bind_precommit_record_digest(
 _FINLEX_ARCHIVE_REFERENCE = "data/finlex.farchive"
 
 
+def _read_retained_member_entry(
+    archive: "Farchive", locator: str, retained_byte_digest: str,
+) -> str | CustodyBindFailure:
+    """Check the locator and read its resolved blob from the same archive."""
+    try:
+        resolved = archive.resolve(locator)
+    except Exception as exc:  # noqa: BLE001 — named custody failure
+        return CustodyBindFailure(
+            "custody_member_resolve_failed",
+            f"{type(exc).__name__}: {exc}"[:400],
+        )
+    if resolved is None:
+        return CustodyBindFailure(
+            "custody_member_unresolvable",
+            f"locator={locator!r}",
+        )
+    entry_name: str | None = None
+    metadata = resolved.last_metadata or {}
+    if isinstance(metadata, Mapping):
+        raw_entry = metadata.get("entry_name")
+        if isinstance(raw_entry, str) and raw_entry:
+            entry_name = raw_entry
+    if not entry_name:
+        return CustodyBindFailure(
+            "custody_entry_name_missing",
+            f"locator={locator!r}",
+        )
+    archive_digest = resolved.digest
+    if not isinstance(archive_digest, str) or not archive_digest:
+        return CustodyBindFailure(
+            "custody_member_digest_missing",
+            f"locator={locator!r}",
+        )
+    if archive_digest != retained_byte_digest:
+        return CustodyBindFailure(
+            "custody_member_content_digest_mismatch",
+            (
+                f"archive_member={archive_digest} "
+                f"retained={retained_byte_digest} "
+                f"locator={locator!r}"
+            ),
+        )
+    try:
+        member = archive.read(archive_digest)
+    except Exception as exc:  # noqa: BLE001 — preserve archive read failures as evidence
+        return CustodyBindFailure("custody_member_read_failed", f"{type(exc).__name__}: {exc}"[:400])
+    if member is None or sha256_hex(member) != retained_byte_digest:
+        return CustodyBindFailure(
+            "custody_member_content_digest_mismatch", f"retained bytes do not match {archive_digest} at {locator!r}",
+        )
+    return entry_name
+
+
 def project_retained_byte_custody(
     store: _ArchiveBackedStore,
     *,
@@ -359,44 +412,9 @@ def project_retained_byte_custody(
             "custody_archive_unrecoverable",
             f"archive_path={archive_path!r}",
         )
-    try:
-        resolved = archive.resolve(locator)
-    except Exception as exc:  # noqa: BLE001 — named custody failure
-        return CustodyBindFailure(
-            "custody_member_resolve_failed",
-            f"{type(exc).__name__}: {exc}"[:400],
-        )
-    if resolved is None:
-        return CustodyBindFailure(
-            "custody_member_unresolvable",
-            f"locator={locator!r} archive_path={archive_path!r}",
-        )
-    entry_name: str | None = None
-    metadata = resolved.last_metadata or {}
-    if isinstance(metadata, Mapping):
-        raw_entry = metadata.get("entry_name")
-        if isinstance(raw_entry, str) and raw_entry:
-            entry_name = raw_entry
-    if not entry_name:
-        return CustodyBindFailure(
-            "custody_entry_name_missing",
-            f"locator={locator!r}",
-        )
-    archive_digest = resolved.digest
-    if not isinstance(archive_digest, str) or not archive_digest:
-        return CustodyBindFailure(
-            "custody_member_digest_missing",
-            f"locator={locator!r} archive_path={archive_path!r}",
-        )
-    if archive_digest != retained_byte_digest:
-        return CustodyBindFailure(
-            "custody_member_content_digest_mismatch",
-            (
-                f"archive_member={archive_digest} "
-                f"retained={retained_byte_digest} "
-                f"locator={locator!r}"
-            ),
-        )
+    entry_name = _read_retained_member_entry(archive, locator, retained_byte_digest)
+    if isinstance(entry_name, CustodyBindFailure):
+        return entry_name
     canonical = resolve_data_path("finlex.farchive")
     recorded_path = (
         _FINLEX_ARCHIVE_REFERENCE if canonical.is_file() and canonical.samefile(archive_path)
@@ -405,7 +423,7 @@ def project_retained_byte_custody(
     return RetainedByteCustody(
         archive_path=recorded_path,
         member_locator=locator,
-        member_content_digest=archive_digest,
+        member_content_digest=retained_byte_digest,
         archive_entry_name=entry_name,
         retained_byte_digest=retained_byte_digest,
     )
@@ -446,62 +464,20 @@ def verify_retained_byte_custody(
     try:
         from farchive import Farchive
 
-        archive = Farchive(archive_path, readonly=True)
-        resolved = archive.resolve(custody.member_locator)
-    except Exception as exc:  # noqa: BLE001 — named custody failure
+        with Farchive(archive_path, readonly=True) as archive:
+            entry_name = _read_retained_member_entry(archive, custody.member_locator, expected_byte_digest)
+    except Exception as exc:  # noqa: BLE001 — named archive open failure
         return CustodyBindFailure(
             "custody_member_resolve_failed",
             f"{type(exc).__name__}: {exc}"[:400],
         )
-    if resolved is None:
-        return CustodyBindFailure(
-            "custody_member_unresolvable",
-            (
-                f"locator={custody.member_locator!r} "
-                f"archive_path={custody.archive_path!r}"
-            ),
-        )
-    metadata = resolved.last_metadata or {}
-    raw_entry = (
-        metadata.get("entry_name") if isinstance(metadata, Mapping) else None
-    )
+    if isinstance(entry_name, CustodyBindFailure):
+        return entry_name
     if custody.archive_entry_name is None:
+        return CustodyBindFailure("custody_entry_name_missing", f"locator={custody.member_locator!r}")
+    if entry_name != custody.archive_entry_name:
         return CustodyBindFailure(
-            "custody_entry_name_missing",
-            f"locator={custody.member_locator!r}",
-        )
-    if raw_entry != custody.archive_entry_name:
-        return CustodyBindFailure(
-            "custody_entry_name_mismatch",
-            (
-                f"custody={custody.archive_entry_name!r} "
-                f"archive={raw_entry!r}"
-            ),
-        )
-    archive_digest = resolved.digest
-    if not isinstance(archive_digest, str) or not archive_digest:
-        return CustodyBindFailure(
-            "custody_member_digest_missing",
-            (
-                f"locator={custody.member_locator!r} "
-                f"archive_path={custody.archive_path!r}"
-            ),
-        )
-    if archive_digest != custody.member_content_digest:
-        return CustodyBindFailure(
-            "custody_member_content_digest_mismatch",
-            (
-                f"archive_member={archive_digest} "
-                f"custody={custody.member_content_digest}"
-            ),
-        )
-    if archive_digest != expected_byte_digest:
-        return CustodyBindFailure(
-            "custody_member_content_digest_mismatch",
-            (
-                f"archive_member={archive_digest} "
-                f"expected={expected_byte_digest}"
-            ),
+            "custody_entry_name_mismatch", f"custody={custody.archive_entry_name!r} archive={entry_name!r}",
         )
     return None
 

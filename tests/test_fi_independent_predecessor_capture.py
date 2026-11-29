@@ -112,8 +112,12 @@ def _store_archive(store: object) -> Any:
     return cast(Any, store)._archive
 
 
-def _archive_with_member_digest(real_archive: object, *, digest: str) -> object:
+def _archive_with_member_bytes(real_archive: object, data: bytes) -> object:
     """Honest synthetic custody: same archive/entry, digest matching retained bytes."""
+
+    from hashlib import sha256
+
+    digest = sha256(data).hexdigest()
 
     class _Span:
         def __init__(self, real: object) -> None:
@@ -125,6 +129,15 @@ def _archive_with_member_digest(real_archive: object, *, digest: str) -> object:
         def __init__(self, real: object) -> None:
             self._real = real
             self._db_path = getattr(real, "_db_path", None)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            pass
+
+        def read(self, member_digest: str) -> bytes | None:
+            return data if member_digest == digest else None
 
         def resolve(self, locator: str) -> object:
             resolved = cast(Any, self._real).resolve(locator)
@@ -371,6 +384,32 @@ def test_banked_member_reopens_from_outside_the_checkout(tmp_path: Path, monkeyp
     monkeypatch.chdir(tmp_path)
     reread = read_banked_capture(PRIMARY_WORK_ID)
     assert reread.artifact_digest == capture.artifact_digest
+
+
+def test_custody_reader_checks_bytes_in_its_named_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+    from farchive import Farchive
+    from lawvm.corpus_store import resolve_data_path
+
+    capture = read_banked_capture(PRIMARY_WORK_ID)
+    custody = capture.source_basis.retained_byte_custody
+    assert custody is not None
+    genuine = resolve_data_path("finlex.farchive")
+    with Farchive(genuine, readonly=True) as archive:
+        raw = archive.read(custody.member_content_digest)
+    assert raw is not None
+    alternate = tmp_path / "data" / "finlex.farchive"
+    alternate.parent.mkdir()
+    with Farchive(alternate) as archive:
+        archive.store(custody.member_locator, raw, metadata={"entry_name": custody.archive_entry_name})
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(genuine))
+    assert read_banked_capture(PRIMARY_WORK_ID).old_seed_product == capture.old_seed_product
+    with sqlite3.connect(alternate) as db:
+        db.execute("UPDATE blob SET codec='raw', payload=?, stored_self_size=? WHERE digest=?",
+                   (raw + b"x", len(raw) + 1, custody.member_content_digest))
+    with pytest.raises(AssertionError, match="custody_member_content_digest_mismatch"):
+        read_banked_capture(PRIMARY_WORK_ID)
 
 
 def test_missing_work_retains_named_phase_failure(
@@ -689,9 +728,7 @@ def test_duplicate_source_eid_refuses_exact_anchor_at_capture(
     digest = sha256_hex(synthetic)
 
     class _Store:
-        _archive = _archive_with_member_digest(
-            _store_archive(store), digest=digest
-        )
+        _archive = _archive_with_member_bytes(_store_archive(store), synthetic)
 
         def read_source_staged(self, sid: str) -> object:
             assert sid == PRIMARY_WORK_ID
@@ -2829,9 +2866,7 @@ def test_inline_duplicate_source_eid_refuses_exact_anchor(
     digest = sha256_hex(synthetic)
 
     class _Store:
-        _archive = _archive_with_member_digest(
-            _store_archive(store), digest=digest
-        )
+        _archive = _archive_with_member_bytes(_store_archive(store), synthetic)
 
         def read_source_staged(self, sid: str) -> object:
             assert sid == PRIMARY_WORK_ID
@@ -2848,9 +2883,7 @@ def test_inline_duplicate_source_eid_refuses_exact_anchor(
     # Reader re-opens the archive path via Farchive; keep member digest honest.
     monkeypatch.setattr(
         "farchive.Farchive",
-        lambda path, readonly=True: _archive_with_member_digest(
-            _store_archive(store), digest=digest
-        ),
+        lambda path, readonly=True: _archive_with_member_bytes(_store_archive(store), synthetic),
     )
     monkeypatch.setitem(
         __import__(
