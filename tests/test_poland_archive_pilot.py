@@ -1320,3 +1320,64 @@ def test_target_article_nested_in_a_declared_peer_cannot_anchor_an_insertion() -
     assert report.compilation is None and report.replay_applied_count == 0
     assert any(r.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" and r.blocking
                and "Art. 2. Phantom." in r.snippet for r in report.residuals)
+
+@pytest.mark.parametrize(
+    ("title", "before", "after", "inserted"),
+    [
+        ("Rozdział pierwszy", "", "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”;", True),
+        ("1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. New. ”;", "", "", False),
+        ("1) po art. 2 dodaje się art. 2a w brzmieniu:", "", "„ Art. 2a. New. ”;", False),
+        ("„ Art. 2a. New. ”", "1) po art. 2 dodaje się art. 2a w brzmieniu:", ";", False),
+    ],
+)
+def test_only_the_body_of_a_numbered_unit_supplies_its_instruction(
+    title: str, before: str, after: str, inserted: bool,
+) -> None:
+    archive = _archive()
+    base = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
+    rows = json.loads(archive.payloads[base + "/struct"])
+    rows[0]["children"][0]["children"][0]["title"] = title
+    archive.payloads[base + "/struct"] = json.dumps(rows).encode()
+    archive.payloads[base + "/text.html"] = (
+        "<div id='arti_1'>Art. 1. W ustawie wprowadza się następujące zmiany: "
+        f"<div id='arti_1-pint_1'>{before}<h3>{title}</h3>{after}</div></div>"
+    ).encode()
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.replay_applied_count == int(inserted)
+    if inserted:
+        assert report.compilation is not None
+        assert report.compilation.replay.state.children[-1].text.strip() == "Art. 2a. New."
+    else:
+        assert any(r.blocking for r in report.residuals)
+
+
+@pytest.mark.parametrize(
+    ("notes", "applied"),
+    [((), False), (("unrelated",), False), (("wyłącznie w tabeli.",) * 2, False), (("wyłącznie w tabeli.",), True)],
+)
+def test_editorial_link_must_identify_one_matching_printed_note(notes: tuple[str, ...], applied: bool) -> None:
+    archive = _archive()
+    base = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
+    locator = base + "/text.html"
+    link = (
+        "<a class='gloss-link tooltip' href='#gloss-1'><sup>1)</sup>"
+        "<span class='tooltip-text'>wyłącznie w tabeli.</span></a>"
+    )
+    entries = "".join(f"<div class='gloss' id='gloss-1'><div>1)</div><div>{item}</div></div>" for item in notes)
+    body = archive.payloads[locator].decode().replace(";</div>", link + ";</div>")
+    archive.payloads[locator] = (
+        f"<div class='parts'><section id='part_1'><div class='part'>{body}</div>"
+        f"<div class='gloss-section'>{entries}</div></section></div>"
+    ).encode()
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.operation_count == report.replay_applied_count == int(applied)
+    if applied:
+        assert report.compilation is not None
+        assert report.compilation.replay.state.children[-1].text.strip() == "Art. 2a. inserted"
+    else:
+        assert any(r.blocking and r.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+                   and "wyłącznie w tabeli." in r.snippet for r in report.residuals)

@@ -248,13 +248,14 @@ class _HtmlUnitText:
     text: str
     quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
     element: etree._Element | None = None
+    excluded: frozenset[etree._Element] = frozenset()
 
 
 def _element_text(element: etree._Element) -> str:
     return _SPACE_RE.sub(" ", " ".join(str(value) for value in element.itertext())).strip()
 
 
-def _publisher_gloss(element: etree._Element) -> bool:
+def _gloss_shape(element: etree._Element) -> bool:
     if element.tag == "div" and element.get("class") == "gloss-section":
         parent = element.getparent()
         return (
@@ -297,7 +298,7 @@ def _html_context(source: _HtmlUnitText, children: tuple[PLStructureNode, ...]) 
             seen_children.add(element_id)
             active = after
             return
-        if not isinstance(element.tag, str) or _publisher_gloss(element):
+        if not isinstance(element.tag, str) or element in source.excluded:
             return
         if element.text:
             active.append(element.text)
@@ -342,7 +343,7 @@ def _body_container(element: etree._Element) -> bool:
 
 
 def _unbound_html_container(
-    element: etree._Element, source_type: str, parent: etree._Element | None, structural_ids: set[str],
+    element: etree._Element, source_type: str, parent: etree._Element | None, structural_ids: Mapping[str, str],
 ) -> str:
     if element.tag not in {"div", "section", "article", "p"}:
         return str(element.tag)
@@ -399,12 +400,12 @@ _WORDING_ATTRS = frozenset({
 })
 
 
-def _publication_note(node: etree._Element) -> bool:
+def _publication_note(node: etree._Element, excluded: frozenset[etree._Element]) -> bool:
     """The expandable ELI reference contains journal citations between parentheses."""
     pieces = [node.text or ""]
     has_citation = False
     for child in node:
-        if _publisher_gloss(child):
+        if child in excluded:
             pass
         elif (
             child.tag == "a" and child.get("class") == "pro-lexlink" and not len(child)
@@ -427,10 +428,12 @@ def _publication_note(node: etree._Element) -> bool:
                      "z", "i", "oraz", "ze", "zm", "późn", "późniejszymi", "zmianami", "m", "ue", "we", "l", "c"}
 
 
-def _unbound_html_wording(element: etree._Element, child_ids: set[str], title: str) -> str:
+def _unbound_html_wording(
+    element: etree._Element, child_ids: set[str], excluded: frozenset[etree._Element],
+) -> str:
     """A numbered unit can contain another unit or a quotation of its proposed text."""
     has_quotation = False
-    has_gloss = False
+    has_apparatus = False
     body_wording = False
 
     def has_own_text(node: etree._Element) -> bool:
@@ -441,17 +444,21 @@ def _unbound_html_wording(element: etree._Element, child_ids: set[str], title: s
         )
 
     def visit(node: etree._Element, *, inside_quotation: bool = False, heading: bool = False) -> str:
-        nonlocal has_quotation, has_gloss, body_wording
+        nonlocal has_quotation, has_apparatus, body_wording
         if not isinstance(node.tag, str) or (node is not element and node.get("id") in child_ids):
             return ""
-        if _publisher_gloss(node):
-            has_gloss = True
+        if node in excluded:
+            has_apparatus = True
             return ""
         classes = set(node.get("class", "").split())
+        if node.tag in {"h1", "h2", "h3"}:
+            has_apparatus = True
+            if _element_text(node) and not _label_heading(node):
+                return "unbound heading"
         if classes == {"xHidden"} and node.tag == "span" and set(node.attrib) <= {"class", "id"}:
-            return "" if _publication_note(node) else "unproved expandable citation"
+            return "" if _publication_note(node, excluded) else "unproved expandable citation"
         if classes == {"hidden"} and heading and node.tag == "span" and not len(node):
-            return "" if _element_text(node) == title else "unbound hidden heading"
+            return ""
         known_classes = all(
             name in _WORDING_CLASSES or (
                 node.tag == "div" and "unit" in classes and name.startswith("unit_")
@@ -488,7 +495,7 @@ def _unbound_html_wording(element: etree._Element, child_ids: set[str], title: s
         return ""
 
     reason = visit(element)
-    if (has_quotation or has_gloss) and not body_wording and not child_ids and not reason:
+    if (has_quotation or has_apparatus) and not body_wording and not child_ids and not reason:
         return "no operative wording outside the quotation or publisher annotation"
     return reason
 
@@ -529,7 +536,65 @@ def _quoted_paragraph_spans(element: etree._Element, text: str) -> tuple[PLSourc
     return (PLSourceSpan(start, end_first), PLSourceSpan(end_first + 1, end_first + 1 + len(paragraphs[1])))
 
 
-def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText], tuple[PLStructureFinding, ...], int]:
+def _label_heading(heading: etree._Element) -> bool:
+    """A printed ELI article or list number can prefix its unit's body."""
+    text = _element_text(heading)
+    # A publication part has a distinct title used by the chapeau reader.
+    if text in {"Treść ustawy", "Treść rozporządzenia", "Treść dekretu"}:
+        return True
+    marker = text.removeprefix("Art. ").removeprefix("§ ").rstrip(".)")
+    owner = heading.getparent()
+    if owner is None or not marker or len(marker) > 16 or not marker.isalnum():
+        return False
+    identity = owner.get("data-id") or (owner.get("id") or "").rsplit("-", 1)[-1]
+    kind, _, label = identity.partition("_")
+    if marker != label:
+        return False
+    if kind == "arti":
+        return text.startswith("Art. ")
+    if kind == "para":
+        return text.startswith("§ ")
+    return kind in {"pass", "pint", "lett", "slet"} and text.rstrip(".)") == marker
+
+
+def _excluded_html_nodes(
+    root: etree._Element, elements: list[etree._Element], titles: Mapping[str, str],
+) -> tuple[frozenset[etree._Element], list[etree._Element]]:
+    """Bind editorial links to their unique printed note and titles to the declaring unit."""
+    unique: dict[str, etree._Element | None] = {}
+    for element in elements:
+        key = element.get("id", "")
+        unique[key] = None if key in unique else element
+
+    glosses = [node for node in root.iter("div") if _gloss_shape(node)]
+    notes = {child for section in glosses for child in section}
+    for link in root.iter("a"):
+        if _gloss_shape(link):
+            note = unique.get(link.get("href", "")[1:])
+            if note is not None and note in notes and _element_text(note) == _element_text(link):
+                glosses.append(link)
+
+    excluded = set(glosses)
+    for heading in root.iter("h1", "h2", "h3"):
+        if _label_heading(heading):
+            continue
+        container = heading.getparent()
+        if container is None:
+            continue
+        owner = container.getparent() if container.get("class") == "part" else container
+        if owner is None or not (key := owner.get("id")) or unique.get(key) is not owner:
+            continue
+        title = titles.get(key, "")
+        if (
+            title and _element_text(heading) == title and not (owner.text or "").strip()
+            and heading.getprevious() is None
+            and not (container.text or "").strip()
+        ):
+            excluded.add(heading)
+    return frozenset(excluded), glosses
+
+
+def _html_text_by_id(html_bytes: bytes | None, titles: Mapping[str, str]) -> tuple[dict[str, _HtmlUnitText], tuple[PLStructureFinding, ...], int]:
     if html_bytes is None:
         return {}, (), 0
     try:
@@ -544,15 +609,15 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText]
     values: dict[str, _HtmlUnitText] = {}
     duplicate_excerpts: dict[str, list[str]] = {}
     elements = cast(list[etree._Element], root.xpath("//*[@id]"))
-    glosses = [element for element in root.iter("a", "div") if _publisher_gloss(element)]
-    gloss_ancestors = {parent for gloss in glosses for parent in gloss.iterancestors()}
+    excluded, glosses = _excluded_html_nodes(root, elements, titles)
+    projected_ancestors = {parent for node in excluded for parent in node.iterancestors()}
 
     def wording(element: etree._Element) -> str:
-        if element not in gloss_ancestors:
+        if element not in projected_ancestors:
             return _element_text(element)
         pieces = [element.text or ""]
         for child in element:
-            if isinstance(child.tag, str) and not _publisher_gloss(child):
+            if isinstance(child.tag, str) and child not in excluded:
                 pieces.append(wording(child))
             pieces.append(child.tail or "")
         return _SPACE_RE.sub(" ", " ".join(pieces)).strip()
@@ -568,7 +633,7 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText]
         if element_id in values:
             duplicate_excerpts[element_id] = [values.pop(element_id).text[:175], text[:175]]
             continue
-        values[element_id] = _HtmlUnitText(text, _quoted_paragraph_spans(element, text), element)
+        values[element_id] = _HtmlUnitText(text, _quoted_paragraph_spans(element, text), element, excluded)
     findings = tuple(
         PLStructureFinding(
             source_id=element_id,
@@ -591,7 +656,16 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText]
         )
         for gloss in glosses if len(gloss) or (gloss.text or "").strip()
     )
-    return values, findings + annotations, len(elements)
+    headings = tuple(
+        PLStructureFinding(
+            source_id=next(node.get("id", "") for node in heading.iterancestors() if node.get("id") in titles),
+            rule_id="POLAND.HTML.STRUCTURAL_HEADING", kind="structural_context", source_type="html",
+            reason="The numbered unit's declared title is separate from its operative wording.",
+            snippet=_element_text(heading),
+        )
+        for heading in root.iter("h1", "h2", "h3") if heading in excluded
+    )
+    return values, findings + annotations + headings, len(elements)
 
 
 def parse_poland_structure_bytes(
@@ -621,18 +695,19 @@ def parse_poland_structure_bytes(
             reason="structure response must be an array",
             snippet=str(payload),
         )
-    html_values, html_findings, html_count = _html_text_by_id(html_bytes)
     # Match the nearest bound ancestor against the complete declared tree,
     # including siblings that occur later in the structure response.
-    structural_ids: set[str] = set()
+    titles: dict[str, str] = {}
     pending = list(payload)
     while pending:
         declared = pending.pop()
         if isinstance(declared, dict):
             if isinstance(identifier := declared.get("id"), str):
-                structural_ids.add(identifier)
+                title = declared.get("title")
+                titles[identifier] = title if isinstance(title, str) else ""
             if isinstance(descendants := declared.get("children"), list):
                 pending.extend(descendants)
+    html_values, html_findings, html_count = _html_text_by_id(html_bytes, titles)
     seen_ids: set[str] = set()
     placement_findings: list[PLStructureFinding] = []
 
@@ -671,8 +746,8 @@ def parse_poland_structure_bytes(
             for index, child in enumerate(children_value)
         )
         if source_html is not None and element is not None and (outside := (
-            _unbound_html_container(element, source_type, parent, structural_ids)
-            or _unbound_html_wording(element, {child.element_id for child in children}, _optional_string(row, "title"))
+            _unbound_html_container(element, source_type, parent, titles)
+            or _unbound_html_wording(element, {child.element_id for child in children}, source_html.excluded)
         )):
             placement_findings.append(PLStructureFinding(
                 source_id=element_id, rule_id=POLAND_HTML_UNIT_OUTSIDE_BODY, kind="source_pathology",

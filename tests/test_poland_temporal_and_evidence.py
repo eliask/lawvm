@@ -284,6 +284,7 @@ def test_structural_checkpoint_comparison_is_exact_and_one_way() -> None:
         b"<template><div id='para_1'>Actual</div></template>",
         b"<div id='para_1'><template>Actual</template></div>",
         b"<div id='para_1'><select><option>Actual</option></select></div>",
+        b"<div id='para_1'><h3>Actual</h3></div>",
     ):
         outside = compare_poland_checkpoint_structural(
             actual, checkpoint_id="DU/2025/7", legal_as_of="2025-06-01", publication_id="DU/2025/6",
