@@ -5652,16 +5652,3 @@ def _parse_fragment_substitution_cached(text: str) -> tuple[UKTextRewriteFragmen
     return tuple(
         fragment_from_legacy_dict(sub) for sub in _deduplicate_fragment_substitutions(subs)
     )
-
-def is_whole_node_replacement(text: str, effect_type: str) -> bool:
-    """
-    Decide if the text implies a whole node replacement or a word-level change.
-    """
-    if "word" in effect_type.lower():
-        return False
-
-    # If text contains "for ... substitute ...", it's likely a fragment
-    if parse_fragment_substitution(text):
-        return False
-
-    return True

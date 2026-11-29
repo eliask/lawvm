@@ -29,7 +29,6 @@ from lawvm.uk_legislation.nlp_parser import (
     UK_AFTER_QUOTED_ANCHOR_EXCEPT_CHILD_INSERT_RULE_ID,
     UK_IN_DEFINITION_AT_END_TARGET_CONTEXT_INSERT_RULE_ID,
     US,
-    is_whole_node_replacement,
     parse_fragment_substitution,
 )
 from lawvm.uk_legislation.replay_text import _multi_fragment_text_selector
@@ -472,6 +471,15 @@ def _source_mentions_subsection_target(text: str, target_label: str) -> bool:
     return False
 
 
+def _source_quotes_amending_structure(extracted_el: ET._Element | None) -> bool:
+    """True when the extracted source is, holds, or sits in a BlockAmendment."""
+    if extracted_el is None:
+        return False
+    if any(_tag(ancestor) == "BlockAmendment" for ancestor in extracted_el.iterancestors()):
+        return True
+    return any(_tag(element) == "BlockAmendment" for element in extracted_el.iter())
+
+
 @dataclass(frozen=True)
 class UKTextFragmentLowering:
     target: LegalAddress
@@ -833,12 +841,41 @@ def lower_uk_text_fragment_rewrite(
             extracted_text=extracted_text,
         )
     )
-    if treat_as_source_structural_replace or (
-            source_carried_definition_child_text_omission_precheck is None
-            and heading_full_replacement_precheck is None
-            and heading_source_parent_full_replacement_precheck is None
-            and is_whole_node_replacement(extracted_text, effect.effect_type)
+    if (
+        source_carried_definition_child_text_omission_precheck is None
+        and heading_full_replacement_precheck is None
+        and heading_source_parent_full_replacement_precheck is None
+        and "word" not in effect.effect_type.lower()
+        and not parse_fragment_substitution(extracted_text)
     ):
+        # The fragment parser found no text patch.  That empty parse is not
+        # evidence of a whole-node replacement (§1.3): only a payload the
+        # source quotes as amending structure is.  Without one, the payload
+        # is the instruction itself (even when its label happens to equal the
+        # target's), so the row stays a typed residual.
+        if _source_quotes_amending_structure(extracted_el):
+            return UKTextFragmentLowering(
+                target=target,
+                curr_action=curr_action,
+                content_ir=content_ir,
+                fragment_subs=fragment_subs,
+                op_text_match=op_text_match,
+                op_text_replacement=op_text_replacement,
+                op_text_occurrence=op_text_occurrence,
+                op_text_end_occurrence=op_text_end_occurrence,
+            )
+        return UKTextFragmentLowering(
+            target=target,
+            curr_action=None,
+            content_ir=content_ir,
+            fragment_subs=fragment_subs,
+            op_text_match=op_text_match,
+            op_text_replacement=op_text_replacement,
+            op_text_occurrence=op_text_occurrence,
+            op_text_end_occurrence=op_text_end_occurrence,
+            unlowered_overlap_reason="structural_substitution_fragment_parse_failed",
+        )
+    if treat_as_source_structural_replace:
         return UKTextFragmentLowering(
             target=target,
             curr_action=curr_action,
