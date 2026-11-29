@@ -25,6 +25,7 @@ from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
 from lawvm.finland.metadata import _expiry_date_precedes_effective_date
+from lawvm.finland.target_selector_codec import facet_for_legacy_target_special
 
 if TYPE_CHECKING:
     from lawvm.finland.metadata import ScopedCommencementOverrides
@@ -605,7 +606,10 @@ def _compiled_op_address_suffix(op: dict[str, object]) -> LegalAddress | None:
     target_item = str(op.get("target_item") or "").strip()
     if target_item:
         path.append(("paragraph", target_item))
-    return LegalAddress(path=tuple(path))
+    return LegalAddress(
+        path=tuple(path),
+        special=facet_for_legacy_target_special(str(op.get("target_special") or "")),
+    )
 
 
 def _address_has_suffix(address: LegalAddress, suffix: LegalAddress) -> bool:
@@ -618,7 +622,11 @@ def _address_has_suffix(address: LegalAddress, suffix: LegalAddress) -> bool:
 
 def _address_matches_commencement_suffix(address: LegalAddress, suffix: LegalAddress) -> bool:
     if suffix.special is not None and address.special != suffix.special:
-        return False
+        # Finland's granular timeline rows can store an exact facet as the
+        # terminal IR segment instead of the selector's special field.
+        if address.special is not None or address.path[-1:] != ((suffix.special.value, ""),):
+            return False
+        address = dc_replace(address, path=address.path[:-1], special=suffix.special)
     if _address_has_suffix(address, suffix):
         return True
     sparse = _sparse_item_suffix(suffix)

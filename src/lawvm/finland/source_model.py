@@ -9104,6 +9104,8 @@ class AmendmentSourceModel:
         from lawvm.finland.metadata import (
             ScopedCommencementOverrides,
             ScopedCommencementRefusal,
+            _commencement_addresses_overlap,
+            _has_marked_scoped_commencement_verb,
             _scoped_commencement_effective_overrides,
         )
 
@@ -9116,6 +9118,41 @@ class AmendmentSourceModel:
             reading = ScopedCommencementOverrides(refusals=(ScopedCommencementRefusal(
                 "scoped_commencement_payload_boundary_unproved", unit.text[:400],
             ),))
+        newly_routed_exact = tuple(
+            row for row in reading.exact_addresses
+            if not _has_marked_scoped_commencement_verb(row.source_clause.casefold())
+        )
+        if newly_routed_exact and not reading.refusals:
+            ordinary_date = self.effective_date()
+            effect_targets = tuple(
+                replace(row, path=tuple(part for part in row.path if part[0] != "part"))
+                for row in self.fi_effect_target_addresses() if row.path[-1][0] != "part"
+            )
+            whole_sections = tuple(
+                row for row in effect_targets
+                if row.special is None and row.path[-1][0] == "section"
+            )
+            descendants = tuple(row for row in effect_targets if row not in whole_sections)
+            unsplit = tuple(
+                ScopedCommencementRefusal(
+                    "scoped_commencement_payload_boundary_unproved",
+                    exact.source_clause,
+                )
+                for exact in newly_routed_exact
+                if exact.effective_date != ordinary_date and any(
+                    (address.special is not None or address.path[-1][0] != "section")
+                    and any(_commencement_addresses_overlap(parent, address) for parent in whole_sections)
+                    and not any(
+                        (address.special is None or child.special is address.special)
+                        and child.path[-1][0] != "chapter"
+                        and _commencement_addresses_overlap(child, address)
+                        for child in descendants
+                    )
+                    for address in exact.addresses
+                )
+            )
+            if unsplit:
+                reading = replace(reading, refusals=unsplit)
         self._scoped_commencement_cache = (source_statute_id, reading)
         return reading
 

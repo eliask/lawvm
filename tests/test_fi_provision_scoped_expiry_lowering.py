@@ -219,6 +219,68 @@ def test_archived_2021_632_defers_each_member_of_the_section_range() -> None:
         assert after.source.statute_id == "2021/632"
 
 
+def test_archived_2018_392_publishes_the_unmarked_sibling_date() -> None:
+    ctx, result, operations = _process_archived_amendment("1993/666", "2018/392")
+    assert {
+        str(op.target): op.source.effective for op in operations if op.source is not None
+    } == {
+        "section:6": "2019-02-01",
+        "section:7": "2019-02-01",
+        "section:23": "2018-06-01",
+        "section:24": "2018-06-01",
+    }
+    [event] = result.temporal_events
+    assert {str(address) for address in event.scope.exact_addresses} == {"section:6", "section:7"}
+    timelines = compile_timelines(
+        IRStatute(statute_id="1993/666", title=ctx.title, body=ctx.base_ir),
+        operations,
+        base_date="1993-08-01",
+        label_norm=_norm_num_token,
+        temporal_events=result.temporal_events,
+    )
+    for address in event.scope.exact_addresses:
+        previous = select_active_version(timelines[address], "2019-01-31", query_type="in_force")
+        current = select_active_version(timelines[address], "2019-02-01", query_type="in_force")
+        assert previous is not None and previous.effective == "1993-08-01"
+        assert current is not None and current.source is not None
+        assert current.source.statute_id == "2018/392"
+        assert previous.content is not None and current.content is not None
+        assert irnode_to_text(previous.content) != irnode_to_text(current.content)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_archived_2001_124_withholds_contingent_sibling_commencement(strict: bool) -> None:
+    ctx, result, operations = _process_archived_amendment("1994/719", "2001/124", strict=strict)
+    assert result.output.ir == ctx.base_ir
+    assert operations == []
+    assert result.temporal_events == ()
+    [refusal] = [finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"]
+    assert refusal.blocking
+    assert "13 b §:n 1 ja 2 momentti" in refusal.detail["clause_text"]
+    assert "asetuksella säädettävänä ajankohtana" in refusal.detail["clause_text"]
+
+
+def test_archived_2009_1223_keeps_the_introductory_paragraph_commencement() -> None:
+    _, result, operations = _process_archived_amendment("2007/568", "2009/1223")
+    [dated] = [
+        op for op in operations
+        if op.source is not None and op.source.effective == "2011-01-01"
+    ]
+    assert dated.target.path[-3:] == (("section", "72"), ("subsection", "2"), ("intro", ""))
+    [event] = result.temporal_events
+    assert event.scope.exact_addresses == (dated.target,)
+
+
+def test_archived_2019_511_does_not_use_the_general_date_for_an_unsplit_payload() -> None:
+    ctx, result, operations = _process_archived_amendment("2012/746", "2019/511", strict=True)
+    assert result.output.ir == ctx.base_ir
+    assert operations == []
+    [refusal] = [finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"]
+    assert refusal.blocking
+    assert refusal.detail["reason"] == "scoped_commencement_payload_boundary_unproved"
+    assert "8 luvun 8 §:n 1 ja 2 momentti tulee voimaan" in refusal.detail["clause_text"]
+
+
 def test_archived_2013_546_reads_commencement_after_the_horizontal_separator() -> None:
     _, result, operations = _process_archived_amendment("2003/352", "2013/546")
     assert {

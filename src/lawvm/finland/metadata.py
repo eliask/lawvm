@@ -406,17 +406,35 @@ _NOMINATIVE_TARGET_PAT = re.compile(r'\d+\s*(?:ja\s+\d+\s*)?§(?!\s*:)')
 # many subject words and no anchor (measured ~23 s on a 112 KB adversarial
 # input).  Two defences, mirroring the codebase convention (cf.
 # divergence_heuristics._REPEAL_PRIOR_WORDING_BANNER_RE): (1) the gap is bounded
-# to 2000 chars — the largest real-corpus gap is 633 (a long compound
-# subsection clause), so 2000 gives >3x margin and keeps corpus output
-# byte-identical (asserted in tests); (2) call sites apply a cheap literal
-# ``kuitenkin``/``voimaan`` pre-guard so non-matching text never reaches the
-# regex.  Match semantics on in-bound gaps are identical (500k-input fuzz +
-# full Finlex corpus replay).
+# to 2000 characters and account for each located sentence independently.
+# The separate narrower readers retain their literal guard before scanning.
 _SCOPED_COMMENCEMENT_RE = re.compile(
-    r"(?:Tämän\s+lain|Lain|Asetuksen|Päätöksen|Sen)\s+(.{1,2000}?)\s+"
-    r"tule(?:vat|e)\s+kuitenkin\s+voimaan(?:\s+(?:jo|vasta))?\s+"
+    r"(?:(?:Tämän\s+)?(?:Lain|Asetuksen|Päätöksen)|Sen)\s+(.{1,2000}?)\s+"
+    r"tule(?:vat|e)\s+(?:kuitenkin\s+voimaan|voimaan(?:\s+kuitenkin)?)(?:\s+(?:jo|vasta))?\s+"
     r"(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})",
     re.IGNORECASE,
+)
+_COMMENCEMENT_SENTENCE_BOUNDARY_RE = compile_classifier_regex(
+    r"(?<=[.!?])\s+", classifier_id="fi.metadata.commencement_sentence_boundary",
+)
+_SCOPED_COMMENCEMENT_PREDICATE_RE = compile_classifier_regex(
+    r"\btule(?:vat|e) (?:(?:kuitenkin|kuinkin) )?voimaan\b"
+    r"|\btule(?:vat|e) [^.!?;]{1,100} (?:osalta|lukuun ottamatta|lukuunottamatta) voimaan\b",
+    re.IGNORECASE, classifier_id="fi.metadata.scoped_commencement_predicate",
+)
+_SCOPED_COMMENCEMENT_INSTRUMENT_RE = compile_classifier_regex(
+    r"\bvoimaantulosta säädetään\b|\bsäädetään erikseen [^.!?;]{1,500} voimaantulosta\b",
+    re.IGNORECASE, classifier_id="fi.metadata.scoped_commencement_instrument",
+)
+_ELIDED_COMMENCEMENT_RELATION_RE = compile_classifier_regex(
+    r" (?:(?:jo|vasta) |[0-9]{1,2} päivänä\b)",
+    re.IGNORECASE, classifier_id="fi.metadata.elided_commencement_relation",
+)
+_COMMENCEMENT_CITED_EFFECT_RE = compile_classifier_regex(
+    r"\b(?:sovelletaan|on noudatettava|kumoutuu|lakkaa olemasta voimassa|"
+    r"on voimassa|ovat voimassa|voidaan ilmoittaa rekisteröitäväksi|"
+    r"tarkoitetut tulossopimukset)\b",
+    re.IGNORECASE, classifier_id="fi.metadata.commencement_cited_effect",
 )
 _SCOPED_APPLICATION_COMMENCEMENT_RE = re.compile(
     r"(?:Tämän\s+lain|Lain|Asetuksen|Päätöksen|Sen)\s+(.{1,2000}?)\s+"
@@ -501,11 +519,6 @@ _WHITESPACE_RE = compile_classifier_regex(
     r"\s+",
     classifier_id="fi.metadata.whitespace",
     enable_prefilter=False,
-)
-_COMMENCEMENT_HEADING_REF_RE = re.compile(
-    r"(?P<section>\d+\s*[a-z]?)\s*§\s*:\s*n"
-    r"(?:(?!\d+\s*[a-z]?\s*§).){0,160}?\botsikko\b",
-    re.IGNORECASE,
 )
 _COMMENCEMENT_REPEAL_REF_RE = re.compile(
     r"(?P<section>\d+\s*[a-z]?)\s*§\s*:\s*n\s+kumoaminen\b",
@@ -1480,6 +1493,7 @@ class ExactAddressCommencementOverride:
     addresses: tuple[LegalAddress, ...]
     effective_date: dt.date
     temporal_qualifier: "CommencementTemporalQualifier"
+    source_clause: str = ""
 
     def __post_init__(self) -> None:
         if type(self.target_statute) is not str or not self.target_statute:
@@ -3780,6 +3794,7 @@ ScopedCommencementRefusalReason = Literal[
     "scoped_commencement_source_boundary_unproved",
     "scoped_commencement_payload_boundary_unproved",
     "scoped_commencement_date_unparsed",
+    "scoped_commencement_clause_unparsed",
     "scoped_commencement_subject_unparsed",
     "scoped_commencement_tail_unparsed",
     "section_range_not_fully_parsed",
@@ -3899,7 +3914,7 @@ def _untagged_enacted_scoped_commencement_unit(
     # with the enactment's fixed date followed only by scoped date sentences.
     # Keep prose outside that closed construction in the undecided population.
     if not remainder or _scoped_commencement_sentence_candidates(remainder) != tuple(
-        sentence.strip() for sentence in re.split(r"(?<=[.!?])\s+", remainder)
+        sentence.strip() for sentence in _COMMENCEMENT_SENTENCE_BOUNDARY_RE.split(remainder)
     ):
         return None
     locator = tree.getroottree().getelementpath(final[-1])
@@ -3948,34 +3963,45 @@ def _scoped_commencement_effective_overrides(
     same sentence (``... vasta 1 päivänä tammikuuta 2022 sekä 9 b § vasta
     ...``), or when two sentences give one section different dates.
     """
-    eit_text = _normalized_entry_into_force_text(tree, fallback_full_text="")
+    tagged_units = tree.findall('.//{*}hcontainer[@name="entryIntoForce"]')
     source_unit = None
-    if not eit_text:
+    if tagged_units:
+        texts = tuple(
+            _normalize_fi_parse_text(etree.tostring(unit, method="text", encoding="unicode", with_tail=False))
+            for unit in tagged_units
+        )
+    else:
         source_unit = _untagged_enacted_scoped_commencement_unit(tree)
-        if source_unit is not None:
-            eit_text = source_unit.text
-    if not eit_text:
-        text = _normalized_tree_text(tree)
-        if not _scoped_commencement_guard(text):
-            return ScopedCommencementOverrides()
-        return ScopedCommencementOverrides(refusals=tuple(
-            ScopedCommencementRefusal("scoped_commencement_source_boundary_unproved", sentence[:400])
-            for sentence in _scoped_commencement_sentence_candidates(text)
-        ))
-
-    if not _scoped_commencement_guard(eit_text):
-        return ScopedCommencementOverrides()
+        if source_unit is None:
+            text = _normalized_tree_text(tree)
+            if not _scoped_commencement_guard(text):
+                return ScopedCommencementOverrides()
+            return ScopedCommencementOverrides(refusals=tuple(
+                ScopedCommencementRefusal("scoped_commencement_source_boundary_unproved", sentence[:400])
+                for sentence in _scoped_commencement_sentence_candidates(text, marked_only=True)
+            ))
+        texts = (source_unit.text,)
     honoured: list[_HonouredScopedCommencement] = []
     refusals: list[ScopedCommencementRefusal] = []
-    # lawvm-regex: owning_parser C-commence scoped-commencement clause LOCATOR (guarded by _scoped_commencement_guard); date lexed by parse_fi_day_month_year below — anchor only
-    for match in _SCOPED_COMMENCEMENT_RE.finditer(eit_text):
-        subject = _WHITESPACE_RE.sub(" ", match.group(1)).strip()
-        if "§" not in subject:
+    for sentence in (sentence for text in texts for sentence in _scoped_commencement_sentence_candidates(text)):
+        clause_text = sentence.removesuffix(".")[:400]
+        # lawvm-regex: owning_parser — anchor at the complete sentence’s subject.
+        match = _SCOPED_COMMENCEMENT_RE.match(sentence)
+        if match is None:
+            reason = (
+                "scoped_commencement_date_unparsed"
+                if _has_marked_scoped_commencement_verb(sentence.casefold())
+                else "scoped_commencement_clause_unparsed"
+            )
+            refusals.append(ScopedCommencementRefusal(reason, clause_text))
             continue
-        tail = _scoped_commencement_sentence_tail(eit_text, match.end())
-        clause_text = _WHITESPACE_RE.sub(
-            " ", eit_text[match.start() : match.end() + len(tail)]
-        ).strip()[:400]
+        subject = match.group(1).strip()
+        tail = sentence[match.end():].removesuffix(".").strip()
+        if "kumoami" in subject.casefold() and not _has_marked_scoped_commencement_verb(sentence.casefold()):
+            # The existing exact-address carrier does not distinguish a
+            # repeal from another write to the same address.
+            refusals.append(ScopedCommencementRefusal("scoped_commencement_subject_unparsed", clause_text))
+            continue
         chapter_section_map, refusal_reason = _scoped_commencement_whole_sections(
             subject, tree
         )
@@ -4022,11 +4048,6 @@ def _scoped_commencement_effective_overrides(
                 exact_addresses=exact_row,
             )
         )
-
-    for sentence in _scoped_commencement_sentence_candidates(eit_text):
-        # lawvm-regex: owning_parser — date-shaped matches are accounted by the main parser above.
-        if _SCOPED_COMMENCEMENT_RE.search(sentence) is None:
-            refusals.append(ScopedCommencementRefusal("scoped_commencement_date_unparsed", sentence[:400]))
 
     dates_by_address: dict[LegalAddress, set[dt.date]] = {}
     for sentence in honoured:
@@ -4105,14 +4126,6 @@ def _commencement_addresses_overlap(left: LegalAddress, right: LegalAddress) -> 
     )
 
 
-def _scoped_commencement_sentence_tail(text: str, start: int) -> str:
-    """Text from ``start`` to the end of its sentence (a full stop before space)."""
-    for index in range(start, len(text)):
-        if text[index] == "." and (index + 1 == len(text) or text[index + 1].isspace()):
-            return text[start:index]
-    return text[start:]
-
-
 def _scoped_commencement_subject_covered(
     subject: str,
     whole_sections: dict[str | None, set[str]],
@@ -4135,19 +4148,87 @@ def _whole_commencement_addresses(whole_sections: dict[str | None, set[str]]) ->
     return tuple(addresses)
 
 
-def _scoped_commencement_sentence_candidates(text: str) -> tuple[str, ...]:
-    """Retain section clauses that carry the scoped commencement formula."""
-    # lawvm-regex: owning_parser — split the own commencement element into sentence candidates.
-    sentences = re.split(r"(?<=[.!?])\s+", text)
-    candidates: list[str] = []
-    for sentence in sentences:
-        normalized = _WHITESPACE_RE.sub(" ", sentence).strip()
-        folded = normalized.casefold()
-        if "§" not in normalized or not any(
-            verb in folded for verb in ("tulee kuitenkin voimaan", "tulevat kuitenkin voimaan")
+def _has_marked_scoped_commencement_verb(folded: str) -> bool:
+    return "tulee kuitenkin voimaan" in folded or "tulevat kuitenkin voimaan" in folded
+
+
+def _is_section_commencement_candidate(sentence: str) -> bool:
+    folded = sentence.casefold()
+    if _has_marked_scoped_commencement_verb(folded):
+        return True
+    for match in _SCOPED_COMMENCEMENT_PREDICATE_RE.finditer(sentence):
+        if "§" in match[0]:
+            return True
+        before = folded[:match.start()].rstrip()
+        after = folded[match.end():].lstrip()
+        _head, section, context = before.rpartition("§")
+        earlier, condition, _ = before.rpartition(", kun ")
+        if (
+            section
+            and not before.endswith((" laki", " asetus", " päätös"))
+            and not (before.startswith("tämä laki, jolla kumotaan ") and before.endswith("§,"))
+            and not (
+                "minkä jälkeen " in before and after.startswith(("sellaisena", "sellaisina"))
+            )
+            and _COMMENCEMENT_CITED_EFFECT_RE.search(context) is None
+            and not (
+                condition and earlier.endswith(("kumoutuu samana päivänä", "lakkaa olemasta voimassa"))
+            )
         ):
+            return True
+    if instrument := _SCOPED_COMMENCEMENT_INSTRUMENT_RE.search(sentence):
+        if not folded[:instrument.start()].rstrip().endswith(("tämän lain", "tämän asetuksen", "tämän päätöksen")):
+            return True
+    marker = folded.find("§")
+    if marker < 0 or folded.startswith(("tämä laki", "tämä asetus", "tämä päätös")):
+        return False
+    relation = _ELIDED_COMMENCEMENT_RELATION_RE.search(sentence, marker)
+    if relation is None:
+        return False
+    subject = folded[:relation.start()]
+    for prefix in ("tämän lain ", "tämän asetuksen ", "lain ", "asetuksen ", "päätöksen ", "sen "):
+        subject = subject.removeprefix(prefix)
+    parsed = parse_body_provision_tail_spanned(subject)
+    return bool(parsed.targets) and parsed.consumed_text == subject
+
+
+_OWN_SCOPED_COMMENCEMENT_PREFIXES = (
+    "Tämän lain ", "Tämän asetuksen ", "Tämän päätöksen ",
+    "Lain ", "Asetuksen ", "Päätöksen ", "Sen ",
+)
+
+
+def _following_scoped_commencement_sentence(text: str) -> str:
+    """Separate a new own-law sentence joined to the complete law-wide date."""
+    # lawvm-regex: owning_parser — a dated whole-act clause is the left boundary.
+    head = _EFFECTIVE_DATE_RE.match(text)
+    if head is None or match_fi_date(head[0]) is None:
+        return text
+    suffix = text[head.end():]
+    if not suffix.startswith((".", " ")):
+        return text
+    following = suffix.removeprefix(".").lstrip()
+    return following if following.startswith(_OWN_SCOPED_COMMENCEMENT_PREFIXES) else text
+
+
+def _scoped_commencement_sentence_candidates(
+    text: str, *, marked_only: bool = False,
+) -> tuple[str, ...]:
+    """Inventory section commencement independently of the fixed-date parser."""
+    if "§" not in text:
+        return ()
+    candidates: list[str] = []
+    for sentence in _COMMENCEMENT_SENTENCE_BOUNDARY_RE.split(text):
+        normalized = _WHITESPACE_RE.sub(" ", sentence).strip()
+        if "§" not in normalized:
             continue
-        candidates.append(normalized)
+        if marked_only:
+            interested = _has_marked_scoped_commencement_verb(normalized.casefold())
+        else:
+            normalized = _following_scoped_commencement_sentence(normalized)
+            interested = _is_section_commencement_candidate(normalized)
+        if interested:
+            candidates.append(normalized)
     return tuple(candidates)
 
 
@@ -4214,6 +4295,7 @@ def _expanded_commencement_section_range(
             or target.subsection_num is not None
             or target.item_label is not None
             or target.subitem_label is not None
+            or target.facet is not None
             for target in parsed.targets
         )
     ):
@@ -4357,8 +4439,7 @@ def _complete_section_subsection_commencement_effective_overrides_from_text(
             parsed_addresses.append(address)
         if (
             not parsed_addresses
-            or tuple(sorted(address.path for address in parsed_addresses))
-            != tuple(sorted(address.path for address in row.addresses))
+            or set(parsed_addresses) != set(row.addresses)
         ):
             return ()
     residual_parts: list[str] = []
@@ -4405,6 +4486,7 @@ def _section_subsection_commencement_effective_override_from_match(
         addresses=addresses,
         effective_date=effective,
         temporal_qualifier=temporal_qualifier,
+        source_clause=_WHITESPACE_RE.sub(" ", match.group(0)).strip()[:400],
     )
 
 
@@ -4460,14 +4542,7 @@ def _commencement_subject_exact_address_suffixes(subject_text: str) -> tuple[Leg
             continue
         consumed = parsed.consumed_text
         local_context = normalized[digit_pos : digit_pos + len(consumed) + 120]
-        heading_sections = _commencement_heading_sections(consumed)
         repeal_sections = _commencement_repeal_sections(local_context)
-        for section in sorted(heading_sections):
-            _append_commencement_address(
-                addresses,
-                seen,
-                LegalAddress(path=(("section", section),), special=FacetKind.HEADING),
-            )
         for target in parsed.targets:
             address = _commencement_address_from_body_target(target)
             if address is None:
@@ -4482,16 +4557,6 @@ def _commencement_subject_exact_address_suffixes(subject_text: str) -> tuple[Leg
             _append_commencement_address(addresses, seen, address)
         cursor = digit_pos + max(len(consumed), 1)
     return tuple(addresses)
-
-
-def _commencement_heading_sections(consumed_text: str) -> frozenset[str]:
-    labels = {
-        _WHITESPACE_RE.sub("", match.group("section")).lower()
-        # lawvm-regex: owning_parser delayed-commencement heading facet reference recognizer
-        for match in _COMMENCEMENT_HEADING_REF_RE.finditer(consumed_text)
-    }
-    labels.discard("")
-    return frozenset(labels)
 
 
 def _commencement_repeal_sections(consumed_text: str) -> frozenset[str]:
@@ -4518,7 +4583,7 @@ def _commencement_address_from_body_target(target: BodyProvisionTarget) -> Legal
         path.append(("item", str(target.item_label)))
     if target.subitem_label:
         path.append(("subitem", str(target.subitem_label)))
-    return LegalAddress(path=tuple(path))
+    return LegalAddress(path=tuple(path), special=target.facet)
 
 
 def _append_commencement_address(

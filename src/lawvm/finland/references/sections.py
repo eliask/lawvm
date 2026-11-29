@@ -24,6 +24,7 @@ from dataclasses import dataclass
 
 from lawvm.finland.johtolause.grammar import sections as _sections
 from lawvm.core.recognizer import Cursor
+from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.subref import (
     SubRef,
     _reclassify_body_tokens,
@@ -283,6 +284,7 @@ class BodyProvisionTarget:
         subsection_num: Momentti number, or None for a bare § (section-level).
         item_label:     Kohta label, or None.
         subitem_label:  Alakohta (sub-item) label, or None.
+        facet:          Exact heading or introduction carried by the grammar.
         chapter:        Chapter label (``"9"``, ``"9a"``) when the reference is
                         chapter-qualified (``9 luvun 9 b §``), or None. Carried so
                         the caller can build a chapter-qualified AKN target path
@@ -296,6 +298,7 @@ class BodyProvisionTarget:
     item_label: str | None = None
     subitem_label: str | None = None
     chapter: str | None = None
+    facet: FacetKind | None = None
 
 
 def _subref_to_target(
@@ -307,6 +310,7 @@ def _subref_to_target(
         item_label=sub.item or None,
         subitem_label=sub.subitem or None,
         chapter=chapter,
+        facet=sub.facet,
     )
 
 

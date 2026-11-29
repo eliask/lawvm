@@ -1,6 +1,7 @@
 import datetime as dt
 
 import lxml.etree as etree
+import pytest
 
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.metadata import (
@@ -69,6 +70,54 @@ def test_scoped_commencement_locates_a_sibling_without_a_fixed_date() -> None:
     [refusal] = reading.refusals
     assert refusal.reason_code == "scoped_commencement_date_unparsed"
     assert "asetuksella säädettävänä ajankohtana" in refusal.clause_text
+
+
+def test_scoped_commencement_censuses_unmarked_and_postverbal_siblings() -> None:
+    reading = _scoped_commencement(
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2020. "
+        "Lain 3 § tulee kuitenkin voimaan 1 päivänä tammikuuta 2021. "
+        "Lain 4 § tulee voimaan 1 päivänä tammikuuta 2022. "
+        "Lain 5 ja 6 § tulevat voimaan kuitenkin 1 päivänä tammikuuta 2023.",
+        "2019/1",
+    )
+    assert reading.refusals == ()
+    assert [
+        (row.effective_date, row.chapter_section_map()) for row in reading.sections
+    ] == [
+        (dt.date(2021, 1, 1), {None: {"3"}}),
+        (dt.date(2022, 1, 1), {None: {"4"}}),
+        (dt.date(2023, 1, 1), {None: {"5", "6"}}),
+    ]
+
+
+@pytest.mark.parametrize("clause", [
+    "Lain 4 § tulee voimaan, kun edellytys on täyttynyt.",
+    "Lain 4 § tulee voimaan 1 päivänä tammikuuta 2022 ja 5 § 1 päivänä tammikuuta 2023.",
+    "Lain 4 § vasta 1 päivänä tammikuuta 2022.",
+    "Lain 4 §:n voimaantulosta säädetään erikseen.",
+    "Tämä laki tulee 4 §:ää lukuun ottamatta voimaan 1 päivänä helmikuuta 2020.",
+])
+def test_scoped_commencement_accounts_for_unlowered_siblings(clause: str) -> None:
+    reading = _scoped_commencement(
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2020. "
+        "Lain 3 § tulee kuitenkin voimaan 1 päivänä tammikuuta 2021. "
+        + clause, "2019/1",
+    )
+    assert len(reading.sections) == 1
+    [refusal] = reading.refusals
+    assert refusal.clause_text == clause.removesuffix(".")
+
+
+def test_scoped_commencement_ignores_a_section_citation_in_application_prose() -> None:
+    reading = _scoped_commencement(
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2020. "
+        "Lain 3 § tulee voimaan 1 päivänä tammikuuta 2021. "
+        "Lain 5 §:n 1 momenttia sovelletaan sopimukseen, joka tulee voimaan myöhemmin.",
+        "2019/1",
+    )
+    assert reading.refusals == ()
+    [override] = reading.sections
+    assert override.chapter_section_map() == {None: {"3"}}
 
 
 def test_normalize_fi_parse_text_em_dash_and_spaces() -> None:
