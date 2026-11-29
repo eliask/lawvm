@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import pytest
@@ -34,7 +35,10 @@ from lawvm.new_zealand.effect_readiness import build_effect_readiness_surface
 from lawvm.new_zealand.instruction_workqueue import NZTextSubstitutionScope, build_instruction_workqueue
 from lawvm.new_zealand.operation_surface import build_operation_surface
 from lawvm.new_zealand.payload_surface import build_payload_surface
-from lawvm.new_zealand.source_tree import NZSourceNode, parse_nz_source_document
+from lawvm.new_zealand.source_tree import (
+    NZInstructionOccurrence, NZInstructionOccurrenceKind, NZSourceDocument, NZSourceNode,
+    parse_nz_source_document, parse_nz_source_document_v1,
+)
 
 _WORK_ID = "act_public_2005_87"
 _BEFORE_VERSION = "act_public_2005_87_en_2017-04-19"
@@ -586,24 +590,10 @@ def test_proved_occurrence_above_an_unaffected_child_stays_writable() -> None:
     )
 
 
-def _assert_instruction_replay(
-    qualifier: str,
-    scope: NZTextSubstitutionScope,
-    before: str,
-    after: str,
-    applies: bool,
-    *,
-    operand: str = "alpha",
-    heading: str = "",
-    oracle_agrees: bool = True,
-    body_bound: bool = True,
-    rendered_after: str | None = None,
-    new_operand: str = "beta",
-    source_after: str | None = None,
-    before_body_xml: str | None = None,
-    after_body_xml: str | None = None,
-) -> NZSourceNode | None:
-    amendment_work_id = "act_public_2019_5"
+def _instruction_replay_sources(
+    qualifier: str, before: str, after: str, *, operand: str = "alpha", new_operand: str = "beta",
+    heading: str = "", before_body_xml: str | None = None, after_body_xml: str | None = None,
+) -> tuple[bytes, bytes, bytes]:
     heading_xml = f"<heading>{heading}</heading>" if heading else ""
     verb_object = "the words" if " " in operand else "the word"
     amending_xml = f"""\
@@ -647,18 +637,84 @@ def _assert_instruction_replay(
         return f"<act><body>{provisions}</body></act>".encode()
 
     after_xml = target_xml(after, "A delta B.", "A theta B kappa C.", after_body_xml)
+    return amending_xml, target_xml(before, "A gamma B.", "A theta B theta C.", before_body_xml), after_xml
+
+
+def _instruction_replay_preflight(amendment_document: NZSourceDocument, after_xml: bytes):
+    amendment_work_id = "act_public_2019_5"
     target = parse_nz_source_document(after_xml)
     operations = build_operation_surface(
         target, work_id=_WORK_ID, archived_dependency_work_ids=frozenset({amendment_work_id})
     )
     payloads = build_payload_surface(
-        operations, dependency_documents={amendment_work_id: parse_nz_source_document(amending_xml)}
+        operations, dependency_documents={amendment_work_id: amendment_document}
     )
     readiness = build_effect_readiness_surface(operations, payloads)
     instructions = build_instruction_workqueue(operations, payloads, readiness, target)
-    preflight = build_effect_candidate_preflight(
+    return build_effect_candidate_preflight(
         build_effect_candidate_surface(operations, payloads, readiness, instructions)
     )
+
+
+@pytest.mark.parametrize("claimed_words", ["", "where it first appears"])
+def test_replay_refuses_a_selector_that_disagrees_with_the_source_clause(claimed_words: str) -> None:
+    xml, before_xml, after_xml = _instruction_replay_sources(
+        "if the Commissioner permits", "A alpha B alpha C.", "A beta B alpha C.",
+    )
+    source = parse_nz_source_document(xml)
+    occurrence = NZInstructionOccurrence(NZInstructionOccurrenceKind.FIRST, claimed_words)
+    changed = dataclasses.replace(source, nodes=tuple(
+        dataclasses.replace(node, amend_instructions=tuple(
+            dataclasses.replace(row, occurrence=occurrence) if row.target_citation == "Section 108" else row
+            for row in node.amend_instructions
+        )) for node in source.nodes
+    ))
+    _assert_no_unbound_writes(changed, before_xml, after_xml)
+
+
+def test_replay_refuses_a_legacy_operand_with_display_spaces_inside_punctuation() -> None:
+    xml, before_xml, after_xml = _instruction_replay_sources(
+        "", "A cat , dog B.", "A beta B.", operand="cat<emphasis>,</emphasis> dog",
+    )
+    historical = parse_nz_source_document_v1(xml, xml_locator="amendment.xml", version_id="v1")
+    assert any(row.old_text == "cat , dog" for node in historical.nodes for row in node.amend_instructions)
+    _assert_no_unbound_writes(historical, before_xml, after_xml)
+
+
+def _assert_no_unbound_writes(document: NZSourceDocument, before_xml: bytes, after_xml: bytes) -> None:
+    preflight = _instruction_replay_preflight(document, after_xml)
+    row = next(row for row in preflight.candidate_report.rows if row.target_address == "section:108")
+    assert row.operation is None
+    assert row.instruction_subfamily_rule_id == "nz_instruction_semantics_blocked_typed_amend_in_source_unbound"
+    archive = _archive(after_xml, before_xml=before_xml)
+    chain = build_chain_replay(archive, work_id=_WORK_ID, preflight=preflight, families="text_replace")
+    actual = build_actual_replay(archive, work_id=_WORK_ID, preflight=preflight, families=("text_replace",))
+    assert not chain.write_receipts
+    assert not actual.transitions
+
+
+def _assert_instruction_replay(
+    qualifier: str,
+    scope: NZTextSubstitutionScope,
+    before: str,
+    after: str,
+    applies: bool,
+    *,
+    operand: str = "alpha",
+    heading: str = "",
+    oracle_agrees: bool = True,
+    body_bound: bool = True,
+    rendered_after: str | None = None,
+    new_operand: str = "beta",
+    source_after: str | None = None,
+    before_body_xml: str | None = None,
+    after_body_xml: str | None = None,
+) -> NZSourceNode | None:
+    amending_xml, before_xml, after_xml = _instruction_replay_sources(
+        qualifier, before, after, operand=operand, new_operand=new_operand, heading=heading,
+        before_body_xml=before_body_xml, after_body_xml=after_body_xml,
+    )
+    preflight = _instruction_replay_preflight(parse_nz_source_document(amending_xml), after_xml)
     rows = {row.target_address: row for row in preflight.candidate_report.rows}
     row = rows["section:108"]
     assert row.text_substitution_scope is scope
@@ -677,7 +733,7 @@ def _assert_instruction_replay(
     assert unsupported_evidence.strict_disposition == "block"
     assert preflight.summary()["preflight_status"] == "blocked_incomplete_candidate_set"
 
-    archive = _archive(after_xml, before_xml=target_xml(before, "A gamma B.", "A theta B theta C.", before_body_xml))
+    archive = _archive(after_xml, before_xml=before_xml)
     dry_run = build_dry_run_repeal(
         archive, work_id=_WORK_ID, preflight=preflight, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE
     )

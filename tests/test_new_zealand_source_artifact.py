@@ -96,6 +96,7 @@ def _v1_wire_bytes(artifact: NZSourceArtifactV0) -> bytes:
         node.pop("body_text_spans")
         instructions = cast(list[dict[str, object]], node["amend_instructions"])
         for instruction in instructions:
+            instruction.pop("source_xml")
             occurrence = cast(dict[str, str], instruction.pop("occurrence"))
             instruction["each_place"] = occurrence["kind"] == NZInstructionOccurrenceKind.EACH.value
     payload["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(document)).hexdigest()}"
@@ -226,6 +227,22 @@ def test_source_artifact_v2_rejects_kind_with_different_governing_words() -> Non
     source_node["amend_instructions"][0]["occurrence"]["governing_words"] = "in both places"
     wire["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(wire['document'])).hexdigest()}"
     with pytest.raises(NZSourceArtifactDecodeError, match="governing_words does not support first"):
+        NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_OCCURRENCE_XML)
+
+
+@pytest.mark.parametrize("parser_schema", ["lawvm.new_zealand.source_tree.v2", "comparison.parser"])
+def test_complete_typed_clause_from_a_different_original_cannot_be_paired(parser_schema: str) -> None:
+    substituted = _OCCURRENCE_XML.replace(b"in the first place where it appears", b"if the Commissioner permits")
+    document = parse_nz_source_document(substituted, xml_locator="loc/2.xml", version_id="v2")
+    with pytest.raises(NZSourceArtifactIntegrityError, match="supplied XML source"):
+        NZSourceArtifactV0.from_document(_OCCURRENCE_XML, document, parser_schema=parser_schema)
+
+    wire = json.loads(NZSourceArtifactV0.from_source_bytes(
+        substituted, xml_locator="loc/2.xml", version_id="v2", parser_schema=parser_schema,
+    ).to_bytes())
+    wire["identity"]["source_sha256"] = f"sha256:{hashlib.sha256(_OCCURRENCE_XML).hexdigest()}"
+    wire["identity"]["source_byte_length"] = len(_OCCURRENCE_XML)
+    with pytest.raises(NZSourceArtifactIntegrityError, match="supplied XML source"):
         NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_OCCURRENCE_XML)
 
 

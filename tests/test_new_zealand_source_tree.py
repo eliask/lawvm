@@ -735,10 +735,11 @@ def test_amend_instruction_prefilter_skips_unrelated_subtrees(
 
     def counting_amend_instructions_from_text_nodes(
         text_nodes,
+        *, document_v1: bool = False,
     ) -> tuple[source_tree.NZAmendInstruction, ...]:
         text_node_tuple = tuple(text_nodes)
         call_texts.extend("".join(text_node.itertext()) for text_node in text_node_tuple)
-        return original(text_node_tuple)
+        return original(text_node_tuple, document_v1=document_v1)
 
     monkeypatch.setattr(
         source_tree,

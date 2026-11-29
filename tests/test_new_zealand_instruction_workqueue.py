@@ -2338,6 +2338,7 @@ def _legacy_v1_artifact_bytes(artifact: NZSourceArtifactV0) -> bytes:
         node.pop("body_text_spans")
         instructions = cast(list[dict[str, object]], node["amend_instructions"])
         for instruction in instructions:
+            instruction.pop("source_xml")
             occurrence = cast(dict[str, str], instruction.pop("occurrence"))
             instruction["each_place"] = occurrence["kind"] == "each"
     payload["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(cast(Any, document))).hexdigest()}"
@@ -2444,11 +2445,11 @@ def test_typed_occurrence_scope_is_instruction_local_through_artifact_and_workqu
     # only section 33; a single instruction in the same <prov> still
     # reaches the candidate the source authorizes.
     if legacy_v1:
-        assert all(by_target[target].instruction_subfamily_status == "blocked_multiple_occurrence_text_substitution"
+        assert all(by_target[target].instruction_subfamily_status == "blocked_typed_amend_in_source_unbound"
                    for target in ("section:32", "section:33", "section:35"))
         assert all(
             by_target[target].instruction_subfamily_rule_id
-            == "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution"
+            == "nz_instruction_semantics_blocked_typed_amend_in_source_unbound"
             for target in ("section:32", "section:33", "section:35")
         )
     else:

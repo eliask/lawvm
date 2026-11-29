@@ -8,12 +8,13 @@ agreement.
 import json
 import re
 from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, assert_never
-from collections.abc import Iterable
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.evidence_contracts import CorpusOperationEvidenceRow, CorpusRowStatus
@@ -41,7 +42,7 @@ from lawvm.new_zealand.payload_surface import (
 from lawvm.new_zealand.source_tree import (
     NZAmendInstruction,
     NZInstructionOccurrenceKind,
-    NZInstructionOccurrenceOrigin,
+    instruction_matches_source,
     NZSourceDocument,
     NZSourceNode,
     parse_archived_work_latest,
@@ -98,6 +99,7 @@ class NZTextSubstitutionStatus(StrEnum):
     BLOCKED_TEXT_SUBSTITUTION_AMBIGUOUS_SPLIT = "blocked_text_substitution_ambiguous_split"
     BLOCKED_OMITTING_SUBSTITUTING_AMBIGUOUS_SPLIT = "blocked_omitting_substituting_ambiguous_split"
     BLOCKED_FOLLOWING_CLAUSE_IN_SUBSTITUTION_TEXT = "blocked_following_clause_in_substitution_text"
+    BLOCKED_TYPED_AMEND_IN_SOURCE_UNBOUND = "blocked_typed_amend_in_source_unbound"
     BLOCKED_TYPED_AMEND_IN_AMBIGUOUS_TARGET = "blocked_typed_amend_in_ambiguous_target"
     BLOCKED_TYPED_AMEND_IN_INSERT_ANCHOR_UNPARSED = "blocked_typed_amend_in_insert_anchor_unparsed"
     BLOCKED_TYPED_AMEND_IN_NOT_SUBSTITUTION_VERB = "blocked_typed_amend_in_not_substitution_verb"
@@ -535,6 +537,9 @@ def build_instruction_workqueue(
     readiness = effect_readiness or build_effect_readiness_surface(operation_surface, payload_surface)
     operation_by_row_id = {row.row_id: row for row in operation_surface.rows}
     payload_by_row_id = {row.operation_row_id: row for row in payload_surface.rows}
+    # Several target rows can use the same immutable source instruction.
+    # Qualify it once for this workqueue and release it with the report build.
+    check_instruction = cache(instruction_matches_source)
     rows: list[NZInstructionWorkQueueRow] = []
     for index, readiness_row in enumerate(readiness.rows, start=1):
         operation_row = operation_by_row_id.get(readiness_row.operation_row_id)
@@ -546,6 +551,7 @@ def build_instruction_workqueue(
             operation_family=readiness_row.operation_family,
             target_address=readiness_row.target_address,
             payload_matches=payload_matches,
+            check_instruction=check_instruction,
         )
         if text_substitution is None:
             text_substitution = _classify_direct_single_text_substitution(
@@ -852,6 +858,7 @@ def _classify_typed_amend_in_text_substitution(
     operation_family: str,
     target_address: str,
     payload_matches: tuple[NZPayloadNodeWitness, ...],
+    check_instruction: Callable[[NZAmendInstruction], bool] = instruction_matches_source,
 ) -> _TextSubstitutionCandidate | None:
     """Classify a text substitution from typed ``<amend.in>`` instructions.
 
@@ -876,6 +883,12 @@ def _classify_typed_amend_in_text_substitution(
         # Typed text-substitution lowering is only defined for the ``amended``
         # family; leave other families to the existing prose/structural paths.
         return None
+    if any(not check_instruction(instruction) for instruction in typed_instructions):
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.BLOCKED_TYPED_AMEND_IN_SOURCE_UNBOUND,
+            rule_id="nz_instruction_semantics_blocked_typed_amend_in_source_unbound",
+            scope=NZTextSubstitutionScope.INLINE_TEXT_SCOPE_AMBIGUOUS,
+        )
     matched = tuple(
         instruction
         for instruction in typed_instructions
@@ -894,7 +907,7 @@ def _classify_typed_amend_in_text_substitution(
             target_citation_status=NZTargetCitationStatus.MATCHED,
         )
     instruction = matched[0]
-    if _typed_occurrence_unread(instruction, payload_matches):
+    if _typed_occurrence_unread(instruction):
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_MULTIPLE_OCCURRENCE_TEXT_SUBSTITUTION,
             rule_id="nz_instruction_semantics_blocked_multiple_occurrence_text_substitution",
@@ -980,14 +993,8 @@ def _classify_typed_amend_in_text_substitution(
     )
 
 
-def _typed_occurrence_unread(
-    instruction: NZAmendInstruction,
-    payload_matches: tuple[NZPayloadNodeWitness, ...],
-) -> bool:
-    """Whether the instruction's occurrence carrier is insufficient to lower it."""
-    if instruction.occurrence.origin is NZInstructionOccurrenceOrigin.LEGACY_DOCUMENT_V1:
-        return _legacy_v1_scope_unread(instruction, payload_matches)
-
+def _typed_occurrence_unread(instruction: NZAmendInstruction) -> bool:
+    """Whether the source-bound instruction specifies a supported occurrence."""
     if any(
         _IN_EACH_PLACE_PHRASE.search(payload) is not None
         for payload in (instruction.old_text, instruction.new_text, instruction.anchor_text)
@@ -1007,36 +1014,6 @@ def _typed_occurrence_unread(
         NZInstructionOccurrenceKind.SINGLE,
         NZInstructionOccurrenceKind.EACH,
     }
-
-
-def _legacy_v1_scope_unread(
-    instruction: NZAmendInstruction,
-    payload_matches: tuple[NZPayloadNodeWitness, ...],
-) -> bool:
-    """Refuse document-v1 scopes that its boolean cannot bind to one instruction."""
-    # The old boolean did not retain the words or occurrence they governed.
-    # Even when it says ``each``, it cannot prove which instruction in this
-    # enclosing provision carried that wording.
-    if instruction.occurrence.kind is NZInstructionOccurrenceKind.EACH:
-        return True
-    if any(
-        _OCCURRENCE_SCOPE_PHRASE.search(payload) is not None
-        for payload in (instruction.old_text, instruction.new_text, instruction.anchor_text)
-    ):
-        return True
-    for match in payload_matches:
-        siblings = match.amend_instructions
-        if instruction not in siblings:
-            continue
-        residue = " ".join(match.text.split())
-        for sibling in siblings:
-            for payload in (sibling.old_text, sibling.new_text, sibling.anchor_text):
-                payload = " ".join(payload.split())
-                if payload:
-                    residue = residue.replace(payload, " ")
-        if _OCCURRENCE_SCOPE_PHRASE.search(residue) is not None:
-            return True
-    return False
 
 
 def _classify_typed_omit_only(instruction: NZAmendInstruction) -> _TextSubstitutionCandidate:

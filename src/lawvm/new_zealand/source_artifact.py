@@ -32,6 +32,7 @@ from lawvm.new_zealand.source_tree import (
     NZSourceNode,
     NZTextSpan,
     _instruction_occurrence_words_agree,
+    instruction_matches_source,
     parse_nz_source_document,
 )
 from lawvm.substrate.canonical_json import (
@@ -206,6 +207,7 @@ def _document_json(document: NZSourceDocument, *, schema: str) -> dict[str, Any]
             or not _instruction_occurrence_words_agree(
                 instruction.occurrence.kind, instruction.occurrence.governing_words
             )
+            or not instruction_matches_source(instruction)
             for node in document.nodes
             for instruction in node.amend_instructions
         ):
@@ -233,11 +235,13 @@ def document_v1_json(document: NZSourceDocument) -> dict[str, Any]:
                 or instruction.occurrence.kind
                 not in {NZInstructionOccurrenceKind.SINGLE, NZInstructionOccurrenceKind.EACH}
                 or instruction.occurrence.governing_words
+                or instruction.source_xml
             ):
                 raise NZSourceArtifactIntegrityError(
                     "document-v1 encoding requires legacy single/each occurrence values"
                 )
             instruction_payload.pop("occurrence")
+            instruction_payload.pop("source_xml")
             instruction_payload["each_place"] = (
                 instruction.occurrence.kind is NZInstructionOccurrenceKind.EACH
             )
@@ -246,6 +250,13 @@ def document_v1_json(document: NZSourceDocument) -> dict[str, Any]:
 
 def _document_digest(document: NZSourceDocument, *, schema: str) -> str:
     return _digest(cast(JsonValue, _document_json(document, schema=schema)))
+
+
+def _check_source_instructions(document: NZSourceDocument, original: NZSourceDocument) -> None:
+    recorded = tuple(node for node in document.nodes if node.amend_instructions)
+    published = tuple(node for node in original.nodes if node.amend_instructions)
+    if recorded != published:
+        raise NZSourceArtifactIntegrityError("document-v2 amendment instructions differ from the supplied XML source")
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,20 +336,26 @@ class NZSourceArtifactV0:
     ) -> NZSourceArtifactV0:
         if type(source_bytes) is not bytes:
             raise TypeError("NZSourceArtifactV0.from_document expects source_bytes as bytes")
-        _validate_document(document)
-        frozen = _freeze_document(document)
+        artifact = cls._from_parsed_source(source_bytes, document, parser_schema=parser_schema)
+        original = parse_nz_source_document(
+            source_bytes, xml_locator=document.xml_locator, version_id=document.version_id,
+        )
+        _check_source_instructions(artifact.document, original)
+        return artifact
+
+    @classmethod
+    def _from_parsed_source(
+        cls, source_bytes: bytes, document: NZSourceDocument, *, parser_schema: str,
+    ) -> NZSourceArtifactV0:
+        digest = _document_digest(document, schema=NZ_SOURCE_DOCUMENT_SCHEMA)
         identity = NZSourceArtifactIdentity(
-            xml_locator=frozen.xml_locator,
-            version_id=frozen.version_id,
+            xml_locator=document.xml_locator,
+            version_id=document.version_id,
             source_sha256=_sha256_bytes(source_bytes),
             source_byte_length=len(source_bytes),
             parser_schema=parser_schema,
         )
-        return cls(
-            identity=identity,
-            document=frozen,
-            document_sha256=_document_digest(frozen, schema=NZ_SOURCE_DOCUMENT_SCHEMA),
-        )
+        return cls(identity=identity, document=document, document_sha256=digest)
 
     @classmethod
     def from_source_bytes(
@@ -354,7 +371,7 @@ class NZSourceArtifactV0:
             xml_locator=xml_locator,
             version_id=version_id,
         )
-        return cls.from_document(source_bytes, document, parser_schema=parser_schema)
+        return cls._from_parsed_source(source_bytes, document, parser_schema=parser_schema)
 
     @property
     def source_sha256(self) -> str:
@@ -448,6 +465,13 @@ class NZSourceArtifactV0:
             raise NZSourceArtifactDecodeError("source artifact contains malformed fields") from exc
         if source_bytes is not None:
             artifact.verify_source_bytes(source_bytes)
+            if document_schema == NZ_SOURCE_DOCUMENT_SCHEMA_V2:
+                original = parse_nz_source_document(
+                    source_bytes, xml_locator=identity.xml_locator, version_id=identity.version_id,
+                )
+                if identity.parser_schema == NZ_SOURCE_PARSER_SCHEMA and original != artifact.document:
+                    raise NZSourceArtifactIntegrityError("document-v2 fields differ from the supplied XML source")
+                _check_source_instructions(artifact.document, original)
         return artifact
 
 
@@ -548,7 +572,7 @@ def _decode_instruction(value: object, *, path: str, schema: str) -> NZAmendInst
                 "insert_position",
                 "omit_only",
             }
-        ),
+        ) | (frozenset() if legacy else {"source_xml"}),
         path=path,
     )
     occurrence_path = f"{path}.{occurrence_field}"
@@ -566,6 +590,7 @@ def _decode_instruction(value: object, *, path: str, schema: str) -> NZAmendInst
         anchor_text=_string(row["anchor_text"], path=f"{path}.anchor_text"),
         insert_position=_string(row["insert_position"], path=f"{path}.insert_position"),
         omit_only=_boolean(row["omit_only"], path=f"{path}.omit_only"),
+        source_xml="" if legacy else _string(row["source_xml"], path=f"{path}.source_xml"),
     )
 
 

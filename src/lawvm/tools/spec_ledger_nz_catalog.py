@@ -579,6 +579,10 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
         "Refusal (typed amend-in): the target cannot be resolved unambiguously from the typed amend-in's "
         "anchor — refused rather than guessed (§1.7)."
     ),
+    "nz_instruction_semantics_blocked_typed_amend_in_source_unbound": (
+        "The archived instruction lacks a complete marked XML clause, or its declared amendment "
+        "differs from that clause. Its operands and occurrence cannot authorize a change."
+    ),
     "nz_instruction_semantics_blocked_typed_amend_in_not_substitution_verb": (
         "Refusal (typed amend-in): the amend-in's verb is not a recognized substitution/insert/omit "
         "verb — blocked rather than coerced into a substitute lowering (§1.2)."

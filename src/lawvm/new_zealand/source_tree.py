@@ -121,8 +121,7 @@ class NZInstructionOccurrence:
 
     The v2 source reader binds these words to the marked payload positions,
     then retains the phrase that established a non-default scope.
-    Historical document-v1 artifacts cannot bind words to one instruction;
-    their origin keeps them on the explicitly versioned legacy workqueue path.
+    Historical document-v1 artifacts preserve their original boolean projection.
     """
 
     kind: NZInstructionOccurrenceKind
@@ -167,6 +166,8 @@ class NZAmendInstruction:
     anchor_text: str = ""
     insert_position: str = ""
     omit_only: bool = False
+    # A v2 receiver qualifies these claims against the complete marked XML clause.
+    source_xml: str = ""
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -178,6 +179,7 @@ class NZAmendInstruction:
             "anchor_text": self.anchor_text,
             "insert_position": self.insert_position,
             "omit_only": self.omit_only,
+            "source_xml": self.source_xml,
         }
 
 
@@ -2973,9 +2975,26 @@ def _amend_instructions_from_text_nodes(
                 anchor_text=anchor_text,
                 insert_position=insert_position,
                 omit_only=omit_only,
+                source_xml="" if document_v1 else etree.tostring(text_node, encoding="unicode", with_tail=False),
             )
         )
     return tuple(instructions)
+
+
+def instruction_matches_source(instruction: NZAmendInstruction) -> bool:
+    """Check the proposed operand, target and occurrence against their complete marked clause."""
+    if (
+        type(instruction.source_xml) is not str or not instruction.source_xml
+        or instruction.occurrence.origin is NZInstructionOccurrenceOrigin.LEGACY_DOCUMENT_V1
+    ):
+        return False
+    try:
+        clause = parse_corpus_xml(instruction.source_xml.encode())
+    except (etree.XMLSyntaxError, UnicodeError):
+        return False
+    if not isinstance(clause.tag, str) or _localname_of_tag(clause.tag) != "text":
+        return False
+    return _amend_instructions_from_text_nodes((clause,)) == (instruction,)
 
 
 def _insert_after_anchor_payload(
