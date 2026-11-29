@@ -44,7 +44,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline_addresses import _address_prefix_matches
@@ -54,6 +54,7 @@ from lawvm.core.timeline_lineage import (
     choose_materialization_lineage_decision,
     classify_materialization_lineage_bridge,
     current_address_with_prefix_migrations_from_events,
+    lineage_segments,
     rekey_timelines_with_migration_events,
 )
 from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
@@ -2812,7 +2813,7 @@ def test_dated_state_composes_only_proved_migration_frames(case: str) -> None:
                 current_address_with_prefix_migrations_from_events(first, wave)
 
 
-@pytest.mark.parametrize("outer_frame", ["same_act", "other_act", "competing"])
+@pytest.mark.parametrize("outer_frame", ["same_act", "other_act", "competing", "occupied", "two_arrivals"])
 def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> None:
     def address(part: str, chapter: str = "", section: str = "") -> LegalAddress:
         return LegalAddress(path=tuple(
@@ -2841,15 +2842,22 @@ def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> N
     if outer_frame == "competing":
         events += (move(address("C"), address("E")),)
 
+    occupants = {origin: "moving occupant", independent: "independent occupant"}
+    if outer_frame == "occupied":
+        occupants[destination] = "native occupant"
+    if outer_frame == "two_arrivals":
+        other_origin = address("Q", "2", "3")
+        occupants[other_origin] = "separately moving occupant"
+        events += (move(other_origin, address("B", "3", "2")),)
     timelines = {
         slot: ProvisionTimeline(
             address=slot,
             versions=(ProvisionVersion(
-                effective="2018-01-01",
-                content=IRNode(kind=IRNodeKind.SECTION, label="1", text=text),
+                effective="2019-01-01" if slot == destination else "2018-01-01",
+                content=IRNode(kind=IRNodeKind.SECTION, label=slot.path[-1][1], text=text),
             ),),
         )
-        for slot, text in ((origin, "moving occupant"), (independent, "independent occupant"))
+        for slot, text in occupants.items()
     }
     base = IRStatute(statute_id="2018/1", title="Test law", body=IRNode(kind=IRNodeKind.BODY))
     for wave in (events, events[::-1]):
@@ -2866,6 +2874,17 @@ def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> N
             assert sections == {destination: "moving occupant", independent: "independent occupant"}
             assert current_address_from_migration_events(origin, wave) == destination
             assert current_address_with_prefix_migrations_from_events(origin, wave) == destination
+            trace = lineage_segments(origin, wave, address_prefix_matches=_address_prefix_matches)
+            assert trace[-1].to_address == destination
+            assert trace[-1].migration_events == events
+        elif outer_frame in {"occupied", "two_arrivals"}:
+            assert sections == {independent: "independent occupant"}
+            assert reader.ambiguous_addresses == (destination,)
+            (issue,) = tuple(issue for issue in reader.issues if issue.blocking)
+            assert issue.kind == "ambiguous_migration_branch"
+            assert issue.address == destination
+            assert set(issue.witness_event_ids) == {event.event_id for event in events}
+            assert "competing active occupants" in issue.message
         else:
             assert sections == {independent: "independent occupant"}
             assert reader.ambiguous_addresses == (origin,)
@@ -2876,6 +2895,48 @@ def test_dated_migration_follows_each_new_enclosing_frame(outer_frame: str) -> N
             assert str(other) in issue.message
             with pytest.raises(LineageBranchAmbiguityError):
                 current_address_with_prefix_migrations_from_events(origin, wave)
+
+
+def test_dated_section_heading_does_not_follow_a_chapter_heading_move() -> None:
+    source = LegalAddress(path=(("chapter", "1"), ("section", "1")), special=FacetKind.HEADING)
+    destination = LegalAddress(path=(("chapter", "2"), ("section", "2")), special=FacetKind.HEADING)
+    events = (
+        MigrationEvent(
+            event_id="mig:section-heading",
+            kind="move",
+            from_address=source,
+            to_address=destination,
+            effective="2020-01-01",
+            source_statute="2020/1",
+        ),
+        MigrationEvent(
+            event_id="mig:chapter-heading",
+            kind="move",
+            from_address=LegalAddress(path=(("chapter", "2"),), special=FacetKind.HEADING),
+            to_address=LegalAddress(path=(("chapter", "3"),), special=FacetKind.HEADING),
+            effective="2020-01-01",
+            source_statute="2020/1",
+        ),
+    )
+    independent = LegalAddress(path=(("chapter", "5"), ("section", "1")))
+    timelines = {
+        source: ProvisionTimeline(address=source, versions=(ProvisionVersion(
+            effective="2018-01-01", content=IRNode(kind=IRNodeKind.HEADING, text="Moved section heading"),
+        ),)),
+        independent: ProvisionTimeline(address=independent, versions=(ProvisionVersion(
+            effective="2018-01-01", content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Independent section"),
+        ),)),
+    }
+    base = IRStatute(statute_id="2018/1", title="Test law", body=IRNode(kind=IRNodeKind.BODY))
+    reader = materialize_pit_ex(timelines, "2020-01-01", base=base, migration_events=events)
+    assert reader.materialization_status == "materialized"
+    sections = {
+        (chapter.label, section.label): irnode_to_text(section)
+        for chapter in reader.statute.body.children if chapter.kind == IRNodeKind.CHAPTER
+        for section in chapter.children if section.kind == IRNodeKind.SECTION
+    }
+    assert sections == {("2", "2"): "Moved section heading", ("5", "1"): "Independent section"}
+    assert current_address_with_prefix_migrations_from_events(source, events) == destination
 
 
 # ---------------------------------------------------------------------------

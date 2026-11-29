@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Literal, NamedTuple
 from collections.abc import Callable, Sequence
@@ -38,7 +38,7 @@ from lawvm.core.timeline_addresses import (
 from lawvm.core.timeline_lineage import (
     LineageBranchAmbiguityError,
     LineageCycleError,
-    current_address_from_migration_events,
+    lineage_segments,
 )
 from lawvm.core.timeline_results import (
     TimelineAbsenceAdmissionContext,
@@ -2360,6 +2360,8 @@ def project_materialization_selection_states(
         inactive: bool = False
         selected_version: ProvisionVersion | None = None
         selected_is_native: bool = False
+        substantive_origins: set[LegalAddress] = field(default_factory=set)
+        composed_move_witness_ids: set[str] = field(default_factory=set)
 
     projected: dict[LegalAddress, _ProjectedBucket] = {}
     ambiguous_lineage_addresses: set[LegalAddress] = set()
@@ -2369,7 +2371,7 @@ def project_materialization_selection_states(
         key=lambda item: legal_address_sort_key(item.address),
     ):
         try:
-            migrated_address = current_address_from_migration_events(
+            segments = lineage_segments(
                 state.address,
                 migration_events,
                 as_of_date=as_of,
@@ -2392,6 +2394,7 @@ def project_materialization_selection_states(
                         )
                     )
             continue
+        migrated_address = segments[-1].to_address
         if migrated_address != state.address:
             suppressed_source_addresses.add(state.address)
         bucket = projected.setdefault(migrated_address, _ProjectedBucket())
@@ -2411,6 +2414,11 @@ def project_materialization_selection_states(
         if state.version is None:
             continue
         version = state.version
+        if version.content is not None:
+            bucket.substantive_origins.add(state.address)
+            for segment in segments:
+                if segment.enclosing_events:
+                    bucket.composed_move_witness_ids.update(event.event_id for event in segment.migration_events)
         is_native = migrated_address == state.address
         if not is_native:
             version = _retarget_version_content(version, migrated_address)
@@ -2477,6 +2485,19 @@ def project_materialization_selection_states(
         projected.items(),
         key=lambda item: legal_address_sort_key(item[0]),
     ):
+        if bucket.composed_move_witness_ids and len(bucket.substantive_origins) > 1:
+            bucket.ambiguous = True
+            if timeline_issue_sink is not None:
+                candidates = ", ".join(map(str, sorted(bucket.substantive_origins, key=legal_address_sort_key)))
+                timeline_issue_sink.append(TimelineIssue(
+                    kind="ambiguous_migration_branch",
+                    message=(
+                        f"{LineageBranchAmbiguityError.diagnostic_id}: competing active occupants of "
+                        f"{address} after migration: {candidates}"
+                    ),
+                    address=address,
+                    witness_event_ids=tuple(sorted(bucket.composed_move_witness_ids)),
+                ))
         if bucket.ambiguous:
             active[address] = None
             ambiguous_addresses.append(address)

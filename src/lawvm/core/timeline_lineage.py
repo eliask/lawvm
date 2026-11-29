@@ -155,7 +155,9 @@ def _address_identity_prefix_matches(
         return False
     if address.path[: len(prefix.path)] != prefix.path:
         return False
-    if prefix.special is not None and address.special != prefix.special:
+    if prefix.special is not None and (
+        address.special != prefix.special or len(address.path) != len(prefix.path)
+    ):
         return False
     return all(
         address.ordinal_at(index) == prefix.ordinal_at(index)
@@ -203,6 +205,7 @@ class LineageSegment:
     from_address: LegalAddress
     to_address: LegalAddress
     event: MigrationEvent | None = None
+    enclosing_events: tuple[MigrationEvent, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.from_address, LegalAddress):
@@ -211,6 +214,22 @@ class LineageSegment:
             raise ValueError("LineageSegment.to_address must be a LegalAddress")
         if self.event is not None and not isinstance(self.event, MigrationEvent):
             raise ValueError("LineageSegment.event must be a MigrationEvent or None")
+        if type(self.enclosing_events) is not tuple:
+            raise ValueError("LineageSegment.enclosing_events must be a tuple")
+        if self.enclosing_events and (
+            self.event is None
+            or any(
+                not isinstance(enclosing, MigrationEvent)
+                or enclosing.effective != self.event.effective
+                or enclosing.source_statute != self.event.source_statute
+                for enclosing in self.enclosing_events
+            )
+        ):
+            raise ValueError("LineageSegment enclosing events must belong to the same source wave")
+
+    @property
+    def migration_events(self) -> tuple[MigrationEvent, ...]:
+        return (self.event, *self.enclosing_events) if self.event is not None else ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -2398,8 +2417,9 @@ def _same_wave_successor(
             ancestors.setdefault(depth, []).append(event)
     current = first
     visited = [origin, first]
+    enclosing_events: list[MigrationEvent] = []
     for depth in sorted(ancestors, reverse=True):
-        successors: set[LegalAddress] = set()
+        successors: dict[LegalAddress, list[MigrationEvent]] = {}
         independent_successors: set[LegalAddress] = set()
         for event in ancestors[depth]:
             source = event.from_address
@@ -2415,18 +2435,21 @@ def _same_wave_successor(
                     continue
                 independent_successors.add(successor)
             else:
-                successors.add(successor)
+                successors.setdefault(successor, []).append(event)
         if independent_successors:
-            _reject(independent_successors | successors | {current})
+            _reject(independent_successors | successors.keys() | {current})
         if len(successors) > 1:
-            _reject(successors)
+            _reject(set(successors))
         if successors:
-            current = next(iter(successors))
+            current, witnesses = next(iter(successors.items()))
             if current in visited:
                 cycle_start = visited.index(current)
                 raise LineageCycleError(tuple(visited[cycle_start:]) + (current,))
             visited.append(current)
-    return LineageSegment(from_address=origin, to_address=current, event=primary)
+            enclosing_events.append(min(witnesses, key=migration_event_sort_key))
+    return LineageSegment(
+        from_address=origin, to_address=current, event=primary, enclosing_events=tuple(enclosing_events),
+    )
 
 
 def lineage_segments(
