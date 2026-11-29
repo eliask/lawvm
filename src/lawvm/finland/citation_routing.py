@@ -46,6 +46,8 @@ _LEGACY_GENITIVE_BY_HEAD: dict[str, str] = {
     "päätös": "päätöksen",
 }
 
+FI_SEC1_PARENT_MISMATCH = "sec1_parent_mismatch"
+FI_SEC1_PARENT_MISMATCH_RULE_ID = "fi.route_rejection.sec1_parent_mismatch"
 FI_EXPRESSION_PAIR_CITATION_RULE_ID = "fi.expression_pair.citation_witness.v1"
 
 

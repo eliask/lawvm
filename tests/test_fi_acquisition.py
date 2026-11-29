@@ -207,6 +207,25 @@ def test_build_amendment_acquisition_result_uses_sec1_pre_routing_fallback() -> 
     assert result.decision.should_apply is True
 
 
+def test_foreign_sec1_keeps_the_unselected_source_witness() -> None:
+    clause = "Tällä asetuksella kumotaan asetuksen (5/1999) 3 §."
+    source = _sec1_fallback_xml().replace(
+        "muutetaan rakennuslain (370/1958) 3 § seuraavasti:".encode(), clause.encode(),
+    )
+    result = build_amendment_acquisition_result(
+        xml_bytes=source, parent_id="2000/1", amendment_id="2001/9",
+        source_title="", parent_title="Testilaki",
+    )
+    assert result.decision.citation_guard_johto == clause
+    assert not result.decision.should_apply
+    assert not any(candidate.selected for candidate in result.candidates)
+    evidence = operative_lane_selection_evidence(result)
+    assert evidence.blocking
+    assert evidence.selected_lane == "no_source_lane_selected_sec1_parent_mismatch"
+    assert evidence.strict_disposition == "block"
+    assert any(row.blocking and clause in row.reason for row in result.diagnostics)
+
+
 def test_build_amendment_acquisition_result_keeps_parent_owned_sec1_repeal_list() -> None:
     result = build_amendment_acquisition_result(
         xml_bytes=_sec1_keeper_repeal_xml(),

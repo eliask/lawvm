@@ -204,6 +204,7 @@ from lawvm.finland.johtolause import (
     extract_legal_ops_from_parse_result as extract_johtolause_legal_ops_from_parse_result,
     parse_clause as parse_johtolause_clause,
 )
+from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.api import (
     ClauseParserEvidenceTape,
     prepare_clause_parser_evidence,
@@ -11126,6 +11127,9 @@ class _TemporaryTargetScopes:
 
     sections: frozenset[str]
     chapters: frozenset[str] = frozenset()
+    # Source excerpts of temporariness mentions no target was read from.
+    # Nothing is tagged for them; the caller emits a blocking residual.
+    unresolved: tuple[str, ...] = ()
 
     def __contains__(self, label: object) -> bool:
         return label in self.sections
@@ -11141,10 +11145,47 @@ class _TemporaryTargetScopes:
             return (
                 self.sections == other.sections
                 and self.chapters == other.chapters
+                and self.unresolved == other.unresolved
             )
         if isinstance(other, (set, frozenset)):
             return self.sections == other
         return NotImplemented
+
+TEMPORARY_SCOPE_UNRESOLVED_FINDING_KIND = "TIME.TEMPORARY_SCOPE_UNRESOLVED"
+_SECTION_LABEL_LIST_TOKEN_CATS = frozenset({"NUM", "LETTER", "DASH", "COMMA", "CONJ"})
+_TEMPORARY_CLAUSE_END_TOKEN_CATS = frozenset({"VERB", "TEMPORAL", "PROV", "END"})
+
+
+def _temporary_target_list_continues(after_adverb: str) -> bool:
+    """True when another ``§`` follows the first one before the clause ends.
+
+    ``väliaikaisesti 14 §, 20 §:n 1 momentti …`` names more targets than the
+    first label list; whether the adverb covers them is not read here.
+    """
+    pykala_seen = False
+    for token in tokenize(after_adverb):
+        if token.cat in _TEMPORARY_CLAUSE_END_TOKEN_CATS:
+            return False
+        if token.cat == "PYKALA":
+            if pykala_seen:
+                return True
+            pykala_seen = True
+    return False
+
+
+def _is_section_label_list(fragment: str) -> bool:
+    """True when *fragment* is only a section-label list such as ``58 c–58 h ja 59 a``.
+
+    Labels lexed from any other text between ``väliaikaisesti`` and its ``§``
+    (a statute name, a postposed ``N § väliaikaisesti, M``) do not name the
+    temporary target.
+    """
+    tokens = tokenize(fragment)
+    return (
+        bool(tokens)
+        and tokens[0].cat == "NUM"
+        and all(token.cat in _SECTION_LABEL_LIST_TOKEN_CATS for token in tokens)
+    )
 
 # "väliaikaisesti" token
 _VAALIAIKAISESTI_RE = compile_classifier_regex(r'\bväliaikaisesti\b', re.IGNORECASE, classifier_id="fi.frontend_compile.vaaliaikaisesti_re")
@@ -11197,6 +11238,38 @@ def _infer_temporary_targets_from_preceding_section_context(
     return frozenset({candidate})
 
 
+def _temporary_scope_excerpt(johto: str, start: int) -> str:
+    """Return the ~400-character johtolause window around a temporariness mention."""
+    return " ".join(johto[max(0, start - 150) : start + 250].split())
+
+
+def _every_verb_clause_is_temporary(johto: str) -> bool:
+    """True when the adverb ``väliaikaisesti`` modifies every operative verb.
+
+    Two constructions put every operation of the johtolause in the temporary
+    scope: each operative verb is immediately followed by the adverb
+    (``muutetaan väliaikaisesti …``), or a single operative verb ends in the
+    adverb and the closing formula (``… väliaikaisesti seuraavasti:``,
+    ``… väliaikaisesti näin kuuluvaksi:``). Any other placement may modify
+    only part of the johtolause.
+    """
+    tokens = tokenize(johto)
+    verbs = [index for index, token in enumerate(tokens) if token.cat == "VERB"]
+    if not verbs:
+        return False
+    if all(index + 1 < len(tokens) and tokens[index + 1].cat == "TEMPORAL" for index in verbs):
+        return True
+    if len(verbs) != 1:
+        return False
+    for index, token in enumerate(tokens):
+        if token.cat != "TEMPORAL":
+            continue
+        closing = [following.text.lower().rstrip(":") for following in tokens[index + 1 :]]
+        if closing in (["seuraavasti"], ["näin", "kuuluvaksi"]):
+            return True
+    return False
+
+
 def _extract_temporary_targets_from_johtolause(
     johto: str,
 ) -> _TemporaryTargetScopes | None:
@@ -11204,29 +11277,34 @@ def _extract_temporary_targets_from_johtolause(
 
     Returns:
     - ``None``          — whole-amendment is temporary (tag ALL ops).  Returned
-                          when the section labels immediately following
-                          ``väliaikaisesti`` (before the first ``§``) cannot
-                          be parsed as valid Finnish section identifiers, which
-                          happens when a statute name appears between the
-                          ``väliaikaisesti`` adverb and the section numbers.
+                          only when no occurrence names a target and
+                          ``väliaikaisesti`` modifies every operative verb
+                          (:func:`_every_verb_clause_is_temporary`).
     - ``_TemporaryTargetScopes`` — only ops whose explicitly typed target level
-      and label match one of these sets should be tagged.
+      and label match one of these sets should be tagged.  A temporariness
+      mention that yields no target is carried in ``unresolved``; it never
+      widens the scope to the whole amendment.
 
     Algorithm:
-    1. Find the first ``väliaikaisesti`` in the johtolause.
+    1. Find each ``väliaikaisesti`` in the johtolause.
     2. Collect the text fragment between ``väliaikaisesti`` and the first
        ``§`` that follows it (the natural Finnish section-group terminator).
     3. Strip a leading ``uusi``/``uudet`` word (common before section numbers
        in insertion clauses).
     4. Parse and filter to *valid* section labels (digits + optional suffix).
     5. If valid labels are found, return them (section-scoped).
-    6. Otherwise return ``None`` (whole-amendment fallback).
+    6. Otherwise return ``None`` only for the whole-johtolause constructions;
+       every other occurrence is ``unresolved``.
 
     Examples::
 
-        # Whole-amendment: statute name gets in the way → no valid labels
+        # Whole-amendment: the adverb follows the only verb
         "muutetaan väliaikaisesti testilain 5 §"
         # fragment = "testilain 5" → "testilain5" not valid → None (whole)
+
+        # Unresolved: the adverb sits inside a back-reference
+        "muutetaan X lain 5 §, sellaisena kuin se on väliaikaisesti muutettuna"
+        # no target, adverb does not follow the verb → unresolved
 
         # Section-scoped: clean section number follows väliaikaisesti
         "lisätään lakiin uusi 4 a §, väliaikaisesti uusi 21 b § sekä ..."
@@ -11238,15 +11316,31 @@ def _extract_temporary_targets_from_johtolause(
     """
     # lawvm-regex: prefilter väliaikaisesti adverb presence guard over owned johto; mints no legal state
     if _VAALIAIKAISESTI_RE.search(johto) is None:
-        return None  # caller already checked, but guard anyway
+        # ``väliaikais…`` without the adverb, e.g. a cited title
+        # ``… väliaikaisesta muuttamisesta annettu laki``: no temporary target.
+        lowered = johto.lower()
+        return _TemporaryTargetScopes(
+            sections=frozenset(),
+            unresolved=(_temporary_scope_excerpt(johto, max(0, lowered.find("väliaikais"))),),
+        )
 
     all_valid_labels: set[str] = set()
     all_valid_chapters: set[str] = set()
+    unresolved: list[str] = []
+    labels_discarded = False
     # lawvm-regex: prefilter per-occurrence väliaikaisesti adverb scan over owned johto; mints no legal state
-    for m_vaali in _VAALIAIKAISESTI_RE.finditer(johto):
+    occurrences = list(_VAALIAIKAISESTI_RE.finditer(johto))
+    for occurrence_index, m_vaali in enumerate(occurrences):
         after_vaali = johto[m_vaali.end():]
+        # A chapter read after the next adverb belongs to that adverb.
+        own_span_end = (
+            occurrences[occurrence_index + 1].start() - m_vaali.end()
+            if occurrence_index + 1 < len(occurrences)
+            else len(after_vaali)
+        )
 
         valid_labels: frozenset[str] = frozenset()
+        occurrence_discarded = False
 
         # Find the first "§" after this "väliaikaisesti"
         pykala_pos = after_vaali.find('§')
@@ -11262,8 +11356,14 @@ def _extract_temporary_targets_from_johtolause(
                 # lawvm-regex: prefilter valid section-label shape filter on normalized tokens; mints no legal state
                 lbl for lbl in raw_labels if _VALID_SECTION_LABEL_RE.match(lbl)
             )
+            if valid_labels and not _is_section_label_list(section_fragment):
+                valid_labels = frozenset()
+                labels_discarded = occurrence_discarded = True
+                unresolved.append(_temporary_scope_excerpt(johto, m_vaali.start()))
+            elif valid_labels and _temporary_target_list_continues(after_vaali):
+                unresolved.append(_temporary_scope_excerpt(johto, m_vaali.start()))
 
-        if not valid_labels:
+        if not valid_labels and not occurrence_discarded:
             valid_labels = _infer_temporary_targets_from_preceding_section_context(
                 johto,
                 vaali_start=m_vaali.start(),
@@ -11277,19 +11377,29 @@ def _extract_temporary_targets_from_johtolause(
         # only a parser result carrying ``chapter`` is admitted.  This covers
         # ``väliaikaisesti lakiin uusi 2 a luku`` without treating a nearby
         # section number as a chapter by string coincidence.
+        occurrence_chapters: set[str] = set()
         for chapter_match in _TEMPORARY_CHAPTER_TARGET_RE.finditer(after_vaali):
             chapter_ref = _TEMPORARY_SECTION_PREFIX_RE.sub("", chapter_match.group(0))
             for target in parse_body_provision_tail(chapter_ref):
                 if target.chapter:
                     all_valid_chapters.add(_norm_num_token(target.chapter))
+                    if chapter_match.start() < own_span_end:
+                        occurrence_chapters.add(_norm_num_token(target.chapter))
+        if not valid_labels and not occurrence_chapters and not occurrence_discarded:
+            unresolved.append(_temporary_scope_excerpt(johto, m_vaali.start()))
 
-    if not all_valid_labels and not all_valid_chapters:
-        # No valid section labels found from any occurrence → whole-amendment fallback
+    if (
+        not all_valid_labels
+        and not all_valid_chapters
+        and not labels_discarded
+        and _every_verb_clause_is_temporary(johto)
+    ):
         return None
 
     return _TemporaryTargetScopes(
         sections=frozenset(all_valid_labels),
         chapters=frozenset(all_valid_chapters),
+        unresolved=tuple(unresolved),
     )
 
 
@@ -12530,11 +12640,29 @@ def normalize_and_compile_ops(
     if "väliaikais" in johto.lower():
         _targets = _extract_temporary_targets_from_johtolause(johto)
         if _targets is None:
-            # "väliaikaisesti" present but not section-scoped → whole amendment
+            # "väliaikaisesti" modifies every operative verb → whole amendment
             _is_temporary_whole = True
         else:
             # section-scoped: only specific labels
             _temporary_targets = _targets
+            frontend_findings_out.extend(
+                Finding(
+                    kind=TEMPORARY_SCOPE_UNRESOLVED_FINDING_KIND,
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "The johtolause marks something temporary but no temporary target "
+                            "was read; no operation was tagged temporary for this mention."
+                        ),
+                        "amendment_id": amendment_id,
+                        "johto_excerpt": excerpt,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+                for excerpt in _targets.unresolved
+            )
         _replay_print(
             f"  [{amendment_id}] VÄLIAIKAINEN — temporary amendment"
             f" (scope={'whole' if _is_temporary_whole else repr(_temporary_targets)},"

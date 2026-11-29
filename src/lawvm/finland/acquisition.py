@@ -11,6 +11,8 @@ from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidenc
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.citation_routing import (
     ExpressionCitationWitness,
+    FI_SEC1_PARENT_MISMATCH,
+    FI_SEC1_PARENT_MISMATCH_RULE_ID,
     OP_KEYWORDS,
     extract_pending_amendment_target_id,
     route_amendment,
@@ -21,6 +23,7 @@ from lawvm.finland.metadata import (
     get_operative_body_repeal_candidate_from_tree,
 )
 from lawvm.finland.scope import fi_statute_citation_spans, restrict_sec1_fallback_to_parent
+from lawvm.finland.johtolause.affected_statute import parse_routing_surface
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 _OPERATIVE_BODY_TAGS = {
@@ -148,15 +151,16 @@ def operative_lane_selection_evidence(
         )
         for candidate in result.candidates
     )
+    refused = result.decision.route_reason == FI_SEC1_PARENT_MISMATCH
     return SourceLaneSelectionEvidence(
         rule_id="fi_acquisition_operative_text_lane_selected",
         phase="acquisition",
         reason=result.decision.route_reason or "operative text lane selected",
         selected_lane=result.decision.selected_lane,
         attempts=attempts,
-        blocking=False,
-        strict_disposition="record",
-        quirks_disposition=QuirksDisposition.RECORD,
+        blocking=refused,
+        strict_disposition="block" if refused else "record",
+        quirks_disposition=QuirksDisposition.SKIP_WITH_FINDING if refused else QuirksDisposition.RECORD,
         detail=selection_detail,
     )
 
@@ -364,12 +368,15 @@ def _sec1_parent_target_span_evidence(sec1_text: str, parent_id: str) -> Sec1Par
     )
 
 
-def _extract_sec1_text(muutos_tree: etree._Element, parent_id: str) -> str:
+def _extract_sec1_text(muutos_tree: etree._Element) -> str:
     sec1_el = muutos_tree.find(".//{*}section[@eId='sec_1']")
     if sec1_el is None:
         return ""
     sec1_text = etree.tostring(sec1_el, method="text", encoding="unicode").strip()
-    sec1_text = re.sub(r"^\d+\s*[a-zäöå]?\s*§\s*", "", sec1_text).strip()
+    return re.sub(r"^\d+\s*[a-zäöå]?\s*§\s*", "", sec1_text).strip()
+
+
+def _sec1_operative_text(sec1_text: str, parent_id: str) -> str:
     if _sec1_parent_target_span_evidence(sec1_text, parent_id).usable_full_text:
         return sec1_text
     return restrict_sec1_fallback_to_parent(sec1_text, parent_id)
@@ -440,7 +447,8 @@ def build_amendment_acquisition_result(
 
     preamble_text = get_johtolause_from_tree(muutos_tree)
     preamble_normalized = _normalize_johtolause_verbs(preamble_text or "")
-    sec1_text = _extract_sec1_text(muutos_tree, parent_id)
+    raw_sec1 = _extract_sec1_text(muutos_tree)
+    sec1_text = _sec1_operative_text(raw_sec1, parent_id)
     sec1_normalized = _normalize_johtolause_verbs(sec1_text) if sec1_text else ""
     body_lead_text = _extract_body_lead_text(muutos_tree)
     body_lead_normalized = _normalize_johtolause_verbs(body_lead_text) if body_lead_text else ""
@@ -504,10 +512,10 @@ def build_amendment_acquisition_result(
         working_text = body_repeal_candidate
         body_repeal_candidate_used = True
 
-    citation_guard_johto = _normalize_johtolause_verbs(working_text or "")
+    citation_guard_johto = _normalize_johtolause_verbs(raw_sec1 if pre_routing_sec1_applied else working_text or "")
     citation_guard_sec1 = ""
     if not pre_routing_sec1_applied and sec1_text and allows_context_dependent_anchor_resolution:
-        citation_guard_sec1 = sec1_normalized
+        citation_guard_sec1 = _normalize_johtolause_verbs(raw_sec1)
 
     working_normalized = _normalize_johtolause_verbs(working_text or "")
     should_apply, route_reason = route_amendment(
@@ -549,7 +557,21 @@ def build_amendment_acquisition_result(
         working_text = sec1_text
         working_normalized = sec1_normalized
 
-    if pre_routing_sec1_applied:
+    # The preamble may cite an enabling statute while the operative section
+    # names a different act. A rejected section is still citation evidence.
+    foreign_sec1 = (
+        (pre_routing_sec1_requested or post_routing_sec1_requested)
+        and not parse_routing_surface(sec1_text).references_statute(parent_id)
+    )
+    if foreign_sec1:
+        should_apply = False
+        route_reason = FI_SEC1_PARENT_MISMATCH
+        route_target_amendment_id = ""
+        pre_routing_sec1_applied = post_routing_sec1_applied = False
+        preamble_body_lead_combine_applied = body_lead_pre_routing_applied = body_repeal_candidate_used = False
+        working_text = working_normalized = ""
+        selected_lane = "no_source_lane_selected_sec1_parent_mismatch"
+    elif pre_routing_sec1_applied:
         selected_lane = "sec1_fallback_pre_routing"
     elif preamble_body_lead_combine_applied:
         selected_lane = "preamble_body_lead_combined"
@@ -568,11 +590,24 @@ def build_amendment_acquisition_result(
         "preamble_body_lead_combined": "preamble_trailing_coordinator_body_lead_continuation",
         "body_lead_fallback_pre_routing": "preamble_ceremonial_body_lead_selected",
         "sec1_fallback_post_routing": "preamble_not_operative_after_routing",
+        "no_source_lane_selected_sec1_parent_mismatch": "section_1_names_a_different_statute",
         "body_repeal_candidate": "body_repeal_candidate_selected",
     }
     selected_reason = selected_reason_map[selected_lane]
     strict_block_reason = "strict_profile_blocked_context_dependent_anchor_resolution"
     diagnostics: list[AcquisitionDiagnostic] = []
+    if foreign_sec1:
+        diagnostics.append(AcquisitionDiagnostic(
+            rule_id=FI_SEC1_PARENT_MISMATCH_RULE_ID,
+            family="source_routing",
+            phase="acquisition",
+            reason=f"Section 1 does not name the requested parent {parent_id}: {raw_sec1[:400]}",
+            lane="sec1_fallback_pre_routing" if pre_routing_sec1_requested else "sec1_fallback_post_routing",
+            strict_profile=strict_profile.name if strict_profile is not None else "",
+            blocking=True,
+            strict_disposition="block",
+            quirks_disposition=QuirksDisposition.SKIP_WITH_FINDING,
+        ))
     if pre_routing_sec1_blocked:
         diagnostics.append(
             AcquisitionDiagnostic(
@@ -654,9 +689,9 @@ def build_amendment_acquisition_result(
                 lane="sec1_fallback",
                 raw_text=sec1_text,
                 normalized_text=sec1_normalized,
-                usable=bool(sec1_text),
+                usable=not foreign_sec1,
                 selected=selected_lane.startswith("sec1_fallback"),
-                reason=selected_reason if selected_lane.startswith("sec1_fallback") else (
+                reason=selected_reason if foreign_sec1 or selected_lane.startswith("sec1_fallback") else (
                     strict_block_reason if pre_routing_sec1_blocked or post_routing_sec1_blocked else "not_selected"
                 ),
             )
@@ -714,9 +749,8 @@ def build_amendment_acquisition_result(
         rejected_lanes.append(
             (
                 "sec1_fallback",
-                strict_block_reason if pre_routing_sec1_blocked or post_routing_sec1_blocked else (
-                    "preamble_selected" if selected_lane == "preamble" else selected_reason
-                ),
+                strict_block_reason if (pre_routing_sec1_blocked or post_routing_sec1_blocked) and not foreign_sec1
+                else "preamble_selected" if selected_lane == "preamble" else selected_reason,
             )
         )
     if body_lead_text and selected_lane not in {

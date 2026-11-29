@@ -1273,6 +1273,45 @@ def _sec1_fallback_process_muutoslaki_xml() -> bytes:
     """.encode()
 
 
+@pytest.mark.parametrize("preamble", (
+    "Säädetään:",
+    "Sosiaali- ja terveysministeriön esittelystä säädetään testilain (1/2000) 5 §:n nojalla:",
+))
+@pytest.mark.parametrize(("citation", "strict"), (("5/1999", False), ("5/1999", True), ("1/2000", False)))
+def test_sec1_repeal_binds_to_its_operative_parent(preamble: str, citation: str, strict: bool) -> None:
+    clause = f"Tällä asetuksella kumotaan asetuksen ({citation}) 3 §."
+    source = f"""
+    <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><act>
+      <meta><lifecycle><dateEntryIntoForce date="2001-02-01"/></lifecycle></meta>
+      <preamble><formula name="enactingClause"><p>{preamble}</p></formula></preamble>
+      <body><section eId="sec_1"><num>1 §</num><content><p>{clause}</p></content></section></body>
+    </act></akomaNtoso>""".encode()
+    body = IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="3", text="Alkuperäinen säännös."),
+    ))
+    result = process_muutoslaki(
+        "2001/9",
+        ReplayState(ir=body),
+        StatuteContext(id="2000/1", title="Testilaki", base_ir=body, base_xml_bytes=b""),
+        parent_id="2000/1",
+        corpus=_corpus_store({"2001/9": source}),
+        strict_profile=default_finland_strict_profile() if strict else None,
+    )
+    replies = [
+        row for row in result.findings()
+        if row.kind == "APPLY.SOURCE_INCOMPLETE" and row.detail.get("rule_id") == "fi.route_rejection.sec1_parent_mismatch"
+    ]
+    if citation == "5/1999":
+        assert result.output.ir == body
+        [refusal] = replies
+        assert refusal.blocking and refusal.detail["strict_disposition"] == "block"
+        assert clause in str(refusal.detail["clause_snippet"])
+    else:
+        [section] = [node for node in result.output.ir.children if node.label == "3"]
+        assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+        assert not replies
+
+
 def _vts_skipped_process_muutoslaki_xml() -> bytes:
     return """
     <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
@@ -1606,7 +1645,7 @@ def test_amendment_op_scope_initialization_uses_typed_selector_without_legacy_pr
     assert op.target_selector.scope.path == ((AddressSegment("chapter", "7")),)
 
 
-def test_process_muutoslaki_observes_sec1_pre_routing_fallback(monkeypatch) -> None:
+def test_process_muutoslaki_observes_sec1_pre_routing_fallback() -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     ctx = StatuteContext(
         id="1958/370",
@@ -1614,19 +1653,6 @@ def test_process_muutoslaki_observes_sec1_pre_routing_fallback(monkeypatch) -> N
         base_ir=state.ir,
         base_xml_bytes=b"",
     )
-
-    def fake_normalize_and_compile_ops(*_args, **_kwargs) -> PhaseResult[Any]:
-        return PhaseResult(output=[])
-
-    def fake_compile_amendment_ops(*_args, **_kwargs) -> PhaseResult[Any]:
-        return PhaseResult(output=(), temporal_events=())
-
-    def fake_apply_ops_to_tree_typed(request, sinks):
-        return _fake_noop_apply_ops_to_tree_typed(request, sinks)
-
-    monkeypatch.setattr("lawvm.finland.process_pipeline.normalize_and_compile_ops", fake_normalize_and_compile_ops)
-    monkeypatch.setattr("lawvm.finland.process_pipeline.compile_amendment_ops", fake_compile_amendment_ops)
-    monkeypatch.setattr("lawvm.finland.process_pipeline._apply_ops_to_tree_typed", fake_apply_ops_to_tree_typed)
 
     result = process_muutoslaki(
         "1993/949",

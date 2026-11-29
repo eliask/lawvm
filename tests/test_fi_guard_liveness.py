@@ -3452,6 +3452,133 @@ def drill_operation_group_expiry_representative_unresolved_frontend_compile() ->
     assert result.has_blocking
 
 
+def drill_temporary_scope_unresolved_frontend_compile() -> None:
+    """An unread temporariness mention reaches the frontend ledger as a blocking obligation.
+
+    Production lane: ``normalize_and_compile_ops`` reads the temporary scope
+    from the johtolause. Here ``väliaikaisesti`` sits in a back-reference, so
+    no target is read and the adverb does not modify the verb. The operations
+    must stay untagged and the residual must block strict mode, instead of the
+    whole amendment being treated as temporary.
+    """
+    from lxml import etree
+
+    from lawvm.finland.ops import temporary_signal_for_op
+
+    johto = (
+        "muutetaan testilain (1/2000) 5 §, sellaisena kuin se on väliaikaisesti "
+        "muutettuna laissa 2/2000, seuraavasti:"
+    )
+    amendment_tree = etree.fromstring(
+        (
+            '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><act>'
+            f'<preamble><formula name="enactingClause"><p>{johto}</p></formula></preamble>'
+            '<body><section eId="sec_5"><num>5 §</num><subsection><content>'
+            "<p>Uusi teksti.</p></content></subsection></section></body></act></akomaNtoso>"
+        ).encode()
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="5"),),
+        )
+    )
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2001/9",
+        "Temporary scope guard drill",
+        False,
+        parent_id="2000/1",
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "TIME.TEMPORARY_SCOPE_UNRESOLVED"
+    ]
+    assert len(hits) == 1, "unread temporariness did not reach the frontend finding ledger"
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert "väliaikaisesti muutettuna" in str(hits[0].detail["johto_excerpt"])
+    assert result.has_blocking
+    assert result.output
+    assert not any(temporary_signal_for_op(op) for op in result.output)
+    assert "TIME.TEMPORARY_SCOPE_UNRESOLVED" in _verdict_barrier_codes_from_findings(
+        findings=list(result.findings())
+    )
+
+
+def drill_commencement_provision_saving_exception_unparsed_replay() -> None:
+    """A withheld VTS repeal reaches the replay ledger and the strict verdict.
+
+    Production lane: ``execute_replay_plan`` runs the real future-repeal
+    pre-scan over the amendment source. The voimaantulosäännös repeals 5–10 §
+    with a ``lukuun ottamatta`` exception after a ``sellaisena kuin`` cut,
+    which no production parses. The repeal must be withheld and the residual
+    must block strict mode.
+    """
+    from lawvm.finland.future_repeal_prescan import _pre_scan_repeal_targets
+    from lawvm.finland.vts import extract_vts_repeals_fallback
+
+    amendment_xml = (
+        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><act>'
+        '<body><section eId="sec_2"><num>2 §</num><subsection><content><p>'
+        "Tällä lailla kumotaan testilain (925/1979) 5–10 §, sellaisina kuin ne ovat "
+        "laissa (456/2005), lukuun ottamatta 7 §:ää.</p></content></subsection>"
+        "</section></body></act></akomaNtoso>"
+    ).encode()
+    assert extract_vts_repeals_fallback("säädetään:", amendment_xml, "1979/925", "", None) == []
+
+    plan = ReplayPlan(
+        parent_id="1979/925",
+        replay_mode="legal_pit",
+        replay_profile=_drill_replay_plan().replay_profile,
+        ctx=StatuteContext(
+            id="1979/925",
+            title="Testilaki",
+            base_ir=IRNode(kind=IRNodeKind.BODY),
+            base_xml_bytes=b"<body/>",
+        ),
+        initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        amendment_records=[{
+            "statute_id": "2006/1",
+            "effective_date": "2006-01-01",
+            "source_parent_id": "1979/925",
+            "edge_kind": "oracle_amendedBy",
+        }],
+        amendment_ids=["2006/1"],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+    )
+    findings: list[Finding] = []
+    execute_replay_plan(
+        plan,
+        corpus=cast(Any, SimpleNamespace(read_source=lambda sid: amendment_xml if sid == "2006/1" else None)),
+        process_muutoslaki=lambda request, sinks: PhaseResult(output=request.state),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        pre_scan_repeal_targets=_pre_scan_repeal_targets,
+        future_repeals_for_index=lambda schedule: [set() for _ in schedule],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=check_invariants,
+        findings_out=findings,
+    )
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "FI.COMMENCEMENT_PROVISION_SAVING_EXCEPTION_UNPARSED"
+    ]
+    assert len(hits) == 1, "withheld VTS repeal did not reach the replay finding ledger"
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].detail["reason_code"] == "saving_exception_unparsed"
+    assert "lukuun ottamatta 7 §:ää" in str(hits[0].detail["source_excerpt"])
+    assert "FI.COMMENCEMENT_PROVISION_SAVING_EXCEPTION_UNPARSED" in (
+        _verdict_barrier_codes_from_findings(findings=findings)
+    )
+
+
 def drill_coverage_claim_unmatched_totality_audit() -> None:
     """Unmatched coverage references reach the core audit surface.
 
@@ -11856,6 +11983,10 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED": (
         drill_operation_group_expiry_representative_unresolved_frontend_compile
+    ),
+    "TIME.TEMPORARY_SCOPE_UNRESOLVED": drill_temporary_scope_unresolved_frontend_compile,
+    "FI.COMMENCEMENT_PROVISION_SAVING_EXCEPTION_UNPARSED": (
+        drill_commencement_provision_saving_exception_unparsed_replay
     ),
     "COVERAGE.CLAIM_UNMATCHED": drill_coverage_claim_unmatched_totality_audit,
     "COVERAGE.UNIT_UNCLASSIFIED": drill_coverage_unit_unclassified_totality_audit,

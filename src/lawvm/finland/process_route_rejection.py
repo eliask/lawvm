@@ -17,6 +17,8 @@ from lawvm.core.ir import LegalAddress, LegalOperation as _LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.temporal import TemporalEvent
 from lawvm.finland.citation_routing import (
+    FI_SEC1_PARENT_MISMATCH,
+    FI_SEC1_PARENT_MISMATCH_RULE_ID,
     _looks_like_fi_meta_repeal,
     _title_looks_like_fi_meta_repeal,
     _title_explicitly_targets_other_statute,
@@ -61,6 +63,7 @@ class RouteRejectionBranch(StrEnum):
     META_REPEAL = "meta_repeal"
     TITLE_TARGETS_OTHER_STATUTE = "title_targets_other_statute"
     CITATION_MISMATCH = "citation_mismatch"
+    SEC1_PARENT_MISMATCH = FI_SEC1_PARENT_MISMATCH
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +100,12 @@ def classify_route_rejection(
 ) -> RouteRejectionDisposition:
     """Classify a skipped amendment into a stable source-routing sub-branch."""
 
+    if route_reason == RouteRejectionBranch.SEC1_PARENT_MISMATCH:
+        return RouteRejectionDisposition(
+            rule_id=FI_SEC1_PARENT_MISMATCH_RULE_ID,
+            route_reason=route_reason,
+            branch=RouteRejectionBranch.SEC1_PARENT_MISMATCH,
+        )
     if route_reason == "num_collision_skip":
         return RouteRejectionDisposition(
             rule_id=FI_ROUTE_REJECTION_NUM_COLLISION_RULE_ID,
@@ -200,6 +209,8 @@ class ProcessRouteRejectionContext:
             parent_title=self.parent_title,
         )
         self._record_source_incomplete(disposition)
+        if disposition.branch is RouteRejectionBranch.SEC1_PARENT_MISMATCH:
+            return RouteRejectionResult(ops=(), vts_ops_enrich_done=False, skip_to_compile=False, should_return_state=True)
         self._apply_skipped_amendment_expiry_override()
         if disposition.branch is RouteRejectionBranch.META_REPEAL:
             return RouteRejectionResult(
@@ -246,6 +257,16 @@ class ProcessRouteRejectionContext:
                 source_title=self.source_title,
                 parent_title=self.parent_title,
             )
+        if disposition.branch is RouteRejectionBranch.SEC1_PARENT_MISMATCH:
+            self.record_finding(
+                kind="APPLY.SOURCE_INCOMPLETE",
+                message=f"The operative part of section 1 names a different statute from {self.parent_id}.",
+                source_statute=self.amendment_id,
+                detail=disposition.as_detail({"parent_id": self.parent_id, "clause_snippet": self.johto[:400]}),
+                role="obligation",
+                blocking=True,
+            )
+            return
         if disposition.branch is RouteRejectionBranch.NUM_COLLISION:
             self.replay_print(
                 f"  [{self.amendment_id}] SKIPPED — NUM-collision false mapping: "

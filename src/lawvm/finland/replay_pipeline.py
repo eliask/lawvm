@@ -1466,10 +1466,13 @@ def append_chapter_seed_compiled_ops(
 def build_prescan_finding(
     record: VtsSkippedTarget | VtsSourceDiagnostic | PreScanRepealDiagnostic,
 ) -> Finding:
-    """Project future-repeal pre-scan visibility records onto the finding ledger."""
+    """Project future-repeal pre-scan visibility records onto the finding ledger.
+
+    A blocking record (a withheld repeal) is an obligation, so strict mode rejects it.
+    """
     return Finding(
         kind=record.rule_id,
-        role=OBSERVATION_ROLE,
+        role=OBLIGATION_ROLE if record.blocking else OBSERVATION_ROLE,
         stage=record.phase,
         blocking=record.blocking,
         source_statute=record.source_statute,

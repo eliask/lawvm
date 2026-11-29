@@ -23,6 +23,7 @@ from lawvm.finland.acquisition import (
     build_amendment_acquisition_result,
 )
 from lawvm.finland.citation_routing import (
+    FI_SEC1_PARENT_MISMATCH,
     ExpressionCitationWitness,
     johtolause_cited_target_ids,
     title_targets_pending_amendment_title,
@@ -612,7 +613,11 @@ class ProcessAcquisitionContext:
             source_witness_projection=source_witness_projection,
             lacks_operative_structure=lacks_operative_structure,
             operative_tags=tuple(operative_tags),
-            johto=acquisition.decision.chosen_normalized_text,
+            johto=(
+                sec1_text
+                if acquisition.decision.route_reason == FI_SEC1_PARENT_MISMATCH
+                else acquisition.decision.chosen_normalized_text
+            ),
             source_title=source_title,
             acquisition=acquisition,
             used_preamble_body_fallback=(

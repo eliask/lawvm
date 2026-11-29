@@ -1654,6 +1654,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_formula.py",
         "test_fi_source_text_quality.py",
         "test_fi_vts.py",
+        "test_fi_vts_saving_exception.py",
         
         "test_fi_r4a_selection_owner_audit.py",
         "test_fi_r6b_archive_history_census.py",
@@ -1869,6 +1870,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_timeline_version_dedupe.py",
         "test_fi_temporary_expiry_tombstone.py",
         "test_fi_temporary_chapter_expiry.py",
+        "test_fi_temporary_scope_unresolved.py",
         "test_fi_scoped_section_resolver.py",
         "test_fi_resolve.py",
         "test_fi_resolve_defined_terms.py",

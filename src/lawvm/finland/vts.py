@@ -58,6 +58,7 @@ VtsSourceDiagnosticReason = Literal[
     "paragraphized_repeal_fragment_unparsed",
     "operative_repeal_clause_unaccounted",
     "whole_law_repeal_complement_unresolved",
+    "saving_exception_unparsed",
 ]
 
 VTS_SKIPPED_TARGET_RULE_ID = "FI.COMMENCEMENT_PROVISION_SKIPPED_TARGET_UNSUPPORTED"
@@ -65,6 +66,7 @@ VTS_SOURCE_DIAGNOSTIC_RULE_ID = "FI.COMMENCEMENT_PROVISION_SOURCE_UNREADABLE_OR_
 VTS_PARAGRAPHIZED_FRAGMENT_UNPARSED_RULE_ID = "FI.COMMENCEMENT_PROVISION_PARAGRAPHIZED_REPEAL_FRAGMENT_UNPARSED"
 VTS_CLAUSE_UNACCOUNTED_RULE_ID = "FI.COMMENCEMENT_PROVISION_OPERATIVE_CLAUSE_UNACCOUNTED"
 VTS_COMPLEMENT_UNRESOLVED_RULE_ID = "FI.COMMENCEMENT_PROVISION_WHOLE_LAW_COMPLEMENT_UNRESOLVED"
+VTS_SAVING_EXCEPTION_UNPARSED_RULE_ID = "FI.COMMENCEMENT_PROVISION_SAVING_EXCEPTION_UNPARSED"
 
 _VTS_SCOPE_WITNESS_TAG = "target_scope_from_vts_citation"
 
@@ -530,6 +532,31 @@ _VTS_REPEAL_LIST_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 _CHAPTER_MARKER_RE = re.compile(r'(\d{1,4}\s{1,4}[a-z]|\d{1,4})\s{1,8}luvun\b', re.IGNORECASE)
+# ``lukuun ottamatta`` / ``lukuunottamatta`` ("except") marks a saving exception.
+_VTS_SAVING_EXCEPTION_MARK_RE = re.compile(r"\blukuun\s*ottamatta\b", re.IGNORECASE)
+# Qualifiers that save, defer or condition part of a repeal sentence:
+# ``kuitenkin siten, että …``, ``paitsi``, ``mikäli``, ``siltä osin``,
+# ``edelleen``, ``… jää voimaan``, ``pysyy voimassa``, ``on voimassa``,
+# ``… kumoaminen tulee voimaan``. These are prefilters: a qualifier that no
+# production consumed withholds the clause; it never mints a target.
+_VTS_SAVING_QUALIFIER_RE = re.compile(
+    r"\blukuun\s*ottamatta\b|\bkuitenkin\b|\bkuitenkaan\b|\bpaitsi\b|\bmikäli\b"
+    r"|\bsiltä\s+osin\b|\bedelleen\b|\bjää(?:vät)?\b|\bpysy(?:y|vät)\b|\bvoimassa\b"
+    r"|\bkumoaminen\b",
+    re.IGNORECASE,
+)
+# A following sentence that keeps a named provision in force.
+_VTS_RETENTION_RE = re.compile(
+    r"\bjää(?:vät)?\b[^.]{0,200}?\bvoimaan\b|\bpysy(?:y|vät)\s+voimassa\b|\b(?:on|ovat)\b[^.]{0,80}?\bvoimassa\b",
+    re.IGNORECASE,
+)
+_VTS_PROVISION_ADDRESS_RE = re.compile(r"\d{1,4}\s?[a-z]?\s?(?:§|luku|luvun)", re.IGNORECASE)
+# A period that ends a sentence: not one inside a date or number such as ``1.1.2005``.
+_VTS_SENTENCE_END_RE = re.compile(r"\.(?=\s|$)")
+_VTS_RETAIN_EXCEPT_RE = re.compile(
+    r"\bjää(?:vät)?\s+(?:sen|niiden|lain|asetuksen|päätöksen)?\s*(.+?)\s+lukuun\s+ottamatta\s+voimaan\b",
+    re.IGNORECASE,
+)
 
 
 def _vts_repeal_list_parents(section: etree._Element) -> set[etree._Element]:
@@ -603,11 +630,14 @@ class _VtsFragmentAccount:
     ``fragments`` are positive repeal targets. ``exception_clauses`` name a
     whole-law repeal whose excluded units cannot yet be complemented.
     ``unaccounted`` are governed clauses that produced no fragment.
+    ``unparsed_savings`` are governed clauses whose targets were withheld
+    because a ``lukuun ottamatta`` exception in them was not parsed.
     """
 
     fragments: tuple[str, ...] = ()
     exception_clauses: tuple[str, ...] = ()
     unaccounted: tuple[str, ...] = ()
+    unparsed_savings: tuple[str, ...] = ()
 
 
 def _vts_take_fragment(fragment: str, positive: list[str], exceptions: list[str]) -> None:
@@ -615,7 +645,7 @@ def _vts_take_fragment(fragment: str, positive: list[str], exceptions: list[str]
     cleaned = fragment.strip()
     if not cleaned:
         return
-    if re.search(r"\blukuun\s+ottamatta\b", cleaned, flags=re.IGNORECASE):
+    if _VTS_SAVING_EXCEPTION_MARK_RE.search(cleaned):
         exceptions.append(cleaned)
         return
     positive.append(cleaned)
@@ -679,45 +709,94 @@ def _fragment_is_force_except(fragment: str) -> bool:
     )
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class _RetainExceptReading:
+    """Excluded targets of ``jää ... lukuun ottamatta voimaan`` clauses.
+
+    ``consumed_spans`` are the clause offsets these readings parsed, so a
+    ``lukuun ottamatta`` mark outside them is known to be unparsed.
+    """
+
+    fragments: tuple[str, ...] = ()
+    consumed_spans: tuple[tuple[int, int], ...] = ()
+
+
 def _force_except_fragments_from_clause(
     text: str,
     citation_re: "re.Pattern[str]",
     title_variants: list[str],
-) -> tuple[str, ...]:
+) -> _RetainExceptReading:
     """Return excluded-target fragments from one ``jää ... lukuun ottamatta voimaan`` clause.
 
     The clause keeps its own citation or title. An ordinary repeal elsewhere
     in the same statute does not decide whether this clause is extracted.
     """
+    empty = _RetainExceptReading()
     if "lukuun ottamatta" not in text.lower() or "voimaan" not in text.lower():
-        return ()
+        return empty
     has_citation = bool(citation_re.search(text))
     title_start, title_end = _find_parent_title_span(text, title_variants)
     if not has_citation and title_start < 0:
-        return ()
+        return empty
 
-    after = text
+    offset = 0
     if has_citation:
         match = citation_re.search(text)
         if match is None:
-            return ()
-        after = text[match.end() :]
+            return empty
+        offset = match.end()
     elif title_start >= 0:
-        after = text[title_end:]
+        offset = title_end
+    after = text[offset:]
 
     fragments: list[str] = []
-    for match in re.finditer(
-        r"\bjää(?:vät)?\s+(?:sen|niiden|lain|asetuksen|päätöksen)?\s*(.+?)\s+lukuun\s+ottamatta\s+voimaan\b",
-        after,
-        flags=re.IGNORECASE,
-    ):
+    spans: list[tuple[int, int]] = []
+    for match in _VTS_RETAIN_EXCEPT_RE.finditer(after):
         fragment = match.group(1).strip(" ,;")
         fragment = re.sub(r"\bmomenttia\b", "momentti", fragment, flags=re.IGNORECASE)
         fragment = re.sub(r"§:ää\b", "§", fragment)
         cleaned = re.sub(r"\s+", " ", fragment).strip()
         if cleaned:
             fragments.append(cleaned)
-    return tuple(fragments)
+            spans.append((offset + match.start(), offset + match.end()))
+    return _RetainExceptReading(fragments=tuple(fragments), consumed_spans=tuple(spans))
+
+
+def _vts_sentence_window(plain: str, start: int, end: int) -> tuple[int, int]:
+    """Return the sentence of *plain* that contains the span ``start:end``."""
+    window_start = 0
+    for match in _VTS_SENTENCE_END_RE.finditer(plain, 0, start):
+        window_start = match.end()
+    following = _VTS_SENTENCE_END_RE.search(plain, end)
+    return window_start, following.end() if following is not None else len(plain)
+
+
+def _unparsed_saving_exception_sentence(
+    plain: str,
+    anchors: list[tuple[int, int]],
+    consumed_spans: tuple[tuple[int, int], ...],
+) -> str:
+    """Return the governing text whose saving or exception qualifier no production parsed.
+
+    *anchors* are the parent citations, titles and retain-except readings that
+    governed this clause. A qualifier in the governing sentence withholds the
+    clause unless a retain-except reading consumed it. The following sentence
+    withholds it only when it keeps a named provision in force (``Sen 7 § jää
+    kuitenkin voimaan``); application rules, commencement of this act, and
+    retention of decisions issued under the repealed act do not.
+    """
+    for anchor_start, anchor_end in anchors:
+        window_start, window_end = _vts_sentence_window(plain, anchor_start, anchor_end)
+        for mark in _VTS_SAVING_QUALIFIER_RE.finditer(plain, window_start, window_end):
+            if not any(start <= mark.start() and mark.end() <= end for start, end in consumed_spans):
+                return plain[window_start:window_end].strip()[:400]
+        if window_end < len(plain):
+            next_start, next_end = _vts_sentence_window(plain, window_end, window_end)
+            following = plain[next_start:next_end]
+            if _VTS_RETENTION_RE.search(following) and _VTS_PROVISION_ADDRESS_RE.search(following):
+                return plain[window_start:next_end].strip()[:400]
+    return ""
 
 
 def _account_vts_clause(
@@ -730,17 +809,27 @@ def _account_vts_clause(
     positive: list[str],
     exceptions: list[str],
     unaccounted: list[str],
+    unparsed_savings: list[str],
 ) -> None:
-    """Account one clause: targets, a whole-law exception, or an explicit miss."""
+    """Account one clause: targets, a whole-law exception, or an explicit miss.
+
+    When a governing sentence of the clause carries a ``lukuun ottamatta``
+    exception that no production parsed, the clause keeps none of its
+    targets: repealing them could repeal the saved units too. That sentence
+    is recorded in ``unparsed_savings``.
+    """
     plain = re.sub(r"\s+", " ", text).strip()
     if is_paragraph:
         plain = re.sub(r"^\d+\)\s*", "", plain)
     if not plain:
         return
 
+    positive_before = len(positive)
     before = len(positive) + len(exceptions)
     governed = False
-    retain_fragments = _force_except_fragments_from_clause(plain, citation_re, title_variants)
+    retain = _force_except_fragments_from_clause(plain, citation_re, title_variants)
+    retain_fragments = retain.fragments
+    anchors: list[tuple[int, int]] = list(retain.consumed_spans)
     if retain_fragments:
         governed = True
         positive.extend(retain_fragments)
@@ -754,15 +843,17 @@ def _account_vts_clause(
             continue
         citation_governed = True
         governed = True
+        anchors.append(cite_match.span())
         fragment = _vts_extract_after_offset(plain, cite_match.end())
         if retain_fragments and _fragment_is_force_except(fragment):
             continue
         _vts_take_fragment(fragment, positive, exceptions)
 
     if not citation_governed:
-        title_pos, _title_end = _find_parent_title_span(plain, title_variants)
+        title_pos, title_end = _find_parent_title_span(plain, title_variants)
         if title_pos >= 0 and (under_repeal_list or _has_repeal_enactment_before(plain, title_pos)):
             governed = True
+            anchors.append((title_pos, title_end))
             fragment = _vts_extract_after_parent_title(plain, title_variants)
             if not (retain_fragments and _fragment_is_force_except(fragment)):
                 _vts_take_fragment(fragment, positive, exceptions)
@@ -771,6 +862,14 @@ def _account_vts_clause(
         excerpt = plain[:240]
         if excerpt:
             unaccounted.append(excerpt)
+
+    clause_targets = positive[positive_before:]
+    if not any(scan_legal_addresses(fragment) for fragment in clause_targets):
+        return
+    saving_sentence = _unparsed_saving_exception_sentence(plain, anchors, retain.consumed_spans)
+    if saving_sentence:
+        del positive[positive_before:]
+        unparsed_savings.append(saving_sentence)
 
 
 def _voimaantulo_repeal_fragment_for_parent(
@@ -809,6 +908,7 @@ def _voimaantulo_repeal_fragment_for_parent(
     positive: list[str] = []
     exceptions: list[str] = []
     unaccounted: list[str] = []
+    unparsed_savings: list[str] = []
 
     for sec in all_sections:
         full_text = etree.tostring(sec, method="text", encoding="unicode")
@@ -831,12 +931,14 @@ def _voimaantulo_repeal_fragment_for_parent(
                 positive=positive,
                 exceptions=exceptions,
                 unaccounted=unaccounted,
+                unparsed_savings=unparsed_savings,
             )
 
     return _VtsFragmentAccount(
         fragments=tuple(positive),
         exception_clauses=tuple(exceptions),
         unaccounted=tuple(unaccounted),
+        unparsed_savings=tuple(unparsed_savings),
     )
 
 
@@ -1237,6 +1339,21 @@ def extract_voimaantulo_repeals_partition(
                 ),
                 source_statute=parent_id,
                 source_excerpt=clause[:240],
+            )
+        )
+    for clause in account.unparsed_savings:
+        source_diagnostics_out.append(
+            VtsSourceDiagnostic(
+                rule_id=VTS_SAVING_EXCEPTION_UNPARSED_RULE_ID,
+                reason_code="saving_exception_unparsed",
+                source_reason=(
+                    "VTS repeal clause carries a saving or exception qualifier that was not parsed. "
+                    "Its targets were not repealed, because the repeal could include the saved units."
+                ),
+                source_statute=parent_id,
+                source_excerpt=clause,
+                blocking=True,
+                strict_disposition="block",
             )
         )
     for clause in account.unaccounted:
