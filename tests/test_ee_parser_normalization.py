@@ -313,15 +313,68 @@ def test_extract_old_format_commencement_effects_handles_retroactive_application
     archive = open_rt_archive(readonly=True)
     root = ET.fromstring(fetch_rt_xml("118022016001", archive))
 
-    item_effects, section_effects, whole_act_effective = _extract_old_format_commencement_effects(
+    commencement = _extract_old_format_commencement_effects(
         root,
         fallback_effective="2016-02-21",
     )
 
-    assert whole_act_effective == ""
-    assert item_effects[("6", "2")] == "2016-01-01"
-    assert item_effects[("8", "1")] == "2016-07-01"
-    assert section_effects["7"] == "2016-01-01"
+    assert commencement.ordinary == ""
+    assert commencement.items[("6", "2")] == "2016-01-01"
+    assert commencement.items[("8", "1")] == "2016-07-01"
+    assert commencement.sections["7"] == "2016-01-01"
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_published_inline_commencement_exception_dates_its_own_amendment_item() -> None:
+    from contextlib import closing
+
+    with closing(open_rt_archive(readonly=True)) as archive:
+        original = fetch_rt_xml("118012023001", archive)
+    title = (
+        "Ukraina sõjapõgenikele vältimatu abi andmise kulude kohaliku "
+        "omavalitsuse üksustele hüvitamise tingimused ja kord"
+    )
+    ops = parse_ee_amendment_ops(
+        original, "ee/118012023001", target_title=title, ref_effective="2023-01-25",
+    )
+    patches = {
+        op.text_patch.selector.match_text: op.source.effective
+        for op in ops if op.text_patch is not None and op.source is not None
+    }
+    assert patches["33"] == "2023-01-26"
+    assert patches["üks kord"] == "2023-01-25"
+    assert patches["30. novembrini"] == "2023-01-25"
+
+    old_tail = b"26. jaanuaril."
+    assert original.count(old_tail) == 1
+    transferred = original.replace(old_tail, b"26. jaanuaril, kui minister on selle kinnitanud.")
+    conditional = parse_ee_amendment_ops(
+        transferred, "ee/118012023001", target_title=title, ref_effective="2023-01-25",
+    )
+    assert conditional and all(op.action is StructuralAction.META for op in conditional)
+    assert any(
+        op.witness_rule_id == "ee_old_format_commencement_group_unresolved"
+        and "kui minister on selle kinnitanud" in _payload(op).text
+        for op in conditional
+    )
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_compound_enabling_exception_withholds_wrongly_dated_medicines_amendment() -> None:
+    from contextlib import closing
+
+    with closing(open_rt_archive(readonly=True)) as archive:
+        original = fetch_rt_xml("77594", archive)
+    ops = parse_ee_amendment_ops(
+        original, "ee/77594", target_title="Ravimiseadus", ref_effective="2000-07-01",
+    )
+    assert ops and all(op.action is StructuralAction.META for op in ops)
+    assert any(
+        op.witness_rule_id == "ee_old_format_commencement_group_unresolved"
+        and "§ 46, mis jõustuvad 2000. aasta 1. juulil" in _payload(op).text
+        and "1. novembrist" in _payload(op).text
+        for op in ops
+    )
 
 
 def test_parse_ee_statute_attaches_unlabeled_loige_between_numbered_subsections() -> None:
@@ -958,14 +1011,14 @@ def test_old_format_commencement_effects_parse_rakendussatted_item_slice() -> No
     archive = open_rt_archive(readonly=True)
     root = ET.fromstring(fetch_rt_xml("104072013020", archive))
 
-    item_effects, section_effects, whole_act_effective = _extract_old_format_commencement_effects(
+    commencement = _extract_old_format_commencement_effects(
         root,
         fallback_effective="2014-01-01",
     )
 
-    assert item_effects == {("1", "1"): "2014-01-01", ("1", "3"): "2014-01-01"}
-    assert section_effects == {}
-    assert whole_act_effective == "2013-09-01"
+    assert commencement.items == {("1", "1"): "2014-01-01", ("1", "3"): "2014-01-01"}
+    assert commencement.sections == {}
+    assert commencement.ordinary == "2013-09-01"
 
 
 def test_extract_ee_ops_accepts_left_right_curly_quote_heading_delete() -> None:

@@ -41,6 +41,7 @@ import html as _html
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from datetime import date
 from functools import lru_cache
 from itertools import groupby
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
@@ -117,6 +118,7 @@ from lawvm.estonia.peg import (
     _ee_exception_gate_residual,
     _ee_instruction_surface,
     _ee_mask_quoted_spans,
+    _ee_parse_residual_op,
     _ee_wording_anchor_residual,
     _normalize_ee_parse_text,
     _parse_complete_ee_label_list,
@@ -934,6 +936,7 @@ def parse_ee_amendment_ops(
     # nested instruction that names its own work.
     _raw_source_token = set_ee_raw_source_context(source_id, xml_bytes, target_title=target_title)
     try:
+        commencement = _extract_old_format_commencement_effects(root, fallback_effective=ref_effective)
         ops = _parse_ee_amendment_ops_body(
             xml_bytes=xml_bytes,
             root=root,
@@ -943,7 +946,12 @@ def parse_ee_amendment_ops(
             ref_effective=ref_effective,
             has_earlier_same_act_slice=has_earlier_same_act_slice,
             adjudications_out=adjudications_out,
+            commencement=commencement,
         )
+        if commencement.inline or commencement.unresolved:
+            ops = _apply_old_format_commencement_effects(
+                commencement, ops, fallback_effective=ref_effective, source_id=source_id,
+            )
         # Final uniform byte-span anchor pass over the WHOLE op stream (every
         # mint path), while the raw artifact is still published in context.
         # Final additive family attribution is the typed witness consumed by
@@ -967,6 +975,7 @@ def _parse_ee_amendment_ops_body(
     ref_effective: str,
     has_earlier_same_act_slice: bool,
     adjudications_out: list[CompileAdjudication] | None,
+    commencement: _EEOldFormatCommencement,
 ) -> list[LegalOperation]:
     """Body of :func:`parse_ee_amendment_ops` (raw-source context already set)."""
     constitutional_review_ops = _parse_constitutional_review_ops(
@@ -1635,6 +1644,7 @@ def _parse_ee_amendment_ops_body(
             ref_effective=ref_effective,
             has_earlier_same_act_slice=has_earlier_same_act_slice,
             adjudications_out=adjudications_out,
+            commencement=commencement,
         )
         preambul_ops = _parse_preambul_single_target_ops(
             root,
@@ -1696,10 +1706,6 @@ def _parse_ee_amendment_ops_body(
                 adjudications_out=adjudications_out,
             )
     target_section_labels = _extract_old_format_target_section_labels(root, target_title)
-    item_effects, section_effects, _whole_act_effective = _extract_old_format_commencement_effects(
-        root,
-        fallback_effective=ref_effective,
-    )
     has_old_format_provenance = any(
         any(tag.startswith("old_format_amendment_section:") for tag in op.provenance_tags)
         for op in parsed_ops
@@ -1707,10 +1713,11 @@ def _parse_ee_amendment_ops_body(
     if (
         has_old_format_provenance
         and has_earlier_same_act_slice
+        and not commencement.unresolved
         and not _old_format_target_has_ref_owned_slice(
             target_section_labels=target_section_labels,
-            item_effects=item_effects,
-            section_effects=section_effects,
+            item_effects=commencement.items,
+            section_effects=commencement.sections,
             ref_effective=ref_effective,
         )
     ):
@@ -1722,7 +1729,7 @@ def _parse_ee_amendment_ops_body(
         )
         parsed_ops = []
     parsed_ops = _apply_old_format_commencement_effects(
-        root,
+        commencement,
         parsed_ops,
         target_section_labels=target_section_labels,
         fallback_effective=ref_effective,
@@ -2895,6 +2902,8 @@ def _parse_old_format_amendment_ops(
     ref_effective: str = "",
     has_earlier_same_act_slice: bool = False,
     adjudications_out: list[CompileAdjudication] | None = None,
+    *,
+    commencement: _EEOldFormatCommencement,
 ) -> list[LegalOperation]:
     """Parse tyviseadus-schema amendment acts (pre-~2009 format).
 
@@ -2913,10 +2922,6 @@ def _parse_old_format_amendment_ops(
     Otherwise, all sections are parsed (base_act set from section header).
     """
     target_section_labels = _extract_old_format_target_section_labels(root, target_title)
-    item_effects, section_effects, _whole_act_effective = _extract_old_format_commencement_effects(
-        root,
-        fallback_effective=ref_effective,
-    )
 
     def _parse_plaintext_old_format_sections() -> list[LegalOperation]:
         local_ns = _detect_ns(root)
@@ -3210,10 +3215,10 @@ def _parse_old_format_amendment_ops(
                             )
                             for op in extract_ee_ops(direct_instruction, source, seq_start=seq)
                         ]
-        if has_earlier_same_act_slice and not _old_format_target_has_ref_owned_slice(
+        if has_earlier_same_act_slice and not commencement.unresolved and not _old_format_target_has_ref_owned_slice(
             target_section_labels=target_section_labels,
-            item_effects=item_effects,
-            section_effects=section_effects,
+            item_effects=commencement.items,
+            section_effects=commencement.sections,
             ref_effective=ref_effective,
         ):
             _record_old_format_ref_slice_filtered_ops(
@@ -3224,7 +3229,7 @@ def _parse_old_format_amendment_ops(
             )
             return []
         return _apply_old_format_commencement_effects(
-            root,
+            commencement,
             all_ops,
             target_section_labels=target_section_labels,
             fallback_effective=ref_effective,
@@ -3322,10 +3327,10 @@ def _parse_old_format_amendment_ops(
 
         if not all_ops:
             return []
-        if has_earlier_same_act_slice and not _old_format_target_has_ref_owned_slice(
+        if has_earlier_same_act_slice and not commencement.unresolved and not _old_format_target_has_ref_owned_slice(
             target_section_labels=target_section_labels,
-            item_effects=item_effects,
-            section_effects=section_effects,
+            item_effects=commencement.items,
+            section_effects=commencement.sections,
             ref_effective=ref_effective,
         ):
             _record_old_format_ref_slice_filtered_ops(
@@ -3336,7 +3341,7 @@ def _parse_old_format_amendment_ops(
             )
             return []
         return _apply_old_format_commencement_effects(
-            root,
+            commencement,
             all_ops,
             target_section_labels=target_section_labels,
             fallback_effective=ref_effective,
@@ -3395,10 +3400,10 @@ def _parse_old_format_amendment_ops(
         plaintext_ops = _parse_plaintext_old_format_sections()
         if plaintext_ops:
             return plaintext_ops
-    if has_earlier_same_act_slice and not _old_format_target_has_ref_owned_slice(
+    if has_earlier_same_act_slice and not commencement.unresolved and not _old_format_target_has_ref_owned_slice(
         target_section_labels=target_section_labels,
-        item_effects=item_effects,
-        section_effects=section_effects,
+        item_effects=commencement.items,
+        section_effects=commencement.sections,
         ref_effective=ref_effective,
     ):
         _record_old_format_ref_slice_filtered_ops(
@@ -3409,7 +3414,7 @@ def _parse_old_format_amendment_ops(
         )
         return []
     return _apply_old_format_commencement_effects(
-        root,
+        commencement,
         ops,
         target_section_labels=target_section_labels,
         fallback_effective=ref_effective,
@@ -3644,15 +3649,76 @@ def _old_format_html_commencement_blocks(text: str) -> tuple[str, ...]:
     return tuple(selected)
 
 
+_EE_COMMENCEMENT_MONTH = (
+    r"(?:jaanuaril|veebruaril|märtsil|aprillil|mail|juunil|juulil|augustil|"
+    r"septembril|oktoobril|novembril|detsembril)"
+)
+_EE_COMMENCEMENT_DATE_SURFACE = (
+    rf"(?:\d{{4}}\. aasta \d{{1,2}}\. {_EE_COMMENCEMENT_MONTH}"
+    rf"|\d{{1,2}}\. {_EE_COMMENCEMENT_MONTH} \d{{4}}\. a(?:astal)?)"
+)
+_EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE = compile_classifier_regex(
+    r"\b(?:Käesolev (?:seadus|määrus)|Määrus) jõustub (?P<ordinary>[^,;]{1,100}),? välja arvatud\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_exception_start",
+    enable_prefilter=False,
+)
+_EE_COMMENCEMENT_EXACT_DATE_RE = compile_classifier_regex(
+    _EE_COMMENCEMENT_DATE_SURFACE,
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_exact_date",
+    enable_prefilter=False,
+)
+_EE_INLINE_COMMENCEMENT_LEADING_RE = compile_classifier_regex(
+    r"\([0-9]{1,3}\)",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_leading",
+    enable_prefilter=False,
+)
+_EE_INLINE_COMMENCEMENT_CLOSING_RE = compile_classifier_regex(
+    r"jõustu(?:b|vad) "
+    r"(?P<exception>"
+    + _EE_COMMENCEMENT_DATE_SURFACE
+    + r")\.",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_exception",
+    enable_prefilter=False,
+)
+_EE_INLINE_COMMENCEMENT_UNRESOLVED_RULE = "ee_old_format_commencement_group_unresolved"
+
+
+@dataclass(frozen=True)
+class _EEOldFormatCommencement:
+    items: dict[tuple[str, str], str]
+    sections: dict[str, str]
+    ordinary: str
+    unresolved: str = ""
+    inline: str = ""
+
+
+def _exact_old_format_commencement_date(surface: str) -> str:
+    if _EE_COMMENCEMENT_EXACT_DATE_RE.fullmatch(surface) is None:
+        return ""
+    effective = _old_format_commencement_date(surface)
+    if not effective:
+        return ""
+    try:
+        return date.fromisoformat(effective).isoformat()
+    except ValueError:
+        return ""
+
+
 def _extract_old_format_commencement_effects(
     root: XmlElement,
     *,
     fallback_effective: str = "",
-) -> tuple[dict[tuple[str, str], str], dict[str, str], str]:
+) -> _EEOldFormatCommencement:
     """Read commencement clauses that assign dates to amendment-act sections/items."""
     item_effects: dict[tuple[str, str], str] = {}
     section_effects: dict[str, str] = {}
     whole_act_effective = ""
+    unqualified_clause = ""
+    inline_clause = ""
 
     def _plain_html_text(raw_html: str) -> str:
         text = _html.unescape(raw_html).replace("\xa0", " ")
@@ -3660,6 +3726,41 @@ def _extract_old_format_commencement_effects(
         return re.sub(r"\s+", " ", text).strip()
 
     def _record_commencement_clause(sentence: str, whole_act_effective: str = "") -> str:
+        nonlocal inline_clause, unqualified_clause
+        if inline := _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE.search(sentence):
+            # The data beyond the group's date is part of the authored
+            # restriction. A compound or conditional tail cannot use the
+            # older first-date projection.
+            subject, marker, tail = sentence[inline.end():].casefold().strip().partition(", mis ")
+            parsed = _EE_INLINE_COMMENCEMENT_CLOSING_RE.fullmatch(tail) if marker else None
+            subject_kind, _, members = subject.partition(" ")
+            prefix = sentence[:inline.start()].casefold().strip()
+            prefix = prefix.removeprefix("seaduse jõustumine").removeprefix("määruse jõustumine").strip()
+            if not inline_clause and not item_effects and not section_effects and (
+                parsed is not None and subject_kind in {"§", "§-d"} and len(members) <= 80
+                and (not prefix or _EE_INLINE_COMMENCEMENT_LEADING_RE.fullmatch(prefix))
+            ):
+                ordinary = _exact_old_format_commencement_date(inline["ordinary"].strip())
+                effective = _exact_old_format_commencement_date(parsed["exception"])
+                section_source, item_marker, item_source = members.partition(" punkt")
+                sections = _parse_complete_ee_label_list(section_source)
+                items = (
+                    _parse_complete_ee_label_list(item_source.removeprefix("id").strip())
+                    if item_marker and item_source.startswith((" ", "id ")) else None
+                )
+                if (
+                    ordinary and effective and sections
+                    and (not item_marker or (len(sections) == 1 and items))
+                    and whole_act_effective in {"", ordinary}
+                ):
+                    if items:
+                        item_effects.update({(sections[0], item): effective for item in items})
+                    else:
+                        section_effects.update(dict.fromkeys(sections, effective))
+                    inline_clause = sentence
+                    return ordinary
+            unqualified_clause = sentence
+            return whole_act_effective
         sentence_lower = sentence.lower()
         if (
             not re.search(r"\bjõustu(?:b|vad)\b", sentence_lower)
@@ -3677,6 +3778,8 @@ def _extract_old_format_commencement_effects(
             )
             and "§" not in sentence
         ):
+            if inline_clause and effective != whole_act_effective:
+                unqualified_clause = sentence
             whole_act_effective = effective
         if not effective and "üldises korras" in sentence.lower():
             effective = whole_act_effective
@@ -3700,7 +3803,10 @@ def _extract_old_format_commencement_effects(
         section_sentence = sentence
         for start, end in reversed(item_spans):
             section_sentence = section_sentence[:start] + section_sentence[end:]
-        for section_label in _iter_commencement_section_label_groups(section_sentence):
+        section_labels = _iter_commencement_section_label_groups(section_sentence)
+        if inline_clause and (item_spans or section_labels):
+            unqualified_clause = sentence
+        for section_label in section_labels:
             section_effects[section_label] = effective
         return whole_act_effective
 
@@ -3755,9 +3861,11 @@ def _extract_old_format_commencement_effects(
         whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
         for sentence in clauses:
             whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
+        if unqualified_clause:
+            unqualified_clause = para_text
 
     if saw_structured_commencement:
-        return item_effects, section_effects, whole_act_effective
+        return _EEOldFormatCommencement(item_effects, section_effects, whole_act_effective, unqualified_clause, inline_clause)
 
     html_texts: list[str] = []
     for el in root.iter():
@@ -3768,7 +3876,7 @@ def _extract_old_format_commencement_effects(
         if "jõustu" in plain.lower():
             html_texts.extend(_old_format_html_commencement_blocks(_strip_ee_quoted_payload_spans(plain)))
     if not html_texts:
-        return item_effects, section_effects, whole_act_effective
+        return _EEOldFormatCommencement(item_effects, section_effects, whole_act_effective, unqualified_clause, inline_clause)
     html_text = " ".join(html_texts)
     clauses = re.findall(
         r"((?:\(\d+\)\s*)?"
@@ -3782,7 +3890,9 @@ def _extract_old_format_commencement_effects(
     whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
     for sentence in clauses:
         whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
-    return item_effects, section_effects, whole_act_effective
+    if unqualified_clause:
+        unqualified_clause = html_text
+    return _EEOldFormatCommencement(item_effects, section_effects, whole_act_effective, unqualified_clause, inline_clause)
 
 
 def _old_format_target_has_ref_owned_slice(
@@ -3883,30 +3993,49 @@ _EE_OLD_FORMAT_COMMENCEMENT_WHOLE_ACT_DEFAULT_RULE = "ee_old_format_commencement
 
 
 def _apply_old_format_commencement_effects(
-    root: XmlElement,
+    commencement: _EEOldFormatCommencement,
     ops: list[LegalOperation],
     *,
     target_section_labels: tuple[str, ...] = (),
     fallback_effective: str = "",
+    source_id: str = "",
 ) -> list[LegalOperation]:
     """Stamp old-format item-local commencement dates onto tagged operations."""
-    item_effects, section_effects, whole_act_effective = _extract_old_format_commencement_effects(
-        root,
-        fallback_effective=fallback_effective,
-    )
-    if not item_effects and not section_effects and not whole_act_effective:
+    # Inline exceptions govern the completed stream, including frontloaded
+    # and specialised source readers. Do not resolve one parser branch alone.
+    if (commencement.inline or commencement.unresolved) and not source_id:
+        return ops
+    item_effects = commencement.items
+    section_effects = commencement.sections
+    whole_act_effective = commencement.ordinary
+    if not (item_effects or section_effects or whole_act_effective or commencement.unresolved):
         return ops
 
     updated_ops: list[LegalOperation] = []
     for op in ops:
         source = op.source
+        amendment_section = _old_format_provenance_value(op, "old_format_amendment_section:")
+        amendment_item = _old_format_provenance_value(op, "old_format_amendment_item:")
+        unresolved = commencement.unresolved
+        if commencement.inline and (not amendment_section or (item_effects and not amendment_item)):
+            unresolved = unresolved or commencement.inline
+        if unresolved and op.action is not StructuralAction.META:
+            residual = _ee_parse_residual_op(
+                unresolved, source or OperationSource(statute_id=source_id), op.sequence,
+                rule_id=_EE_INLINE_COMMENCEMENT_UNRESOLVED_RULE, parser_action="commencement",
+                unconsumed=unresolved,
+            )
+            updated_ops.append(replace(
+                residual,
+                raw_text=unresolved[:400],
+                provenance_tags=(*op.provenance_tags, *residual.provenance_tags),
+            ))
+            continue
         if source is None or source.effective:
             updated_ops.append(op)
             continue
-        amendment_section = _old_format_provenance_value(op, "old_format_amendment_section:")
         if not amendment_section and len(target_section_labels) == 1:
             amendment_section = target_section_labels[0]
-        amendment_item = _old_format_provenance_value(op, "old_format_amendment_item:")
         effective = ""
         rule_id = ""
         if (amendment_section, amendment_item) in item_effects:

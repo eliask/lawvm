@@ -237,10 +237,12 @@ def test_registry_hit_does_not_admit_old_format_section_header(
     </oigusakt>
     """.encode()
 
+    root = ET.fromstring(xml)
     ops = grafter._parse_old_format_amendment_ops(
-        ET.fromstring(xml),
+        root,
         "ee/test/old_format_section_header",
         target_title="Ehitusseadus",
+        commencement=grafter._extract_old_format_commencement_effects(root),
     )
 
     assert ops == []
@@ -837,10 +839,12 @@ def test_registry_evidence_wins_for_old_format_clause_filter_when_heuristics_fai
     </oigusakt>
     """.encode()
 
+    root = ET.fromstring(xml)
     ops = grafter._parse_old_format_amendment_ops(
-        ET.fromstring(xml),
+        root,
         "ee/test/old_format_clause_filter",
         target_title="Ehitusseadus",
+        commencement=grafter._extract_old_format_commencement_effects(root),
     )
 
     assert len(ops) == 1
