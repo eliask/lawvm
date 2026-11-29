@@ -8302,7 +8302,9 @@ Denna förordning träder i kraft den 1 mars 2016.
         assert se_section_text_map(rebuilt.statute)["2"] == "Äldre lydelse 2."
 
 
-def _two_page_replacement_pdf(continuation_left: int, section_text_left: int) -> bytes:
+def _two_page_replacement_pdf(
+    continuation_left: int, section_text_left: int, *, issuer: str = "Regeringen föreskriver",
+) -> bytes:
     first = [
         (57, 710, False, "Svensk författningssamling"),
         (57, 700, False, "SFS 2016:13"),
@@ -8310,7 +8312,7 @@ def _two_page_replacement_pdf(continuation_left: int, section_text_left: int) ->
         (57, 660, False, "Publicerad"),
         (57, 650, False, "den 10 februari 2016"),
         (57, 630, False, "Utfärdad den 5 februari 2016"),
-        (57, 600, False, "Regeringen föreskriver att 1 och"),
+        (57, 600, False, f"{issuer} att 1 och"),
         (57, 588.2, False, "2 §§ förordningen (2015:284) om något ska ha följande lydelse."),
         (57, 200, True, "1 § "),
         (section_text_left, 200, False, "Första paragrafens nya lydelse."),
@@ -8353,11 +8355,13 @@ def _two_page_replacement_pdf(continuation_left: int, section_text_left: int) ->
     return bytes(pdf)
 
 
-@pytest.mark.parametrize(("continuation_left", "section_text_left", "retain_text"), [
-    (57, 71, True), (57, 71, False), (530, 71, True), (57, 530, True),
+@pytest.mark.parametrize(("continuation_left", "section_text_left", "retained"), [
+    (57, 71, "same"), (57, 71, "absent"), (530, 71, "same"), (57, 530, "same"),
+    (57, 71, "empty"), (57, 71, "foreign_act"), (57, 71, "retained_issuer_changed"),
+    (57, 71, "printed_issuer_changed"),
 ])
 def test_wrapped_replacement_owns_the_printed_column_across_pages(
-    continuation_left: int, section_text_left: int, retain_text: bool,
+    continuation_left: int, section_text_left: int, retained: str,
 ) -> None:
     from shutil import which
 
@@ -8369,25 +8373,38 @@ def test_wrapped_replacement_owns_the_printed_column_across_pages(
     pdf = _two_page_replacement_pdf(continuation_left, section_text_left)
     original = se_pdf_bytes_to_text(pdf)
     assert original is not None
-    cached = _se_chain_act(amender, "Regeringen föreskriver att 1 och", [
-        {"label": "1", "text": "Äldre lydelse."}, {"label": "2", "text": "Äldre lydelse."},
+    complete_formula = "Regeringen föreskriver att 1 och 2 §§ förordningen (2015:284) om något ska ha följande lydelse."
+    cached = _se_chain_act(amender, complete_formula, [
+        {"label": "1", "text": "Felaktig cachetext."}, {"label": "2", "text": "Felaktig cachetext."},
     ])
     current = {
         "beteckning": base, "rubrik": "Förordning om något", "forfattningstypNamn": "Förordning",
         "ikraftDateTime": "2015-05-01T00:00:00",
         "fulltext": {"forfattningstext": "1 § Äldre lydelse.\n\n2 § Äldre lydelse."},
     }
-    archive = _FakeArchive(stored={
-        se_official_pdf_locator(amender): pdf,
+    stored = {
+        se_official_pdf_locator(amender): (
+            _two_page_replacement_pdf(continuation_left, section_text_left, issuer="Någon anser")
+            if retained == "printed_issuer_changed" else pdf
+        ),
         se_official_act_locator(amender): json.dumps(cached).encode(),
         se_rk_current_json_locator(base): json.dumps(current).encode(),
-    }, _readonly=True)
-    if retain_text:
-        archive.stored[se_pdf_text_locator(amender)] = original.encode()
+        se_official_ops_locator(amender): json.dumps([
+            se_legal_operation_to_dict(op) for op in compile_se_official_act_ops(cached, amender)
+        ]).encode(),
+    }
+    if retained != "absent":
+        retained_text = {
+            "empty": "",
+            "foreign_act": "Svensk författningssamling\nSFS 2016:12\nFörordning om avgifter.\n",
+            "retained_issuer_changed": original.replace("Regeringen föreskriver", "Någon anser"),
+        }.get(retained, original)
+        stored[se_pdf_text_locator(amender)] = retained_text.encode()
+    archive = _FakeArchive(stored=stored, _readonly=True)
 
     report = check_se_official_replay(archive, amender)
 
-    if (continuation_left, section_text_left) == (57, 71):
+    if (continuation_left, section_text_left) == (57, 71) and retained in {"same", "absent"}:
         assert report["outcome"] == "replay_feasible"
         assert [row["replay_text"] for row in report["rows"]] == [
             "Första paragrafens nya lydelse. Detta är en ytterligare mening.",
@@ -8398,7 +8415,7 @@ def test_wrapped_replacement_owns_the_printed_column_across_pages(
         assert not report["rows"]
         (finding,) = report["adjudications"]
         assert finding["blocking"]
-        assert "section column" in finding["message"]
+        assert ("section column" if retained == "same" else "disagrees with the archived original PDF") in finding["message"]
 
 
 def test_older_base_empty_compiled_step_is_not_a_complete_reconstruction() -> None:

@@ -1931,15 +1931,24 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     if act is None or act.get("sfs_id") != sfs_id:
         return archived
     old_clause = " ".join(str(act.get("enacting_clause") or "").split())
-    raw_pdf_text = _load_se_official_pdf_text(archive, sfs_id)
-    pdf = None
+    retained_text = _load_se_official_pdf_text(archive, sfs_id)
+    pdf = archive.get(se_official_pdf_locator(sfs_id))
+    original_text = se_pdf_bytes_to_text(pdf) if pdf is not None else None
+    raw_pdf_text = original_text or retained_text
     if not raw_pdf_text:
-        pdf = archive.get(se_official_pdf_locator(sfs_id))
-        if pdf is None or (raw_pdf_text := se_pdf_bytes_to_text(pdf)) is None:
-            return archived
+        return archived
     cleaned_pdf_text = clean_se_pdf_text(raw_pdf_text)
     parsed = parse_se_official_act_text(cleaned_pdf_text, sfs_id, recover_wrapped=True)
-    if not parsed.printed_wrapped_replacement_clause:
+    cleaned_retained = clean_se_pdf_text(retained_text) if original_text and retained_text is not None else None
+    retained_disagrees = cleaned_retained is not None and cleaned_pdf_text != cleaned_retained
+    source_excerpt = parsed.printed_wrapped_replacement_clause
+    if not source_excerpt and retained_disagrees:
+        # Conflict evidence can come from retained text, but only the
+        # designated original supplies wording for a recovered replacement.
+        assert cleaned_retained is not None
+        retained = parse_se_official_act_text(cleaned_retained, sfs_id, recover_wrapped=True)
+        source_excerpt = retained.printed_wrapped_replacement_clause
+    if not source_excerpt:
         return archived
 
     heading = raw_pdf_text.removeprefix("\ufeff").lstrip().partition("\f")[0].splitlines()
@@ -1957,7 +1966,11 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     # A printed day may fill that gap, but must agree with any recorded day.
     mismatch = ""
     known_mastheads = ", ".join(mastheads)
-    if cleaned_pdf_text.partition("\n")[0].casefold() != "svensk författningssamling":
+    if retained_disagrees:
+        mismatch = "The retained amendment text disagrees with the archived original PDF."
+    elif pdf is not None and not original_text:
+        mismatch = "The archived original PDF could not establish the retained amendment text."
+    elif cleaned_pdf_text.partition("\n")[0].casefold() != "svensk författningssamling":
         mismatch = "The recognized amendment lacks the official Swedish publication banner."
     elif not mastheads:
         mismatch = "The archived PDF header has no printed SFS serial before the enacting clause."
@@ -1973,13 +1986,7 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         and parsed.published_date and (not archived_publication or archived_publication == parsed.published_date)
         and _parse_swedish_date_text(str(act.get("effective_clause") or "")) == _parse_swedish_date_text(parsed.effective_clause)
     ):
-        if pdf is None:
-            pdf = archive.get(se_official_pdf_locator(sfs_id))
-            if pdf is not None:
-                reproduced = se_pdf_bytes_to_text(pdf)
-                if reproduced is None or clean_se_pdf_text(reproduced) != cleaned_pdf_text:
-                    mismatch = "The extracted replacement does not match the archived PDF."
-        if not mismatch and parsed.wrapped_body_needs_layout:
+        if parsed.wrapped_body_needs_layout:
             mismatch = (
                 _se_printed_body_disagreement(pdf, parsed) if pdf is not None
                 else "The wrapped section wording requires the original PDF layout."
@@ -2000,7 +2007,7 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
             blocking=True,
             source_locator=se_pdf_text_locator(sfs_id),
             pdf_locator=se_official_pdf_locator(sfs_id),
-            source_excerpt=parsed.printed_wrapped_replacement_clause[:400],
+            source_excerpt=source_excerpt[:400],
             printed_masthead=known_mastheads,
             source_amended_act_sfs_id=parsed.amended_act_sfs_id,
             archived_amended_act_sfs_id=act.get("amended_act_sfs_id"),
@@ -2071,7 +2078,12 @@ def load_se_backfill_official_chunk_plan_from_archive(archive: _ArchiveLike) -> 
 
 
 def compile_se_official_ops_to_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjectList:
-    archived = _se_read_archived_official_act(archive, sfs_id)
+    return _se_compile_official_ops_to_archive(archive, sfs_id, _se_read_archived_official_act(archive, sfs_id))
+
+
+def _se_compile_official_ops_to_archive(
+    archive: _ArchiveLike, sfs_id: str, archived: _SEArchivedOfficialAct,
+) -> JsonObjectList:
     act = archived.act
     if act is None:
         raise FileNotFoundError(f"no archived official act surface for {sfs_id}")
@@ -3224,7 +3236,7 @@ def _se_resolve_chain_step_effects(
             or fresh.residuals != cached.residuals
             or fresh.planned_operation_count != cached.planned_operation_count
         ):
-            compile_se_official_ops_to_archive(archive, sfs_id)
+            _se_compile_official_ops_to_archive(archive, sfs_id, archived)
     return fresh
 
 
@@ -3868,7 +3880,20 @@ def analyze_se_official_replay_feasibility(
     contamination detector, or temporary recovery aid while older-base rebuild
     infrastructure matures.
     """
-    archived = _se_read_archived_official_act(archive, amending_sfs_id)
+    return _se_analyze_official_replay_feasibility(
+        archive, amending_sfs_id, _se_read_archived_official_act(archive, amending_sfs_id),
+        base_sfs_id=base_sfs_id, as_of=as_of,
+    )
+
+
+def _se_analyze_official_replay_feasibility(
+    archive: _ArchiveLike,
+    amending_sfs_id: str,
+    archived: _SEArchivedOfficialAct,
+    *,
+    base_sfs_id: str | None = None,
+    as_of: str | None = None,
+) -> dict[str, Any]:
     official_act = archived.act
     if official_act is None:
         raise FileNotFoundError(f"no archived official act surface for {amending_sfs_id}")
@@ -4276,9 +4301,11 @@ def check_se_official_replay(
     base_sfs_id: str | None = None,
     as_of: str | None = None,
 ) -> dict[str, Any]:
-    analysis = analyze_se_official_replay_feasibility(
+    archived = _se_read_archived_official_act(archive, amending_sfs_id)
+    analysis = _se_analyze_official_replay_feasibility(
         archive,
         amending_sfs_id,
+        archived,
         base_sfs_id=base_sfs_id,
         as_of=as_of,
     )
@@ -4289,7 +4316,7 @@ def check_se_official_replay(
     resolved_base_sfs_id = str(analysis["base_sfs_id"])
     effective_date = str(analysis["effective_date"])
     pre_date = str(analysis["pre_date"])
-    official_act = load_se_official_act_from_archive(archive, amending_sfs_id)
+    official_act = archived.act
     assert official_act is not None
     current_json = archive.get(se_rk_current_json_locator(resolved_base_sfs_id))
     assert current_json is not None
