@@ -49,6 +49,7 @@ from lawvm.sweden.se_overwrite_event_ledger import (
     SEOverwriteEvent,
     se_store_with_overwrite_event,
 )
+from lawvm.sweden.official_pdf_body import _se_printed_body_disagreement
 from lawvm.sweden.grafter import (
     SEOfficialActCompilation,
     SeCapabilityGap,
@@ -1943,13 +1944,14 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         ),
         "",
     )
-    if masthead.casefold() != f"sfs {sfs_id}":
+    if not masthead:
         return archived
     if not _SE_REPLACEMENT_ISSUER_RE.match(old_clause) and not any(
         _SE_REPLACEMENT_ISSUER_RE.match(" ".join(line.split())) for line in heading
     ):
         return archived
-    parsed = parse_se_official_act_text(clean_se_pdf_text(raw_pdf_text), sfs_id)
+    cleaned_pdf_text = clean_se_pdf_text(raw_pdf_text)
+    parsed = parse_se_official_act_text(cleaned_pdf_text, sfs_id, recover_wrapped=True)
     if not parsed.printed_wrapped_replacement_clause:
         return archived
     archived_title = " ".join(str(act.get("title") or "").split()).removeprefix(f"SFS {sfs_id} ")
@@ -1957,7 +1959,10 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
     archived_publication = act.get("published_date")
     # The older "Utkom från trycket" layout left the structured date blank.
     # A printed day may fill that gap, but must agree with any recorded day.
-    if (
+    mismatch = ""
+    if masthead.casefold() != f"sfs {sfs_id}":
+        mismatch = f"The archived PDF names {masthead}, while the requested amendment is SFS {sfs_id}."
+    elif (
         parsed.truncated_enacting_clause and act.get("is_amending_act")
         and old_clause in {
             " ".join(parsed.truncated_enacting_clause.split()), parsed.printed_wrapped_replacement_clause,
@@ -1967,11 +1972,21 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         and parsed.published_date and (not archived_publication or archived_publication == parsed.published_date)
         and _parse_swedish_date_text(str(act.get("effective_clause") or "")) == _parse_swedish_date_text(parsed.effective_clause)
     ):
-        return _SEArchivedOfficialAct(se_official_act_text_to_dict(parsed))
+        pdf = archive.get(se_official_pdf_locator(sfs_id))
+        if pdf is not None:
+            reproduced = se_pdf_bytes_to_text(pdf)
+            if reproduced is None or clean_se_pdf_text(reproduced) != cleaned_pdf_text:
+                mismatch = "The extracted replacement does not match the archived PDF."
+            elif parsed.wrapped_body_needs_layout:
+                mismatch = _se_printed_body_disagreement(pdf, parsed)
+        elif parsed.wrapped_body_needs_layout:
+            mismatch = "The wrapped section wording requires the original PDF layout."
+        if not mismatch:
+            return _SEArchivedOfficialAct(se_official_act_text_to_dict(parsed))
     kind = "se_official_wrapped_replacement_source_conflict"
     return _SEArchivedOfficialAct(act, CompileAdjudication(
         kind=kind,
-        message="The printed Sweden replacement does not establish a complete single-act amendment consistent with the archived record.",
+        message=mismatch or "The printed Sweden replacement does not establish a complete single-act amendment consistent with the archived record.",
         source_statute=f"se/{sfs_id}",
         blocking=True,
         phase="extract",
@@ -1981,7 +1996,9 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
             family="replay_conservation",
             blocking=True,
             source_locator=se_pdf_text_locator(sfs_id),
+            pdf_locator=se_official_pdf_locator(sfs_id),
             source_excerpt=parsed.printed_wrapped_replacement_clause[:400],
+            printed_masthead=masthead,
             source_amended_act_sfs_id=parsed.amended_act_sfs_id,
             archived_amended_act_sfs_id=act.get("amended_act_sfs_id"),
             source_published_date=parsed.published_date,

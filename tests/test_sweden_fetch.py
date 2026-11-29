@@ -8130,6 +8130,7 @@ def _se_chain_act(sfs_id: str, clause: str, provisions: list[dict[str, str]]) ->
     "foreign_receiver", "foreign_receiver_with_current_source",
     "chapter_body", "appendix_body", "two_instruments", "two_instruments_one_citation",
     "publication_disagrees", "cached_base_disagrees", "cached_other_formula",
+    "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
 ])
 def test_wrapped_replacement_source_controls_older_base_replay(source_defect: str | None) -> None:
     amender = "2016:13"
@@ -8137,6 +8138,7 @@ def test_wrapped_replacement_source_controls_older_base_replay(source_defect: st
     archive_conflict = source_defect in {
         "chapter_body", "appendix_body", "two_instruments", "two_instruments_one_citation",
         "publication_disagrees", "cached_base_disagrees", "cached_other_formula",
+        "appendices_body", "transition_body", "unbound_heading", "wrong_sfs_with_complete_cache",
     }
     base = "2015:285" if foreign_receiver or source_defect == "cached_base_disagrees" else "2015:284"
     base_ir = build_se_official_base_statute({
@@ -8165,12 +8167,16 @@ Denna förordning träder i kraft den 1 mars 2016.
 """
     edits = {
         "wrong_sfs": ("SFS 2016:13", "SFS 2016:14"),
+        "wrong_sfs_with_complete_cache": ("SFS 2016:13", "SFS 2016:14"),
         "wrong_instrument": ("2 §§ förordningen (2015:284)", "2 §§ förordningen (2014:284)"),
         "different_split": ("att 1 och\n2 §§", "att 1, 2 och\n3 §§"),
         "chapter": ("att 1 och", "att 4 kap. 1 och"),
         "extra_provision": ("\n\nDenna", "\n3 § Påstådd ny lydelse.\n\nDenna"),
         "chapter_body": ("\n2 § Ny", "\n3 kap.\nFrämmande kapiteltext.\n2 § Ny"),
         "appendix_body": ("\n2 § Ny", "\nBilaga 1\nFrämmande bilagetext.\n2 § Ny"),
+        "appendices_body": ("\n2 § Ny", "\nBilagor\n1. Främmande bilagetext.\n2 § Ny"),
+        "transition_body": ("\n2 § Ny", "\nÖvergångsbestämmelser\nEn särskild regel för annan lag.\n2 § Ny"),
+        "unbound_heading": ("\n2 § Ny", "\nProtokollsanteckningar\nEn annan bestämmelse.\n2 § Ny"),
         "publication_disagrees": ("10 februari 2016", "11 februari 2016"),
     }
     if source_defect in edits:
@@ -8187,10 +8193,14 @@ Denna förordning träder i kraft den 1 mars 2016.
     cached_clause = f"{old_clause} 2 §§ förordningen (2015:284) om något ska ha följande lydelse."
     if source_defect == "cached_base_disagrees":
         old_act.update(amended_act_sfs_id=base, enacting_clause=cached_clause)
+    if source_defect == "wrong_sfs_with_complete_cache":
+        old_act["enacting_clause"] = cached_clause
     if source_defect == "cached_other_formula":
         old_act["enacting_clause"] = cached_clause.replace("Regeringen föreskriver att", "Härigenom föreskrivs dels att")
     if source_defect == "foreign_receiver_with_current_source":
-        old_act = se_official_act_text_to_dict(parse_se_official_act_text(clean_se_pdf_text(source), amender))
+        old_act = se_official_act_text_to_dict(
+            parse_se_official_act_text(clean_se_pdf_text(source), amender, recover_wrapped=True)
+        )
         assert "följande lydelse" in old_act["enacting_clause"]
     stored = {
         se_official_base_ir_locator(base): json.dumps(base_ir.to_jsonable_dict()).encode(),
@@ -8243,6 +8253,8 @@ Denna förordning träder i kraft den 1 mars 2016.
             ]
             assert findings[0]["detail"]["source_locator"] == se_pdf_text_locator(amender)
             assert "ska ha följande lydelse." in findings[0]["detail"]["source_excerpt"]
+            if source_defect == "wrong_sfs_with_complete_cache":
+                assert findings[0]["detail"]["printed_masthead"] == "SFS 2016:14"
             writable = _FakeArchive(stored=dict(stored))
             with pytest.raises(SeCapabilityGap) as excinfo:
                 compile_se_official_ops_to_archive(writable, amender)

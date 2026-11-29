@@ -435,6 +435,7 @@ class SEOfficialActText:
     footnotes: tuple[str, ...] = ()
     truncated_enacting_clause: str = ""
     printed_wrapped_replacement_clause: str = ""
+    wrapped_body_needs_layout: bool = False
 
 
 @dataclass(frozen=True)
@@ -2708,29 +2709,29 @@ def _se_proves_closed_section_wording(
     act_type: str,
     base_title: str,
     amended_act_sfs_id: str,
-) -> bool:
-    """Bind the entire printed formula and its body to one unchaptered statute."""
+) -> bool | None:
+    """Return whether the closed formula's body needs PDF layout evidence."""
     if (
         not amended_act_sfs_id
         or _SE_SFS_ID_RE.findall(base_title) != [amended_act_sfs_id]
     ):
-        return False
+        return None
     name, citation, description = base_title.partition(f" ({amended_act_sfs_id})")
     if (
         not citation or not _SE_NAMED_STATUTE_RE.fullmatch(name)
         or (description and not description.startswith((" om ", " med anledning av ")))
         or _SE_NAMED_STATUTE_RE.search(description)
     ):
-        return False
+        return None
     if _unsupported_plain_section_spans(label_text):
-        return False
+        return None
     labels = _extract_labels_from_label_list(label_text)
     if not labels or _extract_replace_section_labels_from_clause(clause) != labels:
-        return False
+        return None
     first_body_line = next((line for line in body_lines if line), "")
     first_section = _SECTION_RE.match(first_body_line)
     if first_section is None or _label_norm(first_section["label"]) != labels[0]:
-        return False
+        return None
     # Prove the same commencement boundary the ordinary body reader uses.
     first_temporal_line = next(
         (i for i, line in enumerate(body_lines)
@@ -2738,11 +2739,14 @@ def _se_proves_closed_section_wording(
         len(body_lines),
     )
     if not _se_has_plain_commencement(" ".join(body_lines[first_temporal_line:]), act_type):
-        return False
+        return None
     printed_labels: list[str] = []
+    needs_layout = False
     for index, body_line in enumerate(body_lines[:first_temporal_line]):
+        if not body_line:
+            continue
         if _APPENDIX_RE.match(body_line):
-            return False
+            return None
         if chapter := _CHAPTER_RE.match(body_line):
             previous = body_lines[index - 1].casefold() if index else ""
             citation = _SECTION_RE.match(chapter["title"])
@@ -2754,7 +2758,7 @@ def _se_proves_closed_section_wording(
                     or _is_lowercase_wrapped_cross_reference(citation["tail"])
                 )
             ):
-                return False
+                return None
         if section := _SECTION_RE.match(body_line):
             tail = _clean_official_section_tail(body_line, section["tail"])
             if (
@@ -2763,11 +2767,16 @@ def _se_proves_closed_section_wording(
                 and not _is_lowercase_wrapped_cross_reference(tail)
             ):
                 printed_labels.append(_label_norm(section["label"]))
-    return tuple(printed_labels) == labels
+                needs_layout |= not tail.endswith((".", "?", "!"))
+                continue
+        needs_layout = True
+    return needs_layout if tuple(printed_labels) == labels else None
 
 
-def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
-    """Parse cleaned official SFS PDF text into a structured act surface."""
+def parse_se_official_act_text(
+    text: str, sfs_id: str, *, recover_wrapped: bool = False,
+) -> SEOfficialActText:
+    """Parse official text. The archive reader checks wrapped source proposals."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     lines = [line.strip() for line in normalized.split("\n")]
 
@@ -2834,7 +2843,8 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
     enacting_clause_lines: list[str] = []
     truncated_enacting_clause = ""
     printed_wrapped_replacement_clause = ""
-    if is_amending_act and (boundary := _se_wrapped_replacement_opening(main_lines)):
+    wrapped_body_needs_layout = False
+    if recover_wrapped and is_amending_act and (boundary := _se_wrapped_replacement_opening(main_lines)):
         old_end, clause_end = boundary
         formula = _normalize_space(" ".join(main_lines[:clause_end]))
         category, separator, base_title = title.casefold().removesuffix(";").partition(" om ändring i ")
@@ -2842,13 +2852,16 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
             label_text := _se_closed_replacement_operands(formula, base_title)
         ):
             printed_wrapped_replacement_clause = formula
-            if not any(_APPENDIX_RE.match(line) for line in trailing_lines) and _se_proves_closed_section_wording(
-                formula, label_text, main_lines[clause_end:], act_type=category,
-                base_title=base_title, amended_act_sfs_id=amended_act_sfs_id,
-            ):
-                truncated_enacting_clause = _join_preserving_paragraphs(main_lines[:old_end])
-                enacting_clause_lines = main_lines[:clause_end]
-                main_lines = main_lines[clause_end:]
+            if not any(_APPENDIX_RE.match(line) for line in trailing_lines):
+                needs_layout = _se_proves_closed_section_wording(
+                    formula, label_text, main_lines[clause_end:], act_type=category,
+                    base_title=base_title, amended_act_sfs_id=amended_act_sfs_id,
+                )
+                if needs_layout is not None:
+                    wrapped_body_needs_layout = needs_layout
+                    truncated_enacting_clause = _join_preserving_paragraphs(main_lines[:old_end])
+                    enacting_clause_lines = main_lines[:clause_end]
+                    main_lines = main_lines[clause_end:]
     provision_lines: list[str] = []
     effective_lines: list[str] = []
     seen_section = False
@@ -3066,6 +3079,7 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
         footnotes=footnotes,
         truncated_enacting_clause=truncated_enacting_clause,
         printed_wrapped_replacement_clause=printed_wrapped_replacement_clause,
+        wrapped_body_needs_layout=wrapped_body_needs_layout,
     )
 
 

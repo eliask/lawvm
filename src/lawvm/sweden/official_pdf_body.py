@@ -1,0 +1,179 @@
+"""Check section ownership in the printed layout of a wrapped SFS amendment."""
+
+from dataclasses import dataclass
+from io import BytesIO
+from typing import Any
+
+import pdfplumber
+from pdfplumber.utils.exceptions import PdfminerException
+
+from lawvm.sweden.grafter import (
+    SEOfficialActText,
+    _SECTION_RE,
+    _clean_official_section_tail,
+    _is_se_body_footnote_line,
+    _join_wrapped_lines,
+    _label_norm,
+    _normalize_space,
+)
+
+
+@dataclass(frozen=True)
+class _BodyType:
+    regular: str
+    italic: str
+    bold: str
+    size: float
+    line_pitch: float
+    column_width: float
+
+
+# Older and newer SFS editions use a continuous Times body column. Section
+# markers are bold at the same size and start at the normal column margin.
+_SFS_BODY_TYPES = (
+    _BodyType("Times-Roman", "Times-Italic", "Times-Bold", 9.6, 11.8, 294.5),
+    _BodyType("TimesNewRomanPSMT", "TimesNewRomanPS-ItalicMT", "TimesNewRomanPS-BoldMT", 11.5, 13.6, 347.1),
+)
+
+
+def _font(char: dict[str, Any]) -> str:
+    return char["fontname"].split("+")[-1]
+
+
+def _ordinary_body_glyph(char: dict[str, Any], style: _BodyType) -> bool:
+    return abs(char["size"] - style.size) < 0.15 and _font(char) in {style.regular, style.italic}
+
+
+def _without_spaces(text: str) -> str:
+    return "".join(text.split())
+
+
+def _outside_column_numeral(
+    line: str, chars: list[dict[str, Any]], numeral: str, margin: float, width: float,
+) -> tuple[str, list[dict[str, Any]]]:
+    length = len(numeral)
+    if line.startswith(numeral + " ") and chars[length - 1]["x1"] < margin - 3:
+        return line.removeprefix(numeral + " "), chars[length:]
+    if line.endswith(" " + numeral) and chars[-length]["x0"] > margin + width + 3:
+        return line.removesuffix(" " + numeral), chars[:-length]
+    return line, chars
+
+
+def _starts_printed_footnote(line: str, chars: list[dict[str, Any]]) -> bool:
+    if _is_se_body_footnote_line(line):
+        return True
+    # The note's superscript can be glued to its lead phrase by the renderer.
+    marker_length = len(line) - len(line.lstrip("0123456789"))
+    return (
+        0 < marker_length < len(chars)
+        and all(char["size"] < chars[marker_length]["size"] - 0.5 for char in chars[:marker_length])
+        and _is_se_body_footnote_line(line[marker_length:].strip())
+    )
+
+
+def _se_printed_body_disagreement(pdf_bytes: bytes, act: SEOfficialActText) -> str:
+    """Return the first unproved part of the layout, or an empty string."""
+    labels = tuple(provision.label for provision in act.provisions)
+    if not labels:
+        return "The printed replacement has no section payload."
+    try:
+        pdf = pdfplumber.open(BytesIO(pdf_bytes))
+    except PdfminerException:
+        return "The original PDF layout could not be read."
+
+    paragraphs: list[list[str]] = []
+    body_type: _BodyType | None = None
+    masthead = f"SFS {act.sfs_id}"
+    first_page_id = False
+    ended = False
+    with pdf:
+        if len(pdf.pages) > 16:
+            return "The PDF is outside the supported single-column layout."
+        for page_index, page in enumerate(pdf.pages, 1):
+            margin: float | None = None
+            previous_top: float | None = None
+            footnotes_started = False
+            for row in page.extract_text_lines():
+                line = _normalize_space(row["text"])
+                chars = [char for char in row["chars"] if char["text"].strip()]
+                if line == masthead or line.startswith(masthead + " ") or line.endswith(" " + masthead):
+                    first_page_id |= page_index == 1
+                    if line == masthead:
+                        continue
+                    length = len(_without_spaces(masthead))
+                    chars = chars[length:] if line.startswith(masthead) else chars[:-length]
+                    line = line.removeprefix(masthead + " ").removesuffix(" " + masthead)
+
+                marker = _SECTION_RE.match(line)
+                marker_width = len(_without_spaces(marker["label"])) + 1 if marker is not None else 0
+                marker_type = next(
+                    (style for style in _SFS_BODY_TYPES if 0 < marker_width < len(chars) and all(
+                        _font(char) == style.bold and abs(char["size"] - style.size) < 0.15
+                        for char in chars[:marker_width]
+                    )),
+                    None,
+                )
+                if marker is not None and marker_type is not None:
+                    if len(paragraphs) >= len(labels) or _label_norm(marker["label"]) != labels[len(paragraphs)]:
+                        return "The PDF section anchors do not match the replacement list."
+                    if body_type is not None and (marker_type != body_type or ended or footnotes_started):
+                        return "An additional section boundary occurs outside the replacement body."
+                    body_type = marker_type
+                    current_margin = chars[0]["x0"]
+                    if margin is not None and abs(current_margin - margin) > 0.8:
+                        return "The PDF section anchors do not share one body column."
+                    body_chars = chars[marker_width:]
+                    while (
+                        body_chars and body_chars[0]["text"].isdecimal()
+                        and body_chars[0]["size"] < body_type.size - 0.5
+                    ):
+                        body_chars = body_chars[1:]
+                    if not body_chars or not all(_ordinary_body_glyph(char, body_type) for char in body_chars):
+                        return f"The PDF does not establish the body following section {labels[len(paragraphs)]}."
+                    margin = current_margin
+                    paragraphs.append([_clean_official_section_tail(line, marker["tail"])])
+                    previous_top = chars[0]["top"]
+                    continue
+                if body_type is None or ended:
+                    continue
+                if line == _normalize_space(act.effective_clause):
+                    if footnotes_started:
+                        return "The PDF commencement follows a printed page-footnote boundary."
+                    ended = True
+                    continue
+                if line == str(page_index):
+                    continue
+                if margin is not None:
+                    line, chars = _outside_column_numeral(line, chars, str(page_index), margin, body_type.column_width)
+
+                regular = [char for char in chars if _ordinary_body_glyph(char, body_type)]
+                if not regular and chars and all(char["size"] < body_type.size - 0.5 for char in chars):
+                    if not footnotes_started and not _starts_printed_footnote(line, chars):
+                        return f"The PDF body has smaller text without a page-note anchor: {line[:140]}"
+                    # An explicitly marked page-note suffix ends this page's
+                    # body. The extracted body must exclude that suffix too.
+                    footnotes_started = True
+                    continue
+                if footnotes_started:
+                    return "The page's section body resumes after a printed footnote."
+                if len(regular) < len(chars):
+                    return f"The PDF body contains an unproved layout line: {line[:140]}"
+                if not regular:
+                    return "The PDF body contains an unreadable line."
+                if margin is not None and (
+                    not margin - 0.8 <= regular[0]["x0"] <= margin + body_type.size + 0.8
+                    or regular[-1]["x1"] > margin + body_type.column_width + 1.5
+                ):
+                    return f"The PDF body contains text outside its section column: {line[:140]}"
+                top = regular[0]["top"]
+                if previous_top is not None and abs(top - previous_top - body_type.line_pitch) > 0.8:
+                    return "The PDF has a layout break inside a replacement section."
+                previous_top = top
+                paragraphs[-1].append(line)
+
+    if not first_page_id or not ended or len(paragraphs) != len(labels):
+        return "The PDF does not establish the complete replacement body and commencement boundary."
+    for provision, lines in zip(act.provisions, paragraphs, strict=True):
+        if _without_spaces(_join_wrapped_lines(lines)) != _without_spaces(provision.text):
+            return f"The extracted text of section {provision.label} differs from the printed section body."
+    return ""

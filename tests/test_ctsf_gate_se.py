@@ -165,8 +165,7 @@ def test_se_baseline_path_is_under_tests_data():
 
 @requires_se_corpus
 @pytest.mark.parametrize(("sfs_id", "effective", "section_count", "last_label", "witness"), [
-    ("2005:480", "2005-07-01", 13, "25", "Avgörandet får överklagas av den enskilde."),
-    ("2018:1326", "2018-09-01", 13, "27", "kontrollprogram som kan krävas enligt 26 kap. 19 § miljöbalken."),
+    ("2011:389", "2011-05-15", 12, "42", "Tullverket"),
     ("2022:587", "2022-07-01", 18, "33", "den mätutrustning som behövs vid undantag enligt 32 §."),
 ])
 def test_printed_wrapped_replacement_reaches_dated_replay(
@@ -184,6 +183,24 @@ def test_printed_wrapped_replacement_reaches_dated_replay(
     assert report["adjudications"] == []
     (last_row,) = tuple(row for row in report["rows"] if row["section"] == last_label)
     assert witness in last_row["replay_text"]
+
+
+@requires_se_corpus
+@pytest.mark.parametrize(("sfs_id", "polluted_section"), [("2005:480", "3"), ("2018:1326", "5")])
+def test_printed_page_footnote_cannot_enter_replacement_section(sfs_id: str, polluted_section: str) -> None:
+    from lawvm.sweden.fetch import check_se_official_replay, open_se_archive, se_official_pdf_locator
+    from lawvm.tools.se_anchor_manifest import _default_db
+
+    with open_se_archive(_default_db(), readonly=True) as archive:
+        report = check_se_official_replay(archive, sfs_id)
+
+    assert report["outcome"] == "precondition_issues_blocking"
+    assert not report["rows"]
+    (finding,) = report["adjudications"]
+    assert finding["kind"] == "se_official_wrapped_replacement_source_conflict"
+    assert finding["blocking"]
+    assert f"section {polluted_section} differs" in finding["message"]
+    assert finding["detail"]["pdf_locator"] == se_official_pdf_locator(sfs_id)
 
 
 @requires_se_corpus
