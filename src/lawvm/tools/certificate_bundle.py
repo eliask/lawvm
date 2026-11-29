@@ -3987,6 +3987,7 @@ def _schedule_matches_window(
 class _DraftTimelineEvidence:
     breaks: tuple[TimelineBreak, ...]
     schedules: Mapping[LegalAddress, Sequence[Mapping[str, Any]]]
+    ordinal_displays: frozenset[str]
 
 
 def _timeline_break_boundaries(breaks: Iterable[TimelineBreak]) -> set[str]:
@@ -4060,7 +4061,12 @@ def _draft_timeline_evidence(
             retired.update(matching)
         schedules.setdefault(address, []).append(delta)
     return _DraftTimelineEvidence(
-        tuple(item for item in breaks if item not in retired), schedules,
+        tuple(item for item in breaks if item not in retired),
+        schedules,
+        frozenset(
+            str(item.target_address) for item in breaks
+            if item.target_address is not None and item.target_address.ordinals
+        ),
     )
 
 
@@ -4079,6 +4085,13 @@ def _verify_draft_timeline_projection(
     _require(
         address is None or (str(address) == wrapper.address and not address.ordinals),
         "draft certificate universe cannot bind an ordinal or a different resolved address",
+    )
+    _require(
+        not any(
+            wrapper.address == display or wrapper.address.startswith(f"{display}/")
+            for display in evidence.ordinal_displays
+        ),
+        "draft certificate universe cannot distinguish an ordinal-scoped timeline finding",
     )
     _require(
         address is not None or payload.get("address_candidates") == [],

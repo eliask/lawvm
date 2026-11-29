@@ -51,7 +51,9 @@ materialized window retains its exact schedule delta there. Its claim must
 agree with the window and any original occupancy refusal it reconciles.
 Known refusal dates and window bounds inside the covered time scope are
 committed interval boundaries, even when the legal text did not change.
-The certificate universe currently identifies addresses by their display
-strings, so a resolved ordinal cannot be vouched for by that universe.
-The live query and its finding still retain the ordinal. The certificate
-check establishes consistency with the bundle's own ledger.
+The certificate universe currently identifies addresses by display string.
+A row cannot distinguish multiple occurrences at the same displayed
+address. The certificate reader withholds a row that overlaps such an
+ordinal-scoped finding even if the row omits the ordinal. The live
+response and its finding retain the ordinal. The certificate check
+establishes consistency with the bundle's own ledger.

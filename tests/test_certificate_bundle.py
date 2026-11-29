@@ -3486,11 +3486,21 @@ def test_draft_bundle_rejects_changed_dated_occupancy_population(
 
 
 @_corpus_skip
-def test_draft_bundle_refuses_a_known_break_without_a_time_axis_boundary(
-    draft_bundle_482: Path, tmp_path: Path,
+@pytest.mark.parametrize(
+    ("effective", "ordinal", "diagnostic"),
+    (
+        ("2025-07-02", False, "committed time axis omits.*2025-07-02"),
+        ("2025-07-22", True, "cannot distinguish an ordinal-scoped timeline finding"),
+    ),
+)
+def test_draft_bundle_requires_an_exact_finding_subject(
+    draft_bundle_482: Path, tmp_path: Path, effective: str, ordinal: bool, diagnostic: str,
 ) -> None:
-    forged = tmp_path / "omitted_timeline_boundary"
+    forged = tmp_path / "missing_timeline_subject"
     shutil.copytree(draft_bundle_482, forged)
+    # Both variants retain the same unqualified selected state. The full
+    # finding above that state exposes the lost date boundary or occurrence.
+    address = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),) if ordinal else ())
     _append_timeline_findings(forged, [{
         "diagnostic_code": "APPLY.OCCUPANCY_POLICY_VIOLATION",
         "role": "observation",
@@ -3500,14 +3510,14 @@ def test_draft_bundle_refuses_a_known_break_without_a_time_axis_boundary(
         "phase": "apply",
         "timeline_source_work_id": "2024/482",
         "detail": {
-            "target_address": {"path": [{"kind": "section", "label": "1"}]},
+            "target_address": legal_address_wire(address),
             "incoming_source_statute": "2024/482",
-            "incoming_effective": "2025-07-02",
+            "incoming_effective": effective,
             "current_occupancy": "absent",
             "op_id": "test.occupancy:off-axis",
         },
     }])
-    with pytest.raises(BundleSelfCheckError, match="committed time axis omits.*2025-07-02"):
+    with pytest.raises(BundleSelfCheckError, match=diagnostic):
         verify_bundle(forged)
 
 
