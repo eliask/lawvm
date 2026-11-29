@@ -98,7 +98,7 @@ def test_prose_href_disagreement_is_retained_beside_primary_finding() -> None:
     (instruction,) = report.instructions
     assert instruction.operation is not None
     operations = (instruction.operation, *instruction.extra_operations)
-    assert operations
+    assert len(operations) == 4
     for operation in operations:
         assert PROSE_HREF_DISAGREEMENT_RULE_ID in operation.provenance_tags
         assert operation.target.path[:2] == (
