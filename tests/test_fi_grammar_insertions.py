@@ -116,6 +116,35 @@ def test_postfix_chapter_inserts_decline_unscoped_successor(tail: str) -> None:
     assert decline.parser_text[start:end] == "97"
 
 
+@pytest.mark.parametrize("section_marker", ["§:ään", "§:ssä", "pykälässä", "§:n"])
+@pytest.mark.parametrize("earlier", ["", "8 a § sekä ", "8 a § 6 lukuun sekä "])
+def test_postfix_chapter_inserts_require_nominative_section(
+    section_marker: str, earlier: str,
+) -> None:
+    result = parse_clause(
+        f"lisätään asetukseen uusi {earlier}9 b {section_marker} 7 lukuun seuraavasti:"
+    )
+
+    assert result.parser_lane == "grammar_declined"
+    assert extract_legal_ops_from_parse_result(result) == []
+    decline = result.grammar_decline_evidence
+    assert decline is not None
+    assert decline.reason == "postfix chapter insertion requires a nominative section"
+    assert decline.token_text == section_marker
+
+
+@pytest.mark.parametrize("verb", ["muutetaan", "kumotaan", "siirretään"])
+def test_postfix_chapter_inserts_require_insertion_verb(verb: str) -> None:
+    result = parse_clause(
+        f"{verb} asetukseen uusi 8 a § sekä 9 b § 7 lukuun seuraavasti:"
+    )
+
+    assert result.parser_lane == "grammar_declined"
+    assert extract_legal_ops_from_parse_result(result) == []
+    assert result.grammar_decline_evidence is not None
+    assert result.grammar_decline_evidence.reason == "postfix chapter insertion requires an insertion verb"
+
+
 def test_archived_1997_450_starts_with_postfix_chapter_inserts() -> None:
     store = get_corpus_store(readonly=True)
     try:

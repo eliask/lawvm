@@ -101,6 +101,7 @@ from lawvm.finland.johtolause.grammar.sections import (
     recognize_section_ref,
 )
 from lawvm.finland.johtolause.grammar.tail import (
+    NonNominativePostfixSection,
     emit_exception_nodes,
     emit_postfix_insert_nodes,
     recognize_exception,
@@ -1824,7 +1825,7 @@ def _try_recognize_target(
         and scan.cur.tokens[batch_start].cat == "CITATION_SPAN"
     )
     if verb is SourceVerb.LISATA:
-        postfix = _try_postfix_insert(scan, part, require_uusi=True)
+        postfix = _try_postfix_insert(scan, part, verb=verb, require_uusi=True)
         if postfix is not None:
             _record_non_profile_continuation(
                 observation.observer,
@@ -2387,7 +2388,7 @@ def _try_chapter_backref(
 
 
 def _try_postfix_insert(
-    scan: _Scan, part: str, *, require_uusi: bool = False
+    scan: _Scan, part: str, *, verb: SourceVerb | None, require_uusi: bool = False
 ) -> list[SurfaceNode] | None:
     """Recognize a ``[lakiin] [uusi] <num> § lukuun <chap> …`` postfix arm.
 
@@ -2405,10 +2406,15 @@ def _try_postfix_insert(
     elif require_uusi:
         scan.goto(saved)
         return None
-    parsed = recognize_postfix_insert(scan, part)
+    try:
+        parsed = recognize_postfix_insert(scan, part)
+    except NonNominativePostfixSection as exc:
+        raise OutOfScope(str(exc), token_index=exc.token_index) from exc
     if parsed is None:
         scan.goto(saved)
         return None
+    if verb is not SourceVerb.LISATA:
+        raise OutOfScope("postfix chapter insertion requires an insertion verb", token_index=parsed.span.start)
     end = scan.pos
     if _sep(scan) is not None:
         _skip_sentinels(scan)
@@ -3694,7 +3700,7 @@ def _parse_verb_group(
         # and ``uusi``). Only an insertion batch reaches this; the emitted SECTION
         # insertions keep the batch's insertion family (no mixed grouping).
         if kind == "insertion":
-            pf_nodes = _try_postfix_insert(scan, part)
+            pf_nodes = _try_postfix_insert(scan, part, verb=verb)
             if pf_nodes is not None:
                 _record_non_profile_continuation(
                     source_expression_recorder,

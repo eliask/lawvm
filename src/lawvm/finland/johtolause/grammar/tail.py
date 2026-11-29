@@ -196,7 +196,7 @@ def emit_exception_nodes(
 # Rule: fi.insertion_section_postfix_chapter
 #
 # Pattern (one or more arms, sep + optional "uusi" between arms):
-#     number_list  §(non-GEN)  ( LUKU:ILL number_with_suffix      # § lukuun N
+#     number_list  §(NOM)      ( LUKU:ILL number_with_suffix      # § lukuun N
 #                              | number_with_suffix LUKU:ILL )     # § N lukuun
 # Faithful port of the retired surface parser's ``_postfix_chapter_section_inserts``.  Each arm is a
 # (possibly coordinated) section list sharing one postfix chapter; the emitter
@@ -210,6 +210,14 @@ class ParsedPostfixInsert:
 
     span: Span
     arms: tuple[tuple[str, str], ...]
+
+
+class NonNominativePostfixSection(ValueError):
+    """An oblique section marker in an otherwise explicit postfix chapter arm."""
+
+    def __init__(self, token_index: int) -> None:
+        super().__init__("postfix chapter insertion requires a nominative section")
+        self.token_index = token_index
 
 
 def recognize_postfix_chapter(scan: _Scan) -> str | None:
@@ -247,8 +255,9 @@ def _postfix_arm(scan: _Scan) -> list[tuple[str, str]] | None:
     nums = _number_list(scan)
     if not nums:
         return None
+    section_index = scan.pos
     t = scan.peek()
-    if not (t and t.cat == "PYKALA" and t.case != "GEN"):
+    if t is None or t.cat != "PYKALA":
         scan.goto(arm_saved)
         return None
     scan.advance()  # consume §
@@ -256,6 +265,10 @@ def _postfix_arm(scan: _Scan) -> list[tuple[str, str]] | None:
     if chap is None:
         scan.goto(arm_saved)
         return None
+    # The general lexer groups some oblique case forms under PYKALA/NOM for
+    # other constructions. The printed form establishes a whole section here.
+    if t.case != "NOM" or t.text.casefold() not in {"§", "§:t", "pykälä", "pykälät"}:
+        raise NonNominativePostfixSection(section_index)
     labels: list[tuple[str, str]] = []
     for n, sf in nums:
         expanded = _expand_range_single(n)
@@ -318,6 +331,7 @@ def emit_postfix_insert_nodes(
 
 
 __all__ = [
+    "NonNominativePostfixSection",
     "NumSuffix",
     "ParsedException",
     "ParsedPostfixInsert",
