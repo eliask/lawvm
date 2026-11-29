@@ -36,7 +36,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from lawvm.core.semantic_types import FacetKind
-from lawvm.core.recognizer import Cursor, Span
+from lawvm.core.recognizer import Scanner, Span
 from lawvm.finland.johtolause.lexicon import cat, cat_case
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.sentinels import SKIP_CATS as _SENTINEL_CATS
@@ -206,36 +206,7 @@ def _expand_range(start: NumSuffix, end: NumSuffix) -> list[NumSuffix]:
     return [start]
 
 
-# ---------------------------------------------------------------------------
-# A tiny mutable scanner over the Cursor, mirroring the old Stream's idioms.
-#
-# The combinators give transactional primitives, but the section family is a
-# sequence of context-sensitive choices that the old parser expressed as a
-# manual cursor. We keep that shape (it is the behavioral ground truth) by
-# wrapping the immutable Cursor in a thin advancing scanner — every recognizer
-# is still a pure function returning a new position, so backtracking remains
-# "drop the new position, keep the old".
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class _Scan:
-    """A mutable position over the token stream (recognizer-local scratch)."""
-
-    cur: Cursor
-
-    @property
-    def pos(self) -> int:
-        return self.cur.pos
-
-    def peek(self, offset: int = 0) -> Token | None:
-        return self.cur.peek(offset)
-
-    def advance(self, n: int = 1) -> None:
-        self.cur = self.cur.advance(n)
-
-    def goto(self, pos: int) -> None:
-        self.cur = Cursor(self.cur.tokens, pos)
+_Scan = Scanner[Token]
 
 
 # Combinator-built atomic token matchers (used by the scanner's leaf reads).

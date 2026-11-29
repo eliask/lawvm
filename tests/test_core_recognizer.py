@@ -15,6 +15,7 @@ from lawvm.core.recognizer import (
     Cursor,
     Parser,
     Recognition,
+    Scanner,
     Span,
     Witnessed,
     commit,
@@ -36,6 +37,18 @@ def tok(kind: str) -> Parser[str, str]:
 
 def cur(*kinds: str) -> Cursor[str]:
     return Cursor(tokens=kinds)
+
+
+def test_scanner_repositions_without_moving_another_reader() -> None:
+    start = cur("a", "b")
+    scan = Scanner(start)
+    other = Scanner(start)
+    scan.advance(2)
+    assert scan.peek() is None
+    assert scan.peek(-1) == "b"
+    scan.goto(1)
+    assert scan.peek() == "b"
+    assert (start.pos, other.pos, other.peek()) == (0, 0, "a")
 
 
 # --- Span ---

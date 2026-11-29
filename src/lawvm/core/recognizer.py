@@ -108,6 +108,28 @@ class Cursor(Generic[_Tok_co]):
         return Cursor(self.tokens, min(self.pos + n, len(self.tokens)))
 
 
+class Scanner[Tok]:
+    """A mutable read position for a production over an immutable cursor."""
+
+    __slots__ = ("cur",)
+
+    def __init__(self, cur: Cursor[Tok]) -> None:
+        self.cur = cur
+
+    @property
+    def pos(self) -> int:
+        return self.cur.pos
+
+    def peek(self, offset: int = 0) -> Tok | None:
+        return self.cur.peek(offset)
+
+    def advance(self, n: int = 1) -> None:
+        self.cur = self.cur.advance(n)
+
+    def goto(self, pos: int) -> None:
+        self.cur = Cursor(self.cur.tokens, pos)
+
+
 # ---------------------------------------------------------------------------
 # ParseResult — the transactional success/failure value.
 # ---------------------------------------------------------------------------
@@ -610,6 +632,7 @@ __all__ = [
     "Parser",
     "Recognition",
     "ResidualSpan",
+    "Scanner",
     "SourceToken",
     "Span",
     "Witnessed",
