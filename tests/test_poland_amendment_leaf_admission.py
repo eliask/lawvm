@@ -278,3 +278,57 @@ def test_archive_withheld_leaves_follow_their_target_and_keep_the_full_source_ac
     for leaf in cycle:
         assert all(clause.text != leaf.text for clause in annex.clauses)
         assert any(row.blocking and row.snippet == leaf.text for row in annex.residuals)
+
+
+def test_quoted_act_title_cannot_assign_a_withheld_instruction_to_that_act() -> None:
+    archive = _pilot_archive()
+    base = "https://api.sejm.gov.pl/eli/acts/"
+    first, second, source = "DU/2000/718", "DU/2001/719", "DU/2011/676"
+    for work, title in ((first, "Ustawa z dnia 1 stycznia 2000 r. o emeryturach powszechnych"), (second, "Ustawa o ubezpieczeniach społecznych")):
+        detail = json.loads(_metadata(work))
+        detail["title"] = title
+        archive.payloads[base + work] = json.dumps(detail).encode()
+    detail = json.loads(archive.payloads[base + source])
+    detail["references"] = {"Akty zmienione": [{"id": first}, {"id": second}]}
+    archive.payloads[base + source] = json.dumps(detail).encode()
+    for suffix in ("/struct", "/text.html"):
+        archive.payloads[base + second + suffix] = archive.payloads[base + first + suffix]
+    locator = base + source + "/text.html"
+    quoted = _SENATU.replace("i Sądu", "ustawa o ubezpieczeniach społecznych")
+    archive.payloads[locator] = archive.payloads[locator].decode().replace(
+        "Art. 1.", "Art. 1. W ustawie z dnia 1 stycznia 2000 r. o emeryturach powszechnych wprowadza się zmiany:",
+    ).replace(_SENATU, quoted).encode()
+
+    for work in (first, second):
+        report = compile_poland_archive_pilot(archive, source_work_id=source, target_work_id=work, strict=True)
+        assert any(
+            row.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED and row.snippet == quoted
+            for row in report.residuals
+        ) == (work == first)
+        if work == second:
+            assert report.operation_count == report.replay_applied_count == 0
+
+    # With neither an exact title nor a publication citation in the chapeau,
+    # an act name in quoted wording cannot assign even an admitted sibling.
+    archive.payloads[locator] = archive.payloads[locator].replace(
+        b"z dnia 1 stycznia 2000 r. ", b"",
+    )
+    for work in (first, second):
+        report = compile_poland_archive_pilot(archive, source_work_id=source, target_work_id=work, strict=True)
+        assert report.operation_count == report.replay_applied_count == 0
+        assert any(
+            row.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED" and row.snippet == _INSERT
+            for row in report.residuals
+        )
+
+
+def test_an_existing_point_cannot_contain_a_renumbered_subsection() -> None:
+    archive = _pilot_archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    archive.payloads[locator] = archive.payloads[locator].replace(b"2) w art. 6:", b"2) w pkt 5:")
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert _leaf(report, _RENUMBER).rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+    assert report.compilation is not None
+    assert all(op.action != StructuralAction.RENUMBER for op in report.compilation.lowered.operations)

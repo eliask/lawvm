@@ -46,14 +46,10 @@ _FAMILY_PREFILTER_RE = compile_classifier_regex(
 )
 
 
-def has_poland_amendment_family_marker(text: str) -> bool:
-    """Return whether ``text`` could belong to an admitted amendment family.
-
-    This is the parser's own prefilter, exported so source extraction routes a
-    unit on the vocabulary the parser admits.
-    """
-
-    return _FAMILY_PREFILTER_RE.search(text) is not None
+def poland_amendment_marker_start(text: str) -> int | None:
+    """Locate the first candidate amendment verb, before its payload."""
+    match = _FAMILY_PREFILTER_RE.search(text)
+    return match.start() if match is not None else None
 
 
 _TARGET_TOKEN_RE = compile_classifier_regex(
@@ -1681,6 +1677,12 @@ def _try_parse_existing_unit_renumber(
         _target_chain_before(clause, match.start(), start=target_start),
         scope,
     )
+    if outer is not None and _KIND_RANK[outer.kind] >= _KIND_RANK[source_kind]:
+        return _residual(
+            source_work_id=source_work_id, target_work_id=target_work_id,
+            text=clause, span=span, rule_id="POLAND.AST.RENUMBER_EXISTING_UNIT_UNADMITTED",
+            reason="the declared parent cannot contain the unit being renumbered",
+        )
     local = PLTargetRef(
         kind=source_kind,
         label=source_label.lower(),
