@@ -47,6 +47,7 @@ from lawvm.estonia.peg import (
     _ee_parse_residual_op,
     _ee_mask_quoted_spans,
     _ee_scoped_wording_operand,
+    _ee_standard_wording_matches_source,
     _extract_quoted_content,
     _instruction_preamble,
     _normalize_num,
@@ -100,6 +101,14 @@ _EE_OLD_FORMAT_DIRECT_TARGET_PREFIX_STRIP_BEFORE_CARRY_RULE = (
 )
 _EE_OLD_FORMAT_CARRIED_SECTION_SCOPE_RULE = "ee_old_format_carried_section_scope"
 _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RULE = "ee_old_format_explicit_section_block"
+_EE_PARENTHESIZED_SECTION_WITNESS = "parenthesized section heading "
+_EE_PARENTHESIZED_SECTION_HEADING_RE = compile_classifier_regex(
+    r"<p\b[^>]*>\s*<(?:b|strong)>\s*\(\d{1,3}\)\s*</(?:b|strong)>\s*"
+    r"Paragrahv(?:i|is)?[^<]{0,60}</p>",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.parenthesized_section_heading",
+    enable_prefilter=False,
+)
 _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RE = compile_classifier_regex(
     r"paragrahv(?:i|is)? (?P<section>\d{1,4}|\d{1,4} \d{1,3}|\d{1,4}[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3})"
     r"(?: ?| tehakse järgmised muudatused):",
@@ -952,7 +961,7 @@ def _has_embedded_open_quote_payload_section_header(html_block: str) -> bool:
     return False
 
 
-def _has_unclosed_payload_quote_after_formula(text: str) -> bool:
+def _has_unclosed_payload_quote_after_formula(text: str, *, account_nested: bool = False) -> bool:
     """True iff ``text`` carries a quoted payload whose opening quote has not
     been locally closed after its opening marker.
 
@@ -1043,6 +1052,8 @@ def _has_unclosed_payload_quote_after_formula(text: str) -> bool:
         # is exactly why the close-search must skip index 0.
         open_quote_chars = ("\u201e", "\u0022", "\u201c", "\u00ab", "\u02ee")
         if tail.startswith(open_quote_chars):
+            if account_nested:
+                return _quoted_span_end(tail, 0, tail[0], _EE_WORDING_QUOTE_CLOSERS[tail[0]]) is None
             return not bool(
                 re.search(r"[\u201c\u201d\u0022\u00bb\u02ee]", tail[1:])
             )
@@ -2575,6 +2586,35 @@ def split_plaintext_numbered_op_texts(text: str) -> list[str]:
     return clauses if len(clauses) > 1 else []
 
 
+def _old_format_read_parenthesized_context(content: str, items: list[str]) -> list[str]:
+    """Attach a source-proved parent to the existing item stream."""
+    headings: dict[str, bool] = {}
+    previous_end = 0
+    for source in _EE_PARENTHESIZED_SECTION_HEADING_RE.finditer(content):
+        heading = strip_old_format_html_text(source.group())
+        if _old_format_explicit_section_block(old_format_strip_item_label(heading)) is None:
+            continue
+        before = strip_old_format_html_text(content[previous_end:source.start()])
+        if _has_unclosed_payload_quote_after_formula(before, account_nested=True):
+            headings[heading] = False
+            continue
+        headings[heading] = heading not in headings
+        previous_end = source.end()
+    if not headings:
+        return items
+
+    bound: list[str] = []
+    current = ""
+    for item in items:
+        if item.startswith("("):
+            current = item if item in headings else ""
+        if current and not item.startswith("("):
+            heading = current if headings[current] else "?" + current
+            item = _with_op_text_rule(item, _EE_PARENTHESIZED_SECTION_WITNESS + heading)
+        bound.append(item)
+    return bound
+
+
 def old_format_extract_op_texts(content_block: str, block_header_text: str) -> list[str]:
     """Extract instruction texts from an old-format wrapper block.
 
@@ -2610,7 +2650,7 @@ def old_format_extract_op_texts(content_block: str, block_header_text: str) -> l
             _with_op_text_rule(text, _EE_OLD_FORMAT_OPEN_QUOTE_SECTION_HEADER_RULE)
             if _item_has_embedded_open_quote_payload_section_header(text)
             else text
-            for text in op_texts
+            for text in _old_format_read_parenthesized_context(item_source_block, op_texts)
         ]
 
     body_html = re.sub(
@@ -2983,20 +3023,35 @@ def old_format_lower_op_texts(
     lowered: list[LegalOperation] = []
     global_seq = seq_start
     last_section = initial_last_section
-    block_section = _old_format_explicit_section_block(section_block_header)
+    ordinary_block_section = _old_format_explicit_section_block(section_block_header)
     dotted = _EE_OLD_FORMAT_DOTTED_ITEM_RE.fullmatch(section_block_header)
 
     for op_text in op_texts:
         rule_tags: list[str] = []
+        parent_heading = ""
         while op_text.startswith(_OP_TEXT_RULE_PREFIX):
             end = op_text.find(_OP_TEXT_RULE_SUFFIX)
             if end < 0:
                 break
             rule_id = op_text[len(_OP_TEXT_RULE_PREFIX):end]
-            if rule_id:
+            if rule_id.startswith(_EE_PARENTHESIZED_SECTION_WITNESS):
+                parent_heading = rule_id.removeprefix(_EE_PARENTHESIZED_SECTION_WITNESS)
+            elif rule_id:
                 rule_tags.append(rule_id)
             op_text = op_text[end + len(_OP_TEXT_RULE_SUFFIX):]
         amendment_item_label = old_format_item_label(op_text)
+        block_section = ordinary_block_section
+        if parent_heading:
+            block_section = _old_format_explicit_section_block(old_format_strip_item_label(parent_heading))
+            if block_section is None:
+                residual = _ee_parse_residual_op(
+                    op_text, source, global_seq, rule_id="ee_relative_block_operand_unresolved",
+                    parser_action="parenthesized_item", unconsumed=op_text,
+                )
+                lowered.append(replace(residual, raw_text=op_text[:400]))
+                global_seq += 1
+                last_section = None
+                continue
         effective = op_text
         unproved_dotted_clause = False
         if dotted is not None:
@@ -3097,6 +3152,16 @@ def old_format_lower_op_texts(
             )]
         else:
             ops = extract_ee_ops(effective, source, seq_start=global_seq)
+        if parent_heading and inherited_block_section and not (
+            len(ops) == 1 and (patch := ops[0]).action is StructuralAction.TEXT_PATCH
+            and patch.payload is not None and patch.text_patch is not None
+            and patch.target.path[:1] == (("section", block_section),)
+            and _ee_standard_wording_matches_source(effective, patch.target, patch.payload, patch.text_patch)
+        ):
+            ops = [_ee_parse_residual_op(
+                op_text, source, global_seq, rule_id="ee_relative_block_operand_unresolved",
+                parser_action="parenthesized_item", unconsumed=op_text,
+            )]
         if dotted is not None and any(
             op.action is not StructuralAction.META
             and (
@@ -3182,7 +3247,7 @@ def old_format_lower_op_texts(
                 if op.action is not StructuralAction.META and witness_rule_id is None:
                     witness_rule_id = _EE_OLD_FORMAT_CARRIED_SECTION_SCOPE_RULE
             if inherited_block_section:
-                tags.extend((_EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RULE, section_block_header))
+                tags.extend((_EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RULE, parent_heading or section_block_header))
                 if op.action is not StructuralAction.META and witness_rule_id is None:
                     witness_rule_id = _EE_OLD_FORMAT_EXPLICIT_SECTION_BLOCK_RULE
                 op = replace(op, raw_text=old_format_strip_item_label(op_text)[:200])

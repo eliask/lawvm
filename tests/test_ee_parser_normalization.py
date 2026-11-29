@@ -3073,6 +3073,80 @@ def test_ee_file_payload_owns_numbered_markup_until_its_quote_closes(closer: str
     assert result.statute.body.children[:2] == statute.body.children[:2]
 
 
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_ee_parenthesized_published_section_scope_supersedes_previous_item() -> None:
+    from contextlib import closing
+
+    with closing(open_rt_archive(readonly=True)) as archive:
+        ops = parse_ee_amendment_ops(
+            fetch_rt_xml("71753", archive), "ee/71753", target_title="Sordikaitseseadus",
+        )
+    affected = [
+        op for op in ops
+        if op.action == StructuralAction.TEXT_PATCH and op.text_patch is not None
+        and op.text_patch.selector.match_text == "juriidiline isik"
+    ]
+    (replacement,) = affected
+    assert str(replacement.target) == "section:23/subsection:1"
+    assert replacement.witness_rule_id == "ee_old_format_explicit_section_block"
+    assert "(11) Paragrahvi 23:" in replacement.provenance_tags
+    assert any(
+        str(op.target) == "section:19/subsection:3" and "teine lause" in op.raw_text
+        for op in ops
+    )
+    assert any(
+        op.action is StructuralAction.META
+        and op.payload is not None
+        and op.payload.attrs.get("parser_action") == "parenthesized_item"
+        and "lõige 2 tunnistatakse kehtetuks" in op.payload.text
+        for op in ops
+    )
+
+    text = "Esmalt juriidiline isik. Seejärel juriidiline isik. Lõpuks juriidiline isik."
+    statute = IRStatute(
+        statute_id="ee/sordikaitse",
+        title="Sordikaitseseadus",
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(
+            IRNode(kind=IRNodeKind.SECTION, label=label, children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=text),
+            ))
+            for label in ("19", "23")
+        )),
+    )
+    result = apply_ee_ops_conserved(statute, affected)
+    assert result.statute.body.children[0] == statute.body.children[0]
+    assert result.statute.body.children[1].children[0].text == (
+        "Esmalt riigiasutus või juriidiline isik. Seejärel riigiasutus või juriidiline isik. "
+        "Lõpuks juriidiline isik."
+    )
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_ee_parenthesized_heading_inside_published_quote_cannot_supply_scope() -> None:
+    from contextlib import closing
+
+    with closing(open_rt_archive(readonly=True)) as archive:
+        original = fetch_rt_xml("71753", archive).decode()
+    closing_words = "juriidilise isiku puhul, väljastatud registripidaja poolt.»"
+    assert original.count(closing_words) == 1
+    nested = (
+        closing_words.removesuffix("»")
+        + "</p><p><b>(999)</b> Paragrahvis 99:</p>"
+        + "<p><b>1)</b> lõike 1 esimeses ja teises lauses asendatakse sõnad „AVARII” sõnadega „VÕÕRAS”."
+        + "</p><p><b>2)</b> lõige 2 sõnastatakse järgmiselt. »"
+    )
+    transferred = original.replace(closing_words, nested).encode()
+
+    ops = parse_ee_amendment_ops(transferred, "ee/71753", target_title="Sordikaitseseadus")
+
+    assert not any(op.text_patch and op.text_patch.selector.match_text == "AVARII" for op in ops)
+    assert any(
+        op.witness_rule_id == "ee_relative_block_operand_unresolved" and "AVARII" in op.raw_text
+        for op in ops
+    )
+    assert any(str(op.target) == "section:23/subsection:1" and op.text_patch for op in ops)
+
+
 def test_parse_ee_amendment_ops_keeps_old_format_section_insert_payload_before_commencement() -> None:
     archive = open_rt_archive(readonly=True)
     ops = parse_ee_amendment_ops(
