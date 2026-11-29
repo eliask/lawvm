@@ -9282,6 +9282,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
 
     # --- ee-chain-quality ---
+    from lawvm.estonia.rt_xml import rt_group_id
+
     ee_chain_quality_p = sub.add_parser(
         "ee-chain-quality",
         help="run consecutive-pair replay quality over an EE version chain",
@@ -9294,6 +9296,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     ee_chain_quality_p.add_argument(
         "grupi_ids",
         nargs="*",
+        type=rt_group_id,
         help="EE terviktekstiGrupiID values; default is a small built-in sample set",
     )
 

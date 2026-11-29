@@ -1,5 +1,7 @@
 from typing import Any, cast
 
+import pytest
+
 from lawvm.estonia.fetch import (
     AmendmentRef,
     RTXmlMetadataDiagnostic,
@@ -337,3 +339,12 @@ def test_extract_amendment_refs_preserves_riigikogu_term_start_partial_slice() -
         AmendmentRef(aktViide="105022014001", passed="2014-01-22", joustumine="2014-04-01"),
         AmendmentRef(aktViide="105022014001", passed="2014-01-22", joustumine="2015-03-24"),
     ]
+
+
+def test_invalid_redactions_identifier_cannot_reach_archive_or_network(monkeypatch) -> None:
+    def fail_fetch(*args, **kwargs):
+        pytest.fail("invalid group ID reached the fetcher")
+
+    monkeypatch.setattr("lawvm.estonia.fetch.fetch_rt_url", fail_fetch)
+    with pytest.raises(ValueError, match="group ID"):
+        fetch_redactions_feed("--help")

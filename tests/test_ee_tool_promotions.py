@@ -1,7 +1,11 @@
 import csv
+import runpy
+import sys
 from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from lawvm.tools import (
     bench_regression_guard,
@@ -147,6 +151,21 @@ def test_ee_ops_command_emits_compiled_ops_json(capsys) -> None:
     assert '"source_statute": "ee/125082023001"' in out
     assert '"target": "section:9_1"' in out
     assert '"witness_rule_id": "ee_act_citation_section_insert_target"' in out
+
+
+@pytest.mark.parametrize(("args", "exit_code"), [(["--help"], 0), (["--", "--help"], 2), (["123a"], 2)])
+def test_batch_quality_checks_arguments_before_archive(monkeypatch, capsys, args, exit_code) -> None:
+    def fail_open():
+        pytest.fail("invalid arguments or help must exit before opening the archive")
+
+    monkeypatch.setattr(ee_chain_quality, "open_rt_archive", fail_open)
+    script = Path(__file__).resolve().parents[1] / "scripts" / "ee_batch_quality.py"
+    monkeypatch.setattr(sys, "argv", [str(script), *args])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(script), run_name="__main__")
+    assert exc.value.code == exit_code
+    output = capsys.readouterr()
+    assert "ee-chain-quality" in (output.out if exit_code == 0 else output.err)
 
 
 def test_ee_chain_quality_run_chain_prints_totals(capsys, monkeypatch) -> None:

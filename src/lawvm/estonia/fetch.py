@@ -32,6 +32,7 @@ from lawvm.estonia.rt_xml import (
     extract_grupi_id,
     extract_tekstiliik,
     normalize_aktviide,
+    rt_group_id,
 )
 from lawvm.estonia import rt_xml as _rt_xml
 
@@ -187,7 +188,7 @@ def fetch_redactions_feed(
 
     Returns list sorted by effective date descending (newest first).
     """
-    url = f"{_BASE_URL}/akti_redaktsioonid.xml?grupiId={grupi_id}"
+    url = f"{_BASE_URL}/akti_redaktsioonid.xml?grupiId={rt_group_id(grupi_id)}"
     try:
         rss_bytes = fetch_rt_url(url, archive, max_age_hours=_FEED_CACHE_HOURS)
     except RuntimeError as exc:

@@ -135,6 +135,13 @@ class RTXmlMetadataDiagnostic:
         return payload
 
 
+def rt_group_id(value: str) -> str:
+    """Validate the numeric identifier used by the Riigi Teataja redactions feed."""
+    if not value.isascii() or not value.isdecimal():
+        raise ValueError("expected a Riigi Teataja group ID containing only digits")
+    return value
+
+
 def normalize_aktviide(raw: str) -> str:
     """Normalize aktViide to a plain numeric ID."""
     raw = raw.strip()
