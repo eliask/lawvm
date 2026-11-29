@@ -118,6 +118,12 @@ from lawvm.uk_legislation.savings_repeal_lowering import (
     is_source_owned_savings_repeal_candidate,
     validate_source_owned_savings_repeal,
 )
+from lawvm.uk_legislation.retained_article_substitution import (
+    RETAINED_ARTICLE_APPLICATION_UNAVAILABLE_RULE,
+    RETAINED_ARTICLE_SCOPE_UNREAD_RULE,
+    RetainedArticleSubstitution,
+    read_retained_article_substitution,
+)
 
 _UK_EFFECT_FEE_TARGET_REFINEMENT_FAILED_RULE_ID = "uk_effect_fee_target_refinement_failed"
 
@@ -753,6 +759,48 @@ def compile_effect_to_ir_ops(
     resulting zero-op structural effect as a PDF-only affecting-source gap rather
     than a generic target-geometry miss.
     """
+    retained = read_retained_article_substitution(
+        effect, extracted_el, source_root, source_authority_layer,
+    )
+    if retained is not None:
+        bound = isinstance(retained, RetainedArticleSubstitution)
+        if not bound:
+            reason = retained.reason
+        elif effect.affecting_territorial_application:
+            reason = (
+                f"The effects feed records territorial application {effect.affecting_territorial_application}. "
+                "This replay cannot select a territorial application."
+            )
+        else:
+            reason = "The published replacement is bound. Its territorial application is missing from the effects feed."
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=RETAINED_ARTICLE_APPLICATION_UNAVAILABLE_RULE if bound else RETAINED_ARTICLE_SCOPE_UNREAD_RULE,
+            family="applicability_scope" if bound else "source_context_elaboration",
+            reason_code="retained_article_application_unavailable" if bound else "retained_article_source_scope_unread",
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=_text_content(extracted_el) if extracted_el is not None else None,
+            detail=(
+                {
+                    "target": legal_address_identity_token(retained.target),
+                    "work": retained.work,
+                    "operative_provision": retained.operative_provision,
+                    "work_heading": retained.work_heading,
+                    "source_document_uri": retained.source_locator,
+                    "article_chapeau": retained.article_chapeau,
+                    "instruction": retained.instruction,
+                    "payload": retained.payload.to_jsonable_dict(),
+                    "effects_extent": effect.affecting_effects_extent,
+                    "territorial_application": effect.affecting_territorial_application,
+                    "strict_disposition": "block",
+                    "quirks_disposition": QuirksDisposition.SKIP,
+                }
+                if bound else {"strict_disposition": "block", "quirks_disposition": QuirksDisposition.SKIP}
+            ),
+        )
+        return []
     # Savings-qualified whole-target rows get a bounded dry-run lane when the
     # affecting source is present.  The ordinary guard remains the source-less
     # fallback (and therefore retains its strict-profile compatibility), while

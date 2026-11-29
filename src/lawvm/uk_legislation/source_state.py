@@ -70,6 +70,7 @@ UK_AFFECTING_ACT_XML_SOURCE_RULE_IDS = frozenset(
         "uk_affecting_act_current_nonoperative_enacted_source_selected",
         "uk_affecting_act_current_embedded_table_gap_enacted_source_selected",
         "uk_affecting_act_current_placement_enacted_source_selected",
+        "uk_retained_article_enacted_source_selected",
         "uk_affecting_act_missing_current_enacted_source_selected",
         "uk_affecting_act_single_amendment_child_source_selected",
         "uk_affecting_act_nonaddressable_schedule_part_context_ignored",

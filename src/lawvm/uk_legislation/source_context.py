@@ -9,7 +9,7 @@ from typing import Any, NamedTuple
 from collections.abc import Callable, Sequence
 
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.target_resolution import TargetResolutionCoverage
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.roman import (
@@ -34,6 +34,11 @@ from lawvm.uk_legislation.provision_extractor import (
     _parse_ref,
     _sequence_tokens,
     extract_provision_element_from_bytes,
+)
+from lawvm.uk_legislation.retained_article_substitution import (
+    RetainedArticleSubstitution,
+    read_retained_article_substitution,
+    retained_article_paragraph,
 )
 from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
 from lawvm.uk_legislation.lowering_actions import (
@@ -3229,6 +3234,7 @@ def _select_enacted_source_for_current_shell(
             or _looks_like_editorial_ellipsis_gap(current_text)
         )
     )
+    retained_quote = retained_article_paragraph(effect, current_el) is not None
     if (
         not current_missing
         and not current_shell
@@ -3236,6 +3242,7 @@ def _select_enacted_source_for_current_shell(
         and not current_shared_placement_candidate
         and not current_embedded_table_gap_candidate
         and not current_nonoperative_candidate
+        and not retained_quote
     ):
         return UKSelectedAffectingSource(current_context, current_el, ())
 
@@ -3313,6 +3320,29 @@ def _select_enacted_source_for_current_shell(
     ):
         return UKSelectedAffectingSource(current_context, current_el, ())
 
+    if retained_quote:
+        bound = read_retained_article_substitution(
+            effect, enacted_el, enacted_context.root, enacted_context.authority_layer,
+        )
+        if not isinstance(bound, RetainedArticleSubstitution):
+            return UKSelectedAffectingSource(current_context, current_el, ())
+        evidence = SourceLaneSelectionEvidence(
+            rule_id="uk_retained_article_enacted_source_selected",
+            phase="acquisition",
+            reason="The archived enacted provision supplies the operative instruction and its quoted paragraph.",
+            selected_lane="enacted_xml",
+            selected_locator=enacted_context.locator,
+            blocking=False,
+            attempts=(
+                SourceLaneAttempt(lane="current_xml", locator=current_context.locator, lane_attempt_status="current_manifestation"),
+                SourceLaneAttempt(lane="enacted_xml", locator=enacted_context.locator, lane_attempt_status="selected"),
+            ),
+            detail={"effect_id": effect.effect_id, "operative_provision": bound.operative_provision},
+        )
+        return UKSelectedAffectingSource(
+            enacted_context, enacted_el,
+            (_nest_source_lane_selection_observation(evidence), *enacted_source_observations),
+        )
     if current_shared_placement_candidate:
         enacted_payload_selection = shared_block_amendment_payload_for_placement(
             enacted_context,
