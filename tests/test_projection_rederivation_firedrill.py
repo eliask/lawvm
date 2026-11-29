@@ -6,19 +6,11 @@ Its production projection-row producer is
 ``tools.certificate_bundle.build_certificate_bundle``, which writes seam
 wrapper rows to ``projections/seam_rows.jsonl``.
 
-Two obligations stay separate:
-
-* ``482/2024`` is a source-backed safety regression. The checked-arm
-  writer refuses while replaying, before any seam row exists. That test
-  does not call the projection audit and does not establish projection
-  coverage. Native bundle capability for this statute stays unrecovered.
-
-* ``1485/1994`` is a statute whose writer finishes a bundle on the current
-  tip. Its tests load that bundle, run ``verify_bundle``, and drive the
-  audit over the committed seam rows (clean arm and one hand-edited row).
-
-Corpus absence skips through ``resolve_farchive_path``. A skip is an
-unavailable source, not a passing projection drill.
+The writer withholds 718/1988 at an unresolved parent source and rejects
+the subsection projection of 482/2024 because it omits source text.
+The section projection of 482/2024 can exercise both the clean and edited
+row checks. The 1485/1994 subsection case also exercises those checks
+when its source admission succeeds.
 """
 import copy
 import json
@@ -39,6 +31,7 @@ from lawvm.finland.checked_transition_history_ingress import (
 from lawvm.finland.replay_entrypoint import (
     FinlandParentCompositionReceivingOutcomeRefusal,
 )
+from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
 from lawvm.tools.certificate_bundle import SEAM_HASH_EXCLUDED_MEMBERS
 
 _FINLEX_ARCHIVE, _FINLEX_RULE = resolve_farchive_path("finlex.farchive")
@@ -50,13 +43,6 @@ _corpus_skip = pytest.mark.skipif(
     ),
 )
 
-# Canonical num/year ids. 482/2024's amending source 2025/368 is unresolved
-# on the checked arm. 1485/1994 completes the writer on this tip.
-_REFUSAL_STATUTE = "482/2024"
-_REFUSAL_SOURCE = "2025/368"
-_ROUND_TRIP_STATUTE = "1485/1994"
-
-
 def _read_seam_rows(bundle_dir: Path) -> list[dict[str, Any]]:
     seam_path = bundle_dir / "projections" / "seam_rows.jsonl"
     return [
@@ -67,21 +53,16 @@ def _read_seam_rows(bundle_dir: Path) -> list[dict[str, Any]]:
 
 
 @_corpus_skip
-def test_482_2024_certificate_writer_refuses_unresolved_parent_source_terminal(
+def test_718_1988_certificate_writer_refuses_unresolved_parent_source_terminal(
     tmp_path: Path,
 ) -> None:
-    """Safety regression: 482/2024 never reaches a projection row.
-
-    The checked parent receiver refuses the first selected source. This
-    pins that refusal from the certificate writer. It does not drive
-    ``assert_projection_rows_rederivable`` and is not projection coverage.
-    """
+    """The unresolved 1992 amendment produces no certificate rows."""
     from lawvm.tools.certificate_bundle import build_certificate_bundle
 
     out = tmp_path / "bundle"
     with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as caught:
         build_certificate_bundle(
-            _REFUSAL_STATUTE,
+            "718/1988",
             out,
             graph_store_root=tmp_path / "provenance_graph",
         )
@@ -89,16 +70,16 @@ def test_482_2024_certificate_writer_refuses_unresolved_parent_source_terminal(
     refusal = caught.value
     assert str(refusal) == (
         "FI_PARENT_COMPOSITION_RECEIVING_OUTCOME_REFUSED: "
-        "parent_source_terminal_unresolved:source_terminals[0].terminal_kind"
+        "parent_source_terminal_unresolved:source_terminals[2].terminal_kind"
     )
     findings = refusal.finland_disagreement.findings
     assert findings
     primary = findings[0]
     assert primary.code is FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED
-    assert primary.path == "source_terminals[0].terminal_kind"
+    assert primary.path == "source_terminals[2].terminal_kind"
     assert primary.detail == "selected source ended as unresolved"
-    terminal = refusal.finland_disagreement.candidate.source_terminals[0]
-    assert terminal.source_work_id == _REFUSAL_SOURCE
+    terminal = refusal.finland_disagreement.candidate.source_terminals[2]
+    assert terminal.source_work_id == "1992/1015"
     assert terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
     assert terminal.unresolved_detail == (
         "source process parser operation partition result is missing or disagreed"
@@ -106,58 +87,64 @@ def test_482_2024_certificate_writer_refuses_unresolved_parent_source_terminal(
     assert not (out / "projections" / "seam_rows.jsonl").exists()
 
 
-@pytest.fixture(scope="module")
-def round_trip_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One real writer emission for the reachable projection witness."""
+@_corpus_skip
+def test_482_2024_subsection_writer_refuses_unrepresented_section_text(tmp_path: Path) -> None:
     from lawvm.tools.certificate_bundle import build_certificate_bundle
 
+    out = tmp_path / "bundle"
+    with pytest.raises(TransitionGraphProjectionError) as caught:
+        build_certificate_bundle("482/2024", out, graph_store_root=tmp_path / "graph")
+    assert caught.value.rule_id == "transition_graph.covering_text_unrepresented"
+    assert "section:1 num" in str(caught.value)
+    assert not (out / "projections" / "seam_rows.jsonl").exists()
+
+
+@pytest.fixture(scope="module", params=("1485/1994", "482/2024"))
+def round_trip_bundle(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> tuple[str, Path]:
+    """Exercise each real writer at the granularity required by this witness."""
+    from lawvm.tools.certificate_bundle import build_certificate_bundle
+
+    statute = str(request.param)
     root = tmp_path_factory.mktemp("projection_round_trip")
     out = root / "bundle"
     build_certificate_bundle(
-        _ROUND_TRIP_STATUTE,
-        out,
+        statute, out, granularity="section" if statute == "482/2024" else "subsection",
         graph_store_root=root / "provenance_graph",
     )
-    return out
+    return statute, out
 
 
 @_corpus_skip
-def test_1485_1994_writer_load_check_rederives_committed_seam_rows(
-    round_trip_bundle: Path,
-) -> None:
-    """Writer, load, self-check, then a clean projection rederivation.
-
-    ``1485/1994`` is the statute that finishes a bundle. The audit must
-    stay silent on the rows that writer committed. This does not cover
-    ``482/2024``.
-    """
+def test_writer_load_check_rederives_committed_seam_rows(round_trip_bundle: tuple[str, Path]) -> None:
+    """The writer and verifier agree on every committed row."""
     from lawvm.tools.certificate_bundle import verify_bundle
 
-    checked = verify_bundle(round_trip_bundle)
+    statute, out = round_trip_bundle
+    checked = verify_bundle(out)
     assert isinstance(checked.get("projection_root"), str)
     assert checked["projection_root"]
     assert isinstance(checked.get("certificate_root"), str)
 
-    rows = _read_seam_rows(round_trip_bundle)
+    rows = _read_seam_rows(out)
     assert rows, (
-        f"certificate bundle for {_ROUND_TRIP_STATUTE} emitted no seam rows; "
+        f"certificate bundle for {statute} emitted no seam rows; "
         "the projection drill would be vacuous"
     )
     findings = assert_projection_rows_rederivable(
         rows,
         hash_excluded_members=SEAM_HASH_EXCLUDED_MEMBERS,
-        source_statute=_ROUND_TRIP_STATUTE,
+        source_statute=statute,
     )
     assert findings == (), (
         "PROJECTION.REDERIVATION_DRIFT fired over a faithfully written "
-        f"certificate bundle for {_ROUND_TRIP_STATUTE}: "
+        f"certificate bundle for {statute}: "
         f"{[finding.detail for finding in findings]}"
     )
 
 
 @_corpus_skip
-def test_1485_1994_hand_edited_seam_row_emits_rederivation_drift(
-    round_trip_bundle: Path,
+def test_hand_edited_seam_row_emits_rederivation_drift(
+    round_trip_bundle: tuple[str, Path],
 ) -> None:
     """A hand-edited committed payload makes the projection audit fire.
 
@@ -165,7 +152,8 @@ def test_1485_1994_hand_edited_seam_row_emits_rederivation_drift(
     hash is left intact. The audit must emit one drift finding for that
     row. The unedited bundle still rederives.
     """
-    rows = _read_seam_rows(round_trip_bundle)
+    statute, out = round_trip_bundle
+    rows = _read_seam_rows(out)
     assert rows
 
     tampered = copy.deepcopy(rows)
@@ -176,7 +164,7 @@ def test_1485_1994_hand_edited_seam_row_emits_rederivation_drift(
     findings = assert_projection_rows_rederivable(
         tampered,
         hash_excluded_members=SEAM_HASH_EXCLUDED_MEMBERS,
-        source_statute=_ROUND_TRIP_STATUTE,
+        source_statute=statute,
     )
     assert len(findings) == 1, (
         "the rederivation audit must emit exactly one finding for one "
@@ -184,7 +172,7 @@ def test_1485_1994_hand_edited_seam_row_emits_rederivation_drift(
     )
     finding = findings[0]
     assert finding.kind == PROJECTION_REDERIVATION_DRIFT
-    assert finding.source_statute == _ROUND_TRIP_STATUTE
+    assert finding.source_statute == statute
     detail = finding.detail
     assert detail["expected_hash"] != detail["actual_hash"]
     assert tuple(detail["hash_excluded_members"]) == tuple(SEAM_HASH_EXCLUDED_MEMBERS)
@@ -196,6 +184,6 @@ def test_1485_1994_hand_edited_seam_row_emits_rederivation_drift(
     clean = assert_projection_rows_rederivable(
         rows,
         hash_excluded_members=SEAM_HASH_EXCLUDED_MEMBERS,
-        source_statute=_ROUND_TRIP_STATUTE,
+        source_statute=statute,
     )
     assert clean == ()
