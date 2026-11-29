@@ -581,6 +581,11 @@ def _printed_provision_number(text: str) -> _PrintedProvisionNumber | None:
         return None
     numeral, _, after = text[len(prefix):].partition(".")
     numeral = numeral.strip()
+    words = numeral.split(maxsplit=1)
+    # A cited article can lead a sentence. A selector or prose after its
+    # number belongs to that sentence, including after a raised suffix.
+    if len(words) == 2 and any(not char.isspace() and char not in _RAISED_DIGITS for char in words[1]):
+        return None
     raised_at = next((index for index, char in enumerate(numeral) if char in _RAISED_DIGITS), len(numeral))
     base = numeral[:raised_at].rstrip()
     raised = numeral[raised_at:]

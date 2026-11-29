@@ -849,3 +849,17 @@ def test_archived_position_inserts_stay_in_their_printed_appendix() -> None:
     first = tree_ops.resolve_address(state, applied[0].target)
     assert first is not None and first.text.strip() == "13a. Benazir YG"
     assert tree_ops.resolve(state, (("subsection", "13a"),)) is None
+
+
+def test_archived_article_body_can_open_with_another_article_citation() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive, source_work_id="DU/1964/297", target_work_id="DU/1958/75", strict=True,
+        )
+    assert report.target_structure_digest
+    assert report.disposition is PLArchivePilotDisposition.PARTIAL
+    assert "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" not in report.target_findings
