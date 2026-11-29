@@ -225,3 +225,47 @@ def test_oracle_attribution_exposes_typed_skip_bucket_census() -> None:
     assert attribution.typed_skip_bucket_counts() == summarize_eu_typed_op_skip_buckets(
         attribution.eu_observations
     )
+
+
+def test_anchor_preserves_a_mixed_final_articles_lowering_gap(tmp_path, monkeypatch) -> None:
+    from farchive import Farchive
+    from lawvm.tools import eu_anchor_manifest as manifest
+
+    base, amender = "32016R0044", "32020R0001"
+    base_xml = b"""<ACT><TITLE><TI>Base</TI></TITLE><ENACTING.TERMS>
+    <ARTICLE><TI.ART>Article 5</TI.ART><ALINEA>Old wording.</ALINEA></ARTICLE>
+    </ENACTING.TERMS></ACT>"""
+    changed = b"""<ACT><ENACTING.TERMS>
+    <ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>
+    <P>Article 5 of Regulation (EU) 2016/44 is replaced by the following:</P>
+    <QUOT.S><ARTICLE><TI.ART><QUOT.START/>Article 5</TI.ART>
+    <ALINEA>New wording.<QUOT.END/></ALINEA></ARTICLE></QUOT.S>
+    </ALINEA></ARTICLE>
+    <ARTICLE IDENTIFIER="002"><TI.ART>Article 2</TI.ART><ALINEA>
+    This Regulation shall enter into force on the third day following that of its publication in the
+    <HT TYPE="ITALIC">Official Journal of the European Union</HT>.
+    </ALINEA></ARTICLE></ENACTING.TERMS></ACT>"""
+    mixed = changed.replace(
+        b"</HT>.", b"</HT>.<EXTRA><P>If Article 6 is repealed, the Commission shall report that fact.</P></EXTRA>",
+    )
+    monkeypatch.setitem(manifest.REAL_ANCHOR_EU_AMENDMENT_CLOSURE, base, (
+        manifest.EUAmendmentEdgeRef(amender, "amends", "2020-02-01"),
+    ))
+    for filename, amendment, expect_gap in (("own", changed, False), ("mixed", mixed, True)):
+        with Farchive(str(tmp_path / f"{filename}.farchive")) as archive:
+            archive.store(f"cellar://celex/{base}/enacted/eng/fmx4", base_xml)
+            oracle = base_xml.replace(b"<ACT>", b"<CONS.ACT><CONS.DOC>").replace(
+                b"</ACT>", b"</CONS.DOC></CONS.ACT>"
+            ).replace(b"Old wording", b"New wording")
+            archive.store(f"cellar://celex/{base}/20200201/eng/fmx4", oracle)
+            archive.store(f"cellar://celex/{amender}/enacted/eng/fmx4", amendment)
+            result = manifest.attribute_base_consolidations(base, archive=archive)
+
+        anchor, = result.anchors
+        assert anchor.n_sections == 1 and anchor.n_penalized == 0
+        assert bool(anchor.oracle_suspect) is expect_gap
+        gaps = [row for row in result.eu_observations if row.verdict == manifest.VERDICT_CLOSURE_LOWERING_GAP]
+        assert bool(gaps) is expect_gap
+        if expect_gap:
+            assert gaps[0].section_key == amender
+            assert "eu_fmx4_grammar_unclassified_provision" in gaps[0].evidence

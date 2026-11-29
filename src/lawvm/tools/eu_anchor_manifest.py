@@ -989,20 +989,14 @@ def _graft_dated(archive: Any, base_celex: str, date8: str):
         tf.write(data)
         tf.flush()
         try:
-            return parse_eu_regulation_ir(Path(tf.name), celex=f"0{base_celex[1:]}-{date8}")
+            return parse_eu_regulation_ir(
+                Path(tf.name), celex=f"0{base_celex[1:]}-{date8}", admission="oracle"
+            )
         # A consolidation-parse failure is "this anchor is unscorable" (a typed,
         # non-billable PIT gap the caller records) — not an error to raise.
         # lawvm-failloud: graft-availability probe; failure is the answer.
         except Exception:  # noqa: BLE001
             return None
-
-
-#: Final-provision boilerplate ("This Regulation shall enter into force …";
-#: "shall be binding in its entirety and directly applicable …") is NOT an
-#: amendment instruction: an uncovered diagnostic over it is not a coverage gap.
-def _is_final_provision_excerpt(excerpt: str) -> bool:
-    low = excerpt.lower()
-    return "enter into force" in low or "binding in its entirety" in low
 
 
 def _typography_commensurable_equal(replay_text: str, oracle_text: str) -> bool:
@@ -1199,7 +1193,6 @@ def attribute_base_consolidations(base_celex: str, *, archive: Any) -> EUOracleA
                 for d in low.diagnostics
                 if d.family not in _NON_GAP_DIAG_FAMILIES
                 and d.family not in _OFF_SURFACE_DIAG_FAMILIES
-                and not _is_final_provision_excerpt(d.source_excerpt)
             ]
             if gap_diags:
                 witnesses.append(

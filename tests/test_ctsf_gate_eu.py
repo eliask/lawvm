@@ -343,8 +343,11 @@ def test_32013R1022_same_day_anchor_is_real_payload_structure_frontier():
 
     assert anchor.as_of == "2013-10-30"
     assert anchor.amendment_id == "32013R1022"
-    assert anchor.oracle_suspect == (
-        "op 32013R1022-1.6 typed-skipped (eu_replay_target_not_found)"
+    assert anchor.oracle_suspect is not None
+    assert "op 32013R1022-1.6 typed-skipped (eu_replay_target_not_found)" in anchor.oracle_suspect.split("; ")
+    assert any(
+        row.verdict == "eu_closure_lowering_gap" and row.section_key == "32013R1022"
+        for row in attribution.eu_observations
     )
     assert "4" in anchor.penalized_keys
 
