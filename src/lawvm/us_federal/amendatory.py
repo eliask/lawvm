@@ -1035,6 +1035,18 @@ APPLICABILITY_AT_ENACTMENT_RULE_ID = (
 CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID = (
     "us_amendatory_conditional_no_force_or_effect_scope"
 )
+# Commencement prose that no date production owns (``Effective upon the
+# termination of the national emergency, section ... is amended``, or a sibling
+# Effective Date clause whose condition the parser cannot reduce to a date)
+# keeps the operation pending.  Defaulting it to enactment would make a
+# conditional amendment look immediately in force.
+UNRECOGNIZED_EFFECTIVE_CONDITION_RULE_ID = (
+    "us_amendatory_effective_condition_unrecognized"
+)
+# A positive-law target whose enacted prose and converter ``<ref>`` href name
+# different units.  The prose address stays the target; the contradiction is
+# reported so a strict consumer can refuse the operation.
+PROSE_HREF_DISAGREEMENT_RULE_ID = "us_amendatory_target_prose_href_disagree"
 # A non-amendatory sibling may state that the amendments made by its enclosing
 # subsection take effect on a concrete date (for example, ``The amendments made
 # by this subsection shall take effect on October 1, 2018``).  The scope is
@@ -1307,7 +1319,7 @@ _BOTH_PLACES_RE = compile_classifier_regex(
 )
 
 
-def _is_each_place_instruction(raw_text: str) -> bool:
+def _is_each_place_instruction(unquoted_text: str) -> bool:
     """True when the enacted instruction directs an all-occurrence replacement.
 
     ``"each place it appears"`` / ``"each place appearing"`` and equivalent
@@ -1316,10 +1328,14 @@ def _is_each_place_instruction(raw_text: str) -> bool:
     the first. This sets ``TextSelector.occurrence = -1`` (all occurrences).
     Without this, a single-occurrence replacement leaves later occurrences
     unmodified — a mutation-scope error.
+
+    ``unquoted_text`` is the instruction prose with typed quoted operands
+    removed (:func:`_unquoted_instruction_text`).  The same words inside a
+    struck or inserted operand are payload, not an occurrence instruction.
     """
     return (
-        _EACH_PLACE_RE.search(raw_text) is not None
-        or _BOTH_PLACES_RE.search(raw_text) is not None
+        _EACH_PLACE_RE.search(unquoted_text) is not None
+        or _BOTH_PLACES_RE.search(unquoted_text) is not None
     )
 
 
@@ -2667,6 +2683,14 @@ _NO_FORCE_EFFECT_SCOPE_RE = compile_classifier_regex(
     r"\bthis\s+paragraph\s+shall\s+have\s+no\s+force\s+or\s+effect\s+until\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.no_force_or_effect_scope",
+)
+# Commencement vocabulary in the instruction's own prose, read with typed quoted
+# operands removed so a payload's ``effective`` cannot defer the instruction.
+# A hit that no date production resolves keeps the operation pending.
+_EFFECTIVE_CONDITION_TRIGGER_RE = compile_classifier_regex(
+    r"\b(?:effective|takes?\s+effect|contingent\s+(?:on|upon))\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.effective_condition_trigger",
 )
 
 # USLM tags that wrap statutory text being inserted/amended by an amendatory
@@ -4327,7 +4351,10 @@ def _text_of(elem: ET.Element) -> str:
 
 
 def _unquoted_instruction_text(
-    elem: ET.Element | None, fallback: str
+    elem: ET.Element | None,
+    fallback: str,
+    *,
+    omit_tags: frozenset[str] = _NON_TARGET_REF_CONTAINER_TAGS,
 ) -> str:
     """Return source prose with typed quoted operands omitted.
 
@@ -4336,7 +4363,8 @@ def _unquoted_instruction_text(
     from the parsed XML boundary (dropping ``quotedText``/``quotedContent`` and
     retaining their tails) rather than rescanning a flattened payload for legal
     meaning.  The fallback is used only for malformed/direct callers with no
-    source element.
+    source element.  ``omit_tags`` names the containers whose text is dropped
+    (their tails are kept).
     """
     if elem is None:
         return fallback
@@ -4346,7 +4374,7 @@ def _unquoted_instruction_text(
         if node.text:
             parts.append(node.text)
         for child in node:
-            if _localname(child.tag) in _NON_TARGET_REF_CONTAINER_TAGS:
+            if _localname(child.tag) in omit_tags:
                 if child.tail:
                     parts.append(child.tail)
                 continue
@@ -4662,6 +4690,12 @@ _EDITORIAL_SIDENOTE_CLASS = "fontsize8"
 # ("134 STAT. 3219") govinfo injects between body runs. Like the sidenotes they
 # are editorial pagination, never enacted statutory text, and are pruned.
 _EDITORIAL_PRUNE_TAGS = frozenset({"page"})
+# Instruction prose as the occurrence and commencement recognizers read it:
+# quoted operands, sidenotes and Statutes-at-Large page stamps removed (a stamp
+# can fall inside ``each <page>129 STAT. 1344</page> place it appears``).
+# Commencement prose also drops unit numbers and headings.
+_INSTRUCTION_PROSE_OMIT_TAGS = _NON_TARGET_REF_CONTAINER_TAGS | _EDITORIAL_PRUNE_TAGS
+_COMMENCEMENT_PROSE_OMIT_TAGS = _INSTRUCTION_PROSE_OMIT_TAGS | {"num", "heading"}
 
 
 def _is_editorial_sidenote(
@@ -5932,7 +5966,8 @@ def _resolve_target(
     """Resolve the instruction target; prose is canonical, href corroborates.
 
     Returns ``(address, resolution_status)`` where status is one of
-    ``prose``, ``href``, ``prose_href_agree``, ``nonpositive_<status>``,
+    ``prose``, ``href``, ``prose_href_agree``, ``prose_href_disagree``,
+    ``nonpositive_<status>``,
     ``relative_prose``, ``container_relative_prose``,
     ``sibling_title_relative``, ``inherited``, or ``unresolved``.
 
@@ -6056,7 +6091,14 @@ def _resolve_target(
             refined, _ = _direct_singular_subunit_anchor(prose_addr, raw_prefix)
             return refined, "prose_href_agree"
         # Prose is canonical (the enacted language); href is a converter artifact.
+        # An href that stops above or below the prose address is compatible with
+        # it.  One that names a different unit contradicts the enacted target:
+        # the prose address is kept and the contradiction gets its own status,
+        # which lowering reports under PROSE_HREF_DISAGREEMENT_RULE_ID.
+        shared = min(len(prose_addr.path), len(href_addr.path))
         refined, _ = _direct_singular_subunit_anchor(prose_addr, raw_prefix)
+        if prose_addr.path[:shared] != href_addr.path[:shared]:
+            return refined, "prose_href_disagree"
         return refined, "prose"
     if prose_addr is not None:
         refined, _ = _direct_singular_subunit_anchor(prose_addr, raw_prefix)
@@ -13273,14 +13315,42 @@ def _lower_instruction(
         _LOCAL_EFFECTIVE_DATE_REFERENCE_RE.search(effective_scope_text) is not None
     )
     expires = _parse_sunset_expiry(expires_text or raw_text, enacted)
-    # An effective-date scope was recognized (ancestor or sibling) but could not be
-    # reduced to a concrete ISO date.  Mark the operation as pending a condition
-    # rather than defaulting to the enactment date, which would make a future-
-    # conditional amendment look immediately in force.
+    # The each-place and commencement recognizers read the instruction's own
+    # prose with typed quoted operands removed, so a payload's words cannot
+    # widen the selector or defer the operation.  Commencement prose also drops
+    # unit designations and headings: they name the provision (``Delayed
+    # Effective Date.—``), they do not say when the amendment commences.
+    each_place_instruction = _is_each_place_instruction(
+        _unquoted_instruction_text(
+            source_unit, raw_text, omit_tags=_INSTRUCTION_PROSE_OMIT_TAGS
+        )
+    )
+    commencement_prose = _unquoted_instruction_text(
+        source_unit, raw_text, omit_tags=_COMMENCEMENT_PROSE_OMIT_TAGS
+    )
+    # Commencement prose that no date production resolved: an ancestor/sibling
+    # effective-date scope that did not reduce to a date, or the leaf's own
+    # commencement vocabulary.  The named conditions below carry their own rules.
+    effective_condition_witness = (
+        ""
+        if effective
+        or has_conditional_no_force_scope
+        or has_cross_act_effective_condition
+        or has_local_effective_date_reference
+        else effective_text
+        if effective_text
+        else commencement_prose
+        if _EFFECTIVE_CONDITION_TRIGGER_RE.search(commencement_prose) is not None
+        else ""
+    )
+    # An effective-date condition was recognized but could not be reduced to a
+    # concrete ISO date.  Mark the operation as pending a condition rather than
+    # defaulting to the enactment date, which would make a future-conditional
+    # amendment look immediately in force.
     legal_status = (
         PENDING_CONDITION_STATUS
         if (
-            effective_text
+            effective_condition_witness
             or has_conditional_no_force_scope
             or has_cross_act_effective_condition
             or has_local_effective_date_reference
@@ -13574,7 +13644,7 @@ def _lower_instruction(
         each_place: bool | None = None,
         occurrence: int | None = None,
     ) -> TextSelector:
-        each = _is_each_place_instruction(raw_text) if each_place is None else each_place
+        each = each_place_instruction if each_place is None else each_place
         if each:
             return TextSelector(
                 match_text=match_text,
@@ -13609,7 +13679,7 @@ def _lower_instruction(
             provenance = (*provenance, EXPLICIT_TEXT_OCCURRENCE_PROVENANCE)
         if definition_body_anchor_rule_active:
             provenance = (*provenance, DEFINITION_BODY_ANCHOR_OCCURRENCE_PROVENANCE)
-        if _is_each_place_instruction(raw_text):
+        if each_place_instruction:
             provenance = (*provenance, EACH_PLACE_APPLIES_RULE_ID)
         return provenance
 
@@ -13633,6 +13703,8 @@ def _lower_instruction(
             provenance.append(TARGET_TITLE_FROM_SECTION_CLASSIFICATION)
         if resolution_status in {"metadata_title", "metadata_bare_section_strike"}:
             provenance.append(TARGET_TITLE_FROM_PLAW_METADATA)
+        if resolution_status == "prose_href_disagree":
+            provenance.append(PROSE_HREF_DISAGREEMENT_RULE_ID)
         if resolution_status == "sibling_title_relative":
             provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
         if resolution_status == "container_relative_prose":
@@ -15311,7 +15383,7 @@ def _lower_instruction(
             old = m.group("old")
             new_char = _punctuation_word_to_char(m.group("ins_word"))
             if new_char is not None:
-                apply_each_place = _is_each_place_instruction(raw_text)
+                apply_each_place = each_place_instruction
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
                     rule_id=RULE_STRIKE_INSERT_PUNCT_WORD,
@@ -18647,6 +18719,13 @@ def _lower_instruction(
                 "target title supplied from PLAW short-title preamble "
                 f"({plaw_title_scope}); section had no explicit 'of title N' or sidenote ref",
             )
+        elif resolution_status == "prose_href_disagree" and finding is None:
+            finding = _finding(
+                PROSE_HREF_DISAGREEMENT_RULE_ID,
+                "the enacted target prose and the converter href name different "
+                f"units (prose={target_phrase[:200]!r}, href={target_href!r}); the "
+                "prose address was kept as the target",
+            )
         elif cross_act_effective_date and finding is None:
             finding = _finding(
                 CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
@@ -18691,6 +18770,13 @@ def _lower_instruction(
                 "condition; amendatory text remains pending until the source's "
                 "future confirmation condition is resolved; "
                 f"witness={effective_scope_text[:400]!r}",
+            )
+        elif effective_condition_witness and finding is None:
+            finding = _finding(
+                UNRECOGNIZED_EFFECTIVE_CONDITION_RULE_ID,
+                "commencement prose was not reduced to a date by any effective-date "
+                "production; the operation stays pending instead of defaulting to "
+                f"enactment; witness={effective_condition_witness[:400]!r}",
             )
         elif inherited_via_prior_sibling and finding is None:
             finding = _finding(
@@ -18771,6 +18857,20 @@ def _lower_instruction(
                 provenance_tags=(
                     *op_obj.provenance_tags,
                     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
+                ),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+
+    if effective_condition_witness and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(
+                    *op_obj.provenance_tags,
+                    UNRECOGNIZED_EFFECTIVE_CONDITION_RULE_ID,
                 ),
             )
             for op_obj in (op, *extra_ops)

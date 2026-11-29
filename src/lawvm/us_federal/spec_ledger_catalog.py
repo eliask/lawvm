@@ -1148,6 +1148,18 @@ _US_RULE_SPECS: dict[str, str] = {
         "amendatory children; the condition is carried as provenance/finding "
         "evidence and never converted into an invented effective date."
     ),
+    "us_amendatory_effective_condition_unrecognized": (
+        "Commencement prose in the instruction itself (quoted operands, unit "
+        "numbers and headings excluded) or in its effective-date scope that no "
+        "date production reduces to a date keeps the operation pending a "
+        "condition; it never defaults to enactment."
+    ),
+    "us_amendatory_target_prose_href_disagree": (
+        "When a positive-law target's enacted prose and its converter href name "
+        "different units, the prose address stays the target and the "
+        "contradiction is reported for strict rejection; an href that only stops "
+        "above or below the prose address is compatible."
+    ),
     "us_amendatory_insert_after_missing_operands": (
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
         "the operand extractor could not surface both the inserted text and the anchor "

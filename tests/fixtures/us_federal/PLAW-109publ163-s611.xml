@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>Public Law 109–163: To authorize appropriations for fiscal year 2006 for military activities of the Department of Defense, for military construction, and for defense activities of the Department of Energy, to prescribe military personnel strengths for such fiscal year, and for other purposes.</dc:title>
+    <docNumber>163</docNumber>
+    <approvedDate>2006-01-06</approvedDate>
+    <congress>109</congress>
+  </meta>
+  <main>
+<section xmlns="http://schemas.gpo.gov/xml/uslm" role="instruction" style="-uslm-lc:I658172"><num value="611">SEC. 611. </num><sidenote><p class="indentUp0 fontsize8" style="-uslm-lc:I658180"><ref href="/us/usc/t37/s403">37 USC 403 note</ref>.</p></sidenote><heading>PERMANENT INCREASE IN LENGTH OF TIME DEPENDENTS OF CERTAIN DECEASED MEMBERS MAY CONTINUE TO OCCUPY MILITARY FAMILY HOUSING OR RECEIVE BASIC ALLOWANCE FOR HOUSING.</heading><content style="-uslm-lc:I658120">  Effective immediately after the termination, pursuant to <ref href="/us/pl/109/13/s1022/b">subsection (b) of section 1022 of Public Law 109–13</ref> (<ref href="/us/stat/119/251">119 Stat. 251</ref>) and <ref href="/us/pl/109/77/s124">section 124 of Public Law 109–77</ref> (<ref href="/us/stat/119/2041">119 Stat. 2041</ref>), of the amendments made by subsection (a) of such section 1022, <ref href="/us/usc/t37/s403/l">section 403(l) of title 37, United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> “<quotedText>180 days</quotedText>” each place it appears and <amendingAction type="insert">inserting</amendingAction> “<quotedText>365 days</quotedText>”.<page identifier="/us/stat/119/3291">119 STAT. 3291</page></content></section>
+  </main>
+</pLaw>
