@@ -62,7 +62,11 @@ from lawvm.substrate.transition_graph_replay import (
 from lawvm.substrate.canonical_json import (
     canonical_json_bytes as _substrate_canonical_json_bytes,
 )
-from lawvm.timeline_integrity import occupancy_address_from_detail, occupancy_display_labels
+from lawvm.timeline_integrity import (
+    occupancy_address_from_detail,
+    occupancy_display_labels,
+    timeline_break_from_finding,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
@@ -1912,7 +1916,7 @@ def _repo_root() -> Path:
 
 
 def _seam_spec_hash() -> str:
-    spec_path = _repo_root() / "notes" / "SEAM_SPEC_PROVISION_STATE.md"
+    spec_path = _repo_root() / "notes" / "SEAM_SPEC_PROVISION_STATE_V05.md"
     if not spec_path.is_file():
         raise BundleSpecError(
             f"seam spec document not found at {spec_path}; cannot pin projection_spec_hash (§3.4)"
@@ -3767,6 +3771,8 @@ def _finding_work_ids(row: Mapping[str, Any]) -> frozenset[str]:
 def _timeline_break_matches_finding(
     timeline_break: Mapping[str, object],
     finding: Mapping[str, Any],
+    *,
+    include_identity: bool,
 ) -> bool:
     detail = finding.get("detail")
     if not isinstance(detail, Mapping):
@@ -3779,6 +3785,17 @@ def _timeline_break_matches_finding(
         finding
     ):
         return False
+    if include_identity:
+        if type(finding_code) is not str:
+            return False
+        expected = timeline_break_from_finding(finding_code, amendment_id, detail_map)
+        if expected is None:
+            return False
+        witness = expected.to_wire(include_identity=True)
+        if expected.scope != "window":
+            # These breaks are dated through replay lineage, not the finding.
+            witness["effective"] = timeline_break.get("effective")
+        return dict(timeline_break) == witness
     if break_code == _TIMELINE_WINDOW_UNMATERIALIZED_CODE:
         if finding_code != _TIMELINE_DISJOINT_INSERT_CODE:
             return False
@@ -3866,14 +3883,49 @@ def _timeline_status_matches_bundle_finding(
     integrity = payload.get("timeline_integrity")
     if not isinstance(integrity, Mapping):
         return False
-    broken_at = integrity.get("broken_at")
-    if not isinstance(broken_at, Mapping):
+    include_identity = payload.get("spec_version") == "0.5"
+    breaks = integrity.get("breaks") if include_identity else (integrity.get("broken_at"),)
+    if not isinstance(breaks, (tuple, list)) or not breaks:
         return False
-    broken_at_map = cast("Mapping[str, object]", broken_at)
-    return any(
-        _timeline_break_matches_finding(broken_at_map, finding)
-        for finding in finding_rows
+    return all(
+        isinstance(item, Mapping) and any(
+            _timeline_break_matches_finding(item, finding, include_identity=include_identity)
+            for finding in finding_rows
+        )
+        for item in breaks
     )
+
+
+def _temporal_schedule_matches_bundle_finding(
+    payload: Mapping[str, Any],
+    findings: Sequence[Mapping[str, Any]],
+) -> bool:
+    # The seam codec has already checked the selected interval and closed shape.
+    delta = payload["temporal_schedule"]["deltas"][0]
+    interval = delta["interval"]
+    source_id = interval["source_work_id"]
+    for finding in findings:
+        if finding.get("diagnostic_code") != _TIMELINE_DISJOINT_INSERT_CODE or source_id not in _finding_work_ids(finding):
+            continue
+        detail = finding.get("detail")
+        if not isinstance(detail, Mapping):
+            continue
+        observation = timeline_break_from_finding(_TIMELINE_DISJOINT_INSERT_CODE, source_id, detail)
+        if observation is None:
+            continue
+        wire = observation.to_wire(include_identity=True)
+        if (
+            interval["op_id"] == observation.op_id
+            and interval["target_address"] == wire["target_address"] == wire["window"]["occupant_address"]
+            and interval["effective"] == observation.window_start
+            and interval["expires"] == observation.window_end
+            and interval["origin_rule_id"] == observation.rule_id
+            and delta["occupant_source_work_id"] == observation.occupant_source_statute
+            and delta["occupant_effective"] == observation.occupant_effective
+            and delta["occupant_op_id"] == observation.occupant_op_id
+        ):
+            return True
+    return False
 
 
 def _expiry_status_matches_bundle_ledger(
@@ -4009,9 +4061,10 @@ def seam_payload_derived_state_hash(payload: Mapping[str, Any]) -> str:
     )
     resolved_address = _seam_hash_member(payload, "resolved_address", "payload")
     if resolved_address is not None:
-        resolved_address = _seam_hash_block(
-            resolved_address, ("path", "special", "text"), "resolved_address"
-        )
+        address_members = ("path", "special", "text")
+        if payload.get("spec_version") == "0.5" and isinstance(resolved_address, Mapping):
+            address_members += tuple(name for name in ("root", "ordinals") if name in resolved_address)
+        resolved_address = _seam_hash_block(resolved_address, address_members, "resolved_address")
         # Hashed lineage is the reduced control block; it is null for
         # unresolved responses even though those emit a lineage wire block.
         lineage: Optional[Dict[str, Any]] = {
@@ -4402,6 +4455,17 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
         # materialization-projection invariant, plus an independent
         # derived_state_hash recompute from the seam spec §3 preimage.
         check_seam_row_state_payload(payload)
+        if payload.get("spec_version") == "0.5":
+            if "timeline_integrity" in payload and payload["provision_status"] != "timeline_unverified":
+                _require(
+                    _timeline_status_matches_bundle_finding(payload, finding_rows),
+                    "seam row timeline evidence does not match its exact bundle-local findings",
+                )
+            if "temporal_schedule" in payload:
+                _require(
+                    _temporal_schedule_matches_bundle_finding(payload, finding_rows),
+                    "seam row temporal schedule does not match its exact bundle-local finding",
+                )
         bundle_ledger_match = _projection_status_matches_bundle_ledger(
             payload,
             finding_rows=finding_rows,

@@ -1058,6 +1058,9 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         as_of="2020-07-01",
         timeline_breaks=(timeline_break,),
     )
+    payload["spec_version"] = "0.4"
+    payload["timeline_integrity"]["broken_at"] = timeline_break.to_wire()
+    payload["timeline_integrity"]["breaks"] = [timeline_break.to_wire()]
     detail: JsonObj = {
         "target_label": "7",
         "target_chapter": "2",
@@ -1073,6 +1076,7 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         "source_refs": ["fi.finlex.alkup.2020.900"],
         "detail": detail,
     }
+    detail: JsonObj = owner_finding["detail"]
     if structured_target:
         del detail["target_label"]
         del detail["target_chapter"]
@@ -2334,6 +2338,7 @@ def seam_witness_482(runtime_482: Any) -> _SeamRuntimeWitness:
         diagnostic_code="APPLY.OCCUPANCY_POLICY_VIOLATION",
         occupant_source_work_id="9999/2024",
         occupant_effective="",
+        occupant_op_id="test.synthetic_occupant",
     )
     return _SeamRuntimeWitness(
         runtime=dataclasses.replace(

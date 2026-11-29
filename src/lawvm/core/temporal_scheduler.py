@@ -13,8 +13,8 @@ from dataclasses import dataclass, replace
 from typing import Protocol, TypeIs, runtime_checkable
 from collections.abc import Iterable, Mapping
 
-from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
+from lawvm.core.effect_lifecycle import legal_address_wire
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -63,7 +63,7 @@ class TemporalWriteInterval:
             "write_id": self.write_id,
             "op_id": self.op_id,
             "fold_sequence": self.fold_sequence,
-            "target_address": str(self.target_address),
+            "target_address": legal_address_wire(self.target_address),
             "action": self.action,
             "effective": self.effective,
             "expires": self.expires,
@@ -89,6 +89,7 @@ class TemporalScheduleDelta:
     diagnostic_code: str
     occupant_source_work_id: str
     occupant_effective: str
+    occupant_op_id: str
 
     def to_wire(self) -> dict[str, WireValue]:
         return {
@@ -97,6 +98,7 @@ class TemporalScheduleDelta:
             "diagnostic_code": self.diagnostic_code,
             "occupant_source_work_id": self.occupant_source_work_id,
             "occupant_effective": self.occupant_effective,
+            "occupant_op_id": self.occupant_op_id,
             "interval": self.interval.to_wire(),
         }
 
@@ -257,6 +259,7 @@ def materialize_temporal_write_windows(
                 diagnostic_code=item.diagnostic_code,
                 occupant_source_work_id=item.occupant_source_statute,
                 occupant_effective=item.occupant_effective,
+                occupant_op_id=item.occupant_op_id,
             )
         )
         if item.reconciles_occupancy and key is not None:
@@ -429,7 +432,7 @@ def _write_id(op: LegalOperation, payload_hash: str) -> str:
         {
             "op_id": op.op_id,
             "sequence": op.sequence,
-            "target": str(op.target),
+            "target": legal_address_wire(op.target),
             "source_work_id": _op_source_id(op),
             "payload_hash": payload_hash,
         }
@@ -440,7 +443,7 @@ def _scheduled_version_id(interval: TemporalWriteInterval) -> str:
     return "temporal-version:" + _sha256(
         {
             "write_id": interval.write_id,
-            "target": str(interval.target_address),
+            "target": legal_address_wire(interval.target_address),
             "effective": interval.effective,
             "expires": interval.expires,
             "payload_hash": interval.payload_hash,
@@ -448,7 +451,7 @@ def _scheduled_version_id(interval: TemporalWriteInterval) -> str:
     )
 
 
-def _sha256(payload: Mapping[str, JsonValue]) -> str:
+def _sha256(payload: Mapping[str, WireValue]) -> str:
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()

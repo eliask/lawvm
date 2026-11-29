@@ -52,13 +52,14 @@ seam-visible semantics change: update the seam spec note when doing so.
 """
 
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 from collections.abc import Iterable, Mapping
 
-from lawvm.core.effect_lifecycle import legal_address_from_wire
+from lawvm.core.effect_lifecycle import legal_address_from_wire, legal_address_wire
 from lawvm.core.ir import LegalAddress
 from lawvm.core.temporal import _validate_optional_iso_date
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
 
 def norm_section_label(s: str) -> str:
@@ -101,7 +102,7 @@ class TimelineBreak:
     occupant_op_id: str = ""
     reconciles_occupancy: bool = False
 
-    def to_wire(self) -> dict[str, Any]:
+    def to_wire(self, *, include_identity: bool = False) -> dict[str, Any]:
         wire: dict[str, Any] = {
             "amendment_id": self.amendment_id,
             "diagnostic_code": self.diagnostic_code,
@@ -113,7 +114,7 @@ class TimelineBreak:
             "reason": self.reason,
         }
         if self.scope == "window":
-            wire["window"] = {
+            window: dict[str, Any] = {
                 "start": self.window_start,
                 "end": self.window_end,
                 "bounds": "start_inclusive_end_exclusive",
@@ -122,6 +123,13 @@ class TimelineBreak:
                 "occupant_effective": self.occupant_effective,
                 "rule_id": self.rule_id,
             }
+            if include_identity:
+                window["occupant_address"] = legal_address_wire(self.occupant_address)
+                window["occupant_op_id"] = self.occupant_op_id or None
+            wire["window"] = window
+        if include_identity:
+            wire["target_address"] = legal_address_wire(self.target_address)
+            wire["op_id"] = self.op_id or None
         return wire
 
 
@@ -163,95 +171,98 @@ def _finding_operation_id(value: object) -> str:
     return value if type(value) is str and value.strip() == value else ""
 
 
+def timeline_break_from_finding(
+    kind: str, source_statute: str, detail: Mapping[str, object],
+) -> TimelineBreak | None:
+    """Project the retained finding at its exact scope, before lineage dating."""
+    if kind == OCCUPANCY_VIOLATION_KIND:
+        if detail.get("allowed_non_primary"):
+            # Allowed-but-non-primary occupancy note: legitimate lane
+            # (e.g. reenactment onto a tombstone), not a break.
+            return None
+        address = occupancy_address_from_detail(detail)
+        target_section, target_chapter = occupancy_display_labels(detail, address)
+        return TimelineBreak(
+            amendment_id=source_statute,
+            diagnostic_code=kind,
+            scope="address" if address is not None or target_section else "statute",
+            target_unit_kind="section",
+            target_section=target_section,
+            target_chapter=target_chapter,
+            reason=str(detail.get("current_occupancy") or ""),
+            target_address=address,
+            op_id=_finding_operation_id(detail.get("op_id")),
+            observed_action=str(detail.get("legacy_action") or ""),
+        )
+    elif kind == FAILED_OPERATION_KIND:
+        return TimelineBreak(
+            amendment_id=str(detail.get("amendment_id") or source_statute),
+            diagnostic_code=kind,
+            scope="address",
+            target_unit_kind=str(detail.get("target_unit_kind") or ""),
+            target_section=str(detail.get("target_section") or ""),
+            target_chapter=str(detail.get("target_chapter") or ""),
+            reason=str(detail.get("reason_code") or ""),
+        )
+    elif kind == DISJOINT_INSERT_KIND:
+        # Discovery/fallback evidence for a temporary-twin window. The
+        # provision-state scheduler may consume this break by proving the
+        # exact temporary op payload/bounds/occupant; otherwise it remains
+        # a fail-loud window+address block.
+        # ``effective`` is seeded to the window start so the break sorts
+        # and dedups like any other; window blocking uses the half-open
+        # interval below, not this one-sided date.
+        window_start = _finding_date(detail.get("incoming_effective"))
+        window_end = _finding_date(detail.get("incoming_expires"))
+        if window_start and window_end and window_start >= window_end:
+            window_end = ""
+        address = occupancy_address_from_detail(detail)
+        target_section, target_chapter = occupancy_display_labels(detail, address)
+        named_source = detail.get("incoming_source_statute", source_statute)
+        return TimelineBreak(
+            amendment_id=source_statute,
+            diagnostic_code=WINDOW_UNMATERIALIZED_CODE,
+            scope="window",
+            target_unit_kind="section",
+            target_section=target_section,
+            target_chapter=target_chapter,
+            effective=window_start,
+            reason=str(detail.get("rule_id") or ""),
+            window_start=window_start,
+            window_end=window_end,
+            occupant_source_statute=str(detail.get("occupant_source_statute") or ""),
+            occupant_effective=_finding_date(detail.get("occupant_effective")),
+            rule_id=str(detail.get("rule_id") or ""),
+            target_address=address,
+            op_id=(
+                _finding_operation_id(detail.get("op_id"))
+                if named_source == source_statute else ""
+            ),
+            occupant_address=occupancy_address_from_detail(detail, "occupant_address"),
+            occupant_op_id=_finding_operation_id(detail.get("occupant_op_id")),
+            reconciles_occupancy=detail.get("reconciles_finding") == OCCUPANCY_VIOLATION_KIND,
+        )
+    elif detail.get("timeline_fatal") is True:
+        return TimelineBreak(
+            amendment_id=str(detail.get("amendment_id") or source_statute),
+            diagnostic_code=kind,
+            scope="statute",
+            reason=str(detail.get("reason_code") or ""),
+        )
+    return None
+
+
 def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBreak, ...]:
     """Classify replay findings into typed timeline breaks (dates unfilled)."""
     breaks: list[TimelineBreak] = []
     for finding in findings:
-        kind = str(getattr(finding, "kind", "") or "")
-        detail: Mapping[str, Any] = getattr(finding, "detail", None) or {}
-        source_statute = str(getattr(finding, "source_statute", "") or "")
-        if kind == OCCUPANCY_VIOLATION_KIND:
-            if detail.get("allowed_non_primary"):
-                # Allowed-but-non-primary occupancy note: legitimate lane
-                # (e.g. reenactment onto a tombstone), not a break.
-                continue
-            address = occupancy_address_from_detail(detail)
-            target_section, target_chapter = occupancy_display_labels(detail, address)
-            breaks.append(
-                TimelineBreak(
-                    amendment_id=source_statute,
-                    diagnostic_code=kind,
-                    scope="address" if target_section else "statute",
-                    target_unit_kind="section",
-                    target_section=target_section,
-                    target_chapter=target_chapter,
-                    reason=str(detail.get("current_occupancy") or ""),
-                    target_address=address,
-                    op_id=_finding_operation_id(detail.get("op_id")),
-                    observed_action=str(detail.get("legacy_action") or ""),
-                )
-            )
-        elif kind == FAILED_OPERATION_KIND:
-            breaks.append(
-                TimelineBreak(
-                    amendment_id=str(detail.get("amendment_id") or source_statute),
-                    diagnostic_code=kind,
-                    scope="address",
-                    target_unit_kind=str(detail.get("target_unit_kind") or ""),
-                    target_section=str(detail.get("target_section") or ""),
-                    target_chapter=str(detail.get("target_chapter") or ""),
-                    reason=str(detail.get("reason_code") or ""),
-                )
-            )
-        elif kind == DISJOINT_INSERT_KIND:
-            # Discovery/fallback evidence for a temporary-twin window. The
-            # provision-state scheduler may consume this break by proving the
-            # exact temporary op payload/bounds/occupant; otherwise it remains
-            # a fail-loud window+address block.
-            # ``effective`` is seeded to the window start so the break sorts
-            # and dedups like any other; window blocking uses the half-open
-            # interval below, not this one-sided date.
-            window_start = _finding_date(detail.get("incoming_effective"))
-            window_end = _finding_date(detail.get("incoming_expires"))
-            if window_start and window_end and window_start >= window_end:
-                window_end = ""
-            address = occupancy_address_from_detail(detail)
-            target_section, target_chapter = occupancy_display_labels(detail, address)
-            named_source = detail.get("incoming_source_statute", source_statute)
-            breaks.append(
-                TimelineBreak(
-                    amendment_id=source_statute,
-                    diagnostic_code=WINDOW_UNMATERIALIZED_CODE,
-                    scope="window",
-                    target_unit_kind="section",
-                    target_section=target_section,
-                    target_chapter=target_chapter,
-                    effective=window_start,
-                    reason=str(detail.get("rule_id") or ""),
-                    window_start=window_start,
-                    window_end=window_end,
-                    occupant_source_statute=str(detail.get("occupant_source_statute") or ""),
-                    occupant_effective=_finding_date(detail.get("occupant_effective")),
-                    rule_id=str(detail.get("rule_id") or ""),
-                    target_address=address,
-                    op_id=(
-                        _finding_operation_id(detail.get("op_id"))
-                        if named_source == source_statute else ""
-                    ),
-                    occupant_address=occupancy_address_from_detail(detail, "occupant_address"),
-                    occupant_op_id=_finding_operation_id(detail.get("occupant_op_id")),
-                    reconciles_occupancy=detail.get("reconciles_finding") == OCCUPANCY_VIOLATION_KIND,
-                )
-            )
-        elif detail.get("timeline_fatal") is True:
-            breaks.append(
-                TimelineBreak(
-                    amendment_id=str(detail.get("amendment_id") or source_statute),
-                    diagnostic_code=kind,
-                    scope="statute",
-                    reason=str(detail.get("reason_code") or ""),
-                )
-            )
+        item = timeline_break_from_finding(
+            str(getattr(finding, "kind", "") or ""),
+            str(getattr(finding, "source_statute", "") or ""),
+            getattr(finding, "detail", None) or {},
+        )
+        if item is not None:
+            breaks.append(item)
     return tuple(breaks)
 
 
@@ -278,8 +289,27 @@ def _sort_key(item: TimelineBreak) -> tuple[str, str, str]:
     return (item.effective or "0000-00-00", item.amendment_id, item.diagnostic_code)
 
 
-def sorted_breaks(breaks: Iterable[TimelineBreak]) -> tuple[TimelineBreak, ...]:
+def break_wire_sort_key(
+    wire: Mapping[str, object], *, include_identity: bool,
+) -> tuple[str, ...]:
+    key = (
+        str(wire["effective"] or "0000-00-00"),
+        str(wire["amendment_id"]),
+        str(wire["diagnostic_code"]),
+    )
+    return (*key, canonical_json_bytes(cast(JsonValue, wire)).decode()) if include_identity else key
+
+
+def sorted_breaks(
+    breaks: Iterable[TimelineBreak], *, include_identity: bool = False,
+) -> tuple[TimelineBreak, ...]:
     """Sort breaks chronologically and drop exact duplicates."""
+    if include_identity:
+        by_wire = {
+            break_wire_sort_key(item.to_wire(include_identity=True), include_identity=True): item
+            for item in breaks
+        }
+        return tuple(by_wire[key] for key in sorted(by_wire))
     return tuple(sorted(set(breaks), key=_sort_key))
 
 

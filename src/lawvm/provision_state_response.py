@@ -16,6 +16,7 @@ from typing import Any, Literal, get_args
 from collections.abc import Callable, Mapping
 
 from lawvm.corpus_store import statute_url
+from lawvm.core.effect_lifecycle import legal_address_wire
 from lawvm.core.ir import (
     CommittedContributionWriteOrigin,
     IRNode,
@@ -78,7 +79,7 @@ from lawvm.timeline_integrity import (
 )
 
 SCHEMA = "lawvm.provision_state.v1"
-SPEC_VERSION = "0.4"
+SPEC_VERSION = "0.5"
 DUMP_SCHEMA = "lawvm.dump.v1"
 
 type CommittedSourceLocatorProvider = Callable[[LegalAddress, ProvisionVersion], SourceLocator | None]
@@ -886,7 +887,7 @@ def _relevant_timeline_breaks(
             for candidate in candidates
         ):
             relevant.append(item)
-    return sorted_breaks(relevant)
+    return sorted_breaks(relevant, include_identity=True)
 
 
 def _timeline_integrity_payloads(
@@ -908,8 +909,8 @@ def _timeline_integrity_payloads(
     block: dict[str, Any] = {
         "timeline_status": "timeline_broken",
         "blocking": blocking,
-        "broken_at": anchor.to_wire(),
-        "breaks": [item.to_wire() for item in relevant_breaks],
+        "broken_at": anchor.to_wire(include_identity=True),
+        "breaks": [item.to_wire(include_identity=True) for item in relevant_breaks],
     }
     return marker, block, blocking
 
@@ -3173,11 +3174,10 @@ def _query_payload(
 
 
 def _address_wire(address: LegalAddress) -> dict[str, Any]:
-    return {
-        "path": [{"kind": kind, "label": label} for kind, label in address.path],
-        "special": str(address.special) if address.special else None,
-        "text": str(address),
-    }
+    wire = legal_address_wire(address)
+    if wire is None:
+        raise AssertionError("resolved address lost its legal address projection")
+    return {**wire, "special": wire.get("special"), "text": str(address)}
 
 
 def _selection_payload(selection: VersionSelectionResult) -> dict[str, Any]:

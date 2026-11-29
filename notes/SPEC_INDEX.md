@@ -154,6 +154,7 @@ the architecture, keep it explanatory.
   permanent-repeal negative consequence stay frontend-local until a second
   maintained frontend proves a shared proposition
 - [SEAM_SPEC_PROVISION_STATE.md](SEAM_SPEC_PROVISION_STATE.md)
+- [SEAM_SPEC_PROVISION_STATE_V05.md](SEAM_SPEC_PROVISION_STATE_V05.md) — draft extension for exact occupancy evidence
 - [CERTIFICATE_SCHEMA_V0.md](CERTIFICATE_SCHEMA_V0.md) — product-specific
   temporal-dossier certificate, hash hierarchy, residue honesty, and checker v0
   contract; it is not the universal semantic-spine carrier
