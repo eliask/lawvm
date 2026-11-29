@@ -31,6 +31,7 @@ from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+from lawvm.finland.transparent_store import TransparentCorpusStore
 
 _EMPTY_AMENDMENT = b"""<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
   <act name="amendment"><body/></act>
@@ -181,6 +182,18 @@ def _process_archived_amendment(
     return ctx, result, operations
 
 
+def _replace_archived_amendment(
+    monkeypatch: pytest.MonkeyPatch, amendment_id: str, root: etree._Element,
+) -> None:
+    replacement = etree.tostring(root)
+    original_read = TransparentCorpusStore._read_source_bytes
+
+    def read_varying_source(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
+        return replacement if (sid, lang) == (amendment_id, "fin") else original_read(self, sid, lang)
+
+    monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", read_varying_source)
+
+
 def test_archived_2021_632_defers_each_member_of_the_section_range() -> None:
     ctx, result, operations = _process_archived_amendment("2016/66", "2021/632", retain_captures=True)
     expected = {"chapter:4/section:19", "chapter:4/section:19a", "chapter:4/section:19b", "chapter:4/section:19c"}
@@ -294,6 +307,17 @@ def test_archived_2026_31_preserves_both_chapter_commencement_populations() -> N
     }
 
 
+def test_archived_2023_1241_binds_anaphoric_commencement_after_own_application_clause() -> None:
+    _, result, operations = _process_archived_amendment("2014/938", "2023/1241", strict=True)
+    expected = {"chapter:1/section:7", "chapter:2/section:9", "chapter:8/section:52"}
+    assert {
+        str(op.target) for op in operations if op.source is not None and op.source.effective == "2025-01-01"
+    } == expected
+    [commencement] = result.temporal_events
+    assert commencement.effective == "2025-01-01"
+    assert {str(address) for address in commencement.scope.exact_addresses} == expected
+
+
 @pytest.mark.parametrize("strict", [False, True])
 def test_chapter_and_section_overlap_withholds_before_rewriting_either_scope(monkeypatch, strict: bool) -> None:
     store = get_corpus_store(readonly=True)
@@ -305,13 +329,7 @@ def test_chapter_and_section_overlap_withholds_before_rewriting_either_scope(mon
     etree.SubElement(content, f"{{{etree.QName(content).namespace}}}p").text = (
         "Lain 7 luvun 16 b § tulee voimaan 1 päivänä tammikuuta 2027."
     )
-    replacement = etree.tostring(root)
-    original_read = type(store)._read_source_bytes
-
-    def read_varying_source(self, sid: str):
-        return replacement if sid == "2026/31" else original_read(self, sid)
-
-    monkeypatch.setattr(type(store), "_read_source_bytes", read_varying_source)
+    _replace_archived_amendment(monkeypatch, "2026/31", root)
     ctx, result, operations = _process_archived_amendment("1978/38", "2026/31", strict=strict)
     assert operations == []
     assert result.temporal_events == ()
@@ -341,13 +359,7 @@ def test_enacted_commencement_withholds_a_quoted_or_foreign_section(monkeypatch,
     else:
         quote = etree.SubElement(content, prefix + "quotedStructure")
         etree.SubElement(quote, prefix + "p").text = f"Lain {scope}"
-    replacement = etree.tostring(root)
-    original_read = type(store)._read_source_bytes
-
-    def read_varying_source(self, sid: str):
-        return replacement if sid == "2026/31" else original_read(self, sid)
-
-    monkeypatch.setattr(type(store), "_read_source_bytes", read_varying_source)
+    _replace_archived_amendment(monkeypatch, "2026/31", root)
     ctx, result, operations = _process_archived_amendment("1978/38", "2026/31", strict=True)
     assert operations == []
     assert result.temporal_events == ()
@@ -413,15 +425,7 @@ def test_nonterminal_scope_paragraph_withholds_instead_of_cutting_payload(monkey
     trailer = last[-1]
     last.remove(trailer)
     last.insert(len(last) - 1, trailer)
-    replacement = etree.tostring(root)
-    original_read = type(store)._read_source_bytes
-
-    def read_varying_source(self, sid: str):
-        if sid == "2018/1309":
-            return replacement
-        return original_read(self, sid)
-
-    monkeypatch.setattr(type(store), "_read_source_bytes", read_varying_source)
+    _replace_archived_amendment(monkeypatch, "2018/1309", root)
     ctx, result, operations = _process_archived_amendment("2007/893", "2018/1309", strict=True)
     assert operations == []
     assert result.output.ir == ctx.base_ir

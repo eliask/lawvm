@@ -1275,41 +1275,45 @@ def test_source_model_exposes_commencement_expiry_override() -> None:
 def test_source_model_exposes_section_commencement_overrides() -> None:
     tree = etree.fromstring(
         (
-            "<doc>Tämä laki tulee voimaan 1 päivänä syyskuuta 2023. "
-            "Lain 51 a ja 51 b § tulevat kuitenkin voimaan 1 päivänä marraskuuta 2024.</doc>"
+            '<act name="main"><body><hcontainer name="entryIntoForce"><content><p>'
+            "Tämä laki tulee voimaan 1 päivänä syyskuuta 2023. "
+            "Lain 51 a ja 51 b § tulevat kuitenkin voimaan 1 päivänä marraskuuta 2024."
+            "</p></content></hcontainer></body></act>"
         ).encode()
     )
     model = AmendmentSourceModel.from_tree(tree, source_ref="2023/116")
 
-    override = model.section_commencement_effective_override("2023/116")
+    reading = model.scoped_commencement_effective_overrides("2023/116")
 
-    assert override is not None
-    target_mid, chapter_section_map, effective = override
-    assert target_mid == "2023/116"
-    assert chapter_section_map == {None: {"51a", "51b"}}
-    assert effective == dt.date(2024, 11, 1)
+    assert not reading.refusals
+    [override] = reading.sections
+    assert override.target_statute == "2023/116"
+    assert override.chapter_section_map() == {None: {"51a", "51b"}}
+    assert override.effective_date == dt.date(2024, 11, 1)
 
 
 def test_source_model_exposes_subsection_commencement_overrides() -> None:
     tree = etree.fromstring(
         (
-            "<doc>Tämä laki tulee voimaan 1 päivänä tammikuuta 2023. "
+            '<act name="main"><body><hcontainer name="entryIntoForce"><content><p>'
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023. "
             "Lain 3 a §:n 1 momentti, 14 §:n 1 momentti sekä 14 a ja 15 b § "
-            "tulevat kuitenkin voimaan vasta 1 päivänä tammikuuta 2028.</doc>"
+            "tulevat kuitenkin voimaan vasta 1 päivänä tammikuuta 2028."
+            "</p></content></hcontainer></body></act>"
         ).encode()
     )
     model = AmendmentSourceModel.from_tree(tree, source_ref="2022/876")
 
-    override = model.section_subsection_commencement_effective_override("2022/876")
+    reading = model.scoped_commencement_effective_overrides("2022/876")
 
-    assert override is not None
-    target_mid, addresses, effective = override
-    assert target_mid == "2022/876"
-    assert {str(address) for address in addresses} == {
+    assert not reading.refusals
+    [override] = reading.exact_addresses
+    assert override.target_statute == "2022/876"
+    assert {str(address) for address in override.addresses} == {
         "section:3a/subsection:1",
         "section:14/subsection:1",
     }
-    assert effective == dt.date(2028, 1, 1)
+    assert override.effective_date == dt.date(2028, 1, 1)
 
 
 def test_source_model_exposes_operative_body_repeal_candidate() -> None:

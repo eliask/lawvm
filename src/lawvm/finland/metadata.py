@@ -41,7 +41,12 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
     MetaClauseTemporalShape,
 )
-from lawvm.finland.references.sections import BodyProvisionTarget, parse_body_provision_tail, parse_body_provision_tail_spanned
+from lawvm.finland.references.sections import (
+    BodyProvisionTarget,
+    BodyTailParse,
+    parse_body_provision_tail,
+    parse_body_provision_tail_spanned,
+)
 from lawvm.finland.source_formula import (
     finlex_formula_has_operative_cue,
     finlex_repeal_has_operative_cue,
@@ -4081,9 +4086,11 @@ def _scoped_commencement_effective_overrides(
             continue
         subject = match.group(1).strip()
         tail = sentence[match.end():].removesuffix(".").strip()
-        if anaphoric and not tail and not _mentions_other_instrument(subject):
-            # Scope can remain unlowered even when its explicit, already
-            # bound subject still identifies the antecedent for the next cue.
+        parsed_subject = parse_body_provision_tail_spanned(subject)
+        subject_closed = _scoped_commencement_subject_is_closed(subject, parsed_subject)
+        if anaphoric and not tail and subject_closed:
+            # A parsed same-act subject can remain an antecedent even when
+            # its mix of actions has no single temporal rewrite.
             previous_bound_unit = unit
             previous_bound_clause = row.source_text
         if "kumoami" in subject.casefold() and not _has_marked_scoped_commencement_verb(sentence.casefold()):
@@ -4105,8 +4112,9 @@ def _scoped_commencement_effective_overrides(
             refusal_reason = "scoped_commencement_tail_unparsed"
         if refusal_reason is None and effective is None:
             refusal_reason = "scoped_commencement_date_unparsed"
-        if refusal_reason is None and not _scoped_commencement_subject_covered(
-            subject, chapter_section_map, exact_row,
+        if refusal_reason is None and (
+            not subject_closed
+            or not _scoped_commencement_subject_covered(parsed_subject, chapter_section_map, exact_row)
         ):
             refusal_reason = "scoped_commencement_subject_unparsed"
         if refusal_reason is not None:
@@ -4247,14 +4255,15 @@ def _commencement_addresses_overlap(left: LegalAddress, right: LegalAddress) -> 
     )
 
 
+def _scoped_commencement_subject_is_closed(subject: str, parsed: BodyTailParse) -> bool:
+    return bool(parsed.targets) and subject[len(parsed.consumed_text):].strip() in {"", "kumoaminen"}
+
+
 def _scoped_commencement_subject_covered(
-    subject: str,
+    parsed: BodyTailParse,
     whole_sections: dict[str | None, set[str]],
     exact: ExactAddressCommencementOverride | None,
 ) -> bool:
-    parsed = parse_body_provision_tail_spanned(subject)
-    if subject[len(parsed.consumed_text):].strip() not in {"", "kumoaminen"}:
-        return False
     source_paths = {_commencement_address_from_body_target(target) for target in parsed.targets}
     covered = set(exact.addresses) if exact is not None else set()
     covered.update(_whole_commencement_addresses(whole_sections))
@@ -4382,20 +4391,23 @@ def _proves_own_commencement_antecedent(sentence: str) -> bool:
             expiry = suffix.removeprefix(prefix)
             expiry_date = match_fi_date(expiry, forms={FiDateForm.ALLATIVE, FiDateForm.YEAR_END})
             return expiry_date is not None and expiry_date.start == 0 and expiry_date.end == len(expiry)
-    # Coordinated application retains the same instrument in the explicit
-    # object "sitä". Leave complements that mention another instrument open.
-    application = suffix.removeprefix("ja sitä sovelletaan siitä ")
-    return application != suffix and "§" not in application and not _mentions_other_instrument(application)
+    return _owns_coordinated_application(suffix)
 
 
-def _mentions_other_instrument(text: str) -> bool:
-    return _STATUTE_CITATION_RE.search(text) is not None or any(
-        word.strip("(),.;:[]").endswith((
-            "laki", "lain", "laissa", "lakiin", "laista", "lailla", "lakia",
-            "asetus", "asetuksen", "asetuksessa", "asetukseen", "asetuksesta", "asetuksella", "asetusta",
-            "päätös", "päätöksen", "päätöksessä", "päätökseen", "päätöksestä", "päätöksellä", "päätöstä",
-        ))
-        for word in text.casefold().split()
+def _owns_coordinated_application(suffix: str) -> bool:
+    """Close a self-application clause about aid granted or reviewed from the date."""
+    prefix = "ja sitä sovelletaan siitä ja myöhäisemmästä ajankohdasta "
+    if not suffix.startswith(prefix):
+        return False
+    qualifiers, separator, subject = suffix[len(prefix):].rpartition(" ")
+    if not separator or subject != "tukeen":
+        return False
+    words = qualifiers.split()
+    actions = {"myönnettävään", "tarkistettavaan"}
+    return (
+        len(words) == 1 and words[0] in actions
+        or len(words) == 3
+        and words[0] in actions and words[1] in {"ja", "tai"} and words[2] in actions
     )
 
 

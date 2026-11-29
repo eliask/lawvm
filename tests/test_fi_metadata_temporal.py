@@ -1127,11 +1127,15 @@ def test_anaphoric_scopes_can_follow_a_verified_own_commencement(own: str) -> No
     assert section.chapter_section_map() == {"3": {"4"}}
 
 
-def test_application_antecedent_with_a_named_other_act_is_ambiguous() -> None:
+@pytest.mark.parametrize("application", [
+    "siitä myönnettyyn tuloverolain mukaiseen etuuteen",
+    "siitä päivästä alkaen, jona valtioneuvoston ohjesääntö tulee voimaan",
+    "siitä ja myöhäisemmästä ajankohdasta ohjesäännön mukaan tarkistettavaan tukeen",
+])
+def test_open_application_antecedent_cannot_bind_a_scoped_subject(application: str) -> None:
     reading = _scoped_commencement(
-        "Tämä laki tulee voimaan 1 päivänä syyskuuta 2023 ja sitä sovelletaan siitä "
-        "myönnettyyn tuloverolain mukaiseen etuuteen."
-        " Sen 2 § tulee voimaan 1 päivänä tammikuuta 2025.",
+        "Tämä laki tulee voimaan 1 päivänä syyskuuta 2023 ja sitä sovelletaan "
+        f"{application}. Sen 2 § tulee voimaan 1 päivänä tammikuuta 2025.",
         "2026/31",
     )
     assert reading.sections == ()
