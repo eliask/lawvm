@@ -1,4 +1,4 @@
-"""Exact-source pins for NZ substitution rows the production entry must not emit.
+"""Exact-source pins for NZ substitution admission and refusal.
 
 Each test drives ``build_archived_work_effect_candidate_surface`` for one
 archived act and reads the effect-candidate row. The result is about that
@@ -8,6 +8,7 @@ is compiled.
 
 import pytest
 
+from lawvm.core.ir import TextOccurrenceSelection
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.new_zealand.effect_candidates import (
     NZCanonicalEffectCandidateReport,
@@ -83,19 +84,22 @@ def test_protection_of_personal_property_rights_second_place_is_not_one_occurren
     )
 
 
-def test_arms_act_both_places_is_refused_and_the_typed_siblings_still_lower() -> None:
+def test_arms_act_both_places_is_recognized_before_archive_witness_gate() -> None:
     # Arms Act 1983, s 34(2). The 1992 amendment says "in both places where
     # they occur" and "in each case". Two later amendments of the same
     # subsection are typed and still lower.
     report = _report("act_public_1983_44")
-    refused = _row(report, "nz-opw-259")
-    assert refused.target_address == "section:34/subsection:2"
-    assert refused.amending_work_id == "act_public_1992_95"
-    assert refused.text_substitution_scope == "inline_text_scope_ambiguous"
-    assert refused.old_text == "pistol or restricted weapon"
-    assert refused.new_text == "pistol, military style semi-automatic firearm, or restricted weapon"
-    _assert_blocked(report, refused, _SCOPE_RULE, "in both places where they occur")
-    assert "in each case" in " ".join(refused.payload_match_texts)
+    row = _row(report, "nz-opw-259")
+    assert row.target_address == "section:34/subsection:2"
+    assert row.amending_work_id == "act_public_1992_95"
+    assert row.text_substitution_scope == "inline_text_both_places"
+    assert row.old_text == "pistol or restricted weapon"
+    assert row.new_text == "pistol, military style semi-automatic firearm, or restricted weapon"
+    assert row.candidate_status == "blocked"
+    assert row.operation is None
+    assert row.blocking_rule_id == "nz_text_replace_candidate_latest_oracle_witness_unavailable"
+    assert "in both places where they occur" in " ".join(row.payload_match_texts)
+    assert "in each case" in " ".join(row.payload_match_texts)
 
     _assert_patch(
         _row(report, "nz-opw-257"),
@@ -111,7 +115,7 @@ def test_arms_act_both_places_is_refused_and_the_typed_siblings_still_lower() ->
     )
 
 
-def test_companies_act_first_place_is_not_one_occurrence() -> None:
+def test_companies_act_first_place_lowers_with_the_explicit_selector() -> None:
     # Companies Act 1993, s 140(2), amended by the Companies Act 1993
     # Amendment Act 2001: "omitting the word or in the first place where it
     # appears".
@@ -119,10 +123,11 @@ def test_companies_act_first_place_is_not_one_occurrence() -> None:
     row = _row(report, "nz-opw-279")
     assert row.target_address == "section:140/subsection:2"
     assert row.amending_work_id == "act_public_2001_18"
-    assert row.text_substitution_scope == "inline_text_scope_ambiguous"
-    assert row.old_text == "or"
-    assert row.new_text.startswith("and, if the company has more than 1 director")
-    _assert_blocked(report, row, _SCOPE_RULE, "in the first place where it appears")
+    assert row.text_substitution_scope == "inline_text_first_place"
+    _assert_patch(row, "or", "and, if the company has more than 1 director", 1)
+    assert row.operation is not None and row.operation.text_patch is not None
+    assert row.operation.text_patch.selector.selection is TextOccurrenceSelection.FIRST
+    assert "in the first place where it appears" in " ".join(row.payload_match_texts)
 
 
 def test_social_security_with_dash_replacement_does_not_lower_and_a_plain_replace_does() -> None:

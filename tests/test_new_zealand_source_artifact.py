@@ -171,6 +171,30 @@ def test_source_artifact_v1_rejects_mixed_instruction_fields() -> None:
         NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_OCCURRENCE_XML)
 
 
+def test_source_artifact_v2_rejects_kind_with_different_governing_words() -> None:
+    artifact = _occurrence_artifact()
+    document = artifact.document
+    amendment = next(node for node in document.nodes if node.xml_id == "A1")
+    first, *remaining = amendment.amend_instructions
+    mismatched = dataclasses.replace(first.occurrence, governing_words="in both places")
+    changed_node = dataclasses.replace(
+        amendment, amend_instructions=(dataclasses.replace(first, occurrence=mismatched), *remaining)
+    )
+    changed_document = dataclasses.replace(
+        document,
+        nodes=tuple(changed_node if node is amendment else node for node in document.nodes),
+    )
+    with pytest.raises(NZSourceArtifactIntegrityError, match="consistent instruction-word occurrence evidence"):
+        NZSourceArtifactV0.from_document(_OCCURRENCE_XML, changed_document)
+
+    wire = json.loads(artifact.to_bytes())
+    source_node = next(node for node in wire["document"]["nodes"] if node["xml_id"] == "A1")
+    source_node["amend_instructions"][0]["occurrence"]["governing_words"] = "in both places"
+    wire["document_sha256"] = f"sha256:{hashlib.sha256(canonical_json_bytes(wire['document'])).hexdigest()}"
+    with pytest.raises(NZSourceArtifactDecodeError, match="governing_words does not support first"):
+        NZSourceArtifactV0.from_bytes(canonical_json_bytes(wire), source_bytes=_OCCURRENCE_XML)
+
+
 def test_source_artifact_rejects_source_mismatch() -> None:
     artifact = _artifact()
 

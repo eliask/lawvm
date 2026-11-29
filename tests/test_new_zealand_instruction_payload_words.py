@@ -445,15 +445,14 @@ def test_typed_insert_naming_both_positions_is_refused() -> None:
 @pytest.mark.parametrize(
     "phrase",
     [
-        "in the first place where it appears",
-        "in both places",
-        "where it first appears",
         "in the second place",
+        "not in the first place",
+        "in both places except in the annual report",
+        "where it first appears immediately after the heading",
     ],
 )
 def test_typed_instruction_with_an_unreadable_occurrence_phrase_is_refused(phrase: str) -> None:
-    # These phrases name an occurrence the typed instruction cannot store.
-    # The row is refused rather than lowered as one occurrence.
+    # These qualifiers cannot be bound by the supported occurrence grammar.
     body = (
         "is amended by omitting <amend.in>the Minister</amend.in> "
         f"{phrase} and substituting <amend.in>the Secretary</amend.in>."
@@ -469,87 +468,27 @@ def test_typed_instruction_with_an_unreadable_occurrence_phrase_is_refused(phras
     assert phrase in evidence["detail"]["payload_match_texts"][0]
 
 
-def test_typed_occurrence_phrase_in_a_sibling_instruction_refuses_the_exact_substitution() -> None:
-    # The phrase governs the other instruction of the same provision. Nothing
-    # on the typed instruction records which sibling it governs, so the unread
-    # wording refuses this exact substitution as well.
-    target_xml = b"""\
-<act>
-  <body>
-    <prov id="S21"><label>21</label><heading>Target</heading>
-      <prov.body>
-        <subprov id="S21-1"><label>1</label><para><text>The Authority reviews.</text></para></subprov>
-        <subprov id="S21-2"><label>2</label><para><text>The Secretary decides.</text></para></subprov>
-      </prov.body>
-      <notes>
-        <history-note id="HN1">
-          <amended-provision>Section 21(1)</amended-provision>
-          <amending-operation>amended</amending-operation>
-          <amending-provision href="A3">section 3</amending-provision>
-          <amending-leg>Example Amendment Act 2025</amending-leg>
-          Section 21(1): amended by section 3 of the Example Amendment Act 2025 (2025 No 4).
-        </history-note>
-        <history-note id="HN2">
-          <amended-provision>Section 21(2)</amended-provision>
-          <amending-operation>amended</amending-operation>
-          <amending-provision href="A3">section 3</amending-provision>
-          <amending-leg>Example Amendment Act 2025</amending-leg>
-          Section 21(2): amended by section 3 of the Example Amendment Act 2025 (2025 No 4).
-        </history-note>
-      </notes>
-    </prov>
-  </body>
-</act>
-"""
-    amendment_xml = b"""\
-<act>
-  <body>
-    <prov id="A3"><label>3</label><heading>Amendment</heading>
-      <prov.body>
-        <subprov><label>1</label><para><text>
-          <citation jurisdiction="nz"><extref href="DLM1">Section 21(1)</extref></citation>
-          is amended by omitting <amend.in>the Board</amend.in> in the first place where it appears
-          and substituting <amend.in>the Authority</amend.in>.
-        </text></para></subprov>
-        <subprov><label>2</label><para><text>
-          <citation jurisdiction="nz"><extref href="DLM2">Section 21(2)</extref></citation>
-          is amended by omitting <amend.in>the Minister</amend.in>
-          and substituting <amend.in>the Secretary</amend.in>.
-        </text></para></subprov>
-      </prov.body>
-    </prov>
-  </body>
-</act>
-"""
-    target_document = parse_nz_source_document(target_xml)
-    operation_surface = build_operation_surface(
-        target_document,
-        work_id="act_public_2020_1",
-        archived_dependency_work_ids=frozenset({"act_public_2025_4"}),
+@pytest.mark.parametrize("trailer", ["only if the chair consents", "in both places"])
+def test_typed_occurrence_requires_the_complete_instruction_tail(trailer: str) -> None:
+    clause = _typed(
+        "is amended by omitting <amend.in>the Minister</amend.in> in both places "
+        f"and substituting <amend.in>the Secretary</amend.in> {trailer}."
     )
-    payload_surface = build_payload_surface(
-        operation_surface,
-        dependency_documents={"act_public_2025_4": parse_nz_source_document(amendment_xml)},
-    )
-    effect_readiness = build_effect_readiness_surface(operation_surface, payload_surface)
-    workqueue = build_instruction_workqueue(
-        operation_surface, payload_surface, effect_readiness, target_document
-    )
-    report = build_effect_candidate_surface(operation_surface, payload_surface, effect_readiness, workqueue)
-    by_target = {row.target_address: row for row in report.rows}
+    row, report = _compile("The Secretary asks the Secretary to act.", clause)
+    assert row.text_substitution_scope == "inline_text_scope_ambiguous"
+    assert report.rows[0].operation is None
+    assert report.operation_evidence_rows()[0].strict_disposition == "block"
 
-    exact = by_target["section:21/subsection:2"]
-    assert exact.candidate_status == "blocked"
-    assert exact.operation is None
-    assert exact.instruction_subfamily_rule_id == _AMBIGUOUS_SCOPE_RULE
-    assert (exact.old_text, exact.new_text) == ("the Minister", "the Secretary")
-    evidence = report.operation_evidence_rows_for((exact,))[0].to_dict()
-    assert evidence["strict_disposition"] == "block"
 
-    scoped = by_target["section:21/subsection:1"]
-    assert scoped.candidate_status == "blocked"
-    assert scoped.operation is None
-    assert scoped.instruction_subfamily_rule_id == _AMBIGUOUS_SCOPE_RULE
+def test_nested_payload_cannot_stand_for_an_unmarked_replacement() -> None:
+    clause = _typed(
+        "is amended by omitting <amend.in>the <amend.in>Minister</amend.in></amend.in> "
+        "and substituting the Secretary."
+    )
+    row, report = _compile("Minister decides.", clause)
+    assert row.text_substitution_scope == "inline_text_scope_ambiguous"
+    assert report.rows[0].operation is None
+    assert report.operation_evidence_rows()[0].strict_disposition == "block"
 
 
 def test_typed_verb_word_inside_payload_does_not_pick_the_verb() -> None:

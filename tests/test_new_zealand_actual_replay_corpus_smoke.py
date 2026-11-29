@@ -239,7 +239,7 @@ def test_juries_2011_s57_instruction_scope_survives_artifact_and_replay() -> Non
     assert section_57_7.old_text == "Chief Registrar of Electors"
     assert section_57_7.new_text == "Electoral Commission"
 
-    chain = build_archived_work_chain_replay(_NZ_ARCHIVE, "act_public_1981_23", families="text_replace")
+    chain = build_archived_work_chain_replay(_NZ_ARCHIVE, "act_public_1981_23")
     section_57_rows = {
         row.target_address: row
         for row in chain.preflight.candidate_report.rows
@@ -253,6 +253,13 @@ def test_juries_2011_s57_instruction_scope_survives_artifact_and_replay() -> Non
     assert single.candidate_status == "candidate_emitted"
     assert single.text_substitution_scope is NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
     assert any(receipt.op_id == single.row_id for receipt in chain.write_receipts)
+    parallel = next(
+        row for row in chain.preflight.candidate_report.rows
+        if row.amending_work_id == "act_public_2012_75"
+        and row.target_address.lower() == "section:13/subsection:3a/paragraph:b"
+    )
+    assert parallel.text_substitution_scope is NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
+    assert any(receipt.op_id == parallel.row_id for receipt in chain.write_receipts)
     assert chain.to_jsonable(summary_only=True)["preflight"]["summary"]["preflight_status"] == (
         "blocked_incomplete_candidate_set"
     )

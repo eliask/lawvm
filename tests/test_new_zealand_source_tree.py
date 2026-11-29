@@ -569,6 +569,50 @@ def test_amend_instruction_occurrence_is_bound_to_its_instruction_words(phrase, 
     assert phrase in instruction.occurrence.governing_words
 
 
+@pytest.mark.parametrize(
+    ("clause", "kind", "governing_words"),
+    [
+        (
+            "of the principal Act is amended by omitting the words <amend.in>chief registrar</amend.in> "
+            "in both places where they occur, and substituting in each case the words <amend.in>commission</amend.in>.",
+            NZInstructionOccurrenceKind.BOTH,
+            "in both places where they occur; in each case",
+        ),
+        (
+            "is amended by omitting, wherever it occurs, <amend.in>registrar</amend.in>.",
+            NZInstructionOccurrenceKind.EACH,
+            "wherever it occurs",
+        ),
+        (
+            "is amended by omitting <amend.in>registrar</amend.in> wherever it appears "
+            "and substituting <amend.in>commission</amend.in> in each case.",
+            NZInstructionOccurrenceKind.EACH,
+            "wherever it appears; in each case",
+        ),
+        (
+            "is amended by inserting after the word <quote.in>officer</quote.in> wherever it appears "
+            "the words <amend.in>or dog ranger</amend.in>.",
+            NZInstructionOccurrenceKind.EACH,
+            "wherever it appears",
+        ),
+    ],
+)
+def test_occurrence_words_bind_with_their_complete_operand_frame(
+    clause: str,
+    kind: NZInstructionOccurrenceKind,
+    governing_words: str,
+) -> None:
+    xml = f"""\
+<act><body><prov id="A10"><label>10</label><prov.body><para><text>
+  <citation jurisdiction="nz"><extref href="DLM10">Section 21</extref></citation> {clause}
+</text></para></prov.body></prov></body></act>
+""".encode()
+    document = parse_nz_source_document(xml)
+    (instruction,) = next(node for node in document.nodes if node.xml_id == "A10").amend_instructions
+    assert instruction.occurrence.kind is kind
+    assert instruction.occurrence.governing_words == governing_words
+
+
 def test_amend_instruction_occurrence_does_not_cross_sibling_text_nodes() -> None:
     xml = b"""\
 <act>

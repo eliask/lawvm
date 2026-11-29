@@ -341,6 +341,28 @@ def _run(after_xml: bytes, rows: tuple[NZCanonicalEffectCandidateRow, ...]):
             "A beta B beta C beta D.",
             True,
         ),
+        *[
+            (qualifier, NZTextSubstitutionScope.INLINE_TEXT_SCOPE_AMBIGUOUS, before, after, False)
+            for qualifier, before, after in (
+                (
+                    "where it first appears after the word <quote.in>marker</quote.in>",
+                    "A alpha marker alpha C.",
+                    "A beta marker alpha C.",
+                ),
+                (
+                    "in both places after the word <quote.in>marker</quote.in>",
+                    "A alpha marker alpha C.",
+                    "A beta marker beta C.",
+                ),
+                (
+                    "in each place except where the chair consents",
+                    "A alpha B alpha C.",
+                    "A beta B beta C.",
+                ),
+                ("not where it first appears", "A alpha B alpha C.", "A beta B alpha C."),
+                ("after the word <quote.in>marker</quote.in>", "A alpha marker C.", "A beta marker C."),
+            )
+        ],
     ],
 )
 def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
@@ -405,7 +427,12 @@ def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
     rows = {row.target_address: row for row in preflight.candidate_report.rows}
     row = rows["section:108"]
     assert row.text_substitution_scope is scope
-    assert row.candidate_status == "candidate_emitted"
+    withheld = scope is NZTextSubstitutionScope.INLINE_TEXT_SCOPE_AMBIGUOUS
+    if withheld:
+        assert row.operation is None
+        assert row.instruction_subfamily_rule_id == "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution"
+    else:
+        assert row.candidate_status == "candidate_emitted"
     assert rows["section:109"].candidate_status == "candidate_emitted"
     assert rows["section:110"].instruction_subfamily_rule_id == (
         "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution"
@@ -423,6 +450,15 @@ def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
     actual = build_actual_replay(archive, work_id=_WORK_ID, preflight=preflight, families=("text_replace",))
     assert chain.preflight is preflight
     chain_ops = {op.row_id: op for op in chain.transitions[0].ops}
+    if withheld:
+        assert set(chain_ops) == {rows["section:109"].row_id}
+        assert {proof.target_address for proof in dry_run.proofs} == {"section:109"}
+        assert [receipt.op_id for receipt in chain.write_receipts] == [rows["section:109"].row_id]
+        (transition,) = actual.transitions
+        nodes = {node.path: node.text for node in transition.materialized_after.nodes}
+        assert nodes[("prov:108",)] == f"108 {before}"
+        assert nodes[("prov:109",)] == "109 A delta B."
+        return
     assert chain_ops[row.row_id].text_substitution_scope is scope
     assert set(chain_ops) == {row.row_id, rows["section:109"].row_id}
     proofs = {proof.target_address: proof for proof in dry_run.proofs}
@@ -436,9 +472,9 @@ def test_instruction_occurrence_reaches_dry_run_and_both_replay_consumers(
         assert list(receipt.post_hashes.values()) == [proof.target_digest_after]
         (transition,) = actual.transitions
         nodes = {node.path: node.text for node in transition.materialized_after.nodes}
-        assert nodes[("prov:108",)] == after
-        assert nodes[("prov:109",)] == "A delta B."
-        assert nodes[("prov:110",)] == "A theta B theta C."
+        assert nodes[("prov:108",)] == f"108 {after}"
+        assert nodes[("prov:109",)] == "109 A delta B."
+        assert nodes[("prov:110",)] == "110 A theta B theta C."
     else:
         assert "section:108" not in proofs
         (refusal,) = dry_run.refusals

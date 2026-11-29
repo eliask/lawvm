@@ -118,8 +118,8 @@ class NZInstructionOccurrenceOrigin(StrEnum):
 class NZInstructionOccurrence:
     """Occurrence value bound to the governing words of one instruction.
 
-    The v2 source reader removes typed payload spans before interpreting these
-    words, then retains the exact phrase that established a non-default scope.
+    The v2 source reader binds these words to the marked payload positions,
+    then retains the phrase that established a non-default scope.
     Historical document-v1 artifacts cannot bind words to one instruction;
     their origin keeps them on the explicitly versioned legacy workqueue path.
     """
@@ -2726,10 +2726,10 @@ def _amend_instructions_from_text_nodes(
         ]
         if not amend_ins:
             continue
-        instruction_words = _instruction_words_text(text_node)
+        instruction_surface = _instruction_operand_surface(text_node)
+        instruction_words = _normalize_text(instruction_surface.replace(_AMEND_SLOT, " ").replace(_QUOTE_SLOT, " "))
         verb = _amend_instruction_verb(instruction_words)
         target_citation = _amend_instruction_target(text_node)
-        occurrence = _instruction_occurrence(instruction_words)
         old_text = ""
         new_text = ""
         anchor_text = ""
@@ -2749,6 +2749,13 @@ def _amend_instructions_from_text_nodes(
             anchor_text, new_text, insert_position = _insert_after_anchor_payload(
                 text_node, amend_ins, instruction_words
             )
+        occurrence = _instruction_occurrence(
+            instruction_surface,
+            instruction_words,
+            verb=verb,
+            target_citation=target_citation,
+            has_operands=bool(old_text or new_text),
+        )
         instructions.append(
             NZAmendInstruction(
                 target_citation=target_citation,
@@ -2803,40 +2810,61 @@ def _insert_after_anchor_payload(
     return anchor, new_text, position
 
 
-# ``<amend.in>`` carries new or omitted text and ``<quote.in>`` quotes existing
-# text: both are payload. The verb, occurrence scope and insert position are
-# instruction words, so they are read from the ``<text>`` flow with these spans
-# removed: a "replace", "wherever" or "after" inside quoted statute text must
-# not decide them.
-_INSTRUCTION_PAYLOAD_TAGS = frozenset({"amend.in", "quote.in"})
-_EACH_PLACE_INSTRUCTION_WORDS = compile_classifier_regex(
-    r"\bin each place(?: where (?:it|they) (?:appears|appear|occurs|occur))?\b"
-    r"|\bwherever(?: (?:it|they) (?:appears|appear|occurs|occur))?\b",
+# XML cannot contain these control characters. They distinguish the two
+# marked payload roles while the recognizer consumes the governing text.
+_AMEND_SLOT = "\x00"
+_QUOTE_SLOT = "\x01"
+_INSTRUCTION_PAYLOAD_SLOTS = {"amend.in": _AMEND_SLOT, "quote.in": _QUOTE_SLOT}
+_OCCURRENCE_SUBJECT = r"(?:it|they|that word|those words|that expression|those expressions)"
+_OCCURRENCE_VERB = r"(?:appears|appear|occurs|occur)"
+_OCCURRENCE_WHERE = rf"(?: where {_OCCURRENCE_SUBJECT} {_OCCURRENCE_VERB})?"
+_OCCURRENCE_PHRASES = {
+    NZInstructionOccurrenceKind.FIRST: (
+        rf"(?:in|at) the first (?:place|occurrence|instance){_OCCURRENCE_WHERE}"
+        rf"|where {_OCCURRENCE_SUBJECT} first {_OCCURRENCE_VERB}"
+    ),
+    NZInstructionOccurrenceKind.BOTH: rf"(?:in )?both places{_OCCURRENCE_WHERE}",
+    NZInstructionOccurrenceKind.EACH: (
+        rf"in each place{_OCCURRENCE_WHERE}|wherever(?: {_OCCURRENCE_SUBJECT} {_OCCURRENCE_VERB})?"
+    ),
+    NZInstructionOccurrenceKind.EACH_CASE: r"in each case",
+}
+_OCCURRENCE_KIND = compile_classifier_regex(
+    "|".join(f"(?P<{kind.value}>{phrase})" for kind, phrase in _OCCURRENCE_PHRASES.items()),
     re.IGNORECASE,
-    classifier_id="nz.source_tree.each_place_instruction_words_v2",
+    classifier_id="nz.source_tree.whole_occurrence_phrase",
     enable_prefilter=False,
 )
-_FIRST_PLACE_INSTRUCTION_WORDS = compile_classifier_regex(
-    r"\b(?:in|at) the first (?:place|occurrence|instance)s?(?: where (?:it|they) (?:appears|appear|occurs|occur))?\b"
-    r"|\bfirst (?:place|occurrence|instance)s?\b"
-    r"|\bwhere (?:it|they) first (?:appears|appear|occurs|occur)\b",
+
+_TYPED_INLINE_OPERATOR = compile_classifier_regex(
+    r"(?:(?:is|are)(?: consequentially| hereby)? amended by (?P<amended>omitting|inserting)|(?P<replace>replace))\b",
     re.IGNORECASE,
-    classifier_id="nz.source_tree.first_place_instruction_words_v2",
+    classifier_id="nz.source_tree.typed_inline_operator",
     enable_prefilter=False,
 )
-_BOTH_PLACES_INSTRUCTION_WORDS = compile_classifier_regex(
-    r"\b(?:in )?both places?(?: where (?:it|they) (?:appears|appear|occurs|occur))?\b",
+_TYPED_INLINE_CONNECTORS = {
+    "omitting_substituting": compile_classifier_regex(
+        r"\band substituting\b",
+        re.IGNORECASE,
+        classifier_id="nz.source_tree.typed_inline_substitution_connector",
+        enable_prefilter=False,
+    ),
+    "replace_with": compile_classifier_regex(
+        r"\bwith\b",
+        re.IGNORECASE,
+        classifier_id="nz.source_tree.typed_inline_replace_connector",
+        enable_prefilter=False,
+    ),
+}
+_TYPED_PAYLOAD_NOUNS = frozenset({"word", "words", "expression", "phrase", "figure", "figures", "reference"})
+_PARALLEL_SUBPROVISION = compile_classifier_regex(
+    r"(?:, ?(?:and )?|and )\([0-9a-z]{1,8}\) ?",
     re.IGNORECASE,
-    classifier_id="nz.source_tree.both_places_instruction_words_v2",
+    classifier_id="nz.source_tree.parallel_subprovision",
     enable_prefilter=False,
 )
-_EACH_CASE_INSTRUCTION_WORDS = compile_classifier_regex(
-    r"\bin each case\b",
-    re.IGNORECASE,
-    classifier_id="nz.source_tree.each_case_instruction_words_v2",
-    enable_prefilter=False,
-)
-_OTHER_OCCURRENCE_SCOPE_WORDS = compile_classifier_regex(
+
+_UNBOUND_OCCURRENCE_WORDS = compile_classifier_regex(
     r"\bin (?:each|every|all|both|any|either) (?:of the |of those )?(?:places?|cases?|instances?|occurrences?)\b"
     r"|\b(?:in|at) the (?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|next|\d{1,2}(?:st|nd|rd|th))"
     r" (?:places?|occurrences?|instances?)\b"
@@ -2858,74 +2886,186 @@ _INSERT_POSITION_WORD = compile_classifier_regex(
 )
 
 
-def _instruction_occurrence(instruction_words: str) -> NZInstructionOccurrence:
-    """Classify occurrence words within one typed instruction's own words."""
+def _instruction_occurrence(
+    instruction_surface: str,
+    instruction_words: str,
+    *,
+    verb: str,
+    target_citation: str,
+    has_operands: bool,
+) -> NZInstructionOccurrence:
+    """Bind a qualifier to the operand it governs in a complete instruction."""
 
-    pattern_kinds = (
-        (NZInstructionOccurrenceKind.EACH, _EACH_PLACE_INSTRUCTION_WORDS),
-        (NZInstructionOccurrenceKind.FIRST, _FIRST_PLACE_INSTRUCTION_WORDS),
-        (NZInstructionOccurrenceKind.BOTH, _BOTH_PLACES_INSTRUCTION_WORDS),
-        (NZInstructionOccurrenceKind.EACH_CASE, _EACH_CASE_INSTRUCTION_WORDS),
+    body, parallel_targets = _instruction_operative_body(instruction_surface, target_citation)
+    bound = _bind_instruction_occurrence(body, verb)
+    if bound is not None and (not parallel_targets or bound.kind is NZInstructionOccurrenceKind.SINGLE):
+        return bound
+
+    # A complex or incomplete verb shape already carries a typed refusal in
+    # the workqueue. A shape that could otherwise lower must close over its
+    # operands, including any unrecognized condition on a marked span.
+    if has_operands or _UNBOUND_OCCURRENCE_WORDS.search(instruction_words):
+        return NZInstructionOccurrence(NZInstructionOccurrenceKind.UNRESOLVED, instruction_words)
+    return NZInstructionOccurrence(NZInstructionOccurrenceKind.SINGLE)
+
+
+def _bind_instruction_occurrence(body: str, verb: str) -> NZInstructionOccurrence | None:
+    operator = _TYPED_INLINE_OPERATOR.match(body)
+    if operator is None:
+        return None
+    operator_name = operator.group("amended") or operator.group("replace")
+    remainder = body[operator.end():].rstrip(" .;")
+    if verb == "inserting" and operator_name.lower() == "inserting":
+        return _bind_insert_occurrence(remainder)
+
+    expected_operator = "replace" if verb == "replace_with" else "omitting"
+    if operator_name.lower() != expected_operator or _QUOTE_SLOT in remainder:
+        return None
+    parts = remainder.split(_AMEND_SLOT)
+    if verb == "omitting" and len(parts) == 2:
+        head, tail = parts
+        return _bind_occurrence_words(_without_payload_noun(head), tail.strip(" ,"))
+    connector = _TYPED_INLINE_CONNECTORS.get(verb)
+    if connector is None or len(parts) != 3:
+        return None
+    head, middle, tail = parts
+    connectors = tuple(connector.finditer(middle))
+    if len(connectors) != 1:
+        return None
+    (delimiter,) = connectors
+    old_qualifier = middle[:delimiter.start()].strip(" ,")
+    new_lead = middle[delimiter.end():].strip()
+    new_tail = tail.strip(" ,")
+    companion = ""
+    if verb == "omitting_substituting":
+        each_case = "in each case"
+        if new_lead.lower() == each_case or new_lead.lower().startswith(f"{each_case} "):
+            companion = new_lead[:len(each_case)]
+            new_lead = new_lead[len(each_case):]
+        if not companion and new_tail.lower() == each_case:
+            companion, new_tail = new_tail, ""
+    if _without_payload_noun(new_lead):
+        return None
+    return _bind_occurrence_words(
+        _without_payload_noun(head), old_qualifier, new_tail, companion=companion
     )
-    recognized = [
-        (kind, match.start(), match.end(), match.group(0))
-        for kind, pattern in pattern_kinds
-        for match in pattern.finditer(instruction_words)
-    ]
-    recognized.sort(key=lambda row: (row[1], row[2]))
-    other = [
-        (match.start(), match.end(), match.group(0))
-        for match in _OTHER_OCCURRENCE_SCOPE_WORDS.finditer(instruction_words)
-    ]
-    recognized_spans = tuple((start, end) for _kind, start, end, _phrase in recognized)
-    unrecognized = [
-        (start, end, phrase)
-        for start, end, phrase in other
-        if not any(start >= known_start and end <= known_end for known_start, known_end in recognized_spans)
-    ]
-    governing_rows = sorted(
-        [(start, end, phrase) for _kind, start, end, phrase in recognized] + unrecognized,
-        key=lambda row: (row[0], row[1]),
-    )
-
-    if not governing_rows:
-        return NZInstructionOccurrence(NZInstructionOccurrenceKind.SINGLE)
-
-    kinds = {kind for kind, _start, _end, _phrase in recognized}
-    each_case_accompanies_each_place = kinds == {
-        NZInstructionOccurrenceKind.EACH,
-        NZInstructionOccurrenceKind.EACH_CASE,
-    }
-    if not unrecognized and (len(kinds) == 1 or each_case_accompanies_each_place):
-        kind = (
-            NZInstructionOccurrenceKind.EACH
-            if each_case_accompanies_each_place
-            else next(iter(kinds))
-        )
-        return NZInstructionOccurrence(
-            kind,
-            governing_words="; ".join(phrase for _start, _end, phrase in governing_rows),
-        )
-
-    return NZInstructionOccurrence(
-        NZInstructionOccurrenceKind.UNRESOLVED,
-        governing_words="; ".join(phrase for _start, _end, phrase in governing_rows),
-    )
 
 
-def _instruction_words_text(text_node: etree._Element) -> str:
-    """Return the ``<text>`` flow with every quoted payload span replaced by a space."""
+def _bind_insert_occurrence(body: str) -> NZInstructionOccurrence | None:
+    if body.count(_AMEND_SLOT) != 1 or body.count(_QUOTE_SLOT) != 1:
+        return None
+    new_lead, new_tail = body.split(_AMEND_SLOT)
+    if _QUOTE_SLOT in new_tail:
+        anchor_lead, qualifier = new_tail.split(_QUOTE_SLOT)
+        if _without_payload_noun(new_lead) or not _is_insert_anchor_lead(anchor_lead):
+            return None
+        return _bind_occurrence_words(qualifier.strip(" ,"))
+
+    anchor_lead, anchor_tail = new_lead.split(_QUOTE_SLOT)
+    if not _is_insert_anchor_lead(anchor_lead) or new_tail.strip():
+        return None
+    qualifier, separator, new_lead = anchor_tail.partition(",")
+    if not separator:
+        prefix, _, noun = qualifier.strip().rpartition(" ")
+        if noun.lower() in _TYPED_PAYLOAD_NOUNS:
+            qualifier = prefix
+            if prefix.lower() == "the" or prefix.lower().endswith(" the"):
+                qualifier = prefix[:-len("the")].rstrip()
+        return _bind_occurrence_words(qualifier.strip())
+    if _without_payload_noun(new_lead):
+        return None
+    return _bind_occurrence_words(qualifier.strip())
+
+
+def _is_insert_anchor_lead(text: str) -> bool:
+    lead = text.strip(" ,")
+    if lead.lower().startswith("immediately "):
+        lead = lead[len("immediately "):]
+    position, _, rest = lead.partition(" ")
+    return position.lower() in {"before", "after"} and not _without_payload_noun(rest)
+
+
+def _without_payload_noun(text: str) -> str:
+    text = text.strip(" ,")
+    start = len("the ") if text.lower().startswith("the ") else 0
+    noun, _, rest = text[start:].partition(" ")
+    return rest if noun.lower() in _TYPED_PAYLOAD_NOUNS else text
+
+
+def _bind_occurrence_words(*qualifiers: str, companion: str = "") -> NZInstructionOccurrence | None:
+    governing_words = tuple(word for word in qualifiers if word)
+    if not governing_words:
+        kind = NZInstructionOccurrenceKind.EACH_CASE if companion else NZInstructionOccurrenceKind.SINGLE
+        return NZInstructionOccurrence(kind, companion)
+    if len(governing_words) != 1:
+        return None
+    phrase = governing_words[0]
+    recognized = _OCCURRENCE_KIND.fullmatch(phrase)
+    if recognized is None or recognized.lastgroup is None:
+        return None
+    kind = NZInstructionOccurrenceKind(recognized.lastgroup)
+    if companion and kind not in {NZInstructionOccurrenceKind.EACH, NZInstructionOccurrenceKind.BOTH}:
+        return None
+    if companion:
+        phrase = f"{phrase}; {companion}"
+    return NZInstructionOccurrence(kind, phrase)
+
+
+def _instruction_occurrence_words_agree(kind: NZInstructionOccurrenceKind, words: str) -> bool:
+    if kind is NZInstructionOccurrenceKind.UNRESOLVED:
+        return bool(words.strip())
+    phrase, separator, companion = words.partition("; ")
+    if separator and (not phrase or companion.lower() != "in each case"):
+        return False
+    decoded = _bind_occurrence_words(phrase, companion=companion)
+    return decoded is not None and decoded.kind is kind and decoded.governing_words == words
+
+
+def _instruction_operative_body(surface: str, target_citation: str) -> tuple[str, bool]:
+    if not target_citation:
+        return surface, False
+    for lead in (target_citation, f"In {target_citation}"):
+        if surface[:len(lead)].casefold() != lead.casefold():
+            continue
+        tail = surface[len(lead):]
+        if not tail.startswith((" ", ",")):
+            continue
+        tail = tail.lstrip()
+        first = 0
+        if target_citation.rstrip().endswith(")"):
+            # A parallel list may continue after the first marked citation.
+            # We recognize its bounds without deriving or adding sibling
+            # targets. The bound leg can take an ordinary exact-one patch.
+            while (sibling := _PARALLEL_SUBPROVISION.match(tail, first)) is not None:
+                first = sibling.end()
+        body = tail[first:].lstrip(" ,")
+        principal_act = "of the principal act "
+        if body.casefold().startswith(principal_act):
+            body = body[len(principal_act):]
+        if first and not body.casefold().startswith("are amended by "):
+            return surface, False
+        return body, bool(first)
+    return surface, False
+
+
+def _instruction_operand_surface(text_node: etree._Element) -> str:
+    """Return instruction words and marked operand positions."""
+
     pieces: list[str] = []
-    _collect_instruction_words(text_node, pieces)
+    _collect_instruction_operands(text_node, pieces)
     return _normalize_text(" ".join(pieces))
 
 
-def _collect_instruction_words(element: etree._Element, pieces: list[str]) -> None:
+def _collect_instruction_operands(element: etree._Element, pieces: list[str]) -> None:
     if element.text:
         pieces.append(element.text)
     for child in element:
-        if isinstance(child.tag, str) and _localname_of_tag(child.tag) not in _INSTRUCTION_PAYLOAD_TAGS:
-            _collect_instruction_words(child, pieces)
+        if isinstance(child.tag, str):
+            slot = _INSTRUCTION_PAYLOAD_SLOTS.get(_localname_of_tag(child.tag))
+            if slot is None:
+                _collect_instruction_operands(child, pieces)
+            else:
+                pieces.append(slot)
         if child.tail:
             pieces.append(child.tail)
 

@@ -30,6 +30,7 @@ from lawvm.new_zealand.source_tree import (
     NZHistoryWitness,
     NZSourceDocument,
     NZSourceNode,
+    _instruction_occurrence_words_agree,
     parse_nz_source_document,
 )
 from lawvm.substrate.canonical_json import (
@@ -183,11 +184,14 @@ def _document_json(document: NZSourceDocument, *, schema: str) -> dict[str, Any]
     if schema == NZ_SOURCE_DOCUMENT_SCHEMA_V2:
         if any(
             instruction.occurrence.origin is not NZInstructionOccurrenceOrigin.INSTRUCTION_WORDS_V2
+            or not _instruction_occurrence_words_agree(
+                instruction.occurrence.kind, instruction.occurrence.governing_words
+            )
             for node in document.nodes
             for instruction in node.amend_instructions
         ):
             raise NZSourceArtifactIntegrityError(
-                "document-v2 encoding requires instruction-word occurrence evidence"
+                "document-v2 encoding requires consistent instruction-word occurrence evidence"
             )
         return document.to_jsonable(include_nodes=True)
     if schema == NZ_SOURCE_DOCUMENT_SCHEMA_V1:
@@ -556,7 +560,7 @@ def _decode_occurrence(value: object, *, path: str) -> NZInstructionOccurrence:
     except ValueError as exc:
         raise NZSourceArtifactDecodeError(f"{path}.kind is not a recognized occurrence kind") from exc
     words = _string(row["governing_words"], path=f"{path}.governing_words")
-    if bool(words.strip()) != (kind is not NZInstructionOccurrenceKind.SINGLE):
+    if not _instruction_occurrence_words_agree(kind, words):
         raise NZSourceArtifactDecodeError(f"{path}.governing_words does not support {kind.value}")
     return NZInstructionOccurrence(
         kind=kind,
