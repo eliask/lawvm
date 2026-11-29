@@ -87,6 +87,15 @@ _EE_SECTIONLESS_CHILD_RE = compile_classifier_regex(
     classifier_id="estonia.peg.target.relative_section_instruction",
     enable_prefilter=False,
 )
+_EE_REGULATION_CITATION_DATE = (
+    r"(?:[12][0-9]|3[01]|[1-9])\. "
+    r"(?:jaanuari|veebruari|märtsi|aprilli|mai|juuni|juuli|augusti|septembri|oktoobri|novembri|detsembri) "
+    r"[0-9]{4}\. "
+)
+_EE_REGULATION_DATE_RE = compile_classifier_regex(
+    _EE_REGULATION_CITATION_DATE + r"(?:a|aasta)",
+    classifier_id="estonia.peg.regulation_date", enable_prefilter=False,
+)
 _EE_SECTION_REF_RE = compile_classifier_regex(
     r"\bparagrahv(?:i|is|ist|iga)?\s{1,5}\d|§(?:–s|–st|–i|–ga|–iga)?\s{0,5}\d",
     re.IGNORECASE,
@@ -1615,34 +1624,32 @@ def _extract_clause_local_effective_date(text: str) -> str:
 _EE_OPEN_QUOTE = '\u201e'   # „
 _EE_CLOSE_QUOTE = '\u201c'  # "
 
+def _quoted_span_end(text: str, start: int, opening: str, closers: str) -> int | None:
+    """Return the first position after the balanced outer quotation."""
+    depth = 1
+    for index in range(start + 1, len(text)):
+        char = text[index]
+        if char in closers:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        elif char == opening:
+            depth += 1
+    return None
+
+
 def _extract_balanced_quoted_contents(text: str, open_quote: str, close_quote: str) -> list[str]:
     """Extract outermost balanced quoted spans for an asymmetric quote pair."""
     contents: list[str] = []
-    i = 0
-    while i < len(text):
-        start = text.find(open_quote, i)
-        if start < 0:
+    start = text.find(open_quote)
+    while start >= 0:
+        end = _quoted_span_end(text, start, open_quote, close_quote)
+        if end is None:
             break
-        depth = 1
-        j = start + len(open_quote)
-        while j < len(text):
-            if text.startswith(open_quote, j):
-                depth += 1
-                j += len(open_quote)
-                continue
-            if text.startswith(close_quote, j):
-                depth -= 1
-                if depth == 0:
-                    content = text[start + len(open_quote):j].strip()
-                    if content:
-                        contents.append(content)
-                    i = j + len(close_quote)
-                    break
-                j += len(close_quote)
-                continue
-            j += 1
-        else:
-            break
+        content = text[start + 1:end - 1].strip()
+        if content:
+            contents.append(content)
+        start = text.find(open_quote, end)
     return contents
 
 
@@ -2999,24 +3006,45 @@ def _strip_leading_clause_wrapper(text: str) -> str:
     return text
 
 
-def _strip_leading_quoted_act_reference(text: str) -> str:
-    """Consume one cited act and leave every word of its governing instruction."""
-    # lawvm-regex: owning_parser separates the first quoted title from the citation.
-    title = _EE_QUOTED_SPAN_RE.search(text)
-    if title is None:
+def _ee_regulation_citation(prefix: str) -> bool:
+    words = prefix.split()
+    if len(words) < 4 or words[-3] not in {"määruse", "määruses"}:
+        return False
+    if words[-2].rstrip(".") != "nr" or not (words[-1].isascii() and words[-1].isdecimal()):
+        return False
+    issuer = words[:-3]
+    if len(issuer) >= 5 and _EE_REGULATION_DATE_RE.fullmatch(" ".join(issuer[-4:])):
+        issuer = issuer[:-4]
+    if issuer in (["vabariigi", "valitsuse"], ["vabariigi", "valimiskomisjoni"]):
+        return True
+    if len(issuer) == 3 and issuer[0].endswith("-") and issuer[0][:-1].isalpha() and issuer[1] == "ja":
+        issuer = issuer[2:]
+    return len(issuer) == 1 and issuer[0].isalpha() and issuer[0].endswith("ministri")
+
+
+def _strip_leading_quoted_act_reference(text: str) -> str | None:
+    """Leave the instruction after a complete citation. An unread citation has no body scope."""
+    for start, opening in enumerate(text):
+        if opening in '„“«"':
+            break
+    else:
         return text
-    prefix = text[:title.start()].strip()
-    if not prefix or len(prefix) > 520 or any(char in prefix for char in '§;„“”«»"'):
-        return text
-    words = prefix.casefold().split()
+    prefix = " ".join(text[:start].casefold().split())
+    words = prefix.split()
     if any(word.endswith("takse") for word in words):
         return text
     if len(words) >= 3 and words[-2].rstrip(".") == "nr":
         words = words[:-2]
-    if words[-1] not in {"seaduse", "seaduses", "seadustiku", "koodeksi", "määruse", "määruses"}:
+    if not words or words[-1] not in {"seaduse", "seaduses", "seadustiku", "koodeksi", "määruse", "määruses"}:
         return text
-    return text[title.end():].lstrip()
-
+    if prefix not in {"vabariigi valitsuse määruse", "määruse", "määruses", "seaduse", "seaduses",
+                      "seadustiku", "koodeksi"} and not _ee_regulation_citation(prefix):
+        return None
+    closing = {"„": '“”"ˮ', "“": "”", "«": "»", '"': '"'}[opening]
+    end = _quoted_span_end(text, start, opening, closing)
+    if end is None or not text[start + 1:end - 1].strip():
+        return None
+    return text[end:].lstrip()
 
 
 def _extract_secondary_subsection_repeals(clean: str) -> list[tuple[str, str]]:
@@ -4841,7 +4869,13 @@ def _extract_ee_ops_inner(
     if printed_section_operand:
         clean = governed
     clean_before_act_ref_strip = clean
-    clean = _strip_leading_quoted_act_reference(clean)
+    operand = _strip_leading_quoted_act_reference(clean)
+    if operand is None:
+        return [_ee_parse_residual_op(
+            clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+            parser_action=_classify_verb(clean), unconsumed=clean,
+        )]
+    clean = operand
     stripped_explicit_act_reference = clean != clean_before_act_ref_strip
     instruction_scope = _instruction_preamble(clean)
     local_effective = _extract_clause_local_effective_date(instruction_scope)

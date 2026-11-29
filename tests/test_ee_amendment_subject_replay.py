@@ -137,3 +137,31 @@ def test_quoted_act_title_does_not_authorize_a_partially_read_global_rewrite(end
     result = apply_ee_ops_conserved(work, ops)
     assert len(result.applied_ops) == (2 if admitted else 0)
     assert result.statute.body.children[0].text == ("uus uus" if admitted else "vana endine")
+
+
+def test_nested_regulation_title_ends_before_the_operative_article_and_payload() -> None:
+    title = "2023. aastal „Eesti maaelu arengukava 2014–2020” alusel antavad Euroopa Liidu ühise põllumajanduspoliitika kohased maaelu arengu toetused"
+    ops = _archived_clause("109062023005", title, "Maaeluministri 27. jaanuari 2023")
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.INSERT
+    assert op.target.path == (("section", "2"), ("subsection", "3"), ("item", "3"))
+    assert op.payload is not None
+    assert op.payload.text == (
+        "3) „Investeeringud majandustegevuse mitmekesistamiseks maapiirkonnas "
+        "mittepõllumajandusliku tegevuse suunas”."
+    )
+
+
+def test_fronted_restriction_does_not_become_a_work_wide_wording_change() -> None:
+    title = "Riigisaladuse ja salastatud välisteabe kaitse kord"
+    clause = f"Ainult tabelis Vabariigi Valitsuse määruse „{title}” asendatakse sõna „vana” sõnaga „uus”."
+    ops = extract_ee_ops(clause, OperationSource(statute_id="ee/proov"))
+    work = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="vana"),),
+    ))
+    findings = []
+    result = apply_ee_ops_conserved(work, ops, adjudications_out=findings)
+    assert result.statute == work and not result.applied_ops
+    assert [s.reason_code for s in result.skipped_items] == ["ee_replay_unparsed_operation_skipped"]
+    assert any(finding.blocking for finding in findings)

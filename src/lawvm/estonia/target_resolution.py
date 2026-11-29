@@ -38,6 +38,7 @@ from lawvm.estonia.act_identity_registry import (
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
+    _EE_REGULATION_CITATION_DATE,
     _ee_has_relative_section_target,
     _ee_parse_residual_op,
     _ee_mask_quoted_spans,
@@ -51,9 +52,7 @@ from lawvm.estonia.peg import (
 
 _EE_REGULATION_CITATION_RE = compile_classifier_regex(
     r"(?:Vabariigi Valitsuse|[a-zõäöüšž-]{1,48}ministri) "
-    r"(?:[12][0-9]|3[01]|[1-9])\. "
-    r"(?:jaanuari|veebruari|märtsi|aprilli|mai|juuni|juuli|augusti|septembri|oktoobri|novembri|detsembri) "
-    r"[0-9]{4}\. a määruse nr [0-9]{1,6} ",
+    + _EE_REGULATION_CITATION_DATE + r"a määruse nr [0-9]{1,6} ",
     re.IGNORECASE,
     classifier_id="estonia.grafter.cross_act_repeal.regulation_citation",
     enable_prefilter=False,
