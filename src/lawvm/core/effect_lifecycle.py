@@ -786,7 +786,7 @@ def legal_address_wire(address: LegalAddress | None) -> dict[str, WireValue] | N
     return _wire_mapping(payload, path="legal_address_wire")
 
 
-def legal_address_from_wire(value: object) -> LegalAddress:
+def legal_address_from_wire(value: WireValue) -> LegalAddress:
     """Read the effect address projection without inferring scope from labels."""
     if not isinstance(value, Mapping) or "path" not in value:
         raise ValueError("legal address requires a structured path")

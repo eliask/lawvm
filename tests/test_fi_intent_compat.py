@@ -50,6 +50,7 @@ from lawvm.finland.apply_policy import (
     _check_occupancy_policy,
     evaluate_fi_occupancy_policy,
 )
+from lawvm.timeline_integrity import occupancy_address_from_detail
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -809,7 +810,7 @@ def test_occupancy_policy_violation_emits_finding() -> None:
     assert finding.blocking is False
     assert finding.detail["op_id"] == "test"
     assert finding.detail["legacy_action"] == "REPLACE"
-    assert finding.detail["target_label"] == "1"
+    assert occupancy_address_from_detail(finding.detail) == LegalAddress(path=(("section", "1"),))
     assert finding.detail["current_occupancy"] == "absent"
     assert finding.detail["allowed_from"] == ("substantive",)
     assert finding.detail["primary_expected_from"] == ("substantive",)
