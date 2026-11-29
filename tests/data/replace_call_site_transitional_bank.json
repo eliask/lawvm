@@ -81,13 +81,6 @@
       "multiplicity": 1
     },
     {
-      "path": "src/lawvm/core/temporal_scheduler.py",
-      "enclosing": "materialize_temporal_write_windows",
-      "subject_key": "lawvm.core.ir:ProvisionTimeline",
-      "structural_fingerprint": "efc6eafa5efd06b1",
-      "multiplicity": 1
-    },
-    {
       "path": "src/lawvm/core/timeline.py",
       "enclosing": "_check_original_timeline_final_metadata.check_version",
       "subject_key": "lawvm.core.ir:CommittedContributionWriteOrigin",

@@ -9,7 +9,7 @@ timeline-integrity break.
 
 import hashlib
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 from collections.abc import Iterable, Mapping, Sequence
 
@@ -204,8 +204,9 @@ def materialize_temporal_write_windows(
         target = interval.target_address
         timeline = next_timelines.get(target)
         key = occupancy_observation_key(target, item.amendment_id, item.op_id)
-        original = violations.get(key, ()) if key is not None else ()
-        if item.reconciles_occupancy and not matches_reconciled_occupancy(item, original):
+        if item.reconciles_occupancy and (
+            key is None or key not in violations or not matches_reconciled_occupancy(item, violations[key])
+        ):
             unresolved.append(item)
             continue
         if (
@@ -217,6 +218,11 @@ def materialize_temporal_write_windows(
             unresolved.append(item)
             continue
 
+        overlaps = tuple(v for v in timeline.versions if _competes_with_window(v, interval))
+        if len(overlaps) > 1:
+            unresolved.append(item)
+            continue
+        incumbent = overlaps[0] if overlaps else None
         version = ProvisionVersion(
             effective=interval.effective,
             enacted=interval.enacted,
@@ -226,18 +232,18 @@ def materialize_temporal_write_windows(
             source=window.operation.source,
             operation_sequence=window.operation.sequence,
             applicability=window.operation.applicability,
-            content_hash=interval.payload_hash,
+            # An installed write may lack a cached hash. Its content and origin
+            # still have to equal those independently derived from the operation.
+            content_hash=interval.payload_hash if incumbent is None or incumbent.content_hash else "",
+            snapshot_ownership=incumbent.snapshot_ownership if incumbent is not None else "unresolved",
             replay_origin=ProvisionWriteOrigin.from_operation(
                 window.operation, target, resolved_effective=interval.effective,
             ),
         )
-        overlaps = tuple(v for v in timeline.versions if _competes_with_window(v, interval))
-        if overlaps and (
-            len(overlaps) != 1 or not _same_temporary_write(overlaps[0], version)
-        ):
+        if incumbent is not None and incumbent != version:
             unresolved.append(item)
             continue
-        if not overlaps:
+        if incumbent is None:
             scheduled_versions = sorted(
                 (*timeline.versions, version),
                 key=lambda v: (
@@ -248,7 +254,7 @@ def materialize_temporal_write_windows(
                     v.content_hash,
                 ),
             )
-            next_timelines[target] = replace(timeline, versions=scheduled_versions)
+            next_timelines[target] = ProvisionTimeline(address=timeline.address, versions=scheduled_versions)
         deltas.append(
             TemporalScheduleDelta(
                 schedule_status="materialized",
@@ -414,16 +420,6 @@ def _competes_with_window(version: ProvisionVersion, interval: TemporalWriteInte
         version.effective < interval.expires
         and (not version.expires or interval.effective < version.expires)
     )
-
-
-def _same_temporary_write(existing: ProvisionVersion, proposed: ProvisionVersion) -> bool:
-    # Only snapshot bookkeeping and an empty cached content hash may differ.
-    # Complete structural payload, source/origin, dates and applicability bind.
-    return replace(
-        existing,
-        snapshot_ownership=proposed.snapshot_ownership,
-        content_hash=existing.content_hash or proposed.content_hash,
-    ) == proposed
 
 
 def _op_source_id(op: LegalOperation) -> str:
