@@ -27,7 +27,7 @@ Run:
 
 import datetime as dt
 import inspect
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from types import SimpleNamespace
 from typing import Any, Callable, List, Optional, cast
 
@@ -40,12 +40,13 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.mutation_events import mutation_event_touched_paths
-from lawvm.core.provenance import OperationSource
+from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.target_selector import AddressSegment
 from lawvm.corpus_store import get_corpus_store
+from lawvm.finland.checked_transition_history_ingress import FinlandParentSourceTerminalKind
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
@@ -25464,15 +25465,30 @@ def test_atomic_subsection_wave_single_displacement_blocks_ambiguous_head_write(
     ]
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class _Pending41aWitness:
+    # Pytest prints fixture arguments on failure. Keep the two observed
+    # sections and audit facts without retaining the parent or its traceback.
+    materialized_section: IRNode
+    refused_section: IRNode
+    refused_kind: FinlandParentSourceTerminalKind
+    refused_index: int
+    attempted_write_ids: frozenset[str]
+    failed_ops: tuple[FailedOp, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    findings: tuple[Finding, ...]
+
+
 @pytest.fixture(scope="module")
-def pending_41a_witness() -> SimpleNamespace:
+def pending_41a_witness() -> _Pending41aWitness:
     from lawvm.finland.replay_entrypoint import (
         FinlandParentCompositionReceivingOutcomeRefusal,
     )
+    from lawvm.tools.section_keys import extract_ir_sections
     from tests.corpus_pin_helpers import replay_xml_for_test
 
     failed_ops: list[FailedOp] = []
-    migration_events: list[Any] = []
+    migration_events: list[MigrationEvent] = []
     checkpoint_findings: list[Finding] = []
     with pytest.raises(
         FinlandParentCompositionReceivingOutcomeRefusal
@@ -25486,32 +25502,34 @@ def pending_41a_witness() -> SimpleNamespace:
             migration_ledger=migration_events,
             checkpoint_findings_out=checkpoint_findings,
         )
-    refusal = raised.value
-    return SimpleNamespace(
-        refusal=refusal,
-        terminals=tuple(
-            refusal.finland_disagreement.candidate.source_terminals
+    terminals = raised.value.finland_disagreement.candidate.source_terminals
+    applied = next(t for t in terminals if t.source_work_id == "2018/1229")
+    refused = next(t for t in terminals if t.source_work_id == "2019/215")
+    assert applied.returned_state is not None
+    assert refused.input_state is not None and refused.returned_state is not None
+    assert refused.process_evidence is not None
+    key = "chapter:4/section:41a"
+    return _Pending41aWitness(
+        materialized_section=extract_ir_sections(applied.returned_state.to_ir_node())[key],
+        refused_section=extract_ir_sections(refused.returned_state.to_ir_node())[key],
+        refused_kind=refused.terminal_kind,
+        refused_index=refused.order_index,
+        attempted_write_ids=frozenset(
+            receipt.op_id for receipt in refused.process_evidence.attempted_write_receipts
         ),
-        failed_ops=tuple(failed_ops),
-        migration_events=tuple(migration_events),
-        findings=tuple(checkpoint_findings),
+        failed_ops=tuple(f for f in failed_ops if f.target_section == "41a"),
+        migration_events=tuple(
+            e for e in migration_events if e.source_statute in {"2018/1229", "2019/215"}
+        ),
+        findings=tuple(f for f in checkpoint_findings if f.source_statute == "2019/215"),
     )
 
 
+@pytest.mark.xdist_group("fi_pending_41a")
 def test_41a_pending_version_wave_materializes_proved_2018_wave(
-    pending_41a_witness: SimpleNamespace,
+    pending_41a_witness: _Pending41aWitness,
 ) -> None:
-    from lawvm.tools.section_keys import extract_ir_sections
-
-    terminal = next(
-        terminal
-        for terminal in pending_41a_witness.terminals
-        if terminal.source_work_id == "2018/1229"
-    )
-    assert terminal.returned_state is not None
-    section = extract_ir_sections(
-        terminal.returned_state.to_ir_node()
-    )["chapter:4/section:41a"]
+    section = pending_41a_witness.materialized_section
     subsections = tuple(
         child
         for child in section.children
@@ -25553,29 +25571,13 @@ def test_41a_pending_version_wave_materializes_proved_2018_wave(
     ] == []
 
 
+@pytest.mark.xdist_group("fi_pending_41a")
 def test_41a_pending_version_wave_refuses_2019_wave(
-    pending_41a_witness: SimpleNamespace,
+    pending_41a_witness: _Pending41aWitness,
 ) -> None:
-    from lawvm.finland.checked_transition_history_ingress import (
-        FinlandParentSourceTerminalKind,
-    )
-    from lawvm.tools.section_keys import extract_ir_sections
-
-    refusal = pending_41a_witness.refusal
-    assert refusal.finland_disagreement.findings[0].path == (
-        "source_terminals[47].terminal_kind"
-    )
-    terminal = next(
-        terminal
-        for terminal in pending_41a_witness.terminals
-        if terminal.source_work_id == "2019/215"
-    )
-    assert terminal.terminal_kind is FinlandParentSourceTerminalKind.REJECTED
-    assert terminal.input_state is not None
-    assert terminal.returned_state is not None
-    returned_section = extract_ir_sections(
-        terminal.returned_state.to_ir_node()
-    )["chapter:4/section:41a"]
+    assert pending_41a_witness.refused_index == 47
+    assert pending_41a_witness.refused_kind is FinlandParentSourceTerminalKind.REJECTED
+    returned_section = pending_41a_witness.refused_section
     assert tuple(
         child.label
         for child in returned_section.children
@@ -25637,13 +25639,7 @@ def test_41a_pending_version_wave_refuses_2019_wave(
         for member_id in finding.detail.get("member_op_ids", ())
     }
     assert blocked_member_ids
-    process_evidence = terminal.process_evidence
-    assert process_evidence is not None
-    assert [
-        receipt
-        for receipt in process_evidence.attempted_write_receipts
-        if receipt.op_id in blocked_member_ids
-    ] == []
+    assert blocked_member_ids.isdisjoint(pending_41a_witness.attempted_write_ids)
 
 
 def test_atomic_subsection_wave_live_terminal_blocks_full_production_path() -> None:
