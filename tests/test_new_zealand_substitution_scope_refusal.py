@@ -6,8 +6,6 @@ source revision and that row. It is not a claim that every NZ substitution
 is compiled.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.corpus_store import resolve_farchive_path
@@ -68,8 +66,8 @@ def _assert_patch(
 def test_protection_of_personal_property_rights_second_place_is_not_one_occurrence() -> None:
     # Protection of Personal and Property Rights Act 1988, s 25(5), amended by
     # the Protection of Personal and Property Rights Amendment Act 2007.
-    # "omitting where in the second place where it appears" does not say which
-    # occurrence, so the row must not become a single substitution of "where".
+    # The amendment specifies the second occurrence of "where". The current
+    # instruction schema cannot preserve that choice.
     report = _report("act_public_1988_2")
     row = _row(report, "nz-opw-62")
     assert row.target_address == "section:25/subsection:5"
