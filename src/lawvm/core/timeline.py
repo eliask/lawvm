@@ -78,6 +78,7 @@ from lawvm.core.timeline_consistency import (
 )
 from lawvm.core.timeline_lineage import (
     LineageBranchAmbiguityError,
+    LineageCycleError,
     affecting_acts as _affecting_acts,
     current_address_from_migration_events as _current_address_from_migration_events,
     diff_statute as _diff_statute,
@@ -8733,7 +8734,7 @@ def _materialize_pit_ex_captured(
                 as_of_date=as_of,
                 address_prefix_matches=_address_prefix_matches,
             )
-        except LineageBranchAmbiguityError as exc:
+        except (LineageBranchAmbiguityError, LineageCycleError) as exc:
             if address not in lineage_branch_addresses:
                 lineage_branch_addresses.add(address)
                 _record_timeline_issue(

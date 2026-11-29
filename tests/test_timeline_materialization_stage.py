@@ -49,6 +49,8 @@ from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline_addresses import _address_prefix_matches
 from lawvm.core.timeline_lineage import (
+    LineageBranchAmbiguityError,
+    LineageCycleError,
     choose_materialization_lineage_decision,
     classify_materialization_lineage_bridge,
     current_address_with_prefix_migrations_from_events,
@@ -59,6 +61,7 @@ from lawvm.core.timeline import (
     build_timeline_absence_admission_context,
     compile_timelines,
     compile_timelines_ex,
+    current_address_from_migration_events,
     materialize_pit,
     materialize_pit_ex,
     materialize_pit_staged,
@@ -2711,6 +2714,102 @@ def test_materialize_pit_ex_surfaces_lineage_branch_without_abort() -> None:
     assert [issue.kind for issue in result.issues if not issue.blocking] == [
         "missing_materialization_base_identity"
     ]
+
+
+@pytest.mark.parametrize("case", [
+    "local", "incoming", "separate_acts", "competing_destinations", "source_frame_cycle",
+])
+def test_dated_state_composes_only_proved_migration_frames(case: str) -> None:
+    def address(chapter: str, section: str = "") -> LegalAddress:
+        path = (("chapter", chapter),)
+        return LegalAddress(path=path + (("section", section),) if section else path)
+
+    def renumber(source: LegalAddress, target: LegalAddress, instrument: str = "2020/1") -> MigrationEvent:
+        return MigrationEvent(
+            event_id=f"mig:{instrument}:{source}:{target}",
+            kind="renumber",
+            from_address=source,
+            to_address=target,
+            effective="2020-01-01",
+            source_statute=instrument,
+        )
+
+    first = address("1", "1")
+    second = address("2", "1")
+    unchanged = address("5", "9")
+    destination = address("2", "2")
+    occupant_moved = second if case == "incoming" else first
+    chapter_move = renumber(address("1"), address("2"))
+    section_move = renumber(occupant_moved, address("1", "2"), "2020/2" if case == "separate_acts" else "2020/1")
+    events = (chapter_move, section_move)
+    if case == "incoming":
+        events += (renumber(address("2"), address("3")),)
+    if case == "competing_destinations":
+        events += (renumber(first, address("4", "2")),)
+    if case == "source_frame_cycle":
+        events = (renumber(first, second), renumber(address("2"), address("1")))
+
+    texts = {first: "first occupant", second: "second occupant", unchanged: "independent section"}
+    timelines = {
+        slot: ProvisionTimeline(
+            address=slot,
+            versions=(ProvisionVersion(
+                effective="2018-01-01",
+                content=IRNode(kind=IRNodeKind.SECTION, label=slot.path[-1][1], text=text),
+            ),),
+        )
+        for slot, text in texts.items()
+    }
+
+    def sections_on(as_of: str, wave: tuple[MigrationEvent, ...]) -> tuple[MaterializationResult, dict[LegalAddress, str]]:
+        result = materialize_pit_ex(timelines, as_of, migration_events=wave, base=IRStatute(
+            statute_id="2018/1",
+            title="Test law",
+            body=IRNode(kind=IRNodeKind.BODY),
+        ))
+        sections = {
+            address(chapter.label or "", section.label or ""): section.text
+            for chapter in result.statute.body.children
+            for section in chapter.children
+            if section.kind == IRNodeKind.SECTION
+        }
+        return result, sections
+
+    assert sections_on("2019-12-31", events)[1] == texts
+    for wave in (events, events[::-1]):
+        result, sections = sections_on("2020-01-01", wave)
+        if case in {"local", "incoming"}:
+            assert result.materialization_status == "materialized"
+            assert not result.ambiguous_addresses
+            expected = {
+                second: texts[first if case == "incoming" else second],
+                destination: texts[occupant_moved],
+                unchanged: texts[unchanged],
+            }
+            assert sections == expected
+            assert current_address_from_migration_events(occupant_moved, wave) == destination
+            assert current_address_with_prefix_migrations_from_events(occupant_moved, wave) == destination
+        elif case == "source_frame_cycle":
+            assert sections == {unchanged: texts[unchanged]}
+            assert result.ambiguous_addresses == (first,)
+            (issue,) = tuple(issue for issue in result.issues if issue.blocking)
+            assert issue.kind == "ambiguous_migration_branch"
+            assert "LINEAGE.CYCLE" in issue.message
+            with pytest.raises(LineageCycleError):
+                current_address_with_prefix_migrations_from_events(first, wave)
+        else:
+            assert sections == {second: texts[second], unchanged: texts[unchanged]}
+            assert result.ambiguous_addresses == (first,)
+            issues = tuple(issue for issue in result.issues if issue.blocking)
+            (issue,) = issues
+            assert issue.kind == "ambiguous_migration_branch"
+            competing = address("4", "2") if case == "competing_destinations" else address("2", "1")
+            assert str(competing) in issue.message
+            assert "chapter:1/section:2" in issue.message
+            with pytest.raises(LineageBranchAmbiguityError):
+                current_address_from_migration_events(first, wave)
+            with pytest.raises(LineageBranchAmbiguityError):
+                current_address_with_prefix_migrations_from_events(first, wave)
 
 
 # ---------------------------------------------------------------------------

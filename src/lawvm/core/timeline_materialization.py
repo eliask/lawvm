@@ -37,6 +37,7 @@ from lawvm.core.timeline_addresses import (
 )
 from lawvm.core.timeline_lineage import (
     LineageBranchAmbiguityError,
+    LineageCycleError,
     current_address_from_migration_events,
 )
 from lawvm.core.timeline_results import (
@@ -2374,7 +2375,7 @@ def project_materialization_selection_states(
                 as_of_date=as_of,
                 address_prefix_matches=_address_prefix_matches,
             )
-        except LineageBranchAmbiguityError as exc:
+        except (LineageBranchAmbiguityError, LineageCycleError) as exc:
             # The strict lineage query must continue to reject a branch, but
             # PIT materialization has a typed ambiguity waist: withholding the
             # source address is safer than aborting the whole statute or letting
