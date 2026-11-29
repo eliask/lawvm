@@ -23,6 +23,7 @@ from lawvm.ingest.parsed_store import (
     _deserialize_parsed_record,
 )
 from lawvm.ingest import parsed_store as ps
+from lawvm.ingest.page_elements import PageElementProducer
 from lawvm.ingest.parsed_store import (
     ParseBackendUnavailable,
     ParsedRecord,
@@ -37,7 +38,7 @@ from lawvm.tools.fi_parse_attachments import _classify
 _DIGEST = "a" * 64
 _SPEC = PipelineSpec(
     pipeline_id="test", version="v0", vision=None, adjudicator=None,
-    transcription_modality="struct_span",
+    transcription_modality="struct_span", page_element_producer=PageElementProducer(),
 )
 
 def _manifestation() -> SourceManifestation:
