@@ -40,7 +40,8 @@ from lawvm.core.semantic_stream_store import (
     SemanticStreamStore,
 )
 from lawvm.new_zealand.acquisition import ArchiveStore, open_farchive
-from lawvm.new_zealand.source_tree import NZHistoryWitness, NZSourceDocument, parse_nz_source_document
+from lawvm.new_zealand.source_artifact import document_v1_json
+from lawvm.new_zealand.source_tree import NZHistoryWitness, NZSourceDocument, parse_nz_source_document_v1
 from lawvm.new_zealand.version_diff import (
     NZArchivedVersion,
     NZNodeChange,
@@ -552,12 +553,6 @@ def _bytes_hash(value: bytes) -> str:
     return "sha256:" + hashlib.sha256(value).hexdigest()
 
 
-def _document_hash(document: NZSourceDocument, *, domain: str) -> str:
-    """Hash the complete typed source document, not raw prose fragments."""
-
-    return leaf_hash(domain, document.to_jsonable(include_nodes=True))
-
-
 def _history_witness_ids(document: NZSourceDocument) -> tuple[str, ...]:
     witnesses: list[NZHistoryWitness] = [
         witness
@@ -837,7 +832,7 @@ def _load_versions(
                 "NZ archived version locator has no retained XML bytes: " + version.xml_locator
             )
         raw_hash = _archive_digest(archive, version.xml_locator, data)
-        document = parse_nz_source_document(
+        document = parse_nz_source_document_v1(
             data,
             xml_locator=version.xml_locator,
             version_id=version.version_id,
@@ -903,12 +898,13 @@ def _build_account(
             supersedes_manifestation_id=(manifestations[-1].manifestation_id() if manifestations else None),
             keeper_version_hints=None,
         )
+        document_payload = document_v1_json(document)
         revision = SourceUnitRevision(
             coordinate_id=coordinate.coordinate_id(),
             manifestation_id=manifestation.manifestation_id(),
             extraction_profile_id="nz.legislation_api.xml.source_tree.v1",
-            semantic_text_hash=_document_hash(document, domain="nz_source_document_semantic_text"),
-            structure_root=_document_hash(document, domain="nz_source_document_structure"),
+            semantic_text_hash=leaf_hash("nz_source_document_semantic_text", document_payload),
+            structure_root=leaf_hash("nz_source_document_structure", document_payload),
             semantic_metadata_root=leaf_hash("nz_source_document_metadata", dict(document.metadata)),
             source_anchor_hash=leaf_hash(
                 "nz_source_document_anchor",

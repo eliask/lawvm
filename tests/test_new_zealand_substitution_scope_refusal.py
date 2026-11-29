@@ -124,7 +124,7 @@ def test_companies_act_first_place_lowers_with_the_explicit_selector() -> None:
     assert row.target_address == "section:140/subsection:2"
     assert row.amending_work_id == "act_public_2001_18"
     assert row.text_substitution_scope == "inline_text_first_place"
-    _assert_patch(row, "or", "and, if the company has more than 1 director", 1)
+    _assert_patch(row, "or", "and, if the company has more than 1 director,", 1)
     assert row.operation is not None and row.operation.text_patch is not None
     assert row.operation.text_patch.selector.selection is TextOccurrenceSelection.FIRST
     assert "in the first place where it appears" in " ".join(row.payload_match_texts)

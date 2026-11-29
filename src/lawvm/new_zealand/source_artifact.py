@@ -214,11 +214,12 @@ def _document_json(document: NZSourceDocument, *, schema: str) -> dict[str, Any]
             )
         return document.to_jsonable(include_nodes=True)
     if schema == NZ_SOURCE_DOCUMENT_SCHEMA_V1:
-        return _document_v1_json(document)
+        return document_v1_json(document)
     raise NZSourceArtifactIntegrityError(f"unsupported NZ source document schema: {schema!r}")
 
 
-def _document_v1_json(document: NZSourceDocument) -> dict[str, Any]:
+def document_v1_json(document: NZSourceDocument) -> dict[str, Any]:
+    """Serialize a document using the historical NZ source-account fields."""
     payload = document.to_jsonable(include_nodes=True)
     nodes = cast(list[dict[str, Any]], payload["nodes"])
     for node, node_payload in zip(document.nodes, nodes, strict=True):
@@ -745,4 +746,5 @@ __all__ = [
     "NZ_SOURCE_PARSER_SCHEMA",
     "NZ_SOURCE_PARSER_SCHEMA_V1",
     "compare_nz_source_artifacts",
+    "document_v1_json",
 ]

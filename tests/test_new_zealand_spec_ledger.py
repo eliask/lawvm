@@ -35,6 +35,7 @@ from lawvm.new_zealand.dry_run import (
     NZ_DRY_RUN_RESIDUAL_TARGET_NOT_REMOVED_IN_ORACLE_RULE_ID,
     NZ_DRY_RUN_RESIDUAL_TARGET_NOT_TOMBSTONE_IN_ORACLE_RULE_ID,
     NZ_DRY_RUN_TEXT_REPLACE_AGREES_RULE_ID,
+    NZ_DRY_RUN_TEXT_RESIDUAL_BODY_MISMATCH_RULE_ID,
     NZ_DRY_RUN_TEXT_RESIDUAL_NEW_TEXT_ABSENT_RULE_ID,
     NZ_DRY_RUN_TEXT_RESIDUAL_OLD_TEXT_REMAINS_RULE_ID,
     NZ_DRY_RUN_TEXT_RESIDUAL_TARGET_MISSING_RULE_ID,
@@ -64,6 +65,7 @@ from lawvm.tools.spec_ledger import (
 # kernel outcome appears, this list must grow and the catalog-coverage test below
 # turns the gap into a loud failure rather than a silent blind spot.
 _ALL_ORACLE_RULE_IDS = (
+    NZ_DRY_RUN_TEXT_RESIDUAL_BODY_MISMATCH_RULE_ID,
     NZ_DRY_RUN_REPEAL_TOMBSTONE_AGREES_RULE_ID,
     NZ_DRY_RUN_REPEAL_REMOVED_AGREES_RULE_ID,
     NZ_DRY_RUN_RESIDUAL_TARGET_NOT_TOMBSTONE_IN_ORACLE_RULE_ID,
@@ -92,6 +94,7 @@ _RESIDUAL_MATCH_FAMILIES = {
     "target_missing": "structural",
     "residual_old_text_remains": "lawvm_wrong",
     "residual_new_text_absent": "lawvm_wrong",
+    "residual_operative_body_mismatch": "lawvm_wrong",
     "residual_replacement_mismatch": "lawvm_wrong",
     "residual_insert_not_present": "lawvm_wrong",
     "residual_insert_content_mismatch": "lawvm_wrong",

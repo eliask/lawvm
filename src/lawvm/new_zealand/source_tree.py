@@ -436,8 +436,17 @@ def _parse_nz_source_document_uncached(
     )
 
 
+def parse_nz_source_document_v1(xml_bytes: bytes, *, xml_locator: str, version_id: str) -> NZSourceDocument:
+    """Reconstruct the historical XML extraction used by v1 source-account heads."""
+    return _parse_nz_source_root(
+        parse_corpus_xml(xml_bytes), xml_bytes=xml_bytes, xml_locator=xml_locator, version_id=version_id,
+        document_v1=True,
+    )
+
+
 def _parse_nz_source_root(
     root: etree._Element, *, xml_bytes: bytes, xml_locator: str, version_id: str,
+    document_v1: bool = False,
 ) -> NZSourceDocument:
     metadata = _document_metadata(root)
     nodes: list[NZSourceNode] = []
@@ -455,6 +464,7 @@ def _parse_nz_source_root(
     # millions of descendants on long NZ chains; recursive calls only need the
     # element and its structural path, not six unchanged keyword arguments.
     walk_source_subtree = _make_source_subtree_walker(
+        document_v1=document_v1,
         nodes=nodes,
         attached_history_note_nodes=attached_history_note_nodes,
         legal_text_cache=legal_text_cache,
@@ -534,6 +544,7 @@ class _NZSourceWalkContext:
     legal_text_cache: dict[tuple[etree._Element, bool], str]
     amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]]
     itertext_unsafe_nodes: frozenset[etree._Element] | None
+    document_v1: bool
 
 
 def _make_source_subtree_walker(
@@ -543,10 +554,12 @@ def _make_source_subtree_walker(
     legal_text_cache: dict[tuple[etree._Element, bool], str],
     amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
     itertext_unsafe_nodes: frozenset[etree._Element] | None,
+    document_v1: bool = False,
 ) -> Callable[[etree._Element, tuple[str, ...]], None]:
     """Bind document-local carriers once for the recursive source walk."""
 
     context = _NZSourceWalkContext(
+        document_v1=document_v1,
         nodes=nodes,
         attached_history_note_nodes=attached_history_note_nodes,
         legal_text_cache=legal_text_cache,
@@ -643,11 +656,14 @@ def _walk_source_subtree_with_context(
             text=text,
             history=history_witnesses,
             amend_instructions=(
-                _amend_instructions_from_text_nodes(text_nodes)
+                _amend_instructions_from_text_nodes(text_nodes, document_v1=context.document_v1)
                 if (text_nodes := amend_instruction_text_nodes_by_candidate.get(node))
                 else ()
             ),
-            body_text_spans=_owned_body_text_spans(node, kind, text, legal_text_cache, defined_term),
+            body_text_spans=(
+                () if context.document_v1
+                else _owned_body_text_spans(node, kind, text, legal_text_cache, defined_term)
+            ),
         )
         nodes.append(source_node)
         for child in node:
@@ -2903,10 +2919,12 @@ def _instruction_operand_text(element: etree._Element) -> str:
 
 def _amend_instructions_from_text_nodes(
     text_nodes: Iterable[etree._Element],
+    *, document_v1: bool = False,
 ) -> tuple[NZAmendInstruction, ...]:
     """Read typed amendment instructions from preselected ``<text>`` nodes."""
 
     instructions: list[NZAmendInstruction] = []
+    operand_text = _node_text if document_v1 else _instruction_operand_text
     for text_node in text_nodes:
         amend_ins = [
             child
@@ -2925,26 +2943,26 @@ def _amend_instructions_from_text_nodes(
         insert_position = ""
         omit_only = False
         if verb in {"omitting_substituting", "replace_with"} and len(amend_ins) == 2:
-            old_text = _instruction_operand_text(amend_ins[0])
-            new_text = _instruction_operand_text(amend_ins[1])
+            old_text = operand_text(amend_ins[0])
+            new_text = operand_text(amend_ins[1])
         elif verb == "omitting" and len(amend_ins) == 1:
             # "is amended by omitting <amend.in>X</amend.in>." — a pure deletion
             # of a single span (no substitution). Lowered as a text-replace to
             # the empty string. Multi-``<amend.in>`` omit shapes are left as a
             # not-supported typed instruction (no old/new), never guessed.
-            old_text = _instruction_operand_text(amend_ins[0])
+            old_text = operand_text(amend_ins[0])
             omit_only = True
         elif verb == "inserting":
             anchor_text, new_text, insert_position = _insert_after_anchor_payload(
-                text_node, amend_ins, instruction_words
+                text_node, amend_ins, instruction_words, operand_text=operand_text,
             )
-        occurrence = _instruction_occurrence(
-            instruction_surface,
-            instruction_words,
-            verb=verb,
-            target_citation=target_citation,
-            has_operands=bool(old_text or new_text),
-        )
+        if document_v1:
+            occurrence = _document_v1_occurrence(instruction_words)
+        else:
+            occurrence = _instruction_occurrence(
+                instruction_surface, instruction_words, verb=verb,
+                target_citation=target_citation, has_operands=bool(old_text or new_text),
+            )
         instructions.append(
             NZAmendInstruction(
                 target_citation=target_citation,
@@ -2964,6 +2982,7 @@ def _insert_after_anchor_payload(
     text_node: etree._Element,
     amend_ins: list[etree._Element],
     instruction_words: str,
+    *, operand_text: Callable[[etree._Element], str],
 ) -> tuple[str, str, str]:
     """Extract (anchor, new_text, position) for an ``inserting`` instruction.
 
@@ -2992,11 +3011,28 @@ def _insert_after_anchor_payload(
     if len(positions) != 1:
         return "", "", ""
     position = positions.pop()
-    anchor = _instruction_operand_text(quote_ins[0])
-    new_text = _instruction_operand_text(amend_ins[0])
+    anchor = operand_text(quote_ins[0])
+    new_text = operand_text(amend_ins[0])
     if not anchor or not new_text:
         return "", "", ""
     return anchor, new_text, position
+
+
+_DOCUMENT_V1_EACH_PLACE = compile_classifier_regex(
+    r"\bin each place\b|\bwherever\b",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.each_place_instruction_words",
+    enable_prefilter=False,
+)
+
+
+def _document_v1_occurrence(words: str) -> NZInstructionOccurrence:
+    """Reproduce the historical boolean for source accounts committed to document v1."""
+    kind = (
+        NZInstructionOccurrenceKind.EACH if _DOCUMENT_V1_EACH_PLACE.search(words)
+        else NZInstructionOccurrenceKind.SINGLE
+    )
+    return NZInstructionOccurrence(kind=kind, origin=NZInstructionOccurrenceOrigin.LEGACY_DOCUMENT_V1)
 
 
 # XML cannot contain these control characters. They distinguish the two

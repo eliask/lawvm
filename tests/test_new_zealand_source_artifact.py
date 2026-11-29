@@ -13,6 +13,7 @@ from lawvm.new_zealand.source_artifact import (
     NZ_SOURCE_DOCUMENT_SCHEMA_V2,
     NZ_SOURCE_PARSER_SCHEMA_V1,
     compare_nz_source_artifacts,
+    document_v1_json,
 )
 from lawvm.new_zealand.corpus_cache import corpus_run_cache
 from lawvm.new_zealand.source_tree import (
@@ -21,6 +22,7 @@ from lawvm.new_zealand.source_tree import (
     NZTextSpan,
     _parse_nz_source_document_uncached,
     parse_nz_source_document,
+    parse_nz_source_document_v1,
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
 
@@ -142,6 +144,20 @@ def test_source_artifact_v2_roundtrip_preserves_instruction_bound_occurrence() -
         for row in decoded_instructions
     )
     assert decoded == artifact
+
+
+def test_source_history_v1_reproduces_the_original_extraction_bytes() -> None:
+    source = _OCCURRENCE_XML.replace(b"first old", b"cat<emphasis>,</emphasis> dog").replace(
+        b"in each place where it appears", b"wherever it appears"
+    )
+    legacy = parse_nz_source_document_v1(source, xml_locator="loc/2.xml", version_id="v2")
+    current = parse_nz_source_document(source, xml_locator="loc/2.xml", version_id="v2")
+    first = next(node for node in current.nodes if node.xml_id == "A1").amend_instructions[0]
+    assert (first.old_text, first.occurrence.kind) == ("cat, dog", NZInstructionOccurrenceKind.FIRST)
+    # Frozen with the original document-v1 extractor on f80153d97.
+    assert hashlib.sha256(canonical_json_bytes(document_v1_json(legacy))).hexdigest() == (
+        "60e432f21ccefe429aa32d27491de005e03a8494a1ca3c661ad8bb80eccb815b"
+    )
 
 
 def test_source_artifact_v1_decoder_keeps_legacy_occurrence_distinct() -> None:
