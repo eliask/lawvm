@@ -1864,7 +1864,7 @@ def test_parse_ee_amendment_ops_uses_direct_html_intro_for_single_target_regulat
     )
 
 
-def test_extract_ee_ops_treats_after_word_as_text_replace_anchor() -> None:
+def test_extract_ee_ops_conserves_the_anchored_replacement_across_all_named_targets() -> None:
     text = (
         'paragrahvi 23 lõike 2 punktis 3, § 43 pealkirjas ja selle lõikes 2 '
         'asendatakse pärast sõna "kutseõppeasutuse" tekstiosa '
@@ -1874,20 +1874,10 @@ def test_extract_ee_ops_treats_after_word_as_text_replace_anchor() -> None:
 
     ops = extract_ee_ops(text, OperationSource(statute_id="ee/test", raw_text=text))
 
-    assert [op.target.path for op in ops] == [
-        (("section", "23"), ("subsection", "2"), ("item", "3")),
-        (("section", "43"), ("subsection", "2")),
-        (("section", "43"),),
-    ]
-    assert ops[2].target.special is FacetKind.HEADING
-    assert all(op.payload is not None for op in ops)
-    assert all(_payload(op).attrs["old_text"] == "päevases õppevormis või täiskoormusega" for op in ops)
-    assert all(_payload(op).text == "statsionaarses õppevormis" for op in ops)
-    assert all(_payload(op).attrs["rewrite_mode"] == "replace" for op in ops)
-    assert all(
-        _payload(op).attrs["source_family"] == "ee_text_replace_after_anchor_clause"
-        for op in ops
-    )
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.META
+    assert _payload(ops[0]).text == text
+    assert _payload(ops[0]).attrs["parser_action"] == "anchored_text_replace"
 
 
 def test_extract_ee_ops_withholds_text_replacement_without_an_anchor_binding() -> None:

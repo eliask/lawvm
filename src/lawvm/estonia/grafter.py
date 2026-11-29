@@ -117,6 +117,7 @@ from lawvm.estonia.peg import (
     _ee_exception_gate_residual,
     _ee_instruction_surface,
     _ee_mask_quoted_spans,
+    _ee_wording_anchor_residual,
     _normalize_ee_parse_text,
     _parse_complete_ee_label_list,
     extract_ee_ops,
@@ -2927,18 +2928,16 @@ def _parse_old_format_direct_title_unnumbered_text_replace_ops(
         ):
             continue
 
-        exception_residual = _ee_exception_gate_residual(
-            body_text,
-            OperationSource(statute_id=source_id, title=target_title, raw_text=body_text[:200]),
-            1,
-            "text_replace",
+        source = OperationSource(statute_id=source_id, title=target_title, raw_text=body_text[:200])
+        scope_residual = _ee_wording_anchor_residual(body_text, source, 1) or _ee_exception_gate_residual(
+            body_text, source, 1, "text_replace",
         )
-        if exception_residual is not None:
+        if scope_residual is not None:
             return [
                 replace(
-                    exception_residual,
+                    scope_residual,
                     provenance_tags=(
-                        *exception_residual.provenance_tags,
+                        *scope_residual.provenance_tags,
                         f"old_format_target_header:{header_text[:160]}",
                     ),
                 )
@@ -2956,11 +2955,6 @@ def _parse_old_format_direct_title_unnumbered_text_replace_ops(
                 )
             ]
 
-        source = OperationSource(
-            statute_id=source_id,
-            title=target_title,
-            raw_text=body_text[:200],
-        )
         ops = extract_ee_ops(body_text, source, seq_start=1)
         text_replace_ops = [
             op

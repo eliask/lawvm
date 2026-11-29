@@ -24,7 +24,7 @@ def _archived_clause(
         assert raw.count(old) == 1
         raw = raw.replace(old, new)
     ops = parse_ee_amendment_ops(raw, f"ee/{act}", target_title=title)
-    return [op for op in ops if snippet in (op.raw_text or "")]
+    return [op for op in ops if snippet in (op.raw_text or (op.source.raw_text if op.source else ""))]
 
 
 @pytest.mark.parametrize("title", ["", "Korteriühistuseadus"])
@@ -426,7 +426,8 @@ def test_archived_journal_scope_preserves_literal_wording_change(
 
 def test_archived_wording_does_not_use_an_unbound_anchor_as_a_global_replacement() -> None:
     title = "Toetuse andmise tingimused ja kord rohevesiniku kasutuselevõtuks ühistranspordisektoris"
-    operation, = _archived_clause("128052025010", title, "pärast sõna „kui”")
+    operation, = _archived_clause("128052025010", title, "tehakse järgmine muudatus:")
+    assert operation.payload is not None and "pärast sõna „kui”" in operation.payload.text
     base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
         kind=IRNodeKind.BODY, children=(
             IRNode(kind=IRNodeKind.SECTION, label="7", children=(
@@ -440,3 +441,90 @@ def test_archived_wording_does_not_use_an_unbound_anchor_as_a_global_replacement
     assert result.statute == base and not result.applied_ops
     assert [item.reason_code for item in result.skipped_items] == ["ee_replay_unparsed_operation_skipped"]
     assert any(finding.blocking for finding in findings)
+
+
+@pytest.mark.parametrize(("wording", "admitted"), [
+    ("asendatakse enne sõna „Teine” sõna „vana” sõnaga „uus”", False),
+    ("enne sõna „Teine” asendatakse sõna „vana” sõnaga „uus”", False),
+    ("asendatakse sõna „vana” sõnaga „uus” enne sõna „Teine”", False),
+    ("pärast sõna „Teine” asendatakse sõna „vana” sõnaga „uus”", False),
+    ("asendatakse pärast sõna „Teine” sõna „vana” sõnaga „uus”", False),
+    ("asendatakse sõna „vana” pärast sõna „Teine” sõnaga „uus”", False),
+    ("sõna „Teine” järel asendatakse sõna „vana” sõnaga „uus”", False),
+    ("asendatakse peale sõna „Teine” sõna „vana” sõnaga „uus”", False),
+    ("asendatakse sõna „vana” sõnadega „uus pärast sõna lõppu”", True),
+])
+def test_archived_clause_keeps_positional_wording_out_of_unbound_replay(wording: str, admitted: bool) -> None:
+    title = "Riigisaladuse ja salastatud välisteabe kaitse kord"
+    original = (
+        "<p><b>54)</b> &bdquo;Riigisaladuse ja salastatud v&auml;listeabe kaitse korra&rdquo; "
+        "lisa&#160;2 lisade loetelu punktis&#160;1\nasendatakse s&otilde;nad "
+        "&bdquo;taotleja ankeedi lisa&rdquo; s&otilde;nadega &bdquo;pikendaja ankeet&rdquo;;</p>"
+    )
+    changed = f"Paragrahvi 14 lõikes 1 {wording}."
+    operation, = _archived_clause("114012011006", title, wording, transfer=(
+        original, f"<p><b>54)</b> {changed}</p>",
+    ))
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.SECTION, label="14", children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Esimene vana. Teine vana."),
+                IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Sõltumatu vana."),
+            )),
+        ),
+    ))
+    findings = []
+    result = apply_ee_ops_conserved(base, [operation], adjudications_out=findings)
+    if admitted:
+        assert len(result.applied_ops) == 1
+        assert "uus pärast sõna lõppu" in result.statute.body.children[0].children[0].text
+        assert result.statute.body.children[0].children[1].text == "Sõltumatu vana."
+    else:
+        assert result.statute == base and not result.applied_ops
+        assert operation.payload is not None and changed in operation.payload.text
+        assert any(finding.blocking for finding in findings)
+
+
+def test_archived_insertion_anchor_belongs_to_its_own_verb_before_a_replacement() -> None:
+    title = "Tööstusomandi õiguskorralduse aluste seadus"
+    operations = _archived_clause("106012023002", title, "kaebust läbivaatav")
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.SECTION, label="40_2", children=(
+                IRNode(kind=IRNodeKind.SUBSECTION, label="1",
+                       text="Esiteks otsustatakse vaidlus. Kui põhjendatud, võib esimees otsustada."),
+            )),
+        ),
+    ))
+    result = apply_ee_ops_conserved(base, operations)
+    assert len(result.applied_ops) == 2
+    assert result.statute.body.children[0].children[0].text == (
+        "Esiteks otsustatakse vaidlus. Kui põhjendatud, võib kaebust läbivaatav koosseisu eesistuja otsustada."
+    )
+
+
+@pytest.mark.parametrize("suffix", [".", " pärast sõna „Teine”."])
+def test_unnumbered_regulation_replacement_keeps_its_phrase_anchor(suffix: str) -> None:
+    sid = "104112020001"
+    title = "Mahepõllumajandusliku tootmise nõuded"
+    lead = f"Põllumajandusministri 20. veebruari 2009. a määruses nr 25 „{title}” "
+    original = (
+        lead + "asendatakse sõna „Põllumajandusamet” ning sõnad „Veterinaar- ja Toiduamet” "
+        "sõnadega „Põllumajandus- ja Toiduamet” vastavas käändes."
+    )
+    shortened = "asendatakse sõna „Põllumajandusamet” sõnaga „keskus”"
+    operation, = _archived_clause(sid, title, shortened, transfer=(original, lead + shortened + suffix))
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(
+        kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="Esimene Põllumajandusamet. Teine Põllumajandusamet."),
+        ),
+    ))
+    findings = []
+    result = apply_ee_ops_conserved(base, [operation], adjudications_out=findings)
+    if suffix == ".":
+        assert len(result.applied_ops) == 1
+        assert result.statute.body.children[0].text == "Esimene keskus. Teine keskus."
+    else:
+        assert result.statute == base and not result.applied_ops
+        assert operation.payload is not None and suffix in operation.payload.text
+        assert any(finding.blocking for finding in findings)

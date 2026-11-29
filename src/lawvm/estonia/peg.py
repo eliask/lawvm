@@ -1518,7 +1518,9 @@ def _classify_verb(text: str) -> str:
 
     # Simple amend with no explicit new text phrasing → still a replace
     if 'muudetakse' in t:
-        if re.search(r"\basendatakse\b", normalized_text, re.IGNORECASE) and _extract_text_replace_pairs(normalized_text):
+        if _ee_replacement_has_unbound_wording_anchor(normalized_text) or (
+            _EE_LITERAL_REPLACEMENT_VERB_RE.search(normalized_text) and _extract_text_replace_pairs(normalized_text)
+        ):
             return "text_replace"
         return "replace"
 
@@ -2019,9 +2021,6 @@ def _extract_text_replace_args(text: str) -> tuple[str | None, str | None]:
     after_anchor_delete_pair = _extract_after_anchor_text_delete_pair(text)
     if after_anchor_delete_pair is not None:
         return after_anchor_delete_pair
-    after_anchor_pair = _extract_after_anchor_text_replace_pair(text)
-    if after_anchor_pair is not None:
-        return after_anchor_pair
     if re.search(
         r'\bt[aä]iendatakse\b[^.;]{0,180}\b(?:p[aä]rast|peale|enne)\s+'
         r'(?:sõn[au]|tekstiosa|lauseosa|arvu)\b[^.;]{0,180}'
@@ -2131,7 +2130,6 @@ def _extract_text_replace_args(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-_EE_AFTER_ANCHOR_TEXT_REPLACE_RULE = "ee_text_replace_after_anchor_clause"
 _EE_INSERT_AFTER_TERMINAL_PUNCTUATION_RULE = "ee_insert_after_terminal_punctuation_boundary"
 _EE_PEALE_INSERT_AFTER_SYNONYM_RULE = "ee_peale_sona_insert_after_synonym"
 
@@ -2154,46 +2152,6 @@ def _extract_after_anchor_text_delete_pair(text: str) -> tuple[str, str] | None:
         return None
     separator = "" if re.match(r"^[\s–‒\-.,;:)]", deleted) else " "
     return f"{anchor}{separator}{deleted}", anchor
-
-
-def _extract_after_anchor_text_replace_pair(text: str) -> tuple[str, str] | None:
-    """Extract OLD->NEW when ``pärast sõna X`` is a replacement anchor, not payload."""
-    normalized = html.unescape(text)
-    anchored_first = re.search(
-        r'\bp[aä]rast\s+(?:sõn[au]|tekstiosa|lauseosa|arvu)\s+'
-        r'[„"“](?P<anchor>[^„”“"]+)[”"“]\s+'
-        r'\basendatakse\b[^.;]{0,180}\b'
-        r'(?:sõn(?:a|ad|u)|tekstiosa|lauseosa|arv[a-z]*)\s+'
-        r'[„"“](?P<old>[^„”“"]+)[”"“]\s+'
-        r'(?:sõn(?:a|aga|adega)|tekstiosaga|lauseosaga|arvuga)\s+'
-        r'[„"“](?P<new>[^„”“"]+)[”"“]',
-        normalized,
-        re.IGNORECASE | re.DOTALL,
-    )
-    if anchored_first is not None:
-        old = anchored_first.group("old").strip()
-        new = anchored_first.group("new").strip()
-        if old and new:
-            return old, new
-    if not re.search(
-        r'\basendatakse\b[^.;]{0,180}\bp[aä]rast\s+'
-        r'(?:sõn[au]|tekstiosa|lauseosa|arvu)\b',
-        normalized,
-        re.IGNORECASE | re.DOTALL,
-    ):
-        return None
-    post = re.split(r'\basendatakse\b', normalized, maxsplit=1, flags=re.IGNORECASE)[-1]
-    if not re.search(
-        r'\b(?:sõn(?:a|ad|u)|tekstiosa|lauseosa|arv[a-z]*)\b[^.;]{0,160}'
-        r'\b(?:sõn(?:a|aga|adega)|tekstiosaga|lauseosaga|arvuga)\b',
-        post,
-        re.IGNORECASE | re.DOTALL,
-    ):
-        return None
-    quoted = [part.strip() for part in _extract_quoted_contents(post) if part.strip()]
-    if len(quoted) < 3:
-        return None
-    return quoted[1], quoted[2]
 
 
 def _has_insert_after_terminal_punctuation_boundary(
@@ -2220,9 +2178,6 @@ def _has_insert_after_terminal_punctuation_boundary(
 def _extract_text_replace_pairs(text: str) -> list[tuple[str, str]]:
     """Extract all quoted OLD→NEW pairs from a text_replace clause."""
     text = html.unescape(text)
-    after_anchor_pair = _extract_after_anchor_text_replace_pair(text)
-    if after_anchor_pair is not None:
-        return [after_anchor_pair]
     if re.search(
         r'\bt[aä]iendatakse\b[^.;]{0,180}\b(?:p[aä]rast|peale|enne)\s+'
         r'(?:sõn[au]|tekstiosa|lauseosa|arvu)\b[^.;]{0,180}'
@@ -2300,8 +2255,6 @@ def _extract_many_old_single_new_text_replace_pairs(text: str) -> list[tuple[str
     def _longest_old_first(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
         return sorted(pairs, key=lambda pair: len(pair[0]), reverse=True)
 
-    if _extract_after_anchor_text_replace_pair(normalized) is not None:
-        return []
     if not re.search(
         r'\b(?:sõn(?:ad|u)|lauseosa[a-z]*|tekstiosa[a-z]*)\b[^.;]{0,240}\basendatakse\b[^.;]{0,120}\b'
         r'(?:sõn(?:a|aga|adega)|tekstiosaga|lauseosaga)\b',
@@ -3657,6 +3610,20 @@ _EE_LITERAL_REPLACEMENT_VERB_RE = compile_classifier_regex(
     classifier_id="estonia.peg.literal_replacement_verb",
     enable_prefilter=False,
 )
+_EE_WORDING_ACTION_OR_ANCHOR_RE = compile_classifier_regex(
+    r"\b(?:(?P<action>asendatakse|täiendatakse|lisatakse|jäetakse)"
+    r"|(?P<anchor>(?:enne|pärast|peale|alates|kuni)\s{1,5}"
+    r"(?:sõna(?:st|ni)?|sõnu|tekstiosa(?:st|ni)?|lauseosa(?:st|ni)?|arvu(?:st|ni)?)))\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.wording_anchor_lead",
+    enable_prefilter=False,
+)
+_EE_WORDING_ANCHOR_TAIL_RE = compile_classifier_regex(
+    r"\s{0,5}(?:järel|ees)\b",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.wording_anchor_tail",
+    enable_prefilter=False,
+)
 
 
 def _ee_complete_wording_quotes(text: str) -> list[tuple[int, int]]:
@@ -3677,8 +3644,8 @@ def _ee_complete_wording_quotes(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _ee_unquoted_wording(text: str, spans: list[tuple[int, int]]) -> str:
-    return " ".join(
+def _ee_unquoted_wording(text: str, spans: list[tuple[int, int]], *, operand: str = " ") -> str:
+    return operand.join(
         text[left[1]:right[0]]
         for left, right in pairwise(((0, 0), *spans, (len(text), len(text))))
     )
@@ -3689,6 +3656,38 @@ def _ee_mentions_literal_replacement(text: str) -> bool:
         return False
     spans = _ee_complete_wording_quotes(text)
     return not spans or bool(_EE_LITERAL_REPLACEMENT_VERB_RE.search(_ee_unquoted_wording(text, spans)))
+
+
+def _ee_replacement_has_unbound_wording_anchor(text: str) -> bool:
+    """A replacement relative to another phrase requires a bound occurrence."""
+    if _EE_LITERAL_REPLACEMENT_VERB_RE.search(text) is None:
+        return False
+    text = html.unescape(text)
+    spans = _ee_complete_wording_quotes(text)
+    if not spans:
+        return any(match["anchor"] for match in _EE_WORDING_ACTION_OR_ANCHOR_RE.finditer(text))
+    gaps = [
+        text[left[1]:right[0]]
+        for left, right in pairwise(((0, 0), *spans, (len(text), len(text))))
+    ]
+    if not any(_EE_LITERAL_REPLACEMENT_VERB_RE.search(gap) for gap in gaps):
+        return False
+    action = ""
+    for index, gap in enumerate(gaps):
+        if index and _EE_WORDING_ANCHOR_TAIL_RE.match(gap) and action in {"", "asendatakse"}:
+            return True
+        for token in _EE_WORDING_ACTION_OR_ANCHOR_RE.finditer(gap):
+            if verb := token["action"]:
+                action = verb.casefold()
+            elif (
+                action in {"", "asendatakse"}
+                or (
+                    index + 1 < len(gaps)
+                    and _EE_LITERAL_REPLACEMENT_VERB_RE.match(gaps[index + 1].lstrip())
+                )
+            ):
+                return True
+    return False
 
 
 def _ee_unqualified_wording_pairs(text: str, *, cited_act: bool) -> list[tuple[str, str]]:
@@ -3736,7 +3735,7 @@ def _ee_unqualified_wording_pairs(text: str, *, cited_act: bool) -> list[tuple[s
 
 _EE_SCOPED_WORDING_SECTION_RE = compile_classifier_regex(
     r"(?:käesoleva )?(?:seaduse |seadustiku |määruse )?"
-    r"(?:paragrahvis? |§-s ?|§ ?)" + _EE_EXCLUSION_LABEL,
+    r"(?:paragrahv(?:i|is)? |§-s ?|§ ?)" + _EE_EXCLUSION_LABEL,
     re.IGNORECASE,
     classifier_id="estonia.peg.scoped_wording_section",
     enable_prefilter=False,
@@ -3749,8 +3748,9 @@ _EE_SCOPED_WORDING_CHILD_RE = compile_classifier_regex(
     classifier_id="estonia.peg.scoped_wording_child",
     enable_prefilter=False,
 )
+_EE_SENTENCE_INESSIVE = r"(?:esimeses|teises|kolmandas|neljandas|viiendas|kuuendas|seitsmendas|kaheksandas|viimases)"
 _EE_SCOPED_WORDING_SENTENCE_RE = compile_classifier_regex(
-    r"(?:esimeses|teises|kolmandas|neljandas|viiendas|kuuendas|seitsmendas|kaheksandas|viimases) lauses",
+    r"(?:(?P<first>" + _EE_SENTENCE_INESSIVE + r") ja )?(?P<last>" + _EE_SENTENCE_INESSIVE + r") lauses",
     re.IGNORECASE,
     classifier_id="estonia.peg.scoped_wording_sentence",
     enable_prefilter=False,
@@ -3813,9 +3813,16 @@ def _ee_standard_wording_matches_source(
     intro = read_subsection_text_scope_meta(payload)
     if sentence is not None:
         scope, _, wording = wording.partition(" asendatakse ")
-        if _EE_SCOPED_WORDING_SENTENCE_RE.fullmatch(scope) is None or (
-            tuple(sentence_indexes_from_notes(scope.casefold())) != tuple(sentence.sentence_indexes)
-        ):
+        selection = _EE_SCOPED_WORDING_SENTENCE_RE.fullmatch(scope)
+        if selection is None:
+            return False
+        indexes = tuple(
+            index
+            for ordinal in (selection["first"], selection["last"])
+            if ordinal
+            for index in sentence_indexes_from_notes(ordinal.casefold() + " lauses")
+        )
+        if indexes != sentence.sentence_indexes:
             return False
         wording = "asendatakse " + wording
     elif intro is not None:
@@ -4139,8 +4146,7 @@ def _normalize_text_replace_args(
     after_anchor_delete_pair = _extract_after_anchor_text_delete_pair(text)
     if after_anchor_delete_pair is not None:
         return after_anchor_delete_pair
-    if _extract_after_anchor_text_replace_pair(text) is not None:
-        return old_text, new_text
+    text = _ee_unquoted_wording(text, _ee_complete_wording_quotes(text), operand=' "x" ')
     if (old_text is None and new_text
             and re.search(r'\bjäetakse\b.*\bvälja\b', text, re.IGNORECASE)):
         return new_text, ""
@@ -4183,8 +4189,7 @@ def _infer_text_replace_mode(
     if old_text and new_text:
         if _extract_after_anchor_text_delete_pair(text) is not None:
             return "replace"
-        if _extract_after_anchor_text_replace_pair(text) is not None:
-            return "replace"
+        text = _ee_unquoted_wording(text, _ee_complete_wording_quotes(text), operand=' "x" ')
         if re.search(r'\benne\s+(?:sõn[au][a-z]*|tekstiosa|lauseosa|arvu)\b', text, re.IGNORECASE):
             return "insert_before"
         if (
@@ -4222,8 +4227,6 @@ def _set_text_replace_payload_attrs(
         attrs["old_text"] = old_text
     rewrite_mode = _infer_text_replace_mode(clean, old_text, new_text)
     attrs["rewrite_mode"] = rewrite_mode
-    if not source_family and _extract_after_anchor_text_replace_pair(clean) is not None:
-        source_family = _EE_AFTER_ANCHOR_TEXT_REPLACE_RULE
     if (
         not source_family
         and rewrite_mode == "insert_after"
@@ -5246,6 +5249,15 @@ def _ee_exception_gate_residual(
     )
 
 
+def _ee_wording_anchor_residual(clean: str, source: OperationSource, seq: int) -> LegalOperation | None:
+    if not _ee_replacement_has_unbound_wording_anchor(clean):
+        return None
+    return _ee_parse_residual_op(
+        clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+        parser_action="anchored_text_replace", unconsumed=clean,
+    )
+
+
 def _extract_ee_ops_inner(
     clause: _EEEnactingClause,
     source: OperationSource,
@@ -5268,6 +5280,8 @@ def _extract_ee_ops_inner(
         )]
     clean = operand
     stripped_explicit_act_reference = clean != clean_before_act_ref_strip
+    if anchor_residual := _ee_wording_anchor_residual(clean, source, seq):
+        return [anchor_residual]
     instruction_scope = _instruction_preamble(clean)
     local_effective = _extract_clause_local_effective_date(instruction_scope)
     if local_effective:

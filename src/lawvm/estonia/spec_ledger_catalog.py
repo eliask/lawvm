@@ -109,7 +109,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_structural_textosa_heading_relabel": "A structural 'tekstiosa'/heading relabel renames the container heading without mutating its child provisions.",
 
     # --- Text replace: anchors, synonyms, scope ---------------------------------------
-    "ee_text_replace_after_anchor_clause": "A 'muudetakse ja pärast sõna … asendatakse' clause is a text replace on the target, with the anchor only locating the phrase (living spec §73).",
     "ee_peale_sona_insert_after_synonym": "'peale sõna' is a synonym of 'pärast sõna': a bounded insert-after text rewrite on the explicit target, not a structural item insert (living spec §70).",
     "ee_insert_after_terminal_punctuation_boundary": "An insert-after at a terminal-punctuation boundary inserts before the terminator rather than after the item ends.",
     "ee_insert_item_terminal_normalized_by_position": "An inserted item's terminal punctuation is normalized by its list position (e.g. ';' mid-list, '.' last).",
