@@ -19,7 +19,7 @@
       "src/lawvm/substrate/locus_links.py": 5,
       "src/lawvm/uk_legislation/nlp_parser.py": 32,
       "src/lawvm/uk_legislation/replay_text.py": 1,
-      "src/lawvm/uk_legislation/replay_text_apply.py": 16,
+      "src/lawvm/uk_legislation/replay_text_apply.py": 13,
       "src/lawvm/uk_legislation/table_sources.py": 2,
       "src/lawvm/uk_legislation/text_matching.py": 1,
       "src/lawvm/us_federal/sunset.py": 1
@@ -66,10 +66,10 @@
       "src/lawvm/estonia/peg.py": 2
     }
   },
-  "grand_total": 256,
+  "grand_total": 253,
   "totals": {
     "clause_boundary_dup": 13,
-    "multi_finditer_same_src": 78,
+    "multi_finditer_same_src": 75,
     "per_op_fstring_regex": 163,
     "span_overlap_dedup": 2
   }

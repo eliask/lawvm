@@ -46,7 +46,6 @@
     "src/lawvm/norway/verify.py": 3,
     "src/lawvm/open_law/maryland.py": 1,
     "src/lawvm/semantic/align.py": 1,
-    "src/lawvm/semantic/projection.py": 2,
     "src/lawvm/substrate/eu_ingest.py": 1,
     "src/lawvm/substrate/locus.py": 2,
     "src/lawvm/substrate/locus_links.py": 5,
@@ -102,5 +101,5 @@
     "src/lawvm/us_federal/table3.py": 6,
     "src/lawvm/us_federal/usc_witness.py": 1
   },
-  "total_raw_re_compile": 539
+  "total_raw_re_compile": 537
 }
