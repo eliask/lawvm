@@ -359,7 +359,8 @@ def parse_de_document(
         )
         intro_only = _INTRO_ONLY_RE.search(clause.text) is not None
         repeal = read_repeal_frame(
-            document, row, singular="aufgehoben", plural="aufgehoben",
+            document, row, target_work=target_work, before=before_document,
+            singular="aufgehoben", plural="aufgehoben",
             article_pattern=_ARTICLE_RE, continuation_pattern=_ARTICLE_CONTINUATION_RE,
             paragraph_pattern=_PARAGRAPH_MARKER_RE,
         )
@@ -582,16 +583,17 @@ def parse_de_document(
             # Keep the original multi-target clause as a typed ambiguous
             # receipt.  The scoped candidates below are an elaboration of
             # that receipt, not a silent overwrite of the source account.
-            candidates.append(
-                parse_de_clause(
-                    clause,
-                    expression=expression,
-                    target_work=target_work,
-                    effect_date=effect_date,
-                    payload=None,
-                    source_manifestation_id=document.artifact.manifestation_uri,
+            if len(repeal_labels) > 1:
+                candidates.append(
+                    parse_de_clause(
+                        clause,
+                        expression=expression,
+                        target_work=target_work,
+                        effect_date=effect_date,
+                        payload=None,
+                        source_manifestation_id=document.artifact.manifestation_uri,
+                    )
                 )
-            )
             candidates.extend(
                 parse_de_clause(
                     clause,

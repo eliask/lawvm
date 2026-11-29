@@ -346,7 +346,8 @@ def parse_fr_document(
         )
         intro_only = _INTRO_ONLY_RE.search(clause.text) is not None
         repeal = read_repeal_frame(
-            document, row, singular="abrogé", plural="abrogés",
+            document, row, target_work=target_work, before=before_document,
+            singular="abrogé", plural="abrogés",
             article_pattern=_ARTICLE_RE, continuation_pattern=_ARTICLE_CONTINUATION_RE,
             paragraph_pattern=_PARAGRAPH_MARKER_RE,
         )
@@ -566,16 +567,17 @@ def parse_fr_document(
             except (KeyError, ValueError):
                 payload = None
         if whole_repeal:
-            candidates.append(
-                parse_fr_clause(
-                    clause,
-                    expression=expression,
-                    target_work=target_work,
-                    effect_date=effect_date,
-                    payload=None,
-                    source_manifestation_id=document.artifact.manifestation_uri,
+            if len(repeal_labels) > 1:
+                candidates.append(
+                    parse_fr_clause(
+                        clause,
+                        expression=expression,
+                        target_work=target_work,
+                        effect_date=effect_date,
+                        payload=None,
+                        source_manifestation_id=document.artifact.manifestation_uri,
+                    )
                 )
-            )
             candidates.extend(
                 parse_fr_clause(
                     clause,
