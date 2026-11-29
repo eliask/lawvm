@@ -1479,9 +1479,8 @@ def _build_finland_frontend_diagnostics(
                 severity="warning",
                 rule_id="fi.johtolause.grammar_decline.v1",
                 message=(
-                    "The johtolause grammar declined this clause "
-                    f"({grammar_decline_evidence.reason}); it produced no "
-                    f"operations. Clause: {grammar_decline_evidence.source_snippet}"
+                    "The johtolause grammar produced no operations for this clause "
+                    f"({grammar_decline_evidence.reason}). Clause: {grammar_decline_evidence.source_snippet}"
                 ),
                 blocking=True,
                 strict_disposition="block",

@@ -7035,34 +7035,24 @@ def test_assign_chapter_scope_handles_grouped_luku_form() -> None:
     assert all(path.get("chapter") == "4" for path in target_paths)
 
 
-def test_extract_johtolause_legal_ops_direct_relabel_defaults_implied_destination_chapter() -> None:
-    text = "kumotaan 1 §, muutetaan 7 luvun 73 §:ää, joka siirretään 61 §:ksi,"
-    legal_ops = extract_johtolause_legal_ops(text)
-    relabel = next(lo for lo in legal_ops if lo.action is StructuralAction.RENUMBER)
-
-    assert dict(relabel.target.path) == {"chapter": "7", "section": "73"}
-    assert relabel.destination is not None
-    assert dict(relabel.destination.path) == {"chapter": "7", "section": "61"}
-
-
-def test_extract_johtolause_legal_ops_direct_relabel_accepts_plain_section_without_comma() -> None:
-    text = "kumotaan 1 §, muutetaan 7 luvun 73 § joka siirretään 61 §:ksi,"
-    legal_ops = extract_johtolause_legal_ops(text)
-    relabel = next(lo for lo in legal_ops if lo.action is StructuralAction.RENUMBER)
-
-    assert dict(relabel.target.path) == {"chapter": "7", "section": "73"}
-    assert relabel.destination is not None
-    assert dict(relabel.destination.path) == {"chapter": "7", "section": "61"}
-
-
-def test_extract_johtolause_legal_ops_direct_relabel_accepts_plain_source_section_token() -> None:
-    text = "kumotaan 1 §, muutetaan 7 luvun 73 §, joka siirretään 7 luvun 61 §:ksi,"
-    legal_ops = extract_johtolause_legal_ops(text)
-    relabel = next(lo for lo in legal_ops if lo.action is StructuralAction.RENUMBER)
-
-    assert dict(relabel.target.path) == {"chapter": "7", "section": "73"}
-    assert relabel.destination is not None
-    assert dict(relabel.destination.path) == {"chapter": "7", "section": "61"}
+@pytest.mark.parametrize("move", [
+    "73 §:ää, joka siirretään 61 §:ksi",
+    "73 § joka siirretään 61 §:ksi",
+    "73 §, joka siirretään 7 luvun 61 §:ksi",
+])
+def test_unbound_relative_relabel_withholds_the_clause(move: str) -> None:
+    johto = f"kumotaan 1 §, muutetaan 7 luvun {move},"
+    phase = normalize_and_compile_ops(
+        johto=johto, muutos_tree=etree.fromstring("<root/>"),
+        master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)), amendment_id="2020/1",
+        source_title="", used_preamble_body_fallback=False, parent_id="2019/1",
+    )
+    assert not phase.output
+    assert any(
+        f.blocking and f.detail.get("rule_id") == "fi.johtolause.grammar_decline.v1"
+        and johto in str(f.detail.get("message"))
+        for f in phase.findings()
+    )
 
 
 def test_drop_payloadless_source_replace_shadowed_by_same_group_relabel(monkeypatch) -> None:
@@ -9392,7 +9382,7 @@ def test_grammar_unsupported_historical_item_wording_declines() -> None:
     assert result.grammar_decline_evidence is not None
 
 
-def test_normalize_compile_ops_converts_historical_item_insert_wording() -> None:
+def test_historical_item_insert_requires_a_grammatical_target() -> None:
     johto = (
         "lisätään 30 päivänä maaliskuuta 1973 annetun vuosilomalain (272/73) "
         "3 §:n 5 momenttiin, sellaisena kuin se on osittain muutettuna "
@@ -9411,10 +9401,12 @@ def test_normalize_compile_ops_converts_historical_item_insert_wording() -> None
         strict_profile=None,
     )
 
-    assert [
-        (op.op_type, _target(op).target_section, _target(op).target_paragraph, _target(op).target_item)
-        for op in phase.output
-    ] == [("INSERT", "3", 5, "11a")]
+    assert not phase.output
+    assert any(
+        f.blocking and f.detail.get("rule_id") == "fi.johtolause.grammar_decline.v1"
+        and "uusi näin kuuluva 11 a kohta" in str(f.detail.get("message"))
+        for f in phase.findings()
+    )
 
 
 def test_combined_chapter_and_section_insert_owned_by_parser() -> None:
@@ -16188,18 +16180,26 @@ def test_normalize_compile_strict_rejects_ambiguous_item_shift_without_tagging(
     } == {"d", "d)"}
 
 
+def _section_repeal_at(section: str, span: tuple[int, int], sequence: int = 0) -> AmendmentOp:
+    """Supply the source-bound repeal that the row supplement needs from its caller."""
+    operation = LegalOperation(
+        op_id=f"repeal-{sequence}", sequence=sequence, action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", section),)),
+        parse_witness=ParseWitness(rule_id="fi.section_ref", source_span=span),
+    )
+    [op] = AmendmentOp.from_lo(operation, sequence)
+    return op
+
+
 def test_supplement_named_table_row_mixed_clause_ops_adds_missing_replace_and_tags_rows() -> None:
     johto = (
         "kumotaan käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista annetun "
         "päätöksen 1 §:n Iitin ja Juvan käräjäoikeuksia koskevat kohdat sekä muutetaan "
         "Kouvolan ja Mikkelin käräjäoikeuksia koskevat kohdat seuraavasti:"
     )
-    legal_ops = extract_johtolause_legal_ops(johto)
-    ops = [
-        op
-        for index, legal_op in enumerate(legal_ops)
-        for op in AmendmentOp.from_lo(legal_op, index)
-    ]
+    assert parse_clause(johto).grammar_declined
+    assert not extract_johtolause_legal_ops(johto)
+    ops = [_section_repeal_at("1", (2, 4))]
 
     got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
 
@@ -16284,12 +16284,9 @@ def test_supplement_named_table_row_mixed_clause_ops_keeps_repeated_claims_local
         "kumotaan 1 §:n Juvan käräjäoikeutta koskeva kohta sekä "
         "muutetaan Mikkelin käräjäoikeutta koskeva kohta seuraavasti:"
     )
-    legal_ops = extract_johtolause_legal_ops(johto)
-    ops = [
-        op
-        for index, legal_op in enumerate(legal_ops)
-        for op in AmendmentOp.from_lo(legal_op, index)
-    ]
+    assert parse_clause(johto).grammar_declined
+    assert not extract_johtolause_legal_ops(johto)
+    ops = [_section_repeal_at("1", (1, 3)), _section_repeal_at("1", (15, 17), 1)]
 
     got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
 
@@ -16312,12 +16309,9 @@ def test_supplement_named_table_row_mixed_clause_ops_does_not_cross_section() ->
         "muutetaan Kouvolan ja Mikkelin käräjäoikeuksia koskevat "
         "kohdat seuraavasti:"
     )
-    legal_ops = extract_johtolause_legal_ops(johto)
-    ops = [
-        op
-        for index, legal_op in enumerate(legal_ops)
-        for op in AmendmentOp.from_lo(legal_op, index)
-    ]
+    assert parse_clause(johto).grammar_declined
+    assert not extract_johtolause_legal_ops(johto)
+    ops = [_section_repeal_at("1", (1, 3)), _section_repeal_at("2", (9, 11), 1)]
 
     got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
 

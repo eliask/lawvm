@@ -6192,6 +6192,37 @@ def test_normalize_and_compile_ops_1734_3_1973_390_declined_clause_reaches_no_pa
         )
 
 
+@pytest.mark.parametrize(("source", "parent", "chapter"), [
+    ("1931/270", "1734/4-000", None),
+    ("2005/636", "1998/745", "5"),
+])
+def test_title_repeals_require_absent_or_nonoperative_body(
+    source: str, parent: str, chapter: str | None,
+) -> None:
+    from lawvm.finland.frontend_compile import _tree_title
+
+    xml = get_corpus_store().read_source(source)
+    assert xml is not None
+    tree = etree.fromstring(xml)
+    phase = normalize_and_compile_ops(
+        johto=get_johtolause(xml), muutos_tree=tree,
+        master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        source_title=_tree_title(tree), amendment_id=source, parent_id=parent,
+        used_preamble_body_fallback=False,
+    )
+    if chapter is None:
+        assert not phase.output
+        assert any(
+            f.blocking and f.detail.get("rule_id") == "fi.johtolause.grammar_decline.v1"
+            and "asetuksen 29 §" in str(f.detail.get("message"))
+            for f in phase.findings()
+        )
+    else:
+        assert [(o.description(), o.witness_rule_id) for o in phase.output] == [
+            (f"REPEAL {chapter} luku", "fi.title_fallback"),
+        ]
+
+
 def test_normalize_and_compile_ops_2011_516_2011_582_keeps_short_operative_preamble() -> None:
     corpus = get_corpus_store()
     xml = corpus.read_source("2011/582")

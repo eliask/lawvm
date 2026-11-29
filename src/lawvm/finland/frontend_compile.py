@@ -12761,10 +12761,9 @@ def normalize_and_compile_ops(
                     )
                 )
 
-    if not ops:
-        # Retained rank-3 title-fallback lane (load-bearing residual, proven by
-        # normalize_fallback_heuristic_census); fires only when the body yields
-        # no ops.
+    # A title-only repeal cannot supply the target of an unread operative verb.
+    # Ceremonial formulae and absent bodies still reach the title reader.
+    if not ops and not any(token.cat == "VERB" for token in parser_evidence.parser_tokens):
         title_fallback_ops = parse_ops_title_fallback(source_title)
         if title_fallback_ops:
             if _allows_fallback:
