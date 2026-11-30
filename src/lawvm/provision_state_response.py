@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, get_args
+from typing import Any, Literal, TYPE_CHECKING, get_args
 from collections.abc import Callable, Mapping
 
 from lawvm.corpus_store import statute_url
@@ -25,6 +25,7 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
     ProvisionWriteOrigin,
+    version_source_grouping_key,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text
 from lawvm.core.phase_result import Finding
@@ -44,11 +45,12 @@ from lawvm.core.statute_validity import (
 from lawvm.core.statute_validity_checker import check_statute_validity_account
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
 from lawvm.core.timeline import materialize_pit_ex
-from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
+from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address, iter_flattened_addressed_descendants
 from lawvm.core.timeline_lineage import lineage_address_chain
 from lawvm.core.timeline_selection import (
     VersionSelectionCoverage,
     VersionSelectionResult,
+    eligible,
     select_active_version_ex,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
@@ -77,6 +79,10 @@ from lawvm.timeline_integrity import (
     break_matches_address,
     sorted_breaks,
 )
+
+if TYPE_CHECKING:
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
+
 
 SCHEMA = "lawvm.provision_state.v1"
 type ProvisionStateSpecVersion = Literal["0.4", "0.5"]
@@ -156,6 +162,12 @@ class AddressResolution:
     # resolving (embedded-descendant projection); conserved into the response
     # so a blocking materialization overrides address_not_found.
     materialization_integrity: BoundMaterializationIntegrity | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _CheckedBaseOverride:
+    contribution: "TimelineProducedVersionRow"
+    superseded: "TimelineProducedVersionRow"
 
 
 def main(args: Any) -> None:
@@ -334,6 +346,7 @@ def build_provision_state_response(
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
     spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
+    _checked_base_overrides: tuple[_CheckedBaseOverride, ...] = (),
 ) -> dict[str, Any]:
     """Return a stable provision-state response for one PIT address query."""
 
@@ -411,10 +424,18 @@ def build_provision_state_response(
         as_of=as_of,
         include_identity=include_identity,
     )
-    tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(
-        relevant_breaks, as_of, include_identity=include_identity,
-    )
     if resolution.resolution_status != "resolved":
+        selection_breaks = _legacy_base_override_breaks(
+            _checked_base_overrides, timelines, resolution, None,
+            statute_id=statute_id, as_of=as_of, query_type=query_type_literal, territory=territory,
+        )
+        if selection_breaks:
+            relevant_breaks = sorted_breaks(
+                (*relevant_breaks, *selection_breaks), include_identity=include_identity,
+            )
+        tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(
+            relevant_breaks, as_of, include_identity=include_identity,
+        )
         mat_integrity = resolution.materialization_integrity
         mat_wire: dict[str, Any] | None = None
         if mat_integrity is not None:
@@ -484,7 +505,7 @@ def build_provision_state_response(
             "source_locator": None,
             "source_locator_status": "unavailable_unresolved_provision",
         }
-        diagnostic = _address_resolution_diagnostic(resolution)
+        diagnostic = None if selection_breaks else _address_resolution_diagnostic(resolution)
         if diagnostic is not None:
             payload["diagnostic"] = diagnostic
         if tl_block is not None:
@@ -492,11 +513,11 @@ def build_provision_state_response(
             payload["timeline_integrity"] = tl_block
         if mat_integrity is not None:
             payload["materialization_integrity"] = mat_wire
-            if mat_blocking:
-                # §7.5 withholding contract members are explicit even on the
-                # unresolved branch: null version, unavailable text.
-                payload["version"] = None
-                payload["text"] = {"rendered": "", "available": False}
+        if mat_blocking or selection_breaks:
+            # A checked disagreement with an unavailable address still
+            # withholds a value, including its text.
+            payload["version"] = None
+            payload["text"] = {"rendered": "", "available": False}
         return payload
 
     if resolution.timeline is None:
@@ -517,7 +538,7 @@ def build_provision_state_response(
     )
     overlay = (
         None
-        if tl_blocking
+        if any(break_governs_as_of(item, as_of) for item in relevant_breaks)
         else _fixed_term_overlay(
             timelines=timelines,
             statute_id=statute_id,
@@ -526,6 +547,18 @@ def build_provision_state_response(
             as_of=as_of,
             query_type=query_type,
         )
+    )
+    if overlay is None:
+        selection_breaks = _legacy_base_override_breaks(
+            _checked_base_overrides, timelines, resolution, selection,
+            statute_id=statute_id, as_of=as_of, query_type=query_type_literal, territory=territory,
+        )
+        if selection_breaks:
+            relevant_breaks = sorted_breaks(
+                (*relevant_breaks, *selection_breaks), include_identity=include_identity,
+            )
+    tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(
+        relevant_breaks, as_of, include_identity=include_identity,
     )
     return _selected_response(
         timelines=timelines,
@@ -912,6 +945,75 @@ def _relevant_timeline_breaks(
         ):
             relevant.append(item)
     return sorted_breaks(relevant, include_identity=include_identity)
+
+
+def _checked_snapshot_node(version: ProvisionVersion, root: LegalAddress, target: LegalAddress) -> IRNode | None:
+    if target == root or version.content is None:
+        return version.content
+    return next((
+        node for address, node in iter_flattened_addressed_descendants(version.content, root)
+        if address == target
+    ), None)
+
+
+def _legacy_base_override_breaks(
+    overrides: tuple[_CheckedBaseOverride, ...],
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    resolution: AddressResolution,
+    selection: VersionSelectionResult | None,
+    *,
+    statute_id: str,
+    as_of: str,
+    query_type: Literal["governing", "in_force"],
+    territory: str | None,
+) -> tuple[TimelineBreak, ...]:
+    """Withhold only the requested value or absence that the checked pair contradicts."""
+    if not overrides or resolution.resolution_status not in {"resolved", "address_not_found"}:
+        return ()
+    requested = resolution.address or _parse_addr(resolution.requested)
+    if requested is None:
+        return ()
+    selected = selection.version if selection is not None else None
+    breaks = []
+    for override in overrides:
+        root = override.superseded.address
+        if not requested.has_prefix(root):
+            continue
+        superseded = override.superseded.final_version
+        contribution = override.contribution.final_version
+        if not eligible(contribution, as_of, query_type):
+            continue
+        after = _checked_snapshot_node(contribution, root, requested)
+        before = _checked_snapshot_node(superseded, root, requested)
+        if before == after or (selected.content if selected is not None else None) == after:
+            continue
+        if selected is not None and selected.effective > contribution.effective:
+            continue
+
+        timeline = timelines.get(root)
+        if timeline is None or contribution not in timeline.versions:
+            continue
+        root_selection = selection if requested == root else select_active_version_ex(
+            timeline, as_of=as_of, query_type=query_type, territory=territory,
+        )
+        if root_selection is None or root_selection.version != superseded:
+            continue
+        if selection is None and _fixed_term_overlay(
+            timelines=timelines, statute_id=statute_id, jurisdiction="fi",
+            selection=root_selection, as_of=as_of, query_type=query_type,
+        ) is not None:
+            continue
+        breaks.append(TimelineBreak(
+            amendment_id=version_source_grouping_key(contribution),
+            diagnostic_code="selection.checked_same_instant_override_unverified",
+            scope="address",
+            target_address=requested,
+            target_unit_kind=requested.path[-1][0],
+            target_section=next((label for kind, label in reversed(requested.path) if kind == "section"), ""),
+            effective=contribution.effective,
+            reason="The amendment replaces the original wording at commencement, but this reader cannot verify the requested text.",
+        ))
+    return tuple(breaks)
 
 
 def _timeline_integrity_payloads(

@@ -13,10 +13,15 @@ from lawvm.corpus_store import get_corpus_store
 from lawvm.finland import amendment_index, process_pipeline, replay_entrypoint
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
-from lawvm.finland.statute import ReplayState
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.statute import ReplayResult, ReplayState
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.finland.transparent_store import TransparentCorpusStore
-from lawvm.provision_state import resolve_provision_state
+from lawvm.provision_state import (
+    _checked_base_overrides,
+    compile_provision_state_runtime,
+    resolve_provision_state,
+)
 from lawvm.runtime_frame_reserve import cli_main
 
 _AMENDMENT_URI = "finlex://sd/2026/87/fin/main.xml"
@@ -254,3 +259,140 @@ def test_bound_cli_does_not_profile_other_registered_use(
     (request,) = process_requests
     assert request.amendment_id == "2026/100"
     assert request.strict_profile is None
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch: pytest.MonkeyPatch) -> None:
+    actual_replay = replay_entrypoint.replay_xml
+    replays: list[ReplayResult] = []
+
+    def observe(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        result = actual_replay(request=request, sinks=sinks)
+        replays.append(result)
+        return result
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", observe)
+    runtime = compile_provision_state_runtime(statute_id="2021/186")
+    (result,) = replays
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    assert "lukuun ottamatta Ahvenanmaan maakuntaa" in irnode_to_text(result.ir)
+    for query_type in ("governing", "in_force"):
+        emitted = runtime.resolve(provision="section:2", as_of="2021-04-30", query_type=query_type, include_ir=True)
+        assert emitted["provision_status"] == "timeline_unverified"
+        assert emitted["version"] is emitted["source"] is emitted["ir"] is None
+        assert emitted["text"] == {"available": False, "rendered": ""}
+        assert emitted["timeline_broken_at"] == {
+            "amendment_id": "2021/194",
+            "diagnostic_code": "selection.checked_same_instant_override_unverified",
+        }
+    before = runtime.resolve(provision="section:2", as_of="2021-03-10")
+    assert before["provision_status"] == "absent"
+    assert "timeline_broken_at" not in before
+    sibling = runtime.resolve(provision="section:1", as_of="2021-04-30")
+    assert sibling["provision_status"] == "selected" and sibling["text"]["available"]
+    assert "timeline_broken_at" not in sibling
+    changed = runtime.resolve(provision="section:2/subsection:1", as_of="2021-04-30")
+    assert changed["provision_status"] == "timeline_unverified"
+    missing = runtime.resolve(provision="section:2/subsection:999", as_of="2021-04-30")
+    assert missing["provision_status"] == "address_not_found"
+    assert "timeline_broken_at" not in missing
+
+    monkeypatch.setenv("LAWVM_ENABLE_TIMELINE_INTEGRITY_SURFACING", "0")
+    still_withheld = runtime.resolve(provision="section:2", as_of="2021-04-30")
+    assert still_withheld["provision_status"] == "timeline_unverified"
+
+    address = next(address for address in runtime.timelines if str(address) == "section:2")
+    timeline = runtime.timelines[address]
+    original = next(version for version in timeline.versions if version.replay_origin is None)
+    assert original.content is not None
+    later_version = replace(
+        original,
+        effective="2021-04-28",
+        content=replace(original.content, text="Later independent wording."),
+    )
+    later_timeline = replace(timeline, versions=(*timeline.versions, later_version))
+    later_runtime = replace(runtime, timelines={**runtime.timelines, address: later_timeline})
+    later = later_runtime.resolve(provision="section:2", as_of="2021-04-30")
+    assert later["provision_status"] == "selected"
+    assert "Later independent wording." in later["text"]["rendered"]
+    assert "timeline_broken_at" not in later
+
+    from lawvm.core.ir import LegalAddress, ProvisionTimeline
+    from lawvm.core.semantic_types import IRNodeKind
+
+    child_address = LegalAddress(path=(*address.path, ("subsection", "1")))
+    child = next(node for node in original.content.children if node.kind == IRNodeKind.SUBSECTION)
+    child_version = replace(later_version, content=replace(child, text="Independently selected subsection."))
+    child_timeline = ProvisionTimeline(address=child_address, versions=(child_version,))
+    child_runtime = replace(runtime, timelines={**runtime.timelines, child_address: child_timeline})
+    later_child = child_runtime.resolve(provision="section:2/subsection:1", as_of="2021-04-30")
+    assert later_child["provision_status"] == "selected"
+    assert "Independently selected subsection." in later_child["text"]["rendered"]
+    assert "timeline_broken_at" not in later_child
+
+    positive = result.products
+    request = positive._selected_legal_state_request
+    assert request is not None and request.receiving_subject is not None
+    # A content-equal verified subject from another receiving instance cannot
+    # lend this request its accounting. The same cut also cannot justify a
+    # ruling borrowed from the wrong legal instant.
+    transferred = replace(positive, verified_parent_receiving_subject=replace(request.receiving_subject))
+    moved = replace(positive, _selected_legal_state_request=replace(request, instant="2021-03-10"))
+    assert _checked_base_overrides(transferred, "2021/186") == ()
+    assert _checked_base_overrides(moved, "2021/186") == ()
+
+    from lawvm.core.statute_validity import ValidityDisposition
+    from lawvm.provision_state_response import FixedTermSeamOverlay
+
+    monkeypatch.setattr(
+        "lawvm.provision_state_response._fixed_term_overlay",
+        lambda **_query: FixedTermSeamOverlay(
+            disposition=ValidityDisposition.EXPIRED,
+            diagnostic_code="",
+            valid_until="2021-04-30",
+            expires_on="2021-05-01",
+        ),
+    )
+    expired = runtime.resolve(provision="section:2", as_of="2021-05-01")
+    assert expired["provision_status"] == "expired"
+    assert expired["expires"] == "2021-05-01"
+    assert "timeline_broken_at" not in expired
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("subsection", ["introduced", "removed"])
+def test_same_instant_checked_replacement_accounts_for_changed_descendant_presence(
+    monkeypatch: pytest.MonkeyPatch, subsection: str,
+) -> None:
+    from lxml import etree
+
+    read_source = TransparentCorpusStore._read_source_bytes
+
+    def altered_amendment(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
+        raw = read_source(self, sid, lang)
+        if raw is None or sid != "2021/194" or lang != "fin":
+            return raw
+        root = etree.fromstring(raw)
+        ns = etree.QName(root).namespace
+        (section,) = root.findall(f".//{{{ns}}}section[{{{ns}}}num='2 §']")
+        if subsection == "introduced":
+            new = etree.SubElement(section, f"{{{ns}}}subsection")
+            content = etree.SubElement(new, f"{{{ns}}}content")
+            etree.SubElement(content, f"{{{ns}}}p").text = "Erillinen todistajamomentti."
+        else:
+            (old,) = section.findall(f"{{{ns}}}subsection")
+            (content,) = old.findall(f"{{{ns}}}content")
+            section.replace(old, content)
+        return etree.tostring(root, encoding="UTF-8", xml_declaration=True)
+
+    monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", altered_amendment)
+    runtime = compile_provision_state_runtime(statute_id="2021/186")
+    target = "section:2/subsection:2" if subsection == "introduced" else "section:2/subsection:1"
+    result = runtime.resolve(provision=target, as_of="2021-04-30")
+    assert result["provision_status"] == "timeline_unverified"
+    assert result["timeline_broken_at"]["amendment_id"] == "2021/194"
+    assert result["text"] == {"available": False, "rendered": ""}
+    assert result["version"] is None
+    absent = runtime.resolve(provision="section:2/subsection:999", as_of="2021-04-30")
+    assert absent["provision_status"] == "address_not_found"
