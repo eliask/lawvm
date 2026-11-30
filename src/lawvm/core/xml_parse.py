@@ -32,7 +32,7 @@ monotone ratchet that forbids new raw ``etree.fromstring`` calls without a
 """
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol, cast, final
+from typing import Protocol, final
 
 from lxml import etree
 
@@ -71,16 +71,16 @@ class RecoveredCorpusMarkup:
         return False
 
 
-class _CorpusXmlTarget[T](Protocol):
+class _CorpusXmlTarget(Protocol):
     def start(self, tag: str | bytes, attrib: dict[str | bytes, str | bytes]) -> None: ...
     def end(self, tag: str | bytes) -> None: ...
     def data(self, data: str | bytes) -> None: ...
     def comment(self, text: str | bytes) -> None: ...
-    def close(self) -> T: ...
+    def close(self) -> etree._Element | None: ...
 
 
 def _hardened_xml_parser(
-    *, recover: bool, target: _CorpusXmlTarget[object] | None = None,
+    *, recover: bool, target: _CorpusXmlTarget | None = None,
 ) -> etree.XMLParser:
     """One hardened parser per call.
 
@@ -137,13 +137,13 @@ def parse_corpus_xml(xml_bytes: bytes, *, recover: bool = False) -> etree._Eleme
     )
 
 
-def parse_corpus_xml_target[T](xml_bytes: bytes, target: _CorpusXmlTarget[T]) -> T:
+def parse_corpus_xml_target(xml_bytes: bytes, target: _CorpusXmlTarget) -> etree._Element | None:
     """Validate all corpus bytes, retaining only what the XML event target owns."""
     parser = _hardened_xml_parser(recover=False, target=target)
     chunk_size = 64 * 1024
     for offset in range(0, len(xml_bytes), chunk_size):
         parser.feed(xml_bytes[offset:offset + chunk_size])
-    return cast(T, parser.close())
+    return parser.close()
 
 
 def parse_recovering_lovdata_markup(markup_bytes: bytes) -> RecoveredCorpusMarkup:

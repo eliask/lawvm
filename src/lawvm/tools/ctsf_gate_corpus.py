@@ -847,17 +847,17 @@ class _CoverageWindow:
     anchor: str
     population: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
-    status: Literal["checked", "unscorable", "unavailable"] = "checked"
+    coverage_status: Literal["checked", "unscorable", "unavailable"] = "checked"
     reason: str = ""
 
     def to_wire(self) -> dict[str, WireValue]:
-        if self.status == "checked":
+        if self.coverage_status == "checked":
             return {
                 "anchor": self.anchor,
-                "status": "missing_amendments" if self.missing else "checked",
+                "coverage_status": "missing_amendments" if self.missing else "checked",
                 "amending_acts": list(self.population),
             }
-        return {"anchor": self.anchor, "status": self.status, "reason": self.reason}
+        return {"anchor": self.anchor, "coverage_status": self.coverage_status, "reason": self.reason}
 
 
 @dataclass(frozen=True, slots=True)
@@ -871,7 +871,7 @@ class _EECorpusScore:
 
 def _checked_window(anchor: str, attempt: TargetDump) -> _CoverageWindow:
     if attempt.population_issue:
-        return _CoverageWindow(anchor, status="unavailable", reason=attempt.population_issue)
+        return _CoverageWindow(anchor, coverage_status="unavailable", reason=attempt.population_issue)
     return _CoverageWindow(anchor, attempt.population, attempt.unaccounted())
 
 
@@ -895,10 +895,10 @@ def _score_ee_subject(
                 else "The archived version has no placeable effective date."
             )
             anchor = f"{base}@{ref.as_of}@{ref.akt_viide}" if base else f"{sid}/{ref.akt_viide}"
-            coverage.append(_CoverageWindow(anchor, status="unscorable", reason=reason))
+            coverage.append(_CoverageWindow(anchor, coverage_status="unscorable", reason=reason))
     if len(scorable) < 2:
         coverage.append(_CoverageWindow(
-            sid, status="unavailable", reason="Fewer than two scorable archived versions.",
+            sid, coverage_status="unavailable", reason="Fewer than two scorable archived versions.",
         ))
         return {}, coverage
 
@@ -919,7 +919,7 @@ def _score_ee_subject(
             or plan.grupi_id != sid or plan.oracle_grupi_id != sid
         ):
             row = _CoverageWindow(
-                anchor, status="unavailable",
+                anchor, coverage_status="unavailable",
                 reason=attempt.error or "The replay could not bind the declared window.",
             )
         else:
@@ -950,11 +950,11 @@ def _score_ee_subject(
             continue
         else:
             reason = "The score is missing its replay for the declared window."
-        coverage.append(_CoverageWindow(anchor, status="unavailable", reason=reason))
+        coverage.append(_CoverageWindow(anchor, coverage_status="unavailable", reason=reason))
     for as_of, oracle in dict.fromkeys((*scores, *observed)):
         if (as_of, oracle) not in declared:
             coverage.append(_CoverageWindow(
-                f"{base}@{as_of}@{oracle}", status="unavailable",
+                f"{base}@{as_of}@{oracle}", coverage_status="unavailable",
                 reason="The scorer returned a window outside the archive declaration.",
             ))
 
@@ -1883,15 +1883,15 @@ def _fold_unaccounted_into_rc(
     for jurisdiction, lane in _unaccounted_lanes().items():
         if not lane.available():
             if json_report is not None:
-                coverage[jurisdiction] = {"status": "archive_unavailable", "anchors": []}
+                coverage[jurisdiction] = {"coverage_status": "archive_unavailable", "anchors": []}
             elif not json_mode:
                 print(f"\nCTSF amendment coverage — {jurisdiction}\n  Archive unavailable.")
             continue
 
         windows = _coverage_windows(lane)
         found = _missing_amendments(jurisdiction, windows)
-        unavailable = [window for window in windows if window.status == "unavailable"]
-        checked = sum(window.status == "checked" for window in windows)
+        unavailable = [window for window in windows if window.coverage_status == "unavailable"]
+        checked = sum(window.coverage_status == "checked" for window in windows)
         if found:
             _LOG.error(
                 "CTSF gate FAIL (%s, %s): %s amending act(s) with no op and no typed residual: %s",
@@ -1912,7 +1912,7 @@ def _fold_unaccounted_into_rc(
                 "missing_amendments" if found else ("checked" if checked else "no_scorable_anchors")
             )
             coverage[jurisdiction] = {
-                "status": status, "anchors": [window.to_wire() for window in windows],
+                "coverage_status": status, "anchors": [window.to_wire() for window in windows],
             }
             missing.extend(
                 {
@@ -1932,7 +1932,7 @@ def _fold_unaccounted_into_rc(
             if checked:
                 print(f"  Checked {checked} anchor(s).")
             for window in windows:
-                if window.status != "checked":
+                if window.coverage_status != "checked":
                     print(f"  {window.anchor}: {window.reason}")
             if unavailable and found:
                 for row in found:
