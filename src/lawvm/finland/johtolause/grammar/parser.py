@@ -36,6 +36,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Literal
 
+from lawvm.finland.johtolause.grammar import OutOfScope
 from lawvm.finland.johtolause.grammar.backrefs import (
     emit_backref_nodes,
     emit_chapter_backref_nodes,
@@ -199,19 +200,6 @@ def _single_parsed_verb_group(
         verb_groups=groups,
         context=context,
     )
-
-
-class OutOfScope(Exception):
-    """Raised when a clause is not a pure structural-target clause.
-
-    The driver handles only the wired structural-target families; it raises this
-    (rather than silently mis-parsing) for any other shape, and production
-    accounts the clause as a ``grammar_decline`` residual.
-    """
-
-    def __init__(self, reason: str, *, token_index: int | None) -> None:
-        super().__init__(reason)
-        self.token_index = token_index
 
 
 def _surface_node_span(nodes: Sequence[SurfaceNode]) -> tuple[int, int] | None:

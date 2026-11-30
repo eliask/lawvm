@@ -16,7 +16,7 @@ from lawvm.finland.johtolause.lexicon import Token
 from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
-    from lawvm.finland.johtolause.grammar.parser import OutOfScope
+    from lawvm.finland.johtolause.grammar import GrammarDecline
     from lawvm.finland.johtolause.source_expression_denominator import (
         SourceExpressionParseObserver,
     )
@@ -92,7 +92,7 @@ class GrammarDeclineEvidence:
 
 
 def _grammar_decline_evidence(
-    decline: "OutOfScope",
+    decline: "GrammarDecline",
     tokens: Sequence[Token],
     source_text: str | None,
     annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None,
@@ -159,10 +159,8 @@ def parse_tokens_production(
     when available. The annotation lookup supplies a diagnostic range for
     synthetic tokens without changing their literal token coordinates.
     """
-    from lawvm.finland.johtolause.grammar.parser import (
-        OutOfScope as GrammarOutOfScope,
-        parse as grammar_parse,
-    )
+    from lawvm.finland.johtolause.grammar import GrammarDecline
+    from lawvm.finland.johtolause.grammar.parser import parse as grammar_parse
 
     observed: list[SurfaceVerbGroup] | None = [] if retain_provisional_groups else None
     try:
@@ -172,7 +170,7 @@ def parse_tokens_production(
             source_expression_recorder=source_expression_recorder,
             observe_groups=observed.extend if observed is not None else None,
         )
-    except GrammarOutOfScope as decline:
+    except GrammarDecline as decline:
         evidence = _grammar_decline_evidence(
             decline, tokens, source_text, annotation_source_span_at, tuple(observed or ()),
         )
