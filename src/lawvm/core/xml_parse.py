@@ -1,12 +1,12 @@
 """Hardened lxml parser config for untrusted corpus XML.
 
 Purpose:
-    Every corpus-XML parse site in LawVM must route through ``parse_corpus_xml``
-    so the lxml defaults that are unsafe for untrusted input are pinned in one
-    auditable place.  The defaults lxml ships with are partially safe:
+    Corpus XML parsing shares one hardened configuration for complete trees and
+    application-owned event targets. The defaults lxml ships with are partially
+    safe:
 
       * ``no_network=True``  — already safe (no external DTD fetch).
-      * ``huge_tree=False``  — already safe (caps document size).
+      * ``huge_tree=False``  — already safe (retains the default libxml limits).
       * ``resolve_entities=True``  — UNSAFE for untrusted input.  Internal-entity
         expansion (the billion-laughs family) is only partially mitigated by
         lxml's 10 MB expansion cap; turning off entity resolution closes the
@@ -32,7 +32,7 @@ monotone ratchet that forbids new raw ``etree.fromstring`` calls without a
 """
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import final
+from typing import Protocol, cast, final
 
 from lxml import etree
 
@@ -40,6 +40,7 @@ __all__ = [
     "CorpusXmlRecoveryMode",
     "RecoveredCorpusMarkup",
     "parse_corpus_xml",
+    "parse_corpus_xml_target",
     "parse_recovering_lovdata_markup",
 ]
 
@@ -70,7 +71,17 @@ class RecoveredCorpusMarkup:
         return False
 
 
-def _hardened_xml_parser(*, recover: bool) -> etree.XMLParser:
+class _CorpusXmlTarget[T](Protocol):
+    def start(self, tag: str | bytes, attrib: dict[str | bytes, str | bytes]) -> None: ...
+    def end(self, tag: str | bytes) -> None: ...
+    def data(self, data: str | bytes) -> None: ...
+    def comment(self, text: str | bytes) -> None: ...
+    def close(self) -> T: ...
+
+
+def _hardened_xml_parser(
+    *, recover: bool, target: _CorpusXmlTarget[object] | None = None,
+) -> etree.XMLParser:
     """One hardened parser per call.
 
     lxml parser objects keep mutable parse state and are not safe to share
@@ -85,6 +96,7 @@ def _hardened_xml_parser(*, recover: bool) -> etree.XMLParser:
         huge_tree=False,
         load_dtd=False,
         dtd_validation=False,
+        target=target,
     )
 
 
@@ -123,6 +135,15 @@ def parse_corpus_xml(xml_bytes: bytes, *, recover: bool = False) -> etree._Eleme
         xml_bytes,
         parser=_hardened_xml_parser(recover=recover),
     )
+
+
+def parse_corpus_xml_target[T](xml_bytes: bytes, target: _CorpusXmlTarget[T]) -> T:
+    """Validate all corpus bytes, retaining only what the XML event target owns."""
+    parser = _hardened_xml_parser(recover=False, target=target)
+    chunk_size = 64 * 1024
+    for offset in range(0, len(xml_bytes), chunk_size):
+        parser.feed(xml_bytes[offset:offset + chunk_size])
+    return cast(T, parser.close())
 
 
 def parse_recovering_lovdata_markup(markup_bytes: bytes) -> RecoveredCorpusMarkup:

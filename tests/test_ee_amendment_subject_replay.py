@@ -761,7 +761,8 @@ def test_dated_quoted_regulation_chapeau_requires_actual_published_work(
 @pytest.mark.parametrize(
     "transfer",
     ["", "number", "incomplete_target_number", "target_date_suffix", "before_content", "after_content", "preamble", "heading",
-     "article_note", "future_application", "late_reference", "extra_full_stop"],
+     "article_note", "future_application", "late_reference", "extra_full_stop", "large_target_attachment",
+     "malformed_after_attachment", "duplicate_metadata_after_attachment", "target_dtd", "large_retained_metadata"],
 )
 @pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
 def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: str) -> None:
@@ -786,6 +787,28 @@ def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: 
             assert day is not None and day.text == "2023-12-22"
             day.text += " kuni 2024-12-22"
         base_xml = etree.tostring(target)
+    elif transfer in {
+        "large_target_attachment", "malformed_after_attachment", "duplicate_metadata_after_attachment",
+        "target_dtd", "large_retained_metadata",
+    }:
+        target = etree.fromstring(base_xml)
+        metadata = target.find("{*}metaandmed")
+        assert metadata is not None
+        if transfer == "large_retained_metadata":
+            etree.SubElement(metadata, "note").text = "a" * (2 * 1024**2)
+        else:
+            # The real RT 1002444 has multiple large fail segments in its
+            # lisaViide siblings, separate from the metadata above.
+            attachment = etree.SubElement(target, "lisaViide")
+            etree.SubElement(attachment, "fail").text = "a" * (11 * 1024**2)
+        if transfer == "duplicate_metadata_after_attachment":
+            target.append(deepcopy(metadata))
+        base_xml = etree.tostring(target)
+        if transfer == "malformed_after_attachment":
+            end = base_xml.rindex(b"</")
+            base_xml = base_xml[:end] + b"<truncated" + base_xml[end:]
+        if transfer == "target_dtd":
+            base_xml = b'<!DOCTYPE akt SYSTEM "unused.dtd">' + base_xml
     elif transfer and transfer != "late_reference":
         root = etree.fromstring(original)
         body = root.find("{*}sisu")
@@ -825,15 +848,31 @@ def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: 
     findings = []
     result = apply_ee_ops_conserved(base, operations, adjudications_out=findings)
     path = (("section", "3"),)
-    expected = resolve_required((base if transfer else oracle).body, path)
+    supported = transfer in {"", "large_target_attachment"}
+    expected = resolve_required((oracle if supported else base).body, path)
     actual = resolve_required(result.statute.body, path)
     assert tuple(child.text for child in actual.children) == tuple(child.text for child in expected.children)
-    if transfer:
-        assert not result.applied_ops
-        assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in findings)
-    else:
+    if supported:
         assert [(op.action, op.target.path) for op in result.applied_ops] == [(StructuralAction.TEXT_PATCH, path)]
         assert operations[0].source is not None and operations[0].source.effective == "2024-02-05"
+    else:
+        assert not result.applied_ops
+        assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in findings)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
+def test_publication_matches_original_with_large_printed_attachments() -> None:
+    from lawvm.estonia.target_resolution import _EECitedRegulation, _ee_target_publication_matches
+
+    with open_rt_archive(readonly=True) as archive:
+        original = fetch_rt_xml("1002444", archive)
+    cited = _EECitedRegulation(
+        "vabariigi valitsuse 28. veebruari 2006. a nr 59",
+        "Hoiualade kaitse alla võtmine Lääne maakonnas",
+        "e", "",
+    )
+    assert _ee_target_publication_matches(original, cited, "RT I, 21.03.2006, 92")
+    assert not _ee_target_publication_matches(original, cited, "RT I, 21.03.2006, 93")
 
 
 @pytest.mark.parametrize(
