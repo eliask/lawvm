@@ -1,13 +1,14 @@
 """An amending section number, an appendix, or a quote cannot supply a body target."""
 
 import re
+from copy import deepcopy
 
 import pytest
 from lxml import etree
 
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.core.tree_ops import resolve_required
+from lawvm.core.tree_ops import find_unique, resolve_required
 from lawvm.estonia.fetch import _DEFAULT_RT_DB, fetch_rt_xml, open_rt_archive
 from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops, parse_ee_statute
 from lawvm.estonia.replay import replay_ee_to_pit
@@ -757,18 +758,45 @@ def test_dated_quoted_regulation_chapeau_requires_actual_published_work(
         assert any(f.kind == "ee_replay_meta_non_body_skipped" and f.blocking for f in result.adjudications)
 
 
-@pytest.mark.parametrize("transfer", [False, True])
+@pytest.mark.parametrize(
+    "transfer", ["", "number", "before_content", "after_content", "preamble", "heading", "article_note"],
+)
 @pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
-def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: bool) -> None:
+def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: str) -> None:
     with open_rt_archive(readonly=True) as archive:
         original = fetch_rt_xml("102022024008", archive)
         base_xml = fetch_rt_xml("109012024034", archive)
         oracle = parse_ee_statute(fetch_rt_xml("102022024009", archive), "ee/102022024009")
     base = parse_ee_statute(base_xml, "ee/109012024034")
-    if transfer:
+    restriction = "Järgmist muudatust kohaldatakse üksnes ministri nõusolekul."
+    if transfer == "number":
         before = "määruses nr 28".encode()
         assert original.count(before) == 1
         original = original.replace(before, "määruses nr 38".encode())
+    elif transfer:
+        root = etree.fromstring(original)
+        body = root.find("{*}sisu")
+        assert body is not None
+        paragraphs = body.findall("{*}paragrahv")
+        if transfer in {"before_content", "after_content"}:
+            content = paragraphs[0].find("{*}sisuTekst")
+            assert content is not None
+            sibling = etree.Element(content.tag.replace("sisuTekst", "tavatekst"))
+            sibling.text = restriction
+            content.insert(0 if transfer == "before_content" else 1, sibling)
+        elif transfer == "preamble":
+            preamble = body.find("{*}preambul/{*}tavatekst")
+            assert preamble is not None and preamble.text
+            preamble.text += " " + restriction
+        elif transfer == "heading":
+            name = root.find("{*}aktinimi/{*}nimi")
+            assert name is not None and len(name) == 1
+            name.append(deepcopy(name[0]))
+        else:
+            application = paragraphs[1].find("{*}sisuTekst/{*}tavatekst")
+            assert application is not None and application.text and "Paragrahvi 1" in application.text
+            application.text = application.text.replace("Paragrahvi 1", "Paragrahvi 8")
+        original = etree.tostring(root)
     operations = parse_ee_amendment_ops(
         original, "ee/102022024008", target_title=base.title,
         target_statute=base, target_source_xml=base_xml,
@@ -784,3 +812,143 @@ def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: 
         assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in findings)
     else:
         assert [(op.action, op.target.path) for op in result.applied_ops] == [(StructuralAction.TEXT_PATCH, path)]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "sections"),
+    [
+        ("115092015022", "101092020003", ("3",)),
+        ("110112017019", "101092020004", ("3", "15")),
+        ("113022019002", "101092020005", ("5",)),
+        ("131032015017", "101092020006", ("3",)),
+        ("116032018003", "101092020007", ("5",)),
+    ],
+)
+@pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
+def test_each_omnibus_regulation_keeps_its_own_printed_target(
+    before: str, after: str, sections: tuple[str, ...],
+) -> None:
+    with open_rt_archive(readonly=True) as archive:
+        source = fetch_rt_xml("101092020002", archive)
+        base_raw = fetch_rt_xml(before, archive)
+        oracle = parse_ee_statute(fetch_rt_xml(after, archive), f"ee/{after}")
+    base = parse_ee_statute(base_raw, f"ee/{before}")
+    operations = parse_ee_amendment_ops(
+        source, "ee/101092020002", target_title=base.title, target_statute=base, target_source_xml=base_raw,
+    )
+    result = apply_ee_ops_conserved(base, operations)
+    assert [(op.action, op.target.path) for op in result.applied_ops] == [
+        (StructuralAction.TEXT_PATCH, (("section", section),)) for section in sections
+    ]
+    for section in sections:
+        assert _published_section_text(result.statute, section) == _published_section_text(oracle, section)
+
+
+def _published_section_text(statute: IRStatute, section: str) -> tuple[str, ...]:
+    path = find_unique(statute.body, "section", section)
+    assert path is not None
+    node = resolve_required(statute.body, path)
+    return (node.text, *(child.text for child in node.children))
+
+
+@pytest.mark.parametrize("transfer", ["", "duplicate_heading", "citation", "adjacent_condition", "preamble"])
+@pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
+def test_dated_omnibus_regulation_requires_a_complete_printed_group(
+    transfer: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.estonia import replay
+
+    source_id, before, after = "101092020002", "113022019002", "101092020005"
+    with open_rt_archive(readonly=True) as archive:
+        original = fetch_rt_xml(source_id, archive)
+        base = parse_ee_statute(fetch_rt_xml(before, archive), f"ee/{before}")
+        if transfer:
+            root = etree.fromstring(original)
+            body = root.find("{*}sisu")
+            assert body is not None
+            paragraphs = body.findall("{*}paragrahv")
+            chosen = paragraphs[2]
+            official_heading = chosen.find("{*}paragrahvPealkiri")
+            restriction = " Järgmist muudatust kohaldatakse üksnes ministri nõusolekul."
+            assert official_heading is not None and official_heading.text
+            if transfer == "duplicate_heading":
+                competing = paragraphs[1].find("{*}paragrahvPealkiri")
+                assert competing is not None
+                competing.text = official_heading.text
+            elif transfer == "citation":
+                assert " nr " in official_heading.text
+                official_heading.text = official_heading.text.replace(" nr ", " nr 9", 1)
+            elif transfer == "adjacent_condition":
+                last = chosen.findall("{*}sisuTekst")[-1]
+                unowned = etree.SubElement(last, last.tag.replace("sisuTekst", "tavatekst"))
+                unowned.text = restriction.strip()
+            else:
+                preamble = body.find("{*}preambul/{*}tavatekst")
+                assert preamble is not None and preamble.text
+                preamble.text += restriction
+            changed = etree.tostring(root)
+
+            def fetch(source: str, store=None) -> bytes:
+                return changed if source == source_id else fetch_rt_xml(source, store)
+
+            monkeypatch.setattr(replay, "fetch_rt_xml", fetch)
+        result = replay_ee_to_pit(before, "2020-09-04", archive, oracle_id=after)
+    assert result.error is None and result.replayed is not None and result.oracle is not None
+    assert _published_section_text(result.replayed, "5") == _published_section_text(base if transfer else result.oracle, "5")
+    if transfer:
+        assert all(op.action is StructuralAction.META for op in result.compiled_ops)
+        assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in result.adjudications)
+    else:
+        assert source_id in result.amendments_applied
+
+
+@pytest.mark.parametrize("transfer", ["", "both_citations", "extra_content", "foreign_tail", "preamble"])
+@pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
+def test_dated_regulation_title_alias_keeps_its_issued_identity_and_scope(
+    transfer: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.estonia import replay
+
+    source_id, before, after = "118072025001", "122042022003", "118072025011"
+    with open_rt_archive(readonly=True) as archive:
+        original = fetch_rt_xml(source_id, archive)
+        base = parse_ee_statute(fetch_rt_xml(before, archive), f"ee/{before}")
+        if transfer:
+            root = etree.fromstring(original)
+            body = root.find("{*}sisu")
+            assert body is not None
+            para = body.findall("{*}paragrahv")[6]
+            heading = para.find("{*}paragrahvPealkiri")
+            content = para.find("{*}sisuTekst")
+            assert heading is not None and heading.text and content is not None
+            restriction = "Järgmist muudatust kohaldatakse üksnes ministri nõusolekul."
+            if transfer == "foreign_tail":
+                other = body.findall("{*}paragrahv")[5].find("{*}sisuTekst/{*}HTMLKonteiner")
+                assert other is not None and other.text
+                other.text += f"<p>{restriction}</p>"
+            elif transfer == "both_citations":
+                html = content.find("{*}HTMLKonteiner")
+                assert html is not None and html.text and "nr 41" in heading.text and "nr 41" in html.text
+                heading.text = heading.text.replace("nr 41", "nr 91")
+                html.text = html.text.replace("nr 41", "nr 91")
+            else:
+                container = content if transfer == "extra_content" else body.find("{*}preambul")
+                assert container is not None
+                extra = etree.SubElement(container, content.tag.replace("sisuTekst", "tavatekst"))
+                extra.text = restriction
+            changed = etree.tostring(root)
+
+            def fetch(source: str, store=None) -> bytes:
+                return changed if source == source_id else fetch_rt_xml(source, store)
+
+            monkeypatch.setattr(replay, "fetch_rt_xml", fetch)
+        result = replay_ee_to_pit(before, "2025-08-01", archive, oracle_id=after)
+    if transfer:
+        assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in result.adjudications)
+    else:
+        assert result.error is None
+    assert result.replayed is not None and result.oracle is not None
+    expected = base if transfer else result.oracle
+    for item in ("3", "4"):
+        path = (("section", "2"), ("subsection", "2"), ("item", item))
+        assert resolve_required(result.replayed.body, path).text == resolve_required(expected.body, path).text

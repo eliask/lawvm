@@ -716,7 +716,10 @@ def test_title_relabel_alias_routes_2025_justice_regulation_wrapper() -> None:
         "korralduste andmise ja vanglas teenistusülesannete täitmise kord"
     )
 
-    ops = parse_ee_amendment_ops(source_xml, "ee/118072025001", target_title=target)
+    ops = parse_ee_amendment_ops(
+        source_xml, "ee/118072025001", target_title=target,
+        target_source_xml=fetch_rt_xml("122042022003", archive=archive),
+    )
     item_ops = [
         op for op in ops
         if op.target.path[:2] == (("section", "2"), ("subsection", "2"))

@@ -932,14 +932,15 @@ def parse_ee_amendment_ops(
         if not source_id:
             source_id = "ee/unknown"
 
-    target_title, chapeau_refusal = ee_check_published_regulation_chapeau(
+    chapeau = ee_check_published_regulation_chapeau(
         root, root_ns, target_title, target_source_xml,
     )
-    if chapeau_refusal:
+    target_title = chapeau.target_title
+    if chapeau.refusal:
         return [_ee_parse_residual_op(
-            chapeau_refusal, OperationSource(statute_id=source_id, raw_text=chapeau_refusal), 1,
+            chapeau.refusal, OperationSource(statute_id=source_id, raw_text=chapeau.refusal), 1,
             rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
-            parser_action="named_regulation_chapeau", unconsumed=chapeau_refusal,
+            parser_action="named_regulation_chapeau", unconsumed=chapeau.refusal,
         )]
 
     # Publish the raw amendment artifact so the final anchor pass
@@ -953,17 +954,33 @@ def parse_ee_amendment_ops(
     _raw_source_token = set_ee_raw_source_context(source_id, xml_bytes, target_title=target_title)
     try:
         commencement = _extract_old_format_commencement_effects(root, fallback_effective=ref_effective)
-        ops = _parse_ee_amendment_ops_body(
-            xml_bytes=xml_bytes,
-            root=root,
-            root_ns=root_ns,
-            source_id=source_id,
-            target_title=target_title,
-            ref_effective=ref_effective,
-            has_earlier_same_act_slice=has_earlier_same_act_slice,
-            adjudications_out=adjudications_out,
-            commencement=commencement,
-        )
+        if chapeau.wording_clauses:
+            ops, _ = _tr_new_format_lower_op_texts(
+                op_texts=chapeau.wording_clauses,
+                source=OperationSource(statute_id=source_id, title=target_title),
+                target_title=target_title,
+                base_act_name=target_title,
+                amendment_section_label=chapeau.section_label,
+                seq_start=1,
+                extract_ops=extract_ee_ops,
+                has_section_ref=_has_section_ref,
+                section_from_ops=_section_from_ops,
+                normalize_act_id=_paragrahv_to_act_id,
+                adjudications_out=adjudications_out,
+            )
+            ops = _apply_new_format_default_slice_effects(root, ops, fallback_effective=ref_effective)
+        else:
+            ops = _parse_ee_amendment_ops_body(
+                xml_bytes=xml_bytes,
+                root=root,
+                root_ns=root_ns,
+                source_id=source_id,
+                target_title=target_title,
+                ref_effective=ref_effective,
+                has_earlier_same_act_slice=has_earlier_same_act_slice,
+                adjudications_out=adjudications_out,
+                commencement=commencement,
+            )
         if commencement.inline or commencement.unresolved:
             ops = _apply_old_format_commencement_effects(
                 commencement, ops, fallback_effective=ref_effective, source_id=source_id,
@@ -2655,16 +2672,12 @@ def _parse_muutmisseadus_plain_paragraph_item_ops(
         para: XmlElement,
         ns_str: str,
         embedded_target_sections: Sequence[str],
-        target_title: str = "",
-        published_title: str = "",
     ) -> list[str]:
         return _tr_new_format_collect_op_texts(
             para=para,
             ns_str=ns_str,
             embedded_target_sections=embedded_target_sections,
             allow_plain_paragraph_items=True,
-            target_title=target_title,
-            published_title=published_title,
         )
 
     all_ops, _ = _tr_new_format_collect_all_ops(
