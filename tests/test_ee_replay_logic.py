@@ -1396,27 +1396,6 @@ def test_apply_ee_ops_subsection_insert_is_noop_when_identical_slot_already_exis
     assert subsection.text == "Riigipiiri uletava pohjaveekogumi korral kooskolastatakse."
 
 
-def test_replay_ee_to_pit_covers_live_superscript_section_inside_plain_repeal_range() -> None:
-    from lawvm.estonia.fetch import open_rt_archive
-    from lawvm.estonia.replay import replay_ee_to_pit
-
-    archive = open_rt_archive(readonly=True)
-
-    result = replay_ee_to_pit(
-        "103022011005",
-        "2012-01-01",
-        archive=archive,
-        oracle_id="103022011007",
-    )
-
-    assert result.error is None
-    assert result.oracle_id == "103022011007"
-    assert not any(
-        str(div.address).startswith("chapter:2/section:8_1")
-        for div in result.divergences
-    )
-
-
 @pytest.mark.slow
 def test_replay_ee_to_pit_recovers_same_section_companion_item_repeal() -> None:
     from lawvm.estonia.fetch import open_rt_archive

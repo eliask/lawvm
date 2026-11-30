@@ -1,9 +1,8 @@
-"""Qualification census for EE payload-less section-range repeal selection.
+"""Qualification for EE payload-less section-range repeal selection.
 
-The real witness carries one typed section-selection note across a fan-out of
-payload-less ``REPEAL`` operations.  This packet drives that note through the
-existing parser/apply/receipt seams and records the current selection-binding
-gap; it does not change replay or grant range-repeal authority.
+The archived source provides the printed range and keeps its application
+unresolved in public replay. A synthetic operation on the archived live
+provisions demonstrates the selection-binding gap in direct apply and receipts.
 """
 
 from dataclasses import replace
@@ -149,7 +148,7 @@ def test_selection_note_is_absent_from_current_repeal_occurrence_root() -> None:
 @pytest.mark.slow
 @pytest.mark.skipif(_archive_path() is None, reason="EE archive unavailable")
 def test_real_section_range_repeal_records_boundary_and_selection_gap() -> None:
-    """Bank the archive witness and the final-boundary widening falsifier."""
+    """Tie the retained source excerpt to a direct apply receipt comparison."""
     archive_path = _archive_path()
     assert archive_path is not None
     archive = open_rt_archive(archive_path, readonly=True)
@@ -161,24 +160,18 @@ def test_real_section_range_repeal_records_boundary_and_selection_gap() -> None:
             oracle_id="103022011007",
         )
         assert result.error is None
-        assert result.n_ops == 31
-        assert result.divergences == []
-
-        section_repeals = tuple(
-            op
+        [finding] = [
+            row for row in result.adjudications
+            if row.detail.get("reason") == "statutory_repeal_application_scope_unproved"
+        ]
+        assert finding.source_statute == "ee/13361493"
+        assert finding.detail["stated_date"] == "2012-01-01"
+        assert "§-d 1–25 ning 26¹" in finding.detail["clause_text"]
+        assert finding.detail["strict_disposition"] == "block"
+        assert not any(
+            op.action is StructuralAction.REPEAL and op.target.leaf_kind() == "section"
             for op in result.compiled_ops
-            if op.action is StructuralAction.REPEAL
-            and op.target.path
-            and len(op.target.path) == 1
-            and op.target.path[0][0] == "section"
         )
-        assert len(section_repeals) == 26
-        assert [op.sequence for op in section_repeals] == list(range(6, 32))
-        assert section_repeals[0].op_id == "ee-repeal-sect-1-6-ee/13361493-6"
-        assert section_repeals[-1].op_id == "ee-repeal-sect-26_1-31-ee/13361493-31"
-        assert all(op.payload is None for op in section_repeals)
-        metas = {read_op_section_selection_meta(op) for op in section_repeals}
-        assert metas == {_selection_meta(end="25")}
 
         base_xml = fetch_rt_xml("103022011005", archive)
         base = parse_ee_statute(base_xml, "ee/103022011005")
@@ -186,21 +179,24 @@ def test_real_section_range_repeal_records_boundary_and_selection_gap() -> None:
         assert base_nodes["8_1"].text
         assert base_nodes["26"].text
 
+        range_probe = _section_repeal(_selection_meta(end="25"))
+        inner = replace(range_probe, target=LegalAddress(path=(("section", "8"),)))
+        boundary = replace(
+            range_probe,
+            op_id="ee-section-range-selection-qualification-2",
+            sequence=2,
+            target=LegalAddress(path=(("section", "26_1"),)),
+        )
         normal_receipts: list[WriteReceipt] = []
-        normal = apply_ee_ops(base, list(result.compiled_ops), write_receipts_out=normal_receipts)
+        normal = apply_ee_ops(base, [inner, boundary], write_receipts_out=normal_receipts)
         normal_nodes = _section_nodes(normal)
         assert normal_nodes["8_1"].attrs["kehtetu"] is True
         assert normal_nodes["26"].attrs == {}
         assert normal_nodes["26_1"].attrs["kehtetu"] is True
 
-        boundary = section_repeals[-1]
         widened_boundary = _with_selection(boundary, _selection_meta(end="26"))
-        widened_ops = tuple(
-            widened_boundary if op.op_id == boundary.op_id else op
-            for op in result.compiled_ops
-        )
         widened_receipts: list[WriteReceipt] = []
-        widened = apply_ee_ops(base, list(widened_ops), write_receipts_out=widened_receipts)
+        widened = apply_ee_ops(base, [inner, widened_boundary], write_receipts_out=widened_receipts)
         widened_nodes = _section_nodes(widened)
         assert widened_nodes["26"].attrs["kehtetu"] is True
         assert widened_nodes["8_1"].attrs["kehtetu"] is True
