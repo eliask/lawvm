@@ -39,6 +39,7 @@ from lawvm.api.domain import (
 )
 from lawvm.api.projection import project_detail
 from lawvm.api.profiles import UnsupportedJurisdictionError
+from lawvm.api.selected_read import AKN_SELECTED_LEGAL_STATE_UNAVAILABLE, legal_source
 from lawvm.api.service import (
     ContentBlobUndecodable,
     ExportUnreadable,
@@ -53,7 +54,7 @@ from lawvm.api.service import (
     envelope_etag,
     statute_id_from_path,
 )
-from lawvm.core.akn_projection import AKN_SOURCE_PROFILE, AknDiagnosticMode
+from lawvm.core.akn_projection import AKN_SOURCE_PROFILE, AknDiagnosticMode, AknProjectionResult
 from lawvm.core.timeline_results import MaterializationUnavailableError
 from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
 
@@ -321,6 +322,12 @@ def create_app(
             raise QueryValidationError(f"{key}: required string field")
         return value.strip()
 
+    dated_read_unavailable_detail = "The selected legal state is unavailable for this date."
+    dated_read_errors: dict[int | str, dict[str, Any]] = {
+        503: {"description": dated_read_unavailable_detail},
+    }
+    refused_state_statuses = ("unavailable", "withheld")
+
     def _respond(
         schema: str,
         data: Any,
@@ -330,10 +337,16 @@ def create_app(
         detail_provided: str = DETAIL_STANDARD,
         detail_note: str = "",
         cache_control: str | None = None,
+        selected_state_unavailable: bool = False,
     ):
         body = envelope_data(svc.current_release(), schema, data)
         body["request_id"] = request_id
         body["detail"] = {"requested": detail_requested, "provided": detail_provided}
+        if selected_state_unavailable:
+            detail_note = (
+                f"{dated_read_unavailable_detail} {detail_note}" if detail_note else dated_read_unavailable_detail
+            )
+            cache_control = "no-store"
         if detail_note:
             body["detail"]["note"] = detail_note
         etag = envelope_etag(body)
@@ -343,6 +356,7 @@ def create_app(
             cache_control = "public, max-age=31536000, immutable" if svc.current_release().immutable else "no-cache"
         return JSONResponse(
             body,
+            status_code=503 if selected_state_unavailable else 200,
             headers={
                 "X-LawVM-Release-Id": svc.current_release().release_id,
                 "ETag": etag,
@@ -386,8 +400,34 @@ def create_app(
             for media_range in accept.lower().split(",")
         )
 
-    def _respond_akn(result: Any, request: Request, request_id: str) -> Response:
+    def _respond_akn(result: AknProjectionResult, request_id: str) -> Response:
         current_release = svc.current_release()
+        if result.as_of is not None:
+            refusal = next(
+                (
+                    diagnostic for diagnostic in result.diagnostics
+                    if diagnostic.code == AKN_SELECTED_LEGAL_STATE_UNAVAILABLE and diagnostic.blocking
+                ),
+                None,
+            )
+            if refusal is not None:
+                # The AKN client consumes errors as JSON, even when it requested XML.
+                return JSONResponse(
+                    {
+                        "code": refusal.code,
+                        "detail": refusal.detail,
+                        "statute_id": result.statute_id,
+                        "as_of": result.as_of,
+                        "query_type": result.query_type,
+                        "territory": result.territory,
+                    },
+                    status_code=503,
+                    headers={
+                        "X-LawVM-Release-Id": current_release.release_id,
+                        "X-LawVM-Request-Id": request_id,
+                        "Cache-Control": "no-store",
+                    },
+                )
         cache_control = "public, max-age=31536000, immutable" if current_release.immutable else "no-cache"
         representation = (
             AKN_SOURCE_PROFILE
@@ -566,7 +606,7 @@ def create_app(
         result = await run_in_threadpool(svc.resolve, query)
         return _respond("lawvm.resolve.v1", to_jsonable(result), _request_id(request))
 
-    @app.post("/v1/state/query")
+    @app.post("/v1/state/query", responses=dated_read_errors)
     async def state_query(request: Request) -> JSONResponse:
         _pin(request)
         body = await _read_object(request)
@@ -580,6 +620,7 @@ def create_app(
             detail_requested=query.detail,
             detail_provided=provided,
             detail_note=note,
+            selected_state_unavailable=result.status in refused_state_statuses,
         )
 
     @app.post("/v1/timeline/query")
@@ -637,7 +678,7 @@ def create_app(
         data = {"statute_id": summary.statute_id, "change_dates": list(summary.change_dates)}
         return _respond("lawvm.change_dates.v1", data, _request_id(request))
 
-    @app.get("/v1/works/{statute_id}/document")
+    @app.get("/v1/works/{statute_id}/document", responses=dated_read_errors)
     async def work_document_get(statute_id: str, request: Request) -> Any:
         _pin(request)
         canonical = statute_id_from_path(statute_id)
@@ -697,7 +738,10 @@ def create_app(
                 canonical,
                 **node_kwargs,
             )
-            return _respond("lawvm.document_node.v1", to_jsonable(result), _request_id(request))
+            return _respond(
+                "lawvm.document_node.v1", to_jsonable(result), _request_id(request),
+                selected_state_unavailable=result.as_of is not None and not result.available,
+            )
         if wants_source_projection:
             if projection != "source" or as_of is not None:
                 raise QueryValidationError("lawvm.source requires projection=source without as_of")
@@ -715,7 +759,7 @@ def create_app(
                 language=language.strip(),
                 diagnostic_mode=diagnostic_mode,
             )
-            return _respond_akn(result, request, _request_id(request))
+            return _respond_akn(result, _request_id(request))
         if fmt == "flat":
             if diagnostic_mode is not None:
                 raise QueryValidationError("format=flat is not available with diagnostics")
@@ -730,7 +774,10 @@ def create_app(
             if territory is not None:
                 flat_kwargs["territory"] = territory
             result = await run_in_threadpool(svc.flat_document, canonical, **flat_kwargs)
-            return _respond("lawvm.document.flat.v1", to_jsonable(result), _request_id(request))
+            return _respond(
+                "lawvm.document.flat.v1", to_jsonable(result), _request_id(request),
+                selected_state_unavailable=result.as_of is not None and not result.available,
+            )
         wants_akn = _wants_akn(request)
         # The explicit diagnostic mode is itself a request for the rich XML
         # projection unless the caller explicitly forced the legacy JSON view.
@@ -749,7 +796,7 @@ def create_app(
                 territory=territory,
                 diagnostic_mode="all" if diagnostic_mode == "all" else None,
             )
-            return _respond_akn(result, request, _request_id(request))
+            return _respond_akn(result, _request_id(request))
         # JSON PIT: projection=pit with the JSON family (no AKN negotiation)
         # materializes the consolidated state into the same document tree.
         document_kwargs: dict[str, Any] = {
@@ -763,9 +810,12 @@ def create_app(
         if territory is not None:
             document_kwargs["territory"] = territory
         result = await run_in_threadpool(svc.document, canonical, **document_kwargs)
-        return _respond("lawvm.document.v1", to_jsonable(result), _request_id(request))
+        return _respond(
+            "lawvm.document.v1", to_jsonable(result), _request_id(request),
+            selected_state_unavailable=result.as_of is not None and not result.available,
+        )
 
-    @app.post("/v1/works/{statute_id}/provisions/text")
+    @app.post("/v1/works/{statute_id}/provisions/text", responses=dated_read_errors)
     async def provision_text_post(statute_id: str, request: Request) -> JSONResponse:
         _pin(request)
         canonical = statute_id_from_path(statute_id)
@@ -794,7 +844,10 @@ def create_app(
         if isinstance(territory, str) and territory.strip():
             text_kwargs["territory"] = territory.strip()
         result = await run_in_threadpool(svc.provision_text, canonical, **text_kwargs)
-        return _respond("lawvm.provision_text.v1", to_jsonable(result), _request_id(request))
+        return _respond(
+            "lawvm.provision_text.v1", to_jsonable(result), _request_id(request),
+            selected_state_unavailable=result.as_of is not None and result.source == legal_source(False),
+        )
 
     @app.post("/v1/works/{statute_id}/provisions/history")
     async def provision_history_post(statute_id: str, request: Request) -> JSONResponse:
@@ -817,15 +870,18 @@ def create_app(
         result = await run_in_threadpool(svc.work_versions, canonical, jurisdiction=jurisdiction)
         return _respond("lawvm.work_versions.v1", to_jsonable(result), _request_id(request))
 
-    @app.post("/v1/structure/query")
+    @app.post("/v1/structure/query", responses=dated_read_errors)
     async def structure_query(request: Request) -> JSONResponse:
         _pin(request)
         body = await _read_object(request)
         query = StructureQuery.from_dict(body)
         result = await run_in_threadpool(svc.structure, query)
-        return _respond("lawvm.structure.v1", to_jsonable(result), _request_id(request))
+        return _respond(
+            "lawvm.structure.v1", to_jsonable(result), _request_id(request),
+            selected_state_unavailable=not result.available,
+        )
 
-    @app.post("/v1/compare")
+    @app.post("/v1/compare", responses=dated_read_errors)
     async def compare(request: Request) -> JSONResponse:
         _pin(request)
         body = await _read_object(request)
@@ -842,6 +898,10 @@ def create_app(
             detail_requested=query.detail,
             detail_provided=provided,
             detail_note=note,
+            selected_state_unavailable=(
+                data.get("left_status") in refused_state_statuses
+                or data.get("right_status") in refused_state_statuses
+            ),
         )
 
     @app.post("/v1/documents/query")

@@ -21,7 +21,7 @@ from lawvm.api.domain import (
     TimelineQuery,
     to_jsonable,
 )
-from lawvm.api.sdk import ProjectedDetail, RemoteService
+from lawvm.api.sdk import ProjectedDetail, RemoteService, RemoteServiceError
 from lawvm.api.service import (
     ContentBlobUndecodable,
     LocalService,
@@ -276,7 +276,6 @@ def test_work_languages_readyz_and_summary_detail(tmp_path: Path, monkeypatch: p
 
     service = LocalService(
         LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
-        state_resolver=_fake_resolver,
         corpus_present=lambda _engine: True,
     )
     app = create_app(service)
@@ -289,25 +288,82 @@ def test_work_languages_readyz_and_summary_detail(tmp_path: Path, monkeypatch: p
         assert health.ok is True
         assert health.checks == (("healthz", "ok"),)
         monkeypatch.setattr(remote, "current_release", lambda: (_ for _ in ()).throw(AssertionError("release refetched")))
-        state = remote.state(StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"))
-        assert not isinstance(state, ProjectedDetail)
-        assert state.release.release_id == service.current_release().release_id
+        with pytest.raises(RemoteServiceError) as state:
+            remote.state(StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"))
+        assert state.value.status_code == 503
         timeline = remote.timeline(TimelineQuery(statute_id="9/2023", provision="section:1", detail="summary"))
         assert isinstance(timeline, ProjectedDetail)
         assert timeline.provided == "summary"
         version = timeline.data["versions"][0]
         assert isinstance(version, dict)
         assert "content_hash" not in version
-        compare = remote.compare(
-            CompareQuery(
-                left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
-                right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
-                detail="summary",
+        with pytest.raises(RemoteServiceError) as compare:
+            remote.compare(
+                CompareQuery(
+                    left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+                    right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+                    detail="summary",
+                )
             )
-        )
-    assert isinstance(compare, ProjectedDetail)
-    assert "change_atoms" not in compare.data
-    assert "atom_count" in compare.data
+    assert compare.value.status_code == 503
+    assert compare.value.payload is not None
+    compare_data = compare.value.payload["data"]
+    assert isinstance(compare_data, dict)
+    assert "change_atoms" not in compare_data
+    assert "atom_count" in compare_data
+
+
+def test_remote_checked_archived_state_reads_release_from_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.finland.replay_product_assembly import assemble_replay_products
+    from tests.api_support import serve_app
+    from tests.test_fi_original_source_attempt import _plan, _request
+
+    if not (Path(__file__).resolve().parents[1] / "data" / "finlex.farchive").exists():
+        pytest.skip("archived base data/finlex.farchive missing")
+    day = "2022-12-31"
+    corpus = get_corpus_store(readonly=True)
+    try:
+        original = corpus.read_source("2022/368")
+        assert original is not None
+        request = replace(_request(_plan("2022/368", original), corpus), as_of=day)
+        completed = assemble_replay_products(request).selected_legal_state
+    finally:
+        corpus.close()
+    assert type(completed) is MaterializationCompleted
+    service = LocalService(corpus_present=lambda engine: engine == "2022/368")
+
+    def selected(work_id: str, *, instant: str | None, query_type: str, territory: str | None) -> MaterializationCompleted:
+        assert (work_id, instant, query_type, territory) == ("368/2022", day, "governing", None)
+        return completed
+
+    monkeypatch.setattr(service, "_selected_outcome", selected)
+
+    def unexpected_release_lookup() -> None:
+        raise AssertionError("release refetched")
+
+    with serve_app(create_app(service)) as base_url:
+        remote = RemoteService(base_url)
+        monkeypatch.setattr(remote, "current_release", unexpected_release_lookup)
+        state = remote.state(StateQuery(statute_id="368/2022", provision="section:1/subsection:1", as_of=day))
+        assert not isinstance(state, ProjectedDetail)
+        assert state.release == service.current_release()
+        assert state.status == "selected"
+        assert to_jsonable(state.payload["text"]) == {
+            "rendered": (
+                "Naisten vapaaehtoista asepalvelusta suorittavalle naiselle maksetaan varusrahaa "
+                "kultakin palvelusajaksi laskettavalta täydeltä kalenterivuorokaudelta 0,50 euroa."
+            ),
+            "available": True,
+        }
+        selector = StateSelector(statute_id="368/2022", provision="section:1/subsection:1", as_of=day)
+        compared = remote.compare(CompareQuery(left=selector, right=selector, detail="summary"))
+        assert isinstance(compared, ProjectedDetail)
+        assert compared.data["comparison_status"] == "compared"
+        assert compared.data["diff"] == ""
 
 
 def test_pit_territory_cache_export_lock_and_negative_corpus(tmp_path: Path) -> None:

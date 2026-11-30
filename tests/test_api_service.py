@@ -1389,34 +1389,120 @@ def test_missing_coverage_certificate_refuses_values_and_qualifies_akn(
     )
 
 
-def test_degraded_pit_refusal_reaches_the_wire_through_the_real_service(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("selection", ({}, {"query_type": "in_force", "territory": "FI"}))
+def test_unavailable_pit_state_is_not_a_successful_http_response(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, selection: dict[str, str],
 ) -> None:
-    """The waist-to-HTTP join is live: a degraded LocalService replay maps to 503."""
+    """Source presence and an existing graph do not complete a dated legal read."""
     from fastapi.testclient import TestClient
 
     from lawvm.api.app import create_app
 
     service = _bilingual_service(tmp_path)
-    runtime = _compiled_pit_runtime(service, strip_replay_origin=True)
-    monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
-    app = create_app(service)
-    with TestClient(app) as client:
-        resp = client.get(
-            "/v1/works/9-2023/document",
-            params={
-                "jurisdiction": "fi",
-                "language": "fi",
-                "as_of": "2024-06-01",
-                "query_type": "in_force",
-                "territory": "FI",
-            },
+    monkeypatch.setattr(service, "_corpus_present", lambda work_id: work_id == "2023/9")
+    client = TestClient(create_app(service))
+    work = "/v1/works/9-2023"
+    address = "chapter:1/section:1"
+    selector = {"as_of": "2024-06-01", "jurisdiction": "fi", **selection}
+    language_selector = {**selector, "language": "fi"}
+    tree = client.get(f"{work}/document", params=language_selector)
+    flat = client.get(f"{work}/document", params={**language_selector, "format": "flat"})
+    node = client.get(f"{work}/document", params={**language_selector, "address": address})
+    text = client.post(f"{work}/provisions/text", json={**language_selector, "address": address})
+    outline = client.post("/v1/structure/query", json={**selector, "statute_id": "9/2023"})
+    state_query = {**selector, "statute_id": "9/2023", "provision": address}
+    state = client.post("/v1/state/query", json=state_query)
+    akn = client.get(f"{work}/document", params=language_selector, headers={"Accept": "application/akn+xml"})
+
+    for refusal in (tree, flat, node, text, outline, state, akn):
+        assert refusal.status_code == 503
+        assert refusal.headers["Cache-Control"] == "no-store"
+    assert tree.json()["data"]["tree"]["children"] == []
+    assert flat.json()["data"]["body"] == []
+    assert node.json()["data"]["found"] is False
+    assert text.json()["data"]["text"] == ""
+    assert outline.json()["data"]["nodes"] == []
+    state_body = state.json()["data"]
+    assert state_body["provision_status"] == "unavailable"
+    assert state_body["version"] is None
+    assert state_body["text"] == {"rendered": "", "available": False}
+    assert akn.json()["code"] == "AKN.SELECTED_LEGAL_STATE_UNAVAILABLE"
+    assert akn.json()["as_of"] == selector["as_of"]
+    unsupported = client.post("/v1/state/query", json={**state_query, "jurisdiction": "se"})
+    assert unsupported.status_code == 200
+    assert unsupported.json()["data"]["provision_status"] == "unsupported_jurisdiction"
+
+    graph = client.post("/v1/timeline/query", json={"statute_id": "9/2023", "provision": "section:1"})
+    assert graph.status_code == 200
+    assert graph.json()["data"]["derived"] is True
+    assert graph.json()["data"]["versions"][1]["effective"] == "2024-01-01"
+    discovery = client.get(work, params={"jurisdiction": "fi"})
+    assert discovery.status_code == 200
+    assert discovery.json()["data"]["current_url"] == "https://www.finlex.fi/fi/lainsaadanto/2023/9"
+    undated = client.get(f"{work}/document", params={"jurisdiction": "fi", "language": "fi"})
+    assert undated.status_code == 200
+
+
+def test_remote_client_retains_dated_state_refusal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from lawvm.api.app import create_app
+    from lawvm.api.sdk import RemoteService, RemoteServiceError
+
+    service = _bilingual_service(tmp_path)
+    monkeypatch.setattr(service, "_corpus_present", lambda work_id: work_id == "2023/9")
+    client = TestClient(create_app(service))
+
+    def request_on_app(request: httpx.Request) -> httpx.Response:
+        return client.request(
+            request.method, request.url.raw_path.decode(), content=request.content, headers=request.headers,
         )
-    assert resp.status_code == 200
-    body = resp.json()["data"]
-    assert body["available"] is False
-    assert body["tree"]["text"] == ""
-    assert "children" not in body["tree"] or body["tree"]["children"] == []
+
+    remote = RemoteService(str(client.base_url), transport=httpx.MockTransport(request_on_app))
+    with pytest.raises(RemoteServiceError, match="The selected legal state is unavailable") as state:
+        remote.state(StateQuery("9/2023", "chapter:1/section:1", "2024-06-01"))
+    assert state.value.status_code == 503
+    assert state.value.payload is not None
+    data = state.value.payload["data"]
+    assert isinstance(data, Mapping)
+    assert data["provision_status"] == "unavailable"
+
+
+@pytest.mark.parametrize("detail", ("standard", "summary", "audit"))
+def test_compare_retains_unavailable_sides_and_batch_retains_independent_items(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, detail: str,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from lawvm.api.app import create_app
+
+    service = _bilingual_service(tmp_path)
+    monkeypatch.setattr(service, "_release", dc_replace(service.current_release(), immutable=True))
+    monkeypatch.setattr(service, "_corpus_present", lambda work_id: work_id == "2023/9")
+    client = TestClient(create_app(service))
+    selector = {"statute_id": "9/2023", "provision": "section:1"}
+    left = {**selector, "as_of": "2023-06-01"}
+    right = {**selector, "as_of": "2024-01-01"}
+    response = client.post("/v1/compare", json={"left": left, "right": right, "detail": detail})
+    assert response.status_code == 503
+    assert response.headers["Cache-Control"] == "no-store"
+    compared = response.json()["data"]
+    assert compared["comparison_status"] == "unavailable_state"
+    assert compared["left_status"] == compared["right_status"] == "unavailable"
+    assert compared["blocking_sides"] == ["left", "right"]
+    assert compared["diff"] is None
+
+    batch = client.post("/v1/batch", json={"items": [
+        {"key": "state", "op": "state", "query": left},
+        {"key": "resolve", "op": "resolve", "query": {"reference": "9/2023"}},
+    ]})
+    assert batch.status_code == 200
+    state, resolve = batch.json()["data"]["items"]
+    assert state["ok"] and state["data"]["provision_status"] == "unavailable"
+    assert resolve["ok"] and resolve["data"]["outcome"]["status"] == "resolved"
 
 
 def test_evidenced_renumber_vacancy_pit_serves_clean_through_document_affordances(
