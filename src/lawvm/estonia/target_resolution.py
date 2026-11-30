@@ -3619,11 +3619,15 @@ def _ee_read_regulation_temporal_clause(text: str) -> _EERegulationTemporalClaus
     return None
 
 
-def _ee_published_regulation_day(metadata: XmlElement, path: str) -> date | None:
+def _ee_publication_scalar(metadata: XmlElement | etree._Element, path: str) -> str:
     nodes = metadata.findall(path)
     if len(nodes) != 1 or len(nodes[0]):
-        return None
-    value = (nodes[0].text or "").strip()
+        return ""
+    return (nodes[0].text or "").strip()
+
+
+def _ee_published_regulation_day(metadata: XmlElement | etree._Element, path: str) -> date | None:
+    value = _ee_publication_scalar(metadata, path)
     if _EE_PUBLISHED_CALENDAR_DAY_RE.fullmatch(value) is None:
         return None
     try:
@@ -3971,7 +3975,7 @@ def _ee_target_publication_matches(raw: bytes, cited: _EECitedRegulation, printe
     except etree.XMLSyntaxError:
         return False
     titles = target.findall("{*}aktinimi/{*}nimi/{*}pealkiri")
-    if len(titles) != 1:
+    if len(titles) != 1 or any(isinstance(node, etree._Entity) for node in titles[0].iter()):
         return False
     title = "".join(cast(Iterable[str], titles[0].itertext()))
     if _ee_normalized_work_title(title) != _ee_normalized_work_title(cited.title):
@@ -3980,22 +3984,16 @@ def _ee_target_publication_matches(raw: bytes, cited: _EECitedRegulation, printe
     if len(metadata) != 1:
         return False
     meta = metadata[0]
-    if any(len(meta.findall(xpath)) != 1 for xpath in (
-        "{*}valjaandja", "{*}vastuvoetud/{*}aktikuupaev", "{*}vastuvoetud/{*}aktiNr",
-    )):
-        return False
-    issuer = meta.findtext("{*}valjaandja", "").strip().casefold()
+    issuer = _ee_publication_scalar(meta, "{*}valjaandja").casefold()
     if issuer == "vabariigi valitsus":
         issuer = "vabariigi valitsuse"
     elif issuer.endswith("minister"):
         issuer = issuer.removesuffix("minister") + "ministri"
     else:
         return False
-    enactment = meta.findtext("{*}vastuvoetud/{*}aktikuupaev", "")[:10]
-    number = meta.findtext("{*}vastuvoetud/{*}aktiNr", "").strip()
-    try:
-        enacted = date.fromisoformat(enactment)
-    except ValueError:
+    enacted = _ee_published_regulation_day(meta, "{*}vastuvoetud/{*}aktikuupaev")
+    number = _ee_publication_scalar(meta, "{*}vastuvoetud/{*}aktiNr")
+    if enacted is None or not number:
         return False
     if cited.instrument != f"{issuer} {enacted.day}. {_EE_REGULATION_MONTHS[enacted.month - 1]} {enacted.year}. a nr {number}":
         return False
@@ -4005,13 +4003,10 @@ def _ee_target_publication_matches(raw: bytes, cited: _EECitedRegulation, printe
     if len(editions) != 1:
         return False
     edition = editions[0]
-    try:
-        published = date.fromisoformat(edition.findtext("{*}avaldamineKuupaev", "")[:10])
-    except ValueError:
-        return False
-    journal = edition.findtext("{*}RTosa", "").strip()
-    article = edition.findtext("{*}RTartikkel", "").strip()
-    return printed == f"{journal}, {published:%d.%m.%Y}, {article}"
+    published = _ee_published_regulation_day(edition, "{*}avaldamineKuupaev")
+    journal = _ee_publication_scalar(edition, "{*}RTosa")
+    article = _ee_publication_scalar(edition, "{*}RTartikkel")
+    return bool(published and journal and article and printed == f"{journal}, {published:%d.%m.%Y}, {article}")
 
 
 _EE_SINGLE_WORK_AMENDMENT_LIST_RE = compile_classifier_regex(

@@ -760,7 +760,7 @@ def test_dated_quoted_regulation_chapeau_requires_actual_published_work(
 
 @pytest.mark.parametrize(
     "transfer",
-    ["", "number", "before_content", "after_content", "preamble", "heading",
+    ["", "number", "incomplete_target_number", "target_date_suffix", "before_content", "after_content", "preamble", "heading",
      "article_note", "future_application", "late_reference", "extra_full_stop"],
 )
 @pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
@@ -775,6 +775,17 @@ def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: 
         before = "määruses nr 28".encode()
         assert original.count(before) == 1
         original = original.replace(before, "määruses nr 38".encode())
+    elif transfer in {"incomplete_target_number", "target_date_suffix"}:
+        target = etree.fromstring(base_xml)
+        if transfer == "incomplete_target_number":
+            number = target.find("{*}metaandmed/{*}vastuvoetud/{*}aktiNr")
+            assert number is not None and number.text == "28"
+            etree.SubElement(number, "suffix").text = "1"
+        else:
+            day = target.find("{*}metaandmed/{*}vastuvoetud/{*}aktikuupaev")
+            assert day is not None and day.text == "2023-12-22"
+            day.text += " kuni 2024-12-22"
+        base_xml = etree.tostring(target)
     elif transfer and transfer != "late_reference":
         root = etree.fromstring(original)
         body = root.find("{*}sisu")
