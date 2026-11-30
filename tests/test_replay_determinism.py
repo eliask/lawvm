@@ -45,6 +45,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Dict, List, Tuple
 
 import pytest
@@ -72,19 +73,11 @@ from tests.corpus_pin_helpers import (
     pinned_replay,
 )
 
-# A SMALL, memory-bounded sample. Each statute:
-#   * is pinned to a fixed oracle version in corpus_pin_helpers.ORACLE_VERSIONS
-#     (so the (base, ops, pit) triple is frozen — no corpus-refresh drift), and
-#   * replays in well under a second and actually FOLDS amendments (non-trivial
-#     structural/canonical stages), so the certificate root is discriminating
-#     rather than the empty-stage constant.
-# Receipt counts (observed when they materialized): 2020/87 -> 1,
-# 2010/76 -> 61, 1999/488 -> 102. On the 2026-11-06 tip all three refuse
-# with a protected typed refusal (transparent direct-section family;
-# parent outside ordinary composition; parent composition receiving), and
-# no other probed pinned statute materializes. The refusal arm is compared;
-# the tests that need a materialized tree fail loud via require_materialized_fingerprint.
-SAMPLE_STATUTES: Tuple[str, ...] = ("2020/87", "2010/76", "1999/488")
+# corpus_pin_helpers pins all three oracle versions. The dossier and tree
+# perturbation drills need a materialized result. The refusal drill still
+# exercises the protected transparent-family refusal on 2020/87.
+MATERIALIZED_STATUTE = "2010/76"
+SAMPLE_STATUTES: Tuple[str, ...] = ("2020/87", MATERIALIZED_STATUTE, "1999/488")
 
 # --------------------------------------------------------------------------- #
 # Replay fingerprint — the canonical, byte-comparable summary of one replay.
@@ -362,7 +355,11 @@ def test_opt_in_pinned_replay_dossier_returns_fresh_verified_result(
 
     import tests.corpus_pin_helpers as pin_helpers
 
-    require_materialized_fingerprint(SAMPLE_STATUTES[0])
+    # Amendment 2010/1205 produces a detachable result. Later amendments
+    # carry process-bound preparation evidence that cannot be cached.
+    replay = partial(
+        pin_helpers.pinned_replay, MATERIALIZED_STATUTE, stop_before="2014/1057", quiet=True
+    )
     clear_pinned_replay_dossier_cache()
     original = pin_helpers.replay_xml_for_test
     calls = 0
@@ -374,9 +371,9 @@ def test_opt_in_pinned_replay_dossier_returns_fresh_verified_result(
 
     monkeypatch.setattr(pin_helpers, "replay_xml_for_test", counted_replay)
     monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "write")
-    first = pin_helpers.pinned_replay(SAMPLE_STATUTES[0], quiet=True)
+    first = replay()
     monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "read")
-    second = pin_helpers.pinned_replay(SAMPLE_STATUTES[0], quiet=True)
+    second = replay()
 
     assert calls == 1
     assert first is not second
@@ -384,16 +381,12 @@ def test_opt_in_pinned_replay_dossier_returns_fresh_verified_result(
     assert first.ir.to_jsonable_dict() == second.ir.to_jsonable_dict()
 
     monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "verify")
-    verified = pin_helpers.pinned_replay(SAMPLE_STATUTES[0], quiet=True)
+    verified = replay()
     assert calls == 2
     assert verified.ir.to_jsonable_dict() == first.ir.to_jsonable_dict()
 
     sink: list[object] = []
-    uncached = pin_helpers.pinned_replay(
-        SAMPLE_STATUTES[0],
-        quiet=True,
-        lo_ops_out=sink,
-    )
+    uncached = replay(lo_ops_out=sink)
     assert calls == 3
     assert uncached.id == first.id
     assert sink
@@ -677,7 +670,7 @@ def test_perturbation_makes_the_gate_go_red(monkeypatch: pytest.MonkeyPatch) -> 
     identical text; the perturbed one does not, and the LS-30 comparison must
     notice.
     """
-    statute_id = SAMPLE_STATUTES[0]
+    statute_id = MATERIALIZED_STATUTE
 
     # Baseline: with NO perturbation the gate is green (sanity — the corpus is
     # deterministic today).

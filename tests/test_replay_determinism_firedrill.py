@@ -39,7 +39,7 @@ from lawvm.core.replay_determinism_audit import (
 )
 
 from tests.test_replay_determinism import (
-    SAMPLE_STATUTES,
+    MATERIALIZED_STATUTE,
     require_materialized_fingerprint,
     compute_fingerprint,
 )
@@ -57,7 +57,7 @@ def test_replay_determinism_audit_emits_finding_on_perturbed_production_replay(
     deciding guard (``assert_replay_deterministic``), fed the production thunk,
     must EMIT one ``REPLAY.NONDETERMINISM`` finding.
     """
-    statute_id = SAMPLE_STATUTES[0]
+    statute_id = MATERIALIZED_STATUTE
     # This drill perturbs the materialized-text spine; it needs a tree.
     require_materialized_fingerprint(statute_id)
 

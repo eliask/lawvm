@@ -4051,12 +4051,12 @@ def drill_replay_nondeterminism_replay_twice_gate() -> None:
     )
     from lawvm.finland import statute as statute_module
     from tests.test_replay_determinism import (
-        SAMPLE_STATUTES,
+        MATERIALIZED_STATUTE,
         require_materialized_fingerprint,
         compute_fingerprint,
     )
 
-    statute_id = SAMPLE_STATUTES[0]
+    statute_id = MATERIALIZED_STATUTE
     # This drill perturbs the materialized-text spine; it needs a tree.
     require_materialized_fingerprint(statute_id)
 
