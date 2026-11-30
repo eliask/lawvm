@@ -240,6 +240,10 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
     # nz_dry_run_text_replace_residual_new_text_absent_in_oracle /
     # nz_dry_run_text_replace_residual_target_missing_in_oracle /
     # nz_dry_run_text_replace_residual_operative_body_mismatch.
+    "nz_text_substitution_archived_instruction_unbound": (
+        "Replay withholds a text substitution when its target, operands or occurrence "
+        "cannot be bound to the instruction in the archived amending provision."
+    ),
     "nz_dry_run_refused_text_replace_missing_text_patch": (
         "Refusal: the lowering did not produce a text patch (old/new text) for a text-substitution op."
     ),
