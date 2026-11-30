@@ -90,6 +90,29 @@ def _stub_curl(tmp_path: Path, url: str, response: bytes) -> Path:
     return calls
 
 
+@pytest.mark.parametrize("unified_cli", [True, False], ids=["lawvm", "preloaded-adapter"])
+def test_spec_ledger_installs_source_reader_for_the_archived_pair(
+    tmp_path: Path, archive_path: Path, unified_cli: bool,
+) -> None:
+    with Farchive(archive_path) as archive:
+        archive.store(_RT_ACT_URL.format(_ACT_ID), _ACT_XML)
+        archive.store(_RT_ACT_URL.format(_ORACLE_ID), _ORACLE_XML)
+    entry = (
+        ["-m", "lawvm.tools.cli", "spec-ledger"]
+        if unified_cli else
+        ["-c", "import lawvm.estonia.spec_ledger_adapter; from lawvm.tools.spec_ledger import main; raise SystemExit(main())"]
+    )
+    run = subprocess.run(
+        [sys.executable, *entry, "-j", "ee", f"{_ACT_ID}/{_ORACLE_ID}", "--json", "ledger.json"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(tmp_path / "src"), "PATH": str(tmp_path)},
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    report = json.loads((tmp_path / "ledger.json").read_text())
+    assert (report["jurisdiction"], report["statutes"], report["statute_errors"]) == ("ee", 1, 0)
+
+
 @pytest.mark.skipif(os.name != "posix", reason="Stub curl uses a POSIX executable script")
 @pytest.mark.parametrize("command", ["ops", "explain"])
 @pytest.mark.parametrize("missing_id", [_ACT_ID, _ORACLE_ID], ids=["base", "oracle"])

@@ -5,9 +5,8 @@ and of the FI / UK / US / NZ adapters. It reuses that core read-only (``Divergen
 -> ``StatuteLedgerInput`` -> ``build_ledger`` -> ``SpecLedger``) and turns Estonia's
 replay/consistency surface into neutral ledger inputs.
 
-It self-registers into the core's adapter registry at import time (see
-:func:`lawvm.tools.spec_ledger.register_ledger_adapter`) so ``run_ledger("ee", ...)`` and
-the ``-j ee`` CLI dispatch through the registry without the core importing this package.
+The acquisition bridge installs the Riigi Teataja source provider and registers
+this adapter for ``run_ledger("ee", ...)`` and the ``-j ee`` CLI.
 
 Run:  uv run python -m lawvm.tools.spec_ledger -j ee --corpus-bench --json ledger.json
       uv run python -m lawvm.tools.spec_ledger -j ee --corpus-full
@@ -25,7 +24,6 @@ from lawvm.spec_ledger import (
     StatuteLedgerInput,
     WitnessDisposition,
     disposition_for,
-    register_ledger_adapter,
 )
 
 # EE is NOT an oracle-*check* like FI/UK: it replays as a *consistency verification*
@@ -290,14 +288,12 @@ def _load_ee_corpus_pairs(fuller: bool = False) -> list[str]:
     return pairs
 
 
-register_ledger_adapter(
-    LedgerAdapter(
-        jurisdiction="ee",
-        ledger_inputs=ee_ledger_inputs,
-        catalog=_EE_RULE_SPECS,
-        corpus_loaders={
-            "bench": lambda: _load_ee_corpus_pairs(fuller=False),
-            "full": lambda: _load_ee_corpus_pairs(fuller=True),
-        },
-    )
+EE_LEDGER_ADAPTER = LedgerAdapter(
+    jurisdiction="ee",
+    ledger_inputs=ee_ledger_inputs,
+    catalog=_EE_RULE_SPECS,
+    corpus_loaders={
+        "bench": lambda: _load_ee_corpus_pairs(fuller=False),
+        "full": lambda: _load_ee_corpus_pairs(fuller=True),
+    },
 )

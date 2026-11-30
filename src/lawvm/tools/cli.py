@@ -19177,7 +19177,7 @@ def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         # ``tools.spec_ledger.main`` also lazy-loads through its registry map; these
         # imports are idempotent self-registration and keep every adapter visibly wired
         # without making the neutral core import jurisdiction packages at module import.
-        import lawvm.estonia.spec_ledger_adapter  # noqa: F401  (self-registers ee)
+        import lawvm.estonia.acquisition.spec_ledger_bridge  # noqa: F401  (self-registers ee)
         import lawvm.eu.spec_ledger_adapter  # noqa: F401  (self-registers eu)
         import lawvm.finland.spec_ledger_adapter  # noqa: F401  (self-registers fi)
         import lawvm.new_zealand.spec_ledger_adapter  # noqa: F401  (self-registers nz)
