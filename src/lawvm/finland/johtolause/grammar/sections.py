@@ -1457,15 +1457,6 @@ def emit_section_nodes(
     single dispatch boundary account for every emitted ``ParsedSection`` before
     any form-specific surface construction.
     """
-    if (
-        parsed.form is SectionForm.RENUMBER
-        and observation.action is not None
-        and observation.action is not SourceVerb.MUUTTAA
-    ):
-        raise GrammarDecline(
-            "section number replacement requires the change verb",
-            token_index=parsed.span.start,
-        )
     _record_source_expression_section(
         parsed,
         chapter,
@@ -1473,6 +1464,11 @@ def emit_section_nodes(
         observation,
     )
     if parsed.form is SectionForm.RENUMBER:
+        if observation.action is not None and observation.action is not SourceVerb.MUUTTAA:
+            raise GrammarDecline(
+                "section number replacement requires the change verb",
+                token_index=parsed.span.start,
+            )
         return _emit_renumber(parsed, chapter, part)
     if parsed.form is SectionForm.PYKALA_PREFIX:
         return _emit_pykala_prefix(parsed, chapter, part)
