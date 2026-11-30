@@ -3018,6 +3018,8 @@ def _write_admitted_timelines(
     def _active_target_binding_from_ancestor(
         target: LegalAddress,
         effective: str,
+        *,
+        prior_wave: Mapping[LegalAddress, ProvisionTimeline] | None = None,
     ) -> _ActiveAncestorTargetBinding | None:
         """Resolve one exact descendant from the nearest active ancestor snapshot."""
 
@@ -3097,11 +3099,17 @@ def _write_admitted_timelines(
         parent = target.parent()
         while parent is not None:
             parent_address = parent
-            parent_timeline = _get_timeline(parent_address)
+            parent_timeline = (
+                _get_timeline(parent_address) if prior_wave is None
+                else prior_wave.get(parent_address)
+            )
             if parent_timeline is None:
                 parent = parent_address.parent()
                 continue
-            parent_active = _select_write_prestate(parent_timeline, effective)
+            parent_active = (
+                _select_write_prestate(parent_timeline, effective) if prior_wave is None
+                else _require_write_prestate(select_active_version_ex(parent_timeline, effective))
+            )
             if parent_active is not None and parent_active.content is not None:
                 resolved = _resolve_relative_path(
                     parent_active.content,
@@ -3234,6 +3242,35 @@ def _write_admitted_timelines(
             return None, ()
         return None, ()
 
+    def _is_earlier_same_source_write(
+        version: ProvisionVersion, writer: TimelinePlanOperationRef,
+    ) -> bool:
+        return bool(writer.source_statute) and (
+            version_source_grouping_key(version) == writer.source_statute
+            and version.operation_sequence < writer.sequence
+        )
+
+    def _needs_pre_wave_binding_for_replacement(
+        target: LegalAddress,
+        effective: str,
+        writer: TimelinePlanOperationRef,
+    ) -> bool:
+        """Detect an exact slot created this wave without an ordered insertion."""
+        live = _get_timeline(target)
+        if live is None:
+            return False
+        insertions = tuple(
+            version for version in live.versions
+            if version.effective == effective and version.content is not None
+            and (origin := operation_write_origin_or_none(version.replay_origin)) is not None
+            and origin.action is StructuralAction.INSERT
+            and origin.landed_target == target
+            and _norm_addr(origin.original_target) == target
+        )
+        return bool(insertions) and not any(
+            _is_earlier_same_source_write(version, writer) for version in insertions
+        )
+
     def _exact_expiry_prestate(
         live: ProvisionTimeline,
         prior: ProvisionTimeline,
@@ -3247,9 +3284,7 @@ def _write_admitted_timelines(
         landed = live.versions[len(prior.versions):]
         predecessors = tuple(
             version for version in landed
-            if writer.source_statute
-            and version_source_grouping_key(version) == writer.source_statute
-            and version.operation_sequence < writer.sequence
+            if _is_earlier_same_source_write(version, writer)
         )
         if not predecessors:
             return prior
@@ -4373,11 +4408,28 @@ def _write_admitted_timelines(
                 )
                 continue
             named_target = op.target
+            normalized_target = _norm_addr(named_target)
+            schedule_alias = _schedule_root_alias_target(normalized_target)
             named_binding = map_workspace.bind_named_source_target(
                 named_target, normalize=_norm_addr,
-                schedule_root_alias=_schedule_root_alias_target(_norm_addr(named_target)),
+                schedule_root_alias=schedule_alias,
             )
             target = named_binding.bound_target
+            bind_replacement_before_wave = (
+                op.action is StructuralAction.REPLACE
+                and planned_member.dependency.disposition != "admitted"
+                and target is not None and target == normalized_target
+                and target not in prior_wave
+                and _needs_pre_wave_binding_for_replacement(target, op_date, planned_member.info.reference)
+            )
+            if bind_replacement_before_wave:
+                # Another operation's exact INSERT can create the live key but
+                # does not by itself establish this REPLACE's input version.
+                named_binding = bind_timeline_named_source_target(
+                    named_target, owned_addresses=prior_wave, normalize=_norm_addr,
+                    schedule_root_alias=schedule_alias,
+                )
+                target = named_binding.bound_target
             execution_record = dc_replace(
                 execution_record, named_binding=named_binding,
                 prestate=capture_prestate(coordinate, target),
@@ -4582,6 +4634,7 @@ def _write_admitted_timelines(
                 ancestor_binding = _active_target_binding_from_ancestor(
                     op.target,
                     effective,
+                    prior_wave=prior_wave if bind_replacement_before_wave else None,
                 )
                 if ancestor_binding is not None:
                     target = op.target

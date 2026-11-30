@@ -201,6 +201,90 @@ def _writer_expiry(base: IRStatute, operation: LegalOperation, day: str) -> Temp
     )
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("precedence", ["unordered", "same_source_sequence", "cited_insertion"])
+def test_replace_on_slot_inserted_in_same_wave_requires_precedence(
+    reverse: bool, precedence: str,
+) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    section = LegalAddress(path=(("section", "1"),))
+    day = "2021-02-01"
+    sunset = "2021-03-01"
+    insert = _writer_operation(
+        "insert", section, statute="2021/1", effective=day, action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Inserted wording"),
+    )
+    replacement = _writer_operation(
+        "replace", section, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Replacement wording"),
+    )
+    if precedence == "same_source_sequence":
+        replacement = dc_replace(replacement, source=insert.source, sequence=2)
+    elif precedence == "cited_insertion":
+        assert replacement.source is not None
+        replacement = dc_replace(
+            replacement,
+            source=dc_replace(replacement.source, enacted="2021-02-02"),
+            target_version_dependency=TargetVersionDependency(
+                source_statute_id="2021/1", target=section,
+                rule_id="test.cited_target_version", source_span=(1, 3),
+            ),
+        )
+
+    operations = [replacement, insert] if reverse else [insert, replacement]
+    expiry = (_writer_expiry(base, insert, sunset),) if precedence == "unordered" else ()
+    compiled = compile_timelines_ex(base, operations, temporal_events=(
+        _writer_commencement(base, insert), _writer_commencement(base, replacement),
+        *expiry,
+    ))
+    if precedence == "unordered":
+        (issue,) = compiled.issues
+        assert issue.address == section and issue.source_statute == "2021/2"
+        assert issue.rule_id == "timeline.missing_replace_target" and issue.blocking
+        assert len(compiled.timelines[section].versions) == 1
+        expected = "Inserted wording"
+    else:
+        assert not any(issue.blocking for issue in compiled.issues)
+        assert len(compiled.timelines[section].versions) == 2
+        expected = "Replacement wording"
+
+    for query_day, expected_text in (
+        ("2021-01-31", None), (day, expected),
+        (sunset, None if precedence == "unordered" else expected),
+    ):
+        result = materialize_compiled_pit_ex(compiled, query_day, base=base)
+        statute = require_materialized_statute(result, consumer="test")
+        body = {node.label: node.text for node in statute.body.children}
+        assert body == ({"2": "Toinen pykala."} if expected_text is None else {
+            "1": expected_text, "2": "Toinen pykala.",
+        })
+
+
+def test_unordered_replacement_does_not_consume_new_exact_child_slot() -> None:
+    base = _small_statute()
+    target = LegalAddress(path=(("section", "1"), ("subsection", "2")))
+    day = "2021-02-01"
+    insert = _writer_operation(
+        "insert-child", target, statute="2021/1", effective=day, action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Inserted child"),
+    )
+    replacement = _writer_operation(
+        "replace-child", target, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Replacement child"),
+    )
+    events = (_writer_commencement(base, insert), _writer_commencement(base, replacement))
+    for order in permutations((insert, replacement)):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events)
+        (issue,) = compiled.issues
+        assert issue.address == target and issue.rule_id == "timeline.missing_replace_target"
+        result = materialize_compiled_pit_ex(compiled, day, base=base)
+        body = require_materialized_statute(result, consumer="test").body
+        assert [(node.label, node.text) for node in body.children[0].children] == [
+            ("1", "Eka momentti."), ("2", "Inserted child"),
+        ]
+
+
 @pytest.mark.parametrize("order", [(0, 1, 2, 3, 4), (3, 4, 0, 1, 2), (0, 3, 1, 4, 2)])
 def test_same_day_mixed_claims_conserve_all_versions_over_durable_text(order: tuple[int, ...]) -> None:
     base = _small_statute()
