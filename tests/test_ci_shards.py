@@ -2241,6 +2241,11 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
             }
         ],
     }
+
+
+def test_test_shard_maps_jurisdiction_maintenance_tools() -> None:
+    module = _load_test_shard_module()
+
     assert module.affected_shards(["src/lawvm/tools/sync_finlex_latest.py"]) == [
         "finland_parse_payload",
         "finland_replay_compile",
@@ -2282,9 +2287,6 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
     assert module.affected_shards(["src/lawvm/tools/strict_report.py"]) == [
         *EVIDENCE_EXECUTION_SHARDS,
         "tools_cli_debug",
-    ]
-    assert module.affected_shards(["src/lawvm/us_federal/spec_ledger_catalog.py"]) == [
-        "us_federal"
     ]
     assert module.affected_shards(["src/lawvm/tools/us_anchor_manifest.py"]) == [
         "tools_cli_debug",
@@ -2617,6 +2619,7 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
     "src/lawvm/finland/spec_ledger_catalog_supplement.py",
     "src/lawvm/uk_legislation/spec_ledger_catalog.py",
     "src/lawvm/new_zealand/spec_ledger_adapter.py",
+    "src/lawvm/us_federal/spec_ledger_catalog.py",
 ])
 def test_frontend_ledger_changes_exercise_the_public_report(path: str) -> None:
     module = _load_test_shard_module()
