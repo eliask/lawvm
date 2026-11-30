@@ -392,35 +392,23 @@ def _append_savings_qualified_repeal_block(
     extracted_el: ET._Element | None,
     extracted_text: str | None,
     lowering_rejections_out: list[dict[str, Any]] | None,
-    source_owned_admission_reason_code: str | None = None,
+    source_owned_admission_reason_code: str,
+    reason: str,
 ) -> None:
-    """Emit the conservative savings-qualified repeal receipt.
-
-    The legacy guard owns this receipt for source-less rows.  The typed
-    source-owned admission lane also calls it when a dry-run produced no safe
-    bounded repeal operation.  Keeping one emitter preserves the exact
-    blocking disposition and the carried savings evidence across both lanes.
-    """
-
-    detail: dict[str, Any] = {
+    """Report the affected operation and the saving that requires resolution."""
+    detail = {
         "savings_references": effect.savings_references,
         "lowering_action": "repeal",
         "strict_disposition": "block",
         "quirks_disposition": QuirksDisposition.SKIP,
+        "source_owned_admission_reason_code": source_owned_admission_reason_code,
     }
-    if source_owned_admission_reason_code is not None:
-        detail["source_owned_admission_reason_code"] = source_owned_admission_reason_code
-
     _append_uk_effect_lowering_rejection(
         lowering_rejections_out,
         rule_id=UK_EFFECT_SAVINGS_REFERENCES_QUALIFIED_REPEAL_BLOCKED_RULE_ID,
         family="savings_qualification",
         reason_code="savings_references_qualify_structural_mutation",
-        reason=(
-            "UK effect carries a savings reference to an explicit schedule of the "
-            "affecting instrument; the whole-target repeal is legally qualified and "
-            "is blocked from replay until a bounded text mutation is proved."
-        ),
+        reason=reason,
         effect=effect,
         extracted_el=extracted_el,
         extracted_text=extracted_text,
@@ -833,7 +821,7 @@ def compile_effect_to_ir_ops(
         extracted_text=_text_content(extracted_el) if extracted_el is not None else None,
         lowering_rejections_out=lowering_rejections_out,
     )
-    if savings_source_candidate:
+    if effect.savings_references:
         new_diagnostics = tuple(
             lowering_rejections_out[lowering_start:]
             if lowering_rejections_out is not None
@@ -846,6 +834,8 @@ def compile_effect_to_ir_ops(
             extracted_text=_text_content(extracted_el) if extracted_el is not None else None,
             diagnostics=new_diagnostics,
         )
+        if not admission.applicable:
+            return _canonicalize_payload_eid_letter_case(ops)
         if not admission.admitted:
             # A canonical blocking diagnostic (for example an unresolved table
             # row or an action-family firewall) already owns the residual.  Do
@@ -866,6 +856,7 @@ def compile_effect_to_ir_ops(
                     ),
                     lowering_rejections_out=lowering_rejections_out,
                     source_owned_admission_reason_code=admission.reason_code,
+                    reason=admission.reason,
                 )
             return []
         _append_uk_effect_lowering_observation(

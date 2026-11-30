@@ -22,12 +22,11 @@ _UK_PARAGRAPHLIKE_KINDS = frozenset({"p3", "paragraph", "point"})
 _UK_ITEMLIKE_KINDS = frozenset({"p4", "item", "point"})
 _UK_CHAPTERLIKE_KINDS = frozenset({"pblock", "chapter", "crossheading", "division"})
 
-_UK_SCHEDULE_CONTAINER_KINDS = frozenset({"part", "chapter", "crossheading", "division"})
+UK_PROVISION_CONTAINER_KINDS = frozenset({"part", "chapter", "crossheading", "division"})
 _UK_SCHEDULE_SECTIONLIKE_KINDS = frozenset({"section", "article", "rule", "regulation"})
 _UK_SCHEDULE_DESCENDANT_KINDS = frozenset(
     {"paragraph", "subsection", "subparagraph", "item", "point", "p1", "p2", "p3", "p4"}
 )
-_UK_BODY_CONTAINER_KINDS = frozenset({"part", "chapter", "crossheading", "division"})
 _UK_BODY_SECTIONLIKE_KINDS = frozenset({"section", "article", "rule", "regulation", "p1group", "p1"})
 _UK_BODY_DESCENDANT_KINDS = frozenset(
     {"paragraph", "subsection", "subparagraph", "item", "point", "p2", "p3", "p4"}
@@ -824,7 +823,7 @@ def canonicalize_uk_address(addr: LegalAddress) -> LegalAddress:
             if idx == 0 and kind == "schedule":
                 normalized.append((kind, label))
                 continue
-            if kind in _UK_SCHEDULE_CONTAINER_KINDS:
+            if kind in UK_PROVISION_CONTAINER_KINDS:
                 normalized.append((kind, label))
                 continue
             if kind in _UK_SCHEDULE_SECTIONLIKE_KINDS:
@@ -847,7 +846,7 @@ def canonicalize_uk_address(addr: LegalAddress) -> LegalAddress:
         body_depth = 0
         seen_section = False
         for kind, label in path:
-            if kind in _UK_BODY_CONTAINER_KINDS:
+            if kind in UK_PROVISION_CONTAINER_KINDS:
                 normalized.append((kind, label))
                 continue
             if kind in _UK_BODY_SECTIONLIKE_KINDS:

@@ -24,9 +24,10 @@ from collections.abc import Mapping, Sequence
 from lxml import etree as ET
 
 from lawvm.core.ir import LegalOperation
-from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
-from lawvm.uk_legislation.canonicalize import uk_addr_container
+from lawvm.core.semantic_types import FacetKind, StructuralAction, TextPatchKindEnum
+from lawvm.uk_legislation.canonicalize import UK_PROVISION_CONTAINER_KINDS
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.provenance_notes import _schedule_list_entry_repeal_selector
 
 UK_SAVINGS_REPEAL_ADMITTED_RULE_ID = (
     "uk_effect_savings_reference_text_repeal_admitted"
@@ -95,26 +96,17 @@ def _operation_kind(op: LegalOperation) -> str:
     return op.action.value
 
 
-def _is_schedule_structural_repeal(op: LegalOperation) -> bool:
-    """Return whether *op* removes a whole UK schedule target.
-
-    A source-owned body provision can be admitted when the source row proves an
-    exact typed repeal. A structural repeal of a *whole* schedule is different:
-    the feed's savings reference can preserve all or part of that schedule,
-    while the operation carries no bounded text/scope witness. Keep that
-    container-level mutation on the conservative savings frontier. A repeal of
-    an explicitly named paragraph/child *inside* a schedule remains bounded by
-    its typed leaf address and may use the same source-owned admission lane as a
-    body provision. The address helper owns root routing, including legacy
-    path-only schedule addresses.
-    """
-
-    return (
-        op.action is StructuralAction.REPEAL
-        and uk_addr_container(op.target) == "schedule"
-        and len(op.target.path) == 1
-        and op.target.path[0][0] == "schedule"
-    )
+def _saved_container(op: LegalOperation) -> str:
+    """Return the enclosing legislative unit an unconditional repeal would erase."""
+    if op.action is not StructuralAction.REPEAL:
+        return ""
+    target = op.target
+    if target.special is FacetKind.WHOLE_ACT:
+        return "whole Act"
+    if target.special not in (None, FacetKind.NONE) or not target.path:
+        return ""
+    kind = target.path[-1][0]
+    return kind if kind == "schedule" or kind in UK_PROVISION_CONTAINER_KINDS else ""
 
 
 def validate_source_owned_savings_repeal(
@@ -132,6 +124,28 @@ def validate_source_owned_savings_repeal(
     operation carrier.  A blocking diagnostic from the canonical lowering path
     always wins and keeps the row withheld.
     """
+
+    if effect.savings_references:
+        for op in operations:
+            if container := _saved_container(op):
+                if _schedule_list_entry_repeal_selector(op) is not None:
+                    reason_code = "list_entry_repeal_requires_savings_scope"
+                    subject = f"the selected entry in {op.target}"
+                else:
+                    reason_code = ("schedule_structural_repeal_requires_savings_scope"
+                                   if container == "schedule" else "container_repeal_requires_savings_scope")
+                    subject = str(op.target)
+                return UKSavingsRepealAdmission(
+                    applicable=True,
+                    admitted=False,
+                    rule_id=UK_SAVINGS_REPEAL_REJECTED_RULE_ID,
+                    reason_code=reason_code,
+                    reason=(f"The cited saving may keep {subject} in force. "
+                            "Its application must be resolved before this repeal."),
+                    operation_count=len(operations),
+                    operation_kinds=tuple(_operation_kind(item) for item in operations),
+                    source_bound=extracted_el is not None,
+                )
 
     if not is_source_owned_savings_repeal_candidate(effect, extracted_el):
         return UKSavingsRepealAdmission(
@@ -200,21 +214,6 @@ def validate_source_owned_savings_repeal(
                     "A savings-qualified repeal may enter this lane only when the "
                     "typed operation carries no replacement payload, destination, "
                     "or anchor that could widen the mutation boundary."
-                ),
-                operation_count=len(operations),
-                operation_kinds=kinds,
-                source_bound=True,
-            )
-        if _is_schedule_structural_repeal(op):
-            return UKSavingsRepealAdmission(
-                applicable=True,
-                admitted=False,
-                rule_id=UK_SAVINGS_REPEAL_REJECTED_RULE_ID,
-                reason_code="schedule_structural_repeal_requires_savings_scope",
-                reason=(
-                    "A source-owned structural repeal of a schedule is not a "
-                    "bounded savings text mutation: the savings provision may "
-                    "preserve the schedule or a portion of it."
                 ),
                 operation_count=len(operations),
                 operation_kinds=kinds,
