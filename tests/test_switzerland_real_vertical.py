@@ -163,7 +163,10 @@ def test_real_oc_cc_art24_three_language_vertical_slice() -> None:
             CHLanguage.IT: parse_it_document,
         }
         accounts = tuple(
-            parsers[language](oc_documents[language], target_work=work, effect_date=date(2025, 4, 1))
+            parsers[language](
+                oc_documents[language], target_work=work, effect_date=date(2025, 4, 1),
+                before_document=cc_documents[language],
+            )
             .select_target_label("24", address=resolutions[language].address)
             .selected
             for language in (CHLanguage.DE, CHLanguage.FR, CHLanguage.IT)
@@ -194,7 +197,7 @@ def test_real_oc_cc_art24_three_language_vertical_slice() -> None:
         )
         impact = CHImpactWitness(
             impact_uri=f"{oc_artifacts[CHLanguage.DE].work_uri}/legal-analysis/LegalResourceImpact/vertical-art24",
-            source_node_uri=f"{oc_artifacts[CHLanguage.DE].work_uri}/article/24",
+            source_node_uri=f"{oc_artifacts[CHLanguage.DE].work_uri}/lvl_I",
             source_work_uri=oc_artifacts[CHLanguage.DE].work_uri,
             target_node_uri=f"{_TARGET_WORK_URI}/article/24",
             target_work_uri=_TARGET_WORK_URI,
@@ -204,7 +207,7 @@ def test_real_oc_cc_art24_three_language_vertical_slice() -> None:
             information_source_uri="https://fedlex.data.admin.ch/vocabulary/information-source/data-from-legiconso",
             consolidated_by_uri=after_version_uri,
             historical_impact=False,
-            target_subdivision_type="article",
+            target_subdivision_type="https://fedlex.data.admin.ch/vocabulary/subdivision-type/art",
             target_subdivision_label="24",
             raw_response_locator="farchive://ch/real-vertical/impact-art24",
         )
@@ -279,6 +282,25 @@ def test_real_oc_cc_art24_three_language_vertical_slice() -> None:
         assert replay.clean
         assert len(replay.expression_states) == 3
         assert len({state.state_root for state in replay.expression_states}) == 3
+
+        forged_accounts = []
+        for account in accounts:
+            original, = account.ready_candidates
+            assert original.payload is not None
+            fabricated_node = replace(original.payload.ir_node(), text="Fabricated Article 24.", children=())
+            fabricated = replace(original.payload, _ir_node=fabricated_node)
+            forged_accounts.append(replace(account, candidates=(replace(original, payload=fabricated),)))
+        forged = tuple(forged_accounts)
+        forged_admission = admit_source_bound_cross_language(CHSourceBoundAdmissionRequest(
+            dossier=dossier, accounts=forged,
+            alignment=build_alignment(forged, work_id=work.canonical_id, legal_time_scope="2025-04-01"),
+            impact_id=impact.impact_id, policy_results=policy_results,
+        ))
+        assert forged_admission.occurrence is None
+        assert all(
+            f"ch.admission.occurrence.native_source_unproved:{language.value}" in forged_admission.blocking_reasons
+            for language in parsers
+        )
 
         wrong_manifestation_candidate = replace(
             accounts[0].ready_candidates[0],
@@ -424,6 +446,10 @@ def test_real_oc_article_reference_scanner_preserves_suffix_and_multi_target_res
             )
             assert multi.disposition is CHCandidateDisposition.PATHOLOGY
             assert multi.target_candidates == ()
-            assert multi.residual_ids == (f"ch.parser.{language.value}.target_ambiguous",)
+            assert set(multi.residual_ids) == {
+                f"ch.parser.{language.value}.target_ambiguous",
+                f"ch.parser.{language.value}.repeal_frame_unproved",
+            }
+            assert all(candidate.clause.unit_id != multi.clause.unit_id for candidate in account.ready_candidates)
     finally:
         archive.close()

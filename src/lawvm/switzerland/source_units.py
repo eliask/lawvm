@@ -7,7 +7,30 @@ from types import MappingProxyType
 from typing import Generic, TypeVar
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.mutation_boundary import tree_path_from_legal_address
+from lawvm.core.tree_ops import resolve
 from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind, _core_kind
+
+EDITORIAL_METADATA_MARKERS = (
+    "fassung gemäss",
+    "fassung gemäß",
+    "nouvelle teneur",
+    "nouvelle version",
+    "nuovo testo",
+    "nuovo tenore",
+    "eingefügt durch",
+    "introduit par",
+    "introduite par",
+    "introdotto dall",
+    "introdotta dalla",
+    "aufgehoben",
+    "abrogé",
+    "abrogato",
+    "abrogati",
+    "in kraft seit",
+    "en vigueur depuis",
+    "in vigore dal",
+)
 
 class CHLookupStatus(StrEnum):
     ZERO = "zero"
@@ -193,6 +216,32 @@ class CHSourceUnitIndex:
             unit_id,
             tuple(node.unit_id for node in chain),
         )
+
+
+def canonical_insert_parent_path(address: LegalAddress) -> tuple[tuple[str, str], ...]:
+    """Strip one known publisher-history suffix from an insertion parent."""
+    canonical: list[tuple[str, str]] = []
+    for kind, label in address.path:
+        normalized = " ".join(label.split())
+        folded = normalized.casefold()
+        for marker in EDITORIAL_METADATA_MARKERS:
+            marker_start = folded.find(marker)
+            if marker_start > 0 and normalized[:marker_start].endswith((" ", "\u00a0")):
+                normalized = normalized[:marker_start].rstrip()
+                break
+        canonical.append((kind, normalized))
+    return tuple(canonical)
+
+
+def insertion_address_in_before_tree(before: CHSourceDocument, published: LegalAddress) -> LegalAddress:
+    """Use the editorial normalization only when its exact parent already exists."""
+    published_parent = published.path[:-1]
+    parent = canonical_insert_parent_path(LegalAddress(published_parent))
+    if parent and parent != published_parent and resolve(
+        before.to_ir_node(), tree_path_from_legal_address(LegalAddress(parent)),
+    ) is not None:
+        return LegalAddress((*parent, published.path[-1]))
+    return published
 
 
 __all__ = [

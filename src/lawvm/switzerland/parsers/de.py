@@ -19,6 +19,7 @@ from lawvm.switzerland.payload_surface import (
     payload_from_section_rebirth_modification,
 )
 from lawvm.switzerland.parsers._common import (
+    CHRepealGrammar,
     candidate_from_match,
     modification_clauses,
     scan_article_labels,
@@ -26,7 +27,7 @@ from lawvm.switzerland.parsers._common import (
     scan_explicit_insertion_labels,
     adjacent_heading_placement_insert_labels,
     scan_paragraph_labels,
-    scan_paragraph_range,
+    read_repeal_frame,
     scan_item_labels,
     language_local_paragraph_labels,
     quoted_structure_is_language_local,
@@ -51,6 +52,10 @@ _PARAGRAPH_MARKER_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="ch.parser.de.paragraph_marker_re",
 )
+REPEAL_GRAMMAR = CHRepealGrammar(
+    singular="aufgehoben", plural="aufgehoben", article_pattern=_ARTICLE_RE,
+    continuation_pattern=_ARTICLE_CONTINUATION_RE, paragraph_pattern=_PARAGRAPH_MARKER_RE,
+)
 _ITEM_MARKER_RE = compile_classifier_regex(
     r"\bBst\.\s*([a-z]{1,3})\.?",
     re.IGNORECASE,
@@ -70,11 +75,6 @@ _ARTICLE_MIGRATION_RE = compile_classifier_regex(
     r"\bBisheriger\s+Art\.?\s*(\d+[a-z]{0,12})\b",
     re.IGNORECASE,
     classifier_id="ch.parser.de.article_migration_re",
-)
-_PARTIAL_REPEAL_TEXT_RE = compile_classifier_regex(
-    r"\baufgehoben\b",
-    re.IGNORECASE,
-    classifier_id="ch.parser.de.partial_article_repeal_text_re",
 )
 _INSERT_RE = compile_classifier_regex(
     r"\beinfügen\b",
@@ -363,16 +363,21 @@ def parse_de_document(
             document, row.quoted_structure_unit_id, _LANGUAGE_ONLY_RE
         )
         intro_only = _INTRO_ONLY_RE.search(clause.text) is not None
-        whole_repeal = (
-            bool(labels)
-            and row.quoted_structure_unit_id is not None
-            and "aufgehoben" in quoted_text
-            and "abs." not in lowered
-            and "bst." not in lowered
-            and "einfügen" not in lowered
-            and "vor " not in lowered
-            and "nach " not in lowered
+        repeal = read_repeal_frame(
+            document, row, target_work=target_work, before=before_document, grammar=REPEAL_GRAMMAR,
         )
+        repeal_labels = repeal.articles if repeal is not None and not repeal.paragraphs else ()
+        whole_repeal = bool(repeal_labels)
+        partial_repeal = repeal is not None and bool(repeal.paragraphs) and before_document is not None
+        if (repeal is not None and not (whole_repeal or partial_repeal)) or (
+            repeal is None and whole and "aufgehoben" in quoted_text
+        ):
+            candidates.append(parse_de_clause(
+                clause, expression=expression, target_work=target_work, effect_date=effect_date, payload=None,
+                source_manifestation_id=document.artifact.manifestation_uri,
+                extra_residual_ids=("ch.parser.de.repeal_frame_unproved",),
+            ))
+            continue
         article_selector = (
             before_document is not None
             and len(labels) == 1
@@ -389,22 +394,6 @@ def parse_de_document(
             clause.text,
             marker_pattern=_ITEM_MARKER_RE,
             continuation_pattern=_ITEM_CONTINUATION_RE,
-        )
-        paragraph_range_labels = scan_paragraph_range(
-            clause.text,
-            marker_pattern=_PARAGRAPH_MARKER_RE,
-        )
-        partial_repeal = (
-            before_document is not None
-            and len(labels) == 1
-            and bool(paragraph_range_labels)
-            and row.quoted_structure_unit_id is not None
-            and not whole_repeal
-            and not language_only
-            and _PARTIAL_REPEAL_TEXT_RE.search(quoted_text) is not None
-            and "einfügen" not in lowered
-            and "vor " not in lowered
-            and "nach " not in lowered
         )
         partial = (
             before_document is not None
@@ -572,15 +561,9 @@ def parse_de_document(
                 )
             except (KeyError, ValueError):
                 payload = None
-        elif partial_repeal and before_document is not None:
+        elif repeal is not None and partial_repeal and before_document is not None:
             try:
-                payload = payload_from_partial_article_repeal(
-                    document,
-                    before_document,
-                    row.modification_unit_id,
-                    article_label=labels[0],
-                    paragraph_labels=paragraph_range_labels,
-                )
+                payload = payload_from_partial_article_repeal(document, before_document, repeal)
             except (KeyError, ValueError):
                 payload = None
         elif partial:
@@ -602,16 +585,17 @@ def parse_de_document(
             # Keep the original multi-target clause as a typed ambiguous
             # receipt.  The scoped candidates below are an elaboration of
             # that receipt, not a silent overwrite of the source account.
-            candidates.append(
-                parse_de_clause(
-                    clause,
-                    expression=expression,
-                    target_work=target_work,
-                    effect_date=effect_date,
-                    payload=None,
-                    source_manifestation_id=document.artifact.manifestation_uri,
+            if len(repeal_labels) > 1:
+                candidates.append(
+                    parse_de_clause(
+                        clause,
+                        expression=expression,
+                        target_work=target_work,
+                        effect_date=effect_date,
+                        payload=None,
+                        source_manifestation_id=document.artifact.manifestation_uri,
+                    )
                 )
-            )
             candidates.extend(
                 parse_de_clause(
                     clause,
@@ -625,7 +609,7 @@ def parse_de_document(
                     target_label_override=label,
                     source_manifestation_id=document.artifact.manifestation_uri,
                 )
-                for label in labels
+                for label in repeal_labels
             )
         else:
             candidates.append(

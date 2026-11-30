@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 
+from lawvm.core.akn_projection import AKN_NS
 from lawvm.core.expression_account import LanguageTag
 from lawvm.core.expression_policy import RequirementStatus
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -54,7 +55,6 @@ from lawvm.switzerland.payload_surface import (
     payload_from_modification,
     payload_from_partial_article_item_modification,
     payload_from_partial_article_modification,
-    payload_from_partial_article_repeal,
     payload_rebased_to_current_article,
     payload_from_source_unit,
 )
@@ -76,10 +76,16 @@ from lawvm.switzerland.sources import (
     CHTransitionBundle,
     CHTransitionKey,
 )
-from lawvm.switzerland.source_tree import CHSourceUnitKind, parse_source_document
+from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnitKind, parse_source_document
 from lawvm.switzerland.source_units import CHSourceUnitIndex
 
 _WORK = "https://fedlex.data.admin.ch/eli/oc/2025/178"
+_REPEAL_TARGET = "https://fedlex.data.admin.ch/eli/cc/1984/1122_1122_1122"
+_REPEAL_TITLES = {
+    CHLanguage.DE: ("Musterverordnung vom 7. Oktober 1983", "Die ", "wird wie folgt geändert:"),
+    CHLanguage.FR: ("Ordonnance du 7 octobre 1983", "L’", "est modifiée comme suit:"),
+    CHLanguage.IT: ("Ordinanza del 7 ottobre 1983", "L’", "è modificata come segue:"),
+}
 
 
 def _artifact(language: CHLanguage) -> CHArtifactWitness:
@@ -1053,50 +1059,84 @@ def test_paragraph_range_scanner_closes_each_native_language_spelling() -> None:
     assert scan_paragraph_range(
         "Art. 32e Abs. 3–6",
         marker_pattern=_DE_PARAGRAPH_MARKER_RE,
+        article_pattern=_DE_ARTICLE_RE, continuation_pattern=_DE_ARTICLE_CONTINUATION_RE,
     ) == ("3", "4", "5", "6")
     assert scan_paragraph_range(
         "Art. 32e al. 3 à 6",
         marker_pattern=_FR_PARAGRAPH_MARKER_RE,
+        article_pattern=_FR_ARTICLE_RE, continuation_pattern=_FR_ARTICLE_CONTINUATION_RE,
     ) == ("3", "4", "5", "6")
     assert scan_paragraph_range(
         "Art. 32e cpv. 3 a 6",
         marker_pattern=_IT_PARAGRAPH_MARKER_RE,
+        article_pattern=_IT_ARTICLE_RE, continuation_pattern=_IT_ARTICLE_CONTINUATION_RE,
     ) == ("3", "4", "5", "6")
     assert scan_paragraph_range(
         "Art. 32e Abs. 3 bis 6",
         marker_pattern=_DE_PARAGRAPH_MARKER_RE,
+        article_pattern=_DE_ARTICLE_RE, continuation_pattern=_DE_ARTICLE_CONTINUATION_RE,
     ) == ()
 
 
-def test_partial_article_repeal_payload_removes_only_explicit_range() -> None:
-    artifact = _artifact(CHLanguage.DE)
-    source = parse_source_document(
-        artifact,
-        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        b"<act><mod><ref>Art. 32e Abs. 3\xe2\x80\x936</ref><quotedStructure>"
-        b"<paragraph>Aufgehoben</paragraph>"
-        b"</quotedStructure></mod></act></akomaNtoso>",
+def _repeal_before(language: CHLanguage, articles: str) -> CHSourceDocument:
+    title, _, _ = _REPEAL_TITLES[language]
+    artifact = replace(
+        _artifact(language), work_uri=f"{_REPEAL_TARGET}/20250101",
+        artifact_role=CHArtifactRole.CLASSIFIED_XML, source_role=CHSourceRole.CLASSIFIED_COMPILATION_XML,
     )
-    before = parse_source_document(
-        artifact,
-        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        b"<act><article eId='art_32e'><num>Art. 32e</num>"
-        b"<paragraph eId='art_32e__para_1'><num>1</num><content>one</content></paragraph>"
-        b"<paragraph eId='art_32e__para_2'><num>2</num><content>two</content></paragraph>"
-        b"<paragraph eId='art_32e__para_3'><num>3</num><content>three</content></paragraph>"
-        b"<paragraph eId='art_32e__para_4'><num>4</num><content>four</content></paragraph>"
-        b"<paragraph eId='art_32e__para_5'><num>5</num><content>five</content></paragraph>"
-        b"<paragraph eId='art_32e__para_6'><num>6</num><content>six</content></paragraph>"
-        b"</article></act></akomaNtoso>",
+    return parse_source_document(artifact, (
+        f'<akomaNtoso xmlns="{AKN_NS}"><act name="publicLaw"><meta><identification>'
+        f'<FRBRWork><FRBRuri value="{artifact.work_uri}"/><FRBRnumber value="814.01"/>'
+        f'<FRBRname xml:lang="{language.value}" value="{title}"/></FRBRWork>'
+        f'</identification></meta><body>{articles}</body></act></akomaNtoso>'
+    ).encode())
+
+
+def _repeal_numbered_level(language: CHLanguage, instruction: str, earlier_work: str = _REPEAL_TARGET) -> str:
+    title, determiner, ending = _REPEAL_TITLES[language]
+    return (
+        '<level eId="lvl_I"><num>I</num>'
+        f'<p>{determiner}{title}<authorialNote><p><ref href="{earlier_work}">RS <b>814.01</b></ref>'
+        f'</p></authorialNote> {ending}</p>{instruction}</level>'
     )
-    modification = source.by_local_name("mod")[0]
-    payload = payload_from_partial_article_repeal(
-        source,
-        before,
-        modification.unit_id,
-        article_label="32e",
-        paragraph_labels=("3", "4", "5", "6"),
+
+
+def _repeal_source(
+    language: CHLanguage, body: str, *, components: str = "", namespace: str = AKN_NS,
+) -> CHSourceDocument:
+    return parse_source_document(_artifact(language), (
+        f'<akomaNtoso xmlns="{namespace}" xmlns:fedlex="http://fedlex.admin.ch/" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink">'
+        f'<act name="publicLaw"><body>{body}</body>{components}</act></akomaNtoso>'
+    ).encode())
+
+
+@pytest.mark.parametrize("count", [1, 6])
+def test_partial_article_repeal_payload_removes_only_explicit_range(count: int) -> None:
+    source = _repeal_source(CHLanguage.DE, _repeal_numbered_level(CHLanguage.DE, (
+        '<p><mod><ref href="" fedlex:role="modification-reference">Art. 32e Abs. 3–6</ref>'
+        '<quotedStructure><paragraph><content><p>Aufgehoben</p></content></paragraph></quotedStructure></mod></p>'
+    )))
+    paragraphs = "".join(
+        f"<paragraph eId='art_32e__para_{n}'><num>{n}</num><content>wording {n}</content></paragraph>"
+        for n in range(1, count + 1)
     )
+    before = _repeal_before(CHLanguage.DE, (
+        f"<article eId='art_32e'><num>Art. 32e</num>{paragraphs}</article>"
+    ))
+    account = parse_de_document(
+        source, before_document=before, effect_date=date(2025, 4, 1),
+        target_work=adapt_work_ref(_REPEAL_TARGET),
+    )
+    if count == 1:
+        assert not account.ready_candidates
+        candidate, = account.candidates
+        assert candidate.residual_ids == ("ch.parser.de.payload_unowned",)
+        return
+    candidate, = account.ready_candidates
+    assert candidate.action is StructuralAction.REPLACE
+    payload = candidate.payload
+    assert payload is not None
 
     assert [
         child.label
@@ -1109,31 +1149,133 @@ def test_partial_article_repeal_payload_removes_only_explicit_range() -> None:
     assert payload.source_text == "Aufgehoben"
 
 
-def test_partial_article_repeal_payload_rejects_unlisted_before_paragraph() -> None:
-    artifact = _artifact(CHLanguage.DE)
-    source = parse_source_document(
-        artifact,
-        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        b"<act><mod><ref>Art. 32e Abs. 3\xe2\x80\x936</ref><quotedStructure>"
-        b"<paragraph>Aufgehoben</paragraph>"
-        b"</quotedStructure></mod></act></akomaNtoso>",
+@pytest.mark.parametrize("case", [
+    "bare", "article_range", "reference_qualifier", "paragraph_qualifier", "wording", "outer_sibling",
+    "paragraph_condition", "footnote", "nested_quote", "foreign_reference", "foreign_document",
+    "condition_intro", "condition_level_paragraph", "condition_body_paragraph", "condition_in_title",
+    "wrong_level_work", "wrong_title", "wrong_classified_number", "missing_before", "no_governing_level",
+    "dated_paragraph", "dated_marker", "qualified_href", "external_citation",
+    "annex_single_article", "annex_condition", "annex_wrong_level_work",
+])
+def test_swiss_replay_requires_a_complete_whole_article_repeal(case: str) -> None:
+    lane_inputs = (
+        (CHLanguage.DE, parse_de_document, "und", "Aufgehoben", "Die Verordnung bleibt aufgehoben."),
+        (CHLanguage.FR, parse_fr_document, "et", "Abrogés", "L’ordonnance reste abrogée."),
+        (CHLanguage.IT, parse_it_document, "e", "Abrogati", "L’ordinanza rimane abrogata."),
     )
-    before = parse_source_document(
-        artifact,
-        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
-        b"<act><article eId='art_32e'><num>Art. 32e</num>"
-        b"<paragraph eId='art_32e__para_1'><num>1</num><content>one</content></paragraph>"
-        b"</article></act></akomaNtoso>",
-    )
-    modification = source.by_local_name("mod")[0]
-    with pytest.raises(ValueError, match="before_paragraph_missing"):
-        payload_from_partial_article_repeal(
-            source,
-            before,
-            modification.unit_id,
-            article_label="32e",
-            paragraph_labels=("3", "4", "5", "6"),
+    target = adapt_work_ref(_REPEAL_TARGET)
+    effective = date(2025, 4, 1)
+    accounts = []
+    for language, parser, conjunction, marker, wording in lane_inputs:
+        reference = f"Art. 10 {conjunction} 11"
+        if case == "annex_single_article":
+            reference = "Art. 10"
+            marker = {
+                CHLanguage.DE: "Aufgehoben", CHLanguage.FR: "Abrogé", CHLanguage.IT: "Abrogato",
+            }[language]
+        elif case == "article_range":
+            reference = "Art. 10–11"
+        elif case == "reference_qualifier":
+            reference += " only in part"
+        elif case == "paragraph_qualifier":
+            range_reference = {CHLanguage.DE: "Abs. 3–6", CHLanguage.FR: "al. 3 à 6", CHLanguage.IT: "cpv. 3–6"}
+            reference = f"Art. 10 only in part {range_reference[language]}"
+        content = (
+            f"<paragraph><content><p>{wording}</p></content></paragraph>"
+            if case == "wording" else f"<paragraph><content><p><i>{marker}</i></p></content></paragraph>"
         )
+        if case == "footnote":
+            content = f"<paragraph><content><p><authorialNote>{marker}</authorialNote></p></content></paragraph>"
+        extra = "<p>Only with later approval.</p>" if case == "outer_sibling" else ""
+        ref_attr = ' href="" fedlex:role="modification-reference"'
+        if case == "foreign_reference":
+            ref_attr = ref_attr.replace('href=""', 'href="https://fedlex.data.admin.ch/eli/cc/2007/249"')
+        elif case == "qualified_href":
+            ref_attr += ' xlink:href="https://fedlex.data.admin.ch/eli/cc/2007/249"'
+        elif case == "external_citation":
+            reference = f'<inline name="external-citation">{reference}</inline>'
+        if case == "dated_marker":
+            content = content.replace("<i>", '<i start="#commencement">')
+        mod = f"<mod><ref{ref_attr}>{reference}</ref><quotedStructure>{content}</quotedStructure>{extra}</mod>"
+        if case == "nested_quote":
+            mod = f"<quotedStructure><paragraph><content><p>{mod}</p></content></paragraph></quotedStructure>"
+        condition = "Only with later approval:"
+        paragraph = f"<p>{mod}</p>"
+        if case == "paragraph_condition":
+            paragraph = f"<p>{condition} {mod}</p>"
+        elif case == "dated_paragraph":
+            paragraph = f'<p start="#commencement" end="#expiry">{mod}</p>'
+        earlier_work = (
+            "https://fedlex.data.admin.ch/eli/cc/2007/249"
+            if case in {"wrong_level_work", "annex_wrong_level_work"} else _REPEAL_TARGET
+        )
+        body = _repeal_numbered_level(language, paragraph, earlier_work)
+        if case == "condition_intro":
+            body = body.replace(paragraph, f"<intro><p>{condition}</p></intro>{paragraph}")
+        elif case == "condition_level_paragraph":
+            body = body.replace(paragraph, f"<p>{condition}</p>{paragraph}")
+        elif case == "condition_body_paragraph":
+            body = f"<p>{condition}</p>{body}"
+        elif case == "condition_in_title":
+            body = body.replace("<authorialNote>", f" {condition}<authorialNote>")
+        elif case == "wrong_title":
+            body = body.replace("1983", "1984")
+        elif case == "wrong_classified_number":
+            body = body.replace("814.01", "814.02")
+        elif case == "no_governing_level":
+            body = paragraph
+        components = ""
+        if case.startswith("annex_"):
+            headings = {
+                CHLanguage.DE: ("Änderung anderer Erlasse", "Die nachstehenden Erlasse werden wie folgt geändert:"),
+                CHLanguage.FR: ("Modification d’autres actes", "Les actes mentionnés ci-après sont modifiés comme suit:"),
+                CHLanguage.IT: ("Modifica di altri atti normativi", "Gli atti normativi qui appresso sono modificati come segue:"),
+            }
+            caption, intro = headings[language]
+            title, _, _ = _REPEAL_TITLES[language]
+            if case == "annex_condition":
+                intro = f"{condition} {intro}"
+            note = f'<authorialNote><p><ref href="{earlier_work}">RS 814.01</ref></p></authorialNote>'
+            if language is CHLanguage.IT:
+                note = f"<sup>{note}</sup>"
+            components = (
+                '<components><component><doc name="annex"><mainBody><p>(Art. 10)</p>'
+                f'<level eId="annex"><heading>{caption}</heading><intro><p>{intro}</p></intro>'
+                f'<level eId="annex_level"><num>1.</num><heading>{title}'
+                f'<inline name="man-font-weight-normal">{note}</inline>'
+                f'</heading>{paragraph}</level></level></mainBody></doc></component></components>'
+            )
+            body = ""
+        namespace = "urn:other-legislation" if case == "foreign_document" else AKN_NS
+        source = _repeal_source(language, body, components=components, namespace=namespace)
+        paragraphs = "".join(f"<paragraph><num>{n}</num><content>old</content></paragraph>" for n in range(1, 7))
+        before_document = (
+            None if case == "missing_before" else _repeal_before(language, (
+                f"<article><num>10</num>{paragraphs}</article><article><num>11</num><p>old</p></article>"
+            ))
+        )
+        accounts.append(parser(source, target_work=target, effect_date=effective, before_document=before_document))
+
+    repealed = ("10", "11") if case == "bare" else ("10",) if case == "annex_single_article" else ()
+    lowered = []
+    for label in ("10", "11"):
+        selected = tuple(account.select_target_label(label).selected for account in accounts)
+        alignment = build_alignment(selected, work_id="ch:cc:1984/1122", legal_time_scope=effective.isoformat())
+        admission = admit_cross_language(selected, alignment)
+        if label in repealed:
+            lowered.extend(lower_admitted_operation(admission))
+        else:
+            assert admission.occurrence is None
+            if not repealed:
+                assert all(not account.ready_candidates for account in accounts)
+                assert all(any(item.residual_ids for item in account.candidates) for account in accounts)
+
+    before = IRNode(IRNodeKind.BODY, children=tuple(IRNode(IRNodeKind.SECTION, label) for label in ("10", "11", "12")))
+    states = tuple(CHExpressionState.from_root(account.expression, before) for account in accounts)
+    replay = dry_run_admitted_operations(states, tuple(lowered), effect_date=effective)
+    expected = tuple(label for label in ("10", "11", "12") if label not in repealed)
+    assert tuple(tuple(node.label for node in state.root.children) for state in replay.expression_states) == (expected,) * 3
+    assert len(replay.dry_runs) == 3 * len(repealed)
 
 
 def test_source_profile_is_distinct_from_unapproved_legal_policy() -> None:

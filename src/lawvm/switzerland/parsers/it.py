@@ -19,6 +19,7 @@ from lawvm.switzerland.payload_surface import (
     payload_from_section_rebirth_modification,
 )
 from lawvm.switzerland.parsers._common import (
+    CHRepealGrammar,
     candidate_from_match,
     modification_clauses,
     scan_article_labels,
@@ -26,7 +27,7 @@ from lawvm.switzerland.parsers._common import (
     scan_explicit_insertion_labels,
     adjacent_heading_placement_insert_labels,
     scan_paragraph_labels,
-    scan_paragraph_range,
+    read_repeal_frame,
     scan_item_labels,
     language_local_paragraph_labels,
     quoted_structure_is_language_local,
@@ -51,6 +52,10 @@ _PARAGRAPH_MARKER_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="ch.parser.it.paragraph_marker_re",
 )
+REPEAL_GRAMMAR = CHRepealGrammar(
+    singular="abrogato", plural="abrogati", article_pattern=_ARTICLE_RE,
+    continuation_pattern=_ARTICLE_CONTINUATION_RE, paragraph_pattern=_PARAGRAPH_MARKER_RE,
+)
 _ITEM_MARKER_RE = compile_classifier_regex(
     r"\b(?:lett\.?)\s*([a-z]{1,3})\.?",
     re.IGNORECASE,
@@ -70,11 +75,6 @@ _ARTICLE_MIGRATION_RE = compile_classifier_regex(
     r"\bEx\s+art\.?\s*(\d+[a-z]{0,12})\b",
     re.IGNORECASE,
     classifier_id="ch.parser.it.article_migration_re",
-)
-_PARTIAL_REPEAL_TEXT_RE = compile_classifier_regex(
-    r"\babrogat[oaie]\b",
-    re.IGNORECASE,
-    classifier_id="ch.parser.it.partial_article_repeal_text_re",
 )
 _INSERT_RE = compile_classifier_regex(
     r"\binserire\b",
@@ -348,16 +348,21 @@ def parse_it_document(
             document, row.quoted_structure_unit_id, _LANGUAGE_ONLY_RE
         )
         intro_only = _INTRO_ONLY_RE.search(clause.text) is not None
-        whole_repeal = (
-            bool(labels)
-            and row.quoted_structure_unit_id is not None
-            and "abrogat" in quoted_text
-            and "cpv." not in lowered
-            and "lett." not in lowered
-            and "inser" not in lowered
-            and "prima " not in lowered
-            and "dopo " not in lowered
+        repeal = read_repeal_frame(
+            document, row, target_work=target_work, before=before_document, grammar=REPEAL_GRAMMAR,
         )
+        repeal_labels = repeal.articles if repeal is not None and not repeal.paragraphs else ()
+        whole_repeal = bool(repeal_labels)
+        partial_repeal = repeal is not None and bool(repeal.paragraphs) and before_document is not None
+        if (repeal is not None and not (whole_repeal or partial_repeal)) or (
+            repeal is None and whole and "abrogat" in quoted_text
+        ):
+            candidates.append(parse_it_clause(
+                clause, expression=expression, target_work=target_work, effect_date=effect_date, payload=None,
+                source_manifestation_id=document.artifact.manifestation_uri,
+                extra_residual_ids=("ch.parser.it.repeal_frame_unproved",),
+            ))
+            continue
         article_selector = (
             before_document is not None
             and len(labels) == 1
@@ -374,22 +379,6 @@ def parse_it_document(
             clause.text,
             marker_pattern=_ITEM_MARKER_RE,
             continuation_pattern=_ITEM_CONTINUATION_RE,
-        )
-        paragraph_range_labels = scan_paragraph_range(
-            clause.text,
-            marker_pattern=_PARAGRAPH_MARKER_RE,
-        )
-        partial_repeal = (
-            before_document is not None
-            and len(labels) == 1
-            and bool(paragraph_range_labels)
-            and row.quoted_structure_unit_id is not None
-            and not whole_repeal
-            and not language_only
-            and _PARTIAL_REPEAL_TEXT_RE.search(quoted_text) is not None
-            and "inser" not in lowered
-            and "prima " not in lowered
-            and "dopo " not in lowered
         )
         partial = (
             before_document is not None
@@ -557,15 +546,9 @@ def parse_it_document(
                 )
             except (KeyError, ValueError):
                 payload = None
-        elif partial_repeal and before_document is not None:
+        elif repeal is not None and partial_repeal and before_document is not None:
             try:
-                payload = payload_from_partial_article_repeal(
-                    document,
-                    before_document,
-                    row.modification_unit_id,
-                    article_label=labels[0],
-                    paragraph_labels=paragraph_range_labels,
-                )
+                payload = payload_from_partial_article_repeal(document, before_document, repeal)
             except (KeyError, ValueError):
                 payload = None
         elif partial and before_document is not None:
@@ -582,16 +565,17 @@ def parse_it_document(
             except (KeyError, ValueError):
                 payload = None
         if whole_repeal:
-            candidates.append(
-                parse_it_clause(
-                    clause,
-                    expression=expression,
-                    target_work=target_work,
-                    effect_date=effect_date,
-                    payload=None,
-                    source_manifestation_id=document.artifact.manifestation_uri,
+            if len(repeal_labels) > 1:
+                candidates.append(
+                    parse_it_clause(
+                        clause,
+                        expression=expression,
+                        target_work=target_work,
+                        effect_date=effect_date,
+                        payload=None,
+                        source_manifestation_id=document.artifact.manifestation_uri,
+                    )
                 )
-            )
             candidates.extend(
                 parse_it_clause(
                     clause,
@@ -605,7 +589,7 @@ def parse_it_document(
                     target_label_override=label,
                     source_manifestation_id=document.artifact.manifestation_uri,
                 )
-                for label in labels
+                for label in repeal_labels
             )
         else:
             candidates.append(

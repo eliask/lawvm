@@ -18,6 +18,15 @@ class CHPayloadShape(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class CHRepealFrame:
+    """One observed source marker, with targets only when the complete frame binds."""
+
+    quoted_structure: CHSourceUnit
+    articles: tuple[str, ...] = ()
+    paragraphs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class CHPayloadMigrationWitness:
     """Typed source-bound identity continuity carried by a payload.
 
@@ -1319,44 +1328,27 @@ def payload_from_article_selector_modification(
 def payload_from_partial_article_repeal(
     source_document: CHSourceDocument,
     before_document: CHSourceDocument,
-    modification_unit_id: str,
-    *,
-    article_label: str,
-    paragraph_labels: tuple[str, ...],
+    frame: CHRepealFrame,
 ) -> CHPayloadSurface:
     """Remove one explicitly named paragraph range from a prior article.
 
-    The OC clause owns a finite range while its quoted structure carries only
-    the source's repeal marker.  This helper therefore admits exactly one
-    unlabeled quoted paragraph as the marker witness, resolves the prior
-    article uniquely, and removes only the named direct paragraph children.
+    The parsed OC frame binds the finite range and its bare repeal marker.
+    Resolve the prior article uniquely and remove the named direct children.
     Every other article child (heading, metadata, and unnamed paragraphs) is
     retained from the witnessed prior source tree.
     """
 
-    if not article_label.strip() or not paragraph_labels:
+    if len(frame.articles) != 1 or not frame.paragraphs:
         raise ValueError("ch.payload.partial_article_repeal.subject_missing")
+    article_label, = frame.articles
+    paragraph_labels = frame.paragraphs
     if len(set(paragraph_labels)) != len(paragraph_labels):
         raise ValueError("ch.payload.partial_article_repeal.paragraph_labels_ambiguous")
-    modification = source_document.unit(modification_unit_id)
-    if modification.local_name != "mod":
-        raise ValueError("ch.payload.partial_article_repeal.owner_not_mod")
-    quoted_ids = tuple(
-        child_id
-        for child_id in modification.child_ids
-        if source_document.unit(child_id).local_name == "quotedStructure"
-    )
-    if len(quoted_ids) != 1:
-        raise ValueError("ch.payload.partial_article_repeal.quoted_structure_ambiguous")
-    quoted = source_document.unit(quoted_ids[0])
-    quoted_children = tuple(source_document.unit(child_id) for child_id in quoted.child_ids)
-    if (
-        len(quoted_children) != 1
-        or quoted_children[0].kind is not CHSourceUnitKind.PARAGRAPH
-        or quoted_children[0].label is not None
-        or not quoted_children[0].full_text.strip()
-    ):
+    quoted = frame.quoted_structure
+    modification_unit_id = quoted.parent_id
+    if modification_unit_id is None or source_document.unit(quoted.unit_id) != quoted:
         raise ValueError("ch.payload.partial_article_repeal.marker_shape_unowned")
+    modification = source_document.unit(modification_unit_id)
     before_resolution = CHSourceUnitIndex.build(before_document).unique_address_for_label(
         kind=CHSourceUnitKind.SECTION,
         label=article_label,
@@ -1414,7 +1406,7 @@ def payload_from_partial_article_repeal(
                 "normalization_rule_ids": list(normalization_rule_ids),
             },
         ),
-        owner_unit_id=quoted_ids[0],
+        owner_unit_id=quoted.unit_id,
         shape=CHPayloadShape.WHOLE_ARTICLE,
         label=article_label,
         source_text=quoted.full_text.strip(),
@@ -1427,11 +1419,11 @@ def payload_from_partial_article_repeal(
                 "modification_unit_id": modification_unit_id,
                 "article_label": article_label,
                 "paragraph_labels": list(paragraph_labels),
-                "quoted_child_ids": [child.unit_id for child in quoted_children],
+                "quoted_child_ids": list(quoted.child_ids),
                 "normalization_rule_ids": list(normalization_rule_ids),
             },
         ),
-        source_child_ids=tuple(child.unit_id for child in quoted_children),
+        source_child_ids=quoted.child_ids,
         context_source_unit_ids=(before_resolution.unit_id,),
         normalization_rule_ids=normalization_rule_ids,
         _ir_node=merged,

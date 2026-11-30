@@ -55,6 +55,14 @@ class CHSourceDossier:
     def profile_complete(self) -> bool:
         return self.profile.is_complete(self.cells)
 
+    def documents_for_artifact(self, artifact: CHArtifactWitness) -> tuple[CHSourceDocument, ...]:
+        """Find parsed documents by the committed artifact identity."""
+        return tuple(
+            item.document for item in self.artifacts
+            if item.record.artifact_id == artifact.artifact_id
+            and item.document is not None and item.document.artifact.artifact_id == artifact.artifact_id
+        )
+
 
 def _all_artifacts(bundle: CHTransitionBundle) -> tuple[CHArtifactWitness, ...]:
     rows: list[CHArtifactWitness] = list(bundle.affecting_publications)
