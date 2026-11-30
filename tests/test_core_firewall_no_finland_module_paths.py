@@ -13,7 +13,7 @@ Mirrors the precedent pattern of
 :mod:`tests.test_core_firewall_no_fi_fiscal_doctrine` (the §2.3 firewall
 that keeps the W5 H1 ``PoolMention`` concrete kernel in
 ``lawvm.finland.pool_mention_primitive`` out of core) AND the per-file ratchet
-of :mod:`tests.test_classifier_wrap_ratchet` (FW-07: raw ``re.compile`` may
+of :mod:`tests.test_regex_ratchet` (raw ``re`` use per file may
 only fall). A structural AST exclusion test is the only mechanism that catches
 a future re-leak through code review alone — a re-introduced
 ``lawvm.finland.X.Y`` literal in a core file would compile fine and pass every
@@ -33,7 +33,7 @@ THE TWO INVARIANTS PINNED HERE:
   per-file count baseline (``tests/data/core_finland_module_paths_baseline.json``).
   The baseline MAY ONLY FALL — a NEW ``lawvm.finland.X.Y`` string literal in
   any core file trips the gate; the author must either lift it to concept-id
-  form OR consciously bump the baseline (mirroring FW-07's wrap-vs-bump
+  form OR consciously bump the baseline (mirroring the raw-re ratchet's
   contract). A drop in count also trips the gate (forces a deliberate baseline
   update to lock the gain in) — the ratchet is one-way.
 
@@ -112,7 +112,7 @@ def scan_finland_module_paths(repo_root: Path) -> dict[str, int]:
     substrings inside string-literal Constant nodes across ``src/lawvm/core/**``.
 
     A count of ZERO is omitted from the map (mirrors the count map shape used
-    by ``tests/test_classifier_wrap_ratchet``).
+    by ``tests/test_regex_ratchet``).
     """
     out: dict[str, int] = {}
     for path in _python_files(_CORE_DIR):

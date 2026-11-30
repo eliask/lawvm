@@ -1,5 +1,5 @@
 {
-  "_doc": "Monotone frozen-residue structural-sensor baseline. Four AST-based categories (per_op_fstring_regex, multi_finditer_same_src, span_overlap_dedup, clause_boundary_dup) over the scanned semantic-plane core/finland files (the regex-ratchet scan set). Each per-file count may only FALL; a fall must be committed. Regenerate with `uv run python scripts/inventory_parser_smells.py --update-frozen-residue-baseline`. See tests/test_frozen_residue_sensors_ratchet.py and the maintained invariant registry.",
+  "_doc": "Monotone FW-08 frozen-residue structural-sensor baseline. Four AST-based categories (per_op_fstring_regex, multi_finditer_same_src, span_overlap_dedup, clause_boundary_dup) over every src/lawvm file except core/regex_safety.py (the raw-re ratchet scan set). Each per-file count may only FALL; a fall must be committed. Regenerate with `uv run python scripts/inventory_parser_smells.py --update-frozen-residue-baseline`. See tests/test_frozen_residue_sensors_ratchet.py and registry row FW-08.",
   "category_counts": {
     "clause_boundary_dup": {
       "src/lawvm/estonia/grafter.py": 1,
@@ -11,10 +11,28 @@
       "src/lawvm/estonia/target_resolution.py": 1,
       "src/lawvm/finland/amendment_chapter_precreate.py": 2,
       "src/lawvm/finland/he_branch_parser.py": 1,
+      "src/lawvm/finland/he_independent_lowering.py": 3,
       "src/lawvm/finland/johto_scope_mentions.py": 4,
+      "src/lawvm/finland/johtolause/affected_statute.py": 1,
+      "src/lawvm/finland/johtolause/clause_patterns.py": 2,
+      "src/lawvm/finland/johtolause_supplements.py": 3,
       "src/lawvm/finland/metadata.py": 7,
       "src/lawvm/finland/pool_mention_extractor.py": 2,
+      "src/lawvm/finland/references/by_name.py": 2,
       "src/lawvm/finland/references/defined_terms.py": 1,
+      "src/lawvm/finland/references/eu_reference.py": 3,
+      "src/lawvm/finland/references/freetext_addresses.py": 2,
+      "src/lawvm/finland/references/inline_citation_extractor.py": 9,
+      "src/lawvm/finland/references/internal_refs.py": 2,
+      "src/lawvm/finland/references/temporal.py": 6,
+      "src/lawvm/finland/references/treaty_article.py": 1,
+      "src/lawvm/finland/scope.py": 1,
+      "src/lawvm/ingest/defacsimile.py": 1,
+      "src/lawvm/ingest/parallel_text_witness.py": 3,
+      "src/lawvm/japan/amendment_ast.py": 2,
+      "src/lawvm/korea/replay_parser.py": 28,
+      "src/lawvm/poland/amendment_parser.py": 20,
+      "src/lawvm/poland/checkpoints.py": 1,
       "src/lawvm/substrate/locus_links.py": 5,
       "src/lawvm/uk_legislation/nlp_parser.py": 32,
       "src/lawvm/uk_legislation/replay_text.py": 1,
@@ -25,13 +43,20 @@
     },
     "per_op_fstring_regex": {
       "src/lawvm/estonia/grafter.py": 13,
-      "src/lawvm/estonia/peg.py": 14,
+      "src/lawvm/estonia/peg.py": 12,
       "src/lawvm/estonia/target_resolution.py": 2,
       "src/lawvm/estonia/text_morphology.py": 2,
+      "src/lawvm/finland/amendment_payload_lookup.py": 3,
       "src/lawvm/finland/apply_runtime_support.py": 1,
+      "src/lawvm/finland/archive_store.py": 1,
       "src/lawvm/finland/constraints.py": 1,
       "src/lawvm/finland/merge.py": 2,
+      "src/lawvm/finland/scope.py": 7,
+      "src/lawvm/finland/transparent_store.py": 2,
+      "src/lawvm/ingest/llm_backends/vision_producer.py": 1,
+      "src/lawvm/korea/legalize_snapshot_adapter.py": 1,
       "src/lawvm/norway/grafter.py": 3,
+      "src/lawvm/provision_state_response.py": 3,
       "src/lawvm/sweden/fetch.py": 3,
       "src/lawvm/sweden/grafter.py": 1,
       "src/lawvm/uk_legislation/effect_crossheading_prelude.py": 1,
@@ -63,11 +88,11 @@
       "src/lawvm/estonia/peg.py": 2
     }
   },
-  "grand_total": 247,
+  "grand_total": 353,
   "totals": {
     "clause_boundary_dup": 13,
-    "multi_finditer_same_src": 73,
-    "per_op_fstring_regex": 159,
+    "multi_finditer_same_src": 163,
+    "per_op_fstring_regex": 175,
     "span_overlap_dedup": 2
   }
 }

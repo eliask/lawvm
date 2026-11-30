@@ -52,10 +52,7 @@ pytestmark = pytest.mark.xdist_group("test_corpus_xml_parser_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# All LawVM source frontends scanned by this ratchet. Same set of roots as the
-# regex ratchet (scripts/inventory_parser_smells.py:_RATCHET_SCAN_ROOTS), so
-# "no NEW raw etree.fromstring" is enforced across every frontend and cannot
-# silently re-leak on a non-fi/no frontend.
+# Frontend roots covered by the raw XML parse ratchet.
 _RATCHET_SCAN_ROOTS: tuple[Path, ...] = (
     Path("src/lawvm/finland"),
     Path("src/lawvm/estonia"),

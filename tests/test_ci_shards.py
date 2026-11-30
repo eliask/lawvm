@@ -2241,6 +2241,11 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
             }
         ],
     }
+
+
+def test_test_shard_maps_jurisdiction_maintenance_tools() -> None:
+    module = _load_test_shard_module()
+
     assert module.affected_shards(["src/lawvm/tools/sync_finlex_latest.py"]) == [
         "finland_parse_payload",
         "finland_replay_compile",
@@ -2282,9 +2287,6 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
     assert module.affected_shards(["src/lawvm/tools/strict_report.py"]) == [
         *EVIDENCE_EXECUTION_SHARDS,
         "tools_cli_debug",
-    ]
-    assert module.affected_shards(["src/lawvm/us_federal/spec_ledger_catalog.py"]) == [
-        "us_federal"
     ]
     assert module.affected_shards(["src/lawvm/tools/us_anchor_manifest.py"]) == [
         "tools_cli_debug",
@@ -2408,7 +2410,6 @@ def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
 
     assert module.affected_shards([".gitignore"]) == ["tools_audit_release"]
     assert module.affected_shards([
-        "tests/data/classifier_wrap_ratchet_baseline.json",
         "tests/data/module_roles_baseline.json",
         "tests/data/naming_hygiene_ratchet_baseline.json",
         "tests/data/regex_ratchet_baseline.json",
@@ -2443,12 +2444,12 @@ def test_test_shard_maps_evidence_inputs_and_parser_sensor_to_direct_owners() ->
     ]
     assert _without_path_expanded_shards(module.affected_plan([
         ".gitignore",
-        "tests/data/classifier_wrap_ratchet_baseline.json",
+        "tests/data/regex_ratchet_baseline.json",
     ])) == {
         "kind": "lawvm_pytest_affected_shards",
         "input_paths": [
             ".gitignore",
-            "tests/data/classifier_wrap_ratchet_baseline.json",
+            "tests/data/regex_ratchet_baseline.json",
         ],
         "shards": ["core_ir_contracts", "tools_audit_release"],
         "paths": [
@@ -2458,10 +2459,10 @@ def test_test_shard_maps_evidence_inputs_and_parser_sensor_to_direct_owners() ->
                 "reason": "known tooling path .gitignore maps to tools_audit_release",
             },
             {
-                "path": "tests/data/classifier_wrap_ratchet_baseline.json",
+                "path": "tests/data/regex_ratchet_baseline.json",
                 "shards": ["core_ir_contracts"],
                 "reason": (
-                    "known source path tests/data/classifier_wrap_ratchet_baseline.json "
+                    "known source path tests/data/regex_ratchet_baseline.json "
                     "maps to core_ir_contracts"
                 ),
             },
@@ -2618,6 +2619,7 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
     "src/lawvm/finland/spec_ledger_catalog_supplement.py",
     "src/lawvm/uk_legislation/spec_ledger_catalog.py",
     "src/lawvm/new_zealand/spec_ledger_adapter.py",
+    "src/lawvm/us_federal/spec_ledger_catalog.py",
 ])
 def test_frontend_ledger_changes_exercise_the_public_report(path: str) -> None:
     module = _load_test_shard_module()
