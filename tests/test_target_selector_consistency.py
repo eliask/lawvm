@@ -53,7 +53,8 @@ _CONSISTENCY_CORPUS: tuple[str, ...] = (
     "1948/404",
 )
 
-def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
+@pytest.fixture(scope="module")
+def harvested_ops() -> tuple[AmendmentOp, ...]:
     """Capture the compile-boundary ops reached by the pinned corpus slice.
 
     This test owns the target-selector codec, not parent product assembly.  A
@@ -67,6 +68,9 @@ def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
     from lawvm.finland.replay_entrypoint import (
         FinlandParentCompositionReceivingOutcomeRefusal,
     )
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
 
     captured: list[AmendmentOp] = []
     real_compile = process_pipeline.compile_amendment_ops
@@ -75,26 +79,28 @@ def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
         captured.extend(ops)
         return real_compile(state, ops, *args, **kwargs)
 
-    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", _capturing_compile)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(process_pipeline, "compile_amendment_ops", _capturing_compile)
+        for statute_id in _CONSISTENCY_CORPUS:
+            if statute_id not in ORACLE_VERSIONS:
+                # The slice still has to meet the operation and shape floors.
+                continue
+            try:
+                pinned_replay(
+                    statute_id,
+                    mode="official_consolidation",
+                    quiet=True,
+                    build_full_products=False,
+                )
+            except (
+                FinlandParentCompositionReceivingOutcomeRefusal,
+                TransparentDirectSectionFamilyAssemblyRefusal,
+            ):
+                continue
+    return tuple(captured)
 
-    for statute_id in _CONSISTENCY_CORPUS:
-        if statute_id not in ORACLE_VERSIONS:
-            # Pin missing -> skip this id rather than fail the harness; the slice
-            # is a representativeness aid, not a fixed contract.
-            continue
-        try:
-            pinned_replay(
-                statute_id,
-                mode="official_consolidation",
-                quiet=True,
-                build_full_products=False,
-            )
-        except FinlandParentCompositionReceivingOutcomeRefusal:
-            continue
-    return captured
 
-
-def test_target_selector_round_trips_at_corpus_scale(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_target_selector_round_trips_at_corpus_scale(harvested_ops: tuple[AmendmentOp, ...]) -> None:
     """TARGET-03 at corpus scale: every real op's selector re-encodes byte-exact.
 
     Asserts ``from_legacy(to_legacy(op.target_selector))`` reproduces the stored
@@ -103,7 +109,7 @@ def test_target_selector_round_trips_at_corpus_scale(monkeypatch: pytest.MonkeyP
     is reported with the offending op's projected legacy record (self-evidencing
     finding) — a real op shape the legacy codec cannot round-trip losslessly.
     """
-    ops = _harvest_ops(monkeypatch)
+    ops = harvested_ops
 
     # Sanity floor: the slice must actually exercise the codec at scale. If this
     # trips, the harvest point or the corpus pins drifted (a real failure to fix,
@@ -164,13 +170,13 @@ def test_target_selector_round_trips_at_corpus_scale(monkeypatch: pytest.MonkeyP
         )
 
 
-def test_corpus_slice_exercises_descendant_and_scope_shapes(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_corpus_slice_exercises_descendant_and_scope_shapes(harvested_ops: tuple[AmendmentOp, ...]) -> None:
     """The slice must cover the non-trivial shapes, not just bare sections.
 
     Guards against a future corpus pin change silently reducing the test to only
     flat ``section`` ops (which would pass TARGET-03 vacuously for the hard cases).
     """
-    ops = _harvest_ops(monkeypatch)
+    ops = harvested_ops
 
     has_scope = any(
         any(segment.kind in {"chapter", "part"} for segment in op.target_selector.scope.path)
