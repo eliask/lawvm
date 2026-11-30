@@ -2408,7 +2408,6 @@ def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
 
     assert module.affected_shards([".gitignore"]) == ["tools_audit_release"]
     assert module.affected_shards([
-        "tests/data/classifier_wrap_ratchet_baseline.json",
         "tests/data/module_roles_baseline.json",
         "tests/data/naming_hygiene_ratchet_baseline.json",
         "tests/data/regex_ratchet_baseline.json",
@@ -2443,12 +2442,12 @@ def test_test_shard_maps_evidence_inputs_and_parser_sensor_to_direct_owners() ->
     ]
     assert _without_path_expanded_shards(module.affected_plan([
         ".gitignore",
-        "tests/data/classifier_wrap_ratchet_baseline.json",
+        "tests/data/regex_ratchet_baseline.json",
     ])) == {
         "kind": "lawvm_pytest_affected_shards",
         "input_paths": [
             ".gitignore",
-            "tests/data/classifier_wrap_ratchet_baseline.json",
+            "tests/data/regex_ratchet_baseline.json",
         ],
         "shards": ["core_ir_contracts", "tools_audit_release"],
         "paths": [
@@ -2458,10 +2457,10 @@ def test_test_shard_maps_evidence_inputs_and_parser_sensor_to_direct_owners() ->
                 "reason": "known tooling path .gitignore maps to tools_audit_release",
             },
             {
-                "path": "tests/data/classifier_wrap_ratchet_baseline.json",
+                "path": "tests/data/regex_ratchet_baseline.json",
                 "shards": ["core_ir_contracts"],
                 "reason": (
-                    "known source path tests/data/classifier_wrap_ratchet_baseline.json "
+                    "known source path tests/data/regex_ratchet_baseline.json "
                     "maps to core_ir_contracts"
                 ),
             },

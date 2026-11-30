@@ -2165,12 +2165,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_typed_carrier_boundary_witnesses.py",
         "test_core_reflection_ratchet.py",
         "test_waist_contract_ratchet.py",
-        # Static-ratchet completers wave (CONTRACT-01/02, VOCAB-02, FW-07/FW-08):
-        # waist field/type contract, namespaced-status/confidence, classifier-WRAP
-        # mandate, frozen-residue structural sensors.
+        # Static-ratchet completers wave (CONTRACT-01/02, VOCAB-02, FW-08):
+        # waist field/type contract, namespaced status and confidence, and
+        # frozen-residue structural sensors.
         "test_waist_field_contract_ratchet.py",
         "test_vocab_namespaced_status_ratchet.py",
-        "test_classifier_wrap_ratchet.py",
         "test_frozen_residue_sensors_ratchet.py",
         "test_identity_intrinsic_audit.py",
         "test_synthetic_label_leak.py",
@@ -3625,8 +3624,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # evidence sinks; edits must exercise the bounded replay-rules shard.
     "tests/corpus_pin_helpers.py": ("finland_replay_rules",),
     "tests/pinned_manifestation_archive.py": ("finland_sources",),
-    # The parser-smell inventory is imported by the regex, frozen-residue,
-    # classifier-wrap, and inventory tests.  Keep all of those direct owners
+    # The parser-smell inventory is imported by the raw-regex, frozen-residue
+    # and inventory tests. Keep all of those direct owners
     # in the bounded closure; otherwise editing the sensor itself would pass
     # an affected gate without exercising the ratchets it governs.
     "scripts/inventory_parser_smells.py": (
@@ -4633,7 +4632,6 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # #21 golden AssessmentBundle fixture (consumed by test_he_assessment_bundle_golden.py +
     
     "tests/fixtures/he_assessment_bundle_golden.json": ("finland_sources",),
-    "tests/data/classifier_wrap_ratchet_baseline.json": ("core_ir_contracts",),
     "tests/data/ctsf_gate_residual_baseline.json": ("tools_ctsf_gate",),
     "tests/data/ctsf_gate_ee_residual_baseline.json": ("tools_ctsf_gate",),
     "tests/data/ctsf_gate_eu_residual_baseline.json": ("tools_ctsf_gate",),

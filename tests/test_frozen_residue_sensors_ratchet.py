@@ -7,9 +7,8 @@ categories) but never WIRED as a gate. This ratchet flips them to enforcement:
 each category's per-file count is frozen at a committed baseline that may only
 FALL. A NEW occurrence of any of the four shapes trips CI.
 
-The four categories (all AST-based, over the scanned semantic-plane core/finland
-files — the regex-ratchet scan set, source/lexer/owning-parser/diagnostic
-preclears excluded):
+The four AST-based categories share the raw-regex inventory’s scan of
+``src/lawvm``, excluding the constructor owner ``core/regex_safety.py``:
 
   * ``per_op_fstring_regex`` — an f-string is the PATTERN arg of a regex call
     inside a function body (``re.compile(f"...")`` / ``re.finditer(f"...", x)``).
@@ -27,21 +26,10 @@ preclears excluded):
   * ``clause_boundary_dup`` — rule-of-three: the SAME clause-boundary regex literal
     repeated verbatim 3+ times in one file (the missing-abstraction signal).
 
-HONESTY (the generator's stopping rule)
-=======================================
-This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 264
-occurrences of frozen structural debt (per_op_fstring_regex 163,
-multi_finditer_same_src 85, clause_boundary_dup 13, span_overlap_dedup 3).
-The committed monotone baseline is 256; the 8 pre-existing over-baseline
-occurrences are recorded in the expiring frontier fixture, which names each
-remaining site and why it needs its parser owner, rather than hidden by
-raising that baseline. The ratchet's job is to FENCE both quantities: the baseline may
-only fall, and the reviewed frontier may not grow. Each category is a
-STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
-boundary differing by one char is NOT caught (verbatim-repeat only), and the
-span/dedup sensor is a co-occurrence heuristic, not a dataflow proof. The lock
-is "no NEW frozen-residue shape without a conscious baseline bump or an exact,
-expiring frontier review".
+The baseline may only fall. The expiring frontier fixture records existing
+over-baseline sites and why each needs its parser owner. Clause-boundary
+duplication counts verbatim repeats, and span deduplication detects
+co-occurrence in a function body.
 """
 import ast
 import functools
@@ -283,6 +271,12 @@ class TestFrozenResidueGuardLiveness:
             "src/lawvm/core/probe.py": 1
         }
         empty = {"category_counts": {cat: {} for cat in _CATEGORIES}}
+        path = tmp_path / _INV.FROZEN_RESIDUE_SENSOR_BASELINE_PATH
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(empty), encoding="utf-8")
+        regenerated = json.loads(_INV.write_frozen_residue_baseline(tmp_path).read_text())
+        assert regenerated["category_counts"] == empty["category_counts"]
+        assert regenerated["grand_total"] == 0
         with pytest.raises(AssertionError, match="exceeded"):
             _assert_within_reviewed_frontier(empty, state, empty)
 

@@ -229,7 +229,7 @@ The two previously *unguarded* dual registrations now have completeness gates:
   out-of-cone importer is NOT a breach; scan-integrity asserts the cone reaches
   the spine (>100 modules) so it cannot pass vacuously.
 - **`--affected` blind spot:** this is a WHOLE-GRAPH ratchet. Like the
-  classifier-wrap / regex / module-role / naming-hygiene ratchets, `ci.sh
+  raw-regex / module-role / naming-hygiene ratchets, `ci.sh
   --affected` selects shards by touched path and MISSES a breach introduced
   outside the firewall's own files. Run it explicitly after any merge that
   adds/moves a module in the replay cone or under either
