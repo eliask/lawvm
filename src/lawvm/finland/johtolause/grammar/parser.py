@@ -4825,13 +4825,15 @@ def parse(
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     *,
     source_expression_recorder: "SourceExpressionParseObserver | None" = None,
+    observed_groups: list[SurfaceVerbGroup] | None = None,
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 
     Includes the native ``jolloin`` consequence-renumber group: when ``jolloin_renumber_pairs`` is
     supplied, the ``JOLLOIN_MOVE`` positions consumed during parsing build a
     synthetic SIIRTAA verb group prepended at index 0. Raises :class:`OutOfScope`
-    for any clause outside the wired families.
+    for any clause outside the wired families. The diagnostic caller may
+    observe groups the driver completed before it declined.
     """
     source_text = " ".join(t.text for t in tokens if t.text)
 
@@ -4863,7 +4865,7 @@ def parse(
     if scan.cur.at_end:
         raise OutOfScope("no amendment verb (meta-only clause)", token_index=None)
 
-    verb_groups: list[SurfaceVerbGroup] = []
+    verb_groups: list[SurfaceVerbGroup] = [] if observed_groups is None else observed_groups
 
     # The discourse context threaded across verb groups (the anchors a later
     # group's anaphoric arm resolves against). Initialised empty.

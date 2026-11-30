@@ -93,7 +93,7 @@ def _ops_payload(parsed_ops: list[Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
+def _collect(sid: str, *, want_ops: bool, want_partial: bool = False) -> dict[str, Any]:
     """Compose the diagnostic record for ``sid`` from the public APIs.
 
     Returns a JSON-serializable dict. On a missing source / empty clause the
@@ -120,7 +120,7 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
     record: dict[str, Any] = {"statute_id": sid, "johtolause": johto}
 
     # (2) grammar owned or declined — the canonical pipeline's own report.
-    result = parse_clause(johto, statute_id=sid)
+    result = parse_clause(johto, statute_id=sid, retain_provisional_groups=want_partial)
     record["parser_lane"] = result.parser_lane
     record["grammar_decline_evidence"] = (
         result.grammar_decline_evidence.to_detail()
@@ -128,6 +128,13 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
         else None
     )
     record["parse_error"] = result.parse_error
+    if want_partial and result.grammar_decline_evidence is not None:
+        from lawvm.finland.johtolause.grammar.diff import canonicalize_surface_node
+
+        record["provisional_groups"] = [
+            {"verb": group.verb.name.lower(), "nodes": [canonicalize_surface_node(node) for node in group.nodes]}
+            for group in result.grammar_decline_evidence.provisional_groups
+        ]
 
     # (3) totality predicate — n_ops + flagged silent-drop candidates.
     flagged, n_ops = predicate(johto)
@@ -178,6 +185,12 @@ def _print_human(record: dict[str, Any], *, want_ops: bool) -> None:
             print(f"Annotation range (normalized clause): {evidence['annotation_source_span']}")
     if record.get("parse_error"):
         print(f"parse_error            : {record['parse_error']}")
+    if "provisional_groups" in record:
+        print("Provisional syntax recognized before the decline. The unresolved clause may qualify these groups.")
+        for group in record["provisional_groups"]:
+            print(f"  {group['verb']}")
+            for node in group["nodes"]:
+                print(f"    {json.dumps(node, ensure_ascii=False)}")
     print()
 
     tot = record["totality"]
@@ -211,7 +224,7 @@ def _print_human(record: dict[str, Any], *, want_ops: bool) -> None:
 
 def main(args: argparse.Namespace) -> None:
     want_ops: bool = bool(getattr(args, "ops", False))
-    record = _collect(args.sid, want_ops=want_ops)
+    record = _collect(args.sid, want_ops=want_ops, want_partial=bool(getattr(args, "partial", False)))
     if getattr(args, "json", False):
         print(json.dumps(record, indent=2, default=str))
         return
