@@ -3534,6 +3534,8 @@ def _source_locator_payload(
             return None
         locator = committed_source_locator_provider(address, version)
         return locator.to_dict() if locator is not None else None
+    from lawvm.finland.statute_id import engine_statute_id
+
     source_sid = statute_id
     artifact_kind = "base_statute_xml"
     locator_status = "base_statute_locator"
@@ -3542,6 +3544,10 @@ def _source_locator_payload(
         source_sid = version.source.statute_id
         artifact_kind = "operation_source_statute_xml"
         locator_status = "operation_source_locator"
+    # The response keeps the caller's work ID. The locator names the member
+    # in the Finlex archive, which uses the same year/number key as the bytes.
+    source_sid = engine_statute_id(source_sid)
+    document_uri = statute_url(source_sid)
     target_xpath = _finlex_target_xpath_candidate(address)
     source_xpath = target_xpath if artifact_kind == "base_statute_xml" else ""
     xpath_status = (
@@ -3610,7 +3616,7 @@ def _source_locator_payload(
         source_quote = _operation_source_witness_payload(
             source_quote,
             artifact_id=source_sid,
-            locator=statute_url(source_sid),
+            locator=document_uri,
             artifact_digest=artifact_digest,
             artifact_digest_algorithm=artifact_digest_algorithm,
         )
@@ -3622,7 +3628,7 @@ def _source_locator_payload(
         jurisdiction=jurisdiction,
         artifact_kind=artifact_kind,
         source_id=f"finlex:{artifact_kind}:{source_sid}",
-        document_uri=statute_url(source_sid),
+        document_uri=document_uri,
         structural_path=f"lawvm-target:{address}",
         xpath=source_xpath,
         char_span=span["char_span"] if span is not None else None,

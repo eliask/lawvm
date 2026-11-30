@@ -3,6 +3,7 @@
 import json
 import os
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.finland.transparent_store import TransparentCorpusStore
+from lawvm.provision_state import resolve_provision_state
 from lawvm.runtime_frame_reserve import cli_main
 
 _AMENDMENT_URI = "finlex://sd/2026/87/fin/main.xml"
@@ -155,6 +157,33 @@ def test_bound_cli_keeps_day_before_base_locator(
     assert locator["document_uri"] == "finlex://sd/2023/127/fin/main.xml"
     assert locator["artifact_kind"] == "base_statute_xml"
     assert locator["byte_span"] == [6863, 7921]
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_python_statute_alias_locates_the_same_original_archive_member() -> None:
+    engine_id = "2022/368"
+    alias = "368/2022"
+    original, aliased = (
+        resolve_provision_state(statute_id=sid, provision="section:1", as_of="2022-12-31")
+        for sid in (engine_id, alias)
+    )
+    assert original["provision_status"] == aliased["provision_status"] == "selected"
+    assert original["text"] == aliased["text"]
+    assert aliased["statute_id"] == aliased["query"]["statute_id"] == alias
+    locator = original["source_locator"]
+    assert aliased["source_locator"] == locator
+    assert locator["document_uri"] == "finlex://sd/2022/368/fin/main.xml"
+    assert locator["statute_id"] == engine_id
+    store = get_corpus_store(readonly=True)
+    try:
+        original_bytes = store.read_source(engine_id)
+        assert store.read_source(alias) is None
+    finally:
+        store.close()
+    assert original_bytes is not None
+    assert locator["artifact_digest"] == sha256(original_bytes).hexdigest()
+    start, end = locator["byte_span"]
+    assert b"0,50 euroa" in original_bytes[start:end]
 
 
 @pytest.mark.usefixtures("frozen_finlex")
