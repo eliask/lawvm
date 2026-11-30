@@ -51,7 +51,7 @@ fi
 # it does not start a heavy command.  An actual gate always takes the scoped
 # path below.
 if [[ $# -eq 1 && ( "$1" == "--help" || "$1" == "-h" ) ]]; then
-    exec ./scripts/ci_sharded.sh "$@"
+    LAWVM_CI_MEMCAP="$CI_MEMCAP" exec ./scripts/ci_sharded.sh "$@"
 fi
 
 if [[ "${LAWVM_CI_SYSTEMD_SCOPE:-}" != "$CI_MEMCAP" ]]; then
