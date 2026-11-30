@@ -1,7 +1,7 @@
 """Lineage and lightweight query helpers for timeline consumers."""
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Protocol
+from typing import Literal, Protocol
 from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.core.filter_result import RejectedItem
@@ -34,16 +34,8 @@ class _SelectionResult(Protocol):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _PrefixMigrationEvent:
-    from_address: LegalAddress
-    to_address: LegalAddress
-    effective: str
-    source_statute: str
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PrefixMigrationWave:
-    events_by_specificity: tuple[_PrefixMigrationEvent, ...]
+    events: tuple[MigrationEvent, ...]
     source_paths: frozenset[TreePath]
 
 
@@ -55,7 +47,7 @@ class _PrefixMigrationWavePlan:
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PrefixMigrationEventSignature:
     event_id: str
-    kind: str
+    kind: Literal["renumber", "move", "split", "merge"]
     from_path: TreePath
     from_special: FacetKind | None
     from_ordinals: tuple[tuple[int, int], ...]
@@ -106,7 +98,7 @@ def _prefix_migration_wave_plan_from_signature(
     as_of_date: str,
     not_before: str,
 ) -> _PrefixMigrationWavePlan:
-    waves: dict[str, list[_PrefixMigrationEvent]] = {}
+    waves: dict[str, list[MigrationEvent]] = {}
     for event_signature in events_signature:
         if as_of_date and event_signature.effective and event_signature.effective > as_of_date:
             continue
@@ -114,7 +106,9 @@ def _prefix_migration_wave_plan_from_signature(
             continue
         # One effective date is one wave. Source statute is not an order.
         waves.setdefault(event_signature.effective, []).append(
-            _PrefixMigrationEvent(
+            MigrationEvent(
+                event_id=event_signature.event_id,
+                kind=event_signature.kind,
                 from_address=LegalAddress(
                     path=event_signature.from_path,
                     special=event_signature.from_special,
@@ -132,27 +126,13 @@ def _prefix_migration_wave_plan_from_signature(
             )
         )
 
-    wave_items: list[_PrefixMigrationWave] = []
-    for _effective in sorted(waves):
-        wave_events = waves[_effective]
-        sorted_events = tuple(
-            sorted(
-                wave_events,
-                key=lambda item: (
-                    len(item.from_address.path),
-                    str(item.from_address),
-                    str(item.to_address),
-                ),
-                reverse=True,
-            )
+    return _PrefixMigrationWavePlan(waves=tuple(
+        _PrefixMigrationWave(
+            events=tuple(waves[effective]),
+            source_paths=frozenset(event.from_address.path for event in waves[effective]),
         )
-        wave_items.append(
-            _PrefixMigrationWave(
-                events_by_specificity=sorted_events,
-                source_paths=frozenset(event.from_address.path for event in sorted_events),
-            )
-        )
-    return _PrefixMigrationWavePlan(waves=tuple(wave_items))
+        for effective in sorted(waves)
+    ))
 
 
 def _path_may_match_any_prefix(path: TreePath, source_paths: frozenset[TreePath]) -> bool:
@@ -175,7 +155,9 @@ def _address_identity_prefix_matches(
         return False
     if address.path[: len(prefix.path)] != prefix.path:
         return False
-    if prefix.special is not None and address.special != prefix.special:
+    if prefix.special is not None and (
+        address.special != prefix.special or len(address.path) != len(prefix.path)
+    ):
         return False
     return all(
         address.ordinal_at(index) == prefix.ordinal_at(index)
@@ -223,6 +205,7 @@ class LineageSegment:
     from_address: LegalAddress
     to_address: LegalAddress
     event: MigrationEvent | None = None
+    enclosing_events: tuple[MigrationEvent, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.from_address, LegalAddress):
@@ -231,7 +214,18 @@ class LineageSegment:
             raise ValueError("LineageSegment.to_address must be a LegalAddress")
         if self.event is not None and not isinstance(self.event, MigrationEvent):
             raise ValueError("LineageSegment.event must be a MigrationEvent or None")
-
+        if type(self.enclosing_events) is not tuple:
+            raise ValueError("LineageSegment.enclosing_events must be a tuple")
+        if self.enclosing_events and (
+            self.event is None
+            or any(
+                not isinstance(enclosing, MigrationEvent)
+                or enclosing.effective != self.event.effective
+                or enclosing.source_statute != self.event.source_statute
+                for enclosing in self.enclosing_events
+            )
+        ):
+            raise ValueError("LineageSegment enclosing events must belong to the same source wave")
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _LineageOccupancyWindow:
@@ -928,6 +922,40 @@ def has_only_leaf_stable_scope_renumbers(
     return True
 
 
+def interacting_migration_events(
+    events: tuple[MigrationEvent, ...], *, as_of: str = ""
+) -> tuple[MigrationEvent, ...]:
+    """Find waves with independently addressed enclosing and specific moves."""
+    active = tuple(
+        event for event in events
+        if event.from_address != event.to_address
+        and (not as_of or not event.effective or event.effective <= as_of)
+    )
+    endpoints: dict[tuple[str, LegalAddress], set[int]] = {}
+    for index, event in enumerate(active):
+        for address in (event.from_address, event.to_address):
+            endpoints.setdefault((event.effective, address), set()).add(index)
+    related: set[int] = set()
+    for (effective, address), members in endpoints.items():
+        ancestor = address.parent()
+        while ancestor is not None:
+            parents = endpoints.get((effective, ancestor))
+            if parents and (parents != members or len(parents) > 1):
+                related.update(parents | members)
+            ancestor = ancestor.parent()
+    # Exact arrivals and departures join the enclosing component at their
+    # shared slot. Their origins may be visible only in the immutable base.
+    pending = list(related)
+    while pending:
+        event = active[pending.pop()]
+        for address in (event.from_address, event.to_address):
+            for member in endpoints.pop((event.effective, address), ()):
+                if member not in related:
+                    related.add(member)
+                    pending.append(member)
+    return tuple(event for index, event in enumerate(active) if index in related)
+
+
 def choose_materialization_lineage_decision(
     *,
     raw_timelines: dict[LegalAddress, ProvisionTimeline],
@@ -953,6 +981,17 @@ def choose_materialization_lineage_decision(
 
     Callers may still own the predicate classification itself.
     """
+    if interacting_migration_events(migration_events):
+        # Moving the rows first loses the pre-wave source and destination
+        # occupancy needed by the dated materializer.
+        return MaterializationLineageDecision(
+            timelines=raw_timelines,
+            timeline_source="raw",
+            lineage_plan=MaterializationLineagePlan(
+                mode="raw_with_migrations", migration_events=migration_events,
+            ),
+            reason=destination_occupancy_reason,
+        )
     if native_rebirth_after_renumber:
         return MaterializationLineageDecision(
             timelines=rekeyed_timelines,
@@ -1207,54 +1246,7 @@ def current_address_with_prefix_migrations_from_event_signatures(
     plan is built fresh. The Finnish migration ledger passes none and
     recomputes per distinct address query (measured negligible).
     """
-    normalize = normalize_address_fn or (lambda address: address)
-    current = normalize(original_address)
-    visited: set[LegalAddress] = {current}
-    address_chain: list[LegalAddress] = [current]
-
-    def _reject_prefix_branch(
-        candidates: tuple[tuple[_PrefixMigrationEvent, LegalAddress], ...],
-        frame: LegalAddress,
-    ) -> None:
-        """Reject one source prefix claiming incompatible successors.
-
-        The exact-address resolver already has this guard.  Prefix migration
-        must apply the same rule before its pre-act-frame ordering can make an
-        ambiguous source look deterministic: specificity/order is meaningful
-        for *different* source prefixes, never for two successors of one
-        identity.
-        """
-        successors_by_source: dict[LegalAddress, set[LegalAddress]] = {}
-        for event, normalized_event_from in candidates:
-            successor = normalize(
-                replace_address_prefix(
-                    frame,
-                    normalized_event_from,
-                    normalize(event.to_address),
-                )
-            )
-            successors_by_source.setdefault(normalized_event_from, set()).add(successor)
-        for source_prefix, successors in successors_by_source.items():
-            if len(successors) <= 1:
-                continue
-            rendered = ", ".join(sorted(str(address) for address in successors))
-            raise LineageBranchAmbiguityError(
-                f"{LineageBranchAmbiguityError.diagnostic_id}: migration source "
-                f"{source_prefix} has multiple successors for {frame}: {rendered}"
-            )
-
-    def _record_next_address(next_addr: LegalAddress) -> bool:
-        """Record one changed address, rejecting a reachable migration cycle."""
-        if next_addr == current:
-            return False
-        if next_addr in visited:
-            cycle_start = address_chain.index(next_addr)
-            cycle = tuple(address_chain[cycle_start:]) + (next_addr,)
-            raise LineageCycleError(cycle)
-        visited.add(next_addr)
-        address_chain.append(next_addr)
-        return True
-
+    current = normalize_address_fn(original_address) if normalize_address_fn else original_address
     plan_key = (migration_event_signatures, as_of_date, not_before)
     wave_plan = wave_plans.get(plan_key) if wave_plans is not None else None
     if wave_plan is None:
@@ -1263,83 +1255,23 @@ def current_address_with_prefix_migrations_from_event_signatures(
             wave_plans[plan_key] = wave_plan
 
     for wave in wave_plan.waves:
-        wave_start = normalize(current)
-        # A later wave may return to an address this walk already left.
-        # The visited set is the open wave, not the whole history.
-        visited = {wave_start}
-        address_chain = [wave_start]
-        if not _path_may_match_any_prefix(wave_start.path, wave.source_paths):
+        if normalize_address_fn is None and not _path_may_match_any_prefix(current.path, wave.source_paths):
             continue
-        applicable_wave_events: list[tuple[_PrefixMigrationEvent, LegalAddress]] = []
-        applied_specificity: list[int] = []
-        allowed_destination_source_prefixes: set[TreePath] = set()
-        for event in wave.events_by_specificity:
-            normalized_event_from = normalize(event.from_address)
-            if not _address_identity_prefix_matches(
-                wave_start,
-                normalized_event_from,
-            ):
-                continue
-            applicable_wave_events.append((event, normalized_event_from))
-        _reject_prefix_branch(tuple(applicable_wave_events), wave_start)
-        for event, normalized_event_from in applicable_wave_events:
-            normalized_current = normalize(current)
-            if not _address_identity_prefix_matches(
-                normalized_current,
-                normalized_event_from,
-            ):
-                continue
-            next_addr = normalize(
-                replace_address_prefix(
-                    current,
-                    event.from_address,
-                    event.to_address,
-                )
+        events = wave.events if normalize_address_fn is None else tuple(
+            MigrationEvent(
+                event_id=event.event_id,
+                kind=event.kind,
+                from_address=normalize_address_fn(event.from_address),
+                to_address=normalize_address_fn(event.to_address),
+                effective=event.effective,
+                source_statute=event.source_statute,
+                witness=event.witness,
             )
-            if not _record_next_address(next_addr):
-                continue
-            current = next_addr
-            event_specificity = len(normalized_event_from.path)
-            applied_specificity.append(event_specificity)
-            normalized_event_to = normalize(event.to_address)
-            for prefix_len in range(1, min(event_specificity, len(normalized_event_to.path) + 1)):
-                allowed_destination_source_prefixes.add(normalized_event_to.path[:prefix_len])
-
-        # Some recodification waves express a descendant relabel destination in
-        # a parent source frame that is itself relabeled later in the same act.
-        # Follow only those newly exposed ancestor relabels. This keeps sibling
-        # ancestor-only chains such as part III->IV and IV->V in the pre-act
-        # frame, while allowing section-level moves into a relabeled parent
-        # frame to land in the live post-wave container.
-        if not applied_specificity:
-            continue
-        max_specificity = max(applied_specificity)
-        applicable_ancestor_events: list[tuple[_PrefixMigrationEvent, LegalAddress]] = []
-        for event in wave.events_by_specificity:
-            normalized_event_from = normalize(event.from_address)
-            if len(normalized_event_from.path) >= max_specificity:
-                continue
-            if normalized_event_from.path not in allowed_destination_source_prefixes:
-                continue
-            normalized_current = normalize(current)
-            if not _address_identity_prefix_matches(
-                normalized_current,
-                normalized_event_from,
-            ):
-                continue
-            applicable_ancestor_events.append((event, normalized_event_from))
-        _reject_prefix_branch(tuple(applicable_ancestor_events), normalize(current))
-        for event, normalized_event_from in applicable_ancestor_events:
-            next_addr = normalize(
-                replace_address_prefix(
-                    current,
-                    event.from_address,
-                    event.to_address,
-                )
-            )
-            if not _record_next_address(next_addr):
-                continue
-            current = next_addr
+            for event in wave.events
+        )
+        successor = _same_wave_successor(current, events, address_prefix_matches=_default_address_prefix_matches)
+        if successor is not None:
+            current = successor.to_address
     return current
 
 
@@ -2461,30 +2393,107 @@ def _lineage_occurrence_waves(
     )
 
 
-def _same_wave_successors(
-    current: LegalAddress,
+def _same_wave_successor(
+    origin: LegalAddress,
     wave: tuple[MigrationEvent, ...],
     *,
     address_prefix_matches: Callable[[LegalAddress, LegalAddress], bool],
-) -> tuple[tuple[MigrationEvent, LegalAddress], ...]:
-    """Match one wave against the address occupied before that wave."""
+) -> LineageSegment | None:
+    """Project one occupant through simultaneously named source-frame changes."""
 
-    matches: list[tuple[MigrationEvent, LegalAddress]] = []
+    def _matches(address: LegalAddress, prefix: LegalAddress) -> bool:
+        return address_prefix_matches(address, prefix) and _address_identity_prefix_matches(address, prefix)
+
+    # A same-depth sibling move cannot capture an arriving occupant. We only
+    # reconsider strict ancestor frames after an explicitly addressed move.
+    moving: list[tuple[MigrationEvent, LegalAddress]] = []
     for event in wave:
-        if (
-            not address_prefix_matches(current, event.from_address)
-            or not _address_identity_prefix_matches(current, event.from_address)
-        ):
+        if not _matches(origin, event.from_address):
             continue
-        next_addr = replace_address_prefix(
-            current,
-            event.from_address,
-            event.to_address,
+        successor = replace_address_prefix(origin, event.from_address, event.to_address)
+        if successor != origin:
+            moving.append((event, successor))
+    if not moving:
+        return None
+    if len(moving) == 1:
+        (event, destination), = moving
+        if len(wave) == 1 or len(event.from_address.path) <= 1:
+            return LineageSegment(from_address=origin, to_address=destination, event=event)
+    maximum_depth = max(len(event.from_address.path) for event, _ in moving)
+    specific = tuple((event, address) for event, address in moving if len(event.from_address.path) == maximum_depth)
+    primary, first = min(specific, key=lambda pair: migration_event_sort_key(pair[0]))
+    initial_alternatives = {address for _, address in moving}
+    frame_source = primary.source_statute if all(
+        event.source_statute == primary.source_statute and event.kind in {"renumber", "move"}
+        for event, _ in specific
+    ) else ""
+
+    def _in_source_frame(event: MigrationEvent) -> bool:
+        return (
+            bool(primary.effective and frame_source)
+            and event.source_statute == frame_source
+            and event.kind in {"renumber", "move"}
         )
-        if next_addr == current:
-            continue
-        matches.append((event, next_addr))
-    return tuple(matches)
+
+    def _reject(alternatives: set[LegalAddress]) -> None:
+        rendered = ", ".join(sorted(str(address) for address in alternatives))
+        when = f" at {primary.effective}" if primary.effective else ""
+        raise LineageBranchAmbiguityError(
+            f"{LineageBranchAmbiguityError.diagnostic_id}: same-time "
+            f"migration occupants of {origin} disagree{when}: {rendered}"
+        )
+
+    if len(initial_alternatives) > 1 and any(
+        address != first
+        and (len(event.from_address.path) >= maximum_depth or not _in_source_frame(event))
+        for event, address in moving
+    ):
+        _reject(initial_alternatives)
+
+    # A descendant arrival can expose another enclosing source frame at each
+    # strictly shallower depth. Siblings at a depth already visited cannot
+    # capture the arrival.
+    ancestors: dict[int, list[MigrationEvent]] = {}
+    for event in wave:
+        source = event.from_address
+        depth = len(source.path)
+        if 0 < depth < maximum_depth:
+            ancestors.setdefault(depth, []).append(event)
+    current = first
+    visited = [origin, first]
+    enclosing_events: list[MigrationEvent] = []
+    for depth in sorted(ancestors, reverse=True):
+        successors: dict[LegalAddress, list[MigrationEvent]] = {}
+        independent_successors: set[LegalAddress] = set()
+        for event in ancestors[depth]:
+            source = event.from_address
+            if not _matches(current, source):
+                continue
+            successor = replace_address_prefix(current, source, event.to_address)
+            if successor == current:
+                continue
+            if not _in_source_frame(event):
+                if len(initial_alternatives) == 1 and _matches(origin, source):
+                    # An independently witnessed route to the same destination
+                    # supplies corroboration, not another edge to apply.
+                    continue
+                independent_successors.add(successor)
+            else:
+                successors.setdefault(successor, []).append(event)
+        if independent_successors:
+            _reject(independent_successors | successors.keys() | {current})
+        if len(successors) > 1:
+            _reject(set(successors))
+        if successors:
+            current, witnesses = next(iter(successors.items()))
+            if current in visited:
+                cycle_start = visited.index(current)
+                raise LineageCycleError(tuple(visited[cycle_start:]) + (current,))
+            visited.append(current)
+            enclosing_events.append(min(witnesses, key=migration_event_sort_key))
+    return LineageSegment(
+        from_address=origin, to_address=current, event=primary, enclosing_events=tuple(enclosing_events),
+    )
 
 
 def lineage_segments(
@@ -2501,47 +2510,21 @@ def lineage_segments(
     continued. Same-time edges are one wave matched against the pre-wave
     address: a shift or swap does not apply the next edge to the address
     just entered. A later return to an address already used is kept.
-    Two same-time successors are a branch residual, not an event-id choice.
+    A dated, single-act descendant move may compose with the act's enclosing
+    source-frame changes. Competing successors are a branch residual.
     """
 
     segments = [LineageSegment(from_address=original_address, to_address=original_address)]
     current = original_address
-    occupied_effective: str | None = None
-    for effective, wave in _lineage_occurrence_waves(
+    for _, wave in _lineage_occurrence_waves(
         migration_events,
         as_of_date=as_of_date,
     ):
-        if occupied_effective is not None and effective <= occupied_effective:
+        successor = _same_wave_successor(current, wave, address_prefix_matches=address_prefix_matches)
+        if successor is None:
             continue
-        matches = _same_wave_successors(
-            current,
-            wave,
-            address_prefix_matches=address_prefix_matches,
-        )
-        if not matches:
-            continue
-        successors = {address for _event, address in matches}
-        if len(successors) > 1:
-            rendered = ", ".join(sorted(str(address) for address in successors))
-            when = f" at {effective}" if effective else ""
-            raise LineageBranchAmbiguityError(
-                f"{LineageBranchAmbiguityError.diagnostic_id}: same-time "
-                f"migration occupants of {current} disagree{when}: {rendered}"
-            )
-        next_addr = next(iter(successors))
-        witness = min(
-            (event for event, address in matches if address == next_addr),
-            key=migration_event_sort_key,
-        )
-        segments.append(
-            LineageSegment(
-                from_address=current,
-                to_address=next_addr,
-                event=witness,
-            )
-        )
-        current = next_addr
-        occupied_effective = effective
+        segments.append(successor)
+        current = successor.to_address
     return tuple(segments)
 
 

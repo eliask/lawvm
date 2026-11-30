@@ -18,9 +18,10 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
+from datetime import date, timedelta
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, NamedTuple, Never, assert_never, final
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_selection import _RawQueryPopulation, TimelineRawQueryObservation, TimelineRawQueryRejection
@@ -78,9 +79,11 @@ from lawvm.core.timeline_consistency import (
 )
 from lawvm.core.timeline_lineage import (
     LineageBranchAmbiguityError,
+    LineageCycleError,
     affecting_acts as _affecting_acts,
     current_address_from_migration_events as _current_address_from_migration_events,
     diff_statute as _diff_statute,
+    interacting_migration_events,
     lineage_address_chain as _lineage_address_chain_helper,
     lineage_segments as _lineage_segments_helper,
     modified_by_act as _modified_by_act,
@@ -90,6 +93,7 @@ from lawvm.core.timeline_lineage import (
 )
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionState as _MaterializationSelectionState,
+    MigrationPrewaveOccupancy,
     SPARSE_PRESERVED_TAIL_ATTR as _SPARSE_PRESERVED_TAIL_ATTR,
     apply_overlays as _apply_overlays_impl,
     admit_replay_bound_absences as _admit_replay_bound_absences,
@@ -98,6 +102,7 @@ from lawvm.core.timeline_materialization import (
     materialize_root_nodes as _materialize_root_nodes,
     project_materialization_selection_states as _project_materialization_selection_states,
     top_level_supplement_active as _top_level_supplement_active,
+    withhold_detached_migration_scopes,
 )
 from lawvm.core.stage_result import StageResult
 from lawvm.core.frozen_values import _jsonable_value
@@ -8315,6 +8320,7 @@ def _materialize_pit_ex_captured(
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
     ] = _iter_timeline_base_seed_nodes,
     _admit_absences: Callable[..., None] = _admit_replay_bound_absences,
+    _synthesized_addresses: set[LegalAddress] | None = None,
 ) -> MaterializationResult:
     """Reconstruct an IRStatute at a specific point in time.
 
@@ -8695,12 +8701,74 @@ def _materialize_pit_ex_captured(
                     for version in expired_temporary_versions
                 )
 
+    detached_wave: tuple[MigrationEvent, ...] = ()
+    if lineage_plan is not None and lineage_plan.mode != "raw_with_migrations":
+        detached_wave = interacting_migration_events(lineage_plan.migration_events, as_of=as_of)
+        if detached_wave:
+            migration_events = tuple(event for event in migration_events if event not in detached_wave)
+            selection_migration_events = tuple(event for event in selection_migration_events if event not in detached_wave)
+    interacting = interacting_migration_events(migration_events, as_of=as_of)
+    prewaves: list[MigrationPrewaveOccupancy] = []
+    query_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] = {}
+    events_by_date: dict[str, list[MigrationEvent]] = {}
+    for event in interacting:
+        events_by_date.setdefault(event.effective, []).append(event)
+    for effective, wave in sorted(events_by_date.items()):
+        prior = None
+        synthesized: set[LegalAddress] = set()
+        # A previous move in the same region needs verified assignment
+        # history. An independently addressed region has the same pre-wave
+        # occupants with or without those earlier moves.
+        try:
+            wave_date = date.fromisoformat(effective)
+        except ValueError:
+            wave_date = None
+        if (
+            base is not None
+            and wave_date is not None
+            and wave_date > date.min
+            and wave_date.isoformat() == effective
+        ):
+            before_wave = (wave_date - timedelta(days=1)).isoformat()
+            prior = _materialize_pit_ex_captured(
+                timelines, before_wave, base=base, territory=territory,
+                query_type=query_type, label_norm=label_norm,
+                expires_as_of=expires_as_of and min(expires_as_of, before_wave),
+                admission_context=admission_context,
+                version_index_account=version_index_account,
+                required_effect_influence_account=required_effect_influence_account,
+                version_deltas=version_deltas, _iter_seed_nodes=_iter_seed_nodes,
+                _admit_absences=_admit_absences,
+                _synthesized_addresses=synthesized,
+            )
+        prewaves.append(MigrationPrewaveOccupancy.observe(
+            tuple(wave), prior, synthesized - base_addresses, base_addresses,
+            earlier_events=tuple(
+                event for event in migration_events
+                if event.from_address != event.to_address and (not event.effective or event.effective < effective)
+            ),
+        ))
+    first_observed = min((cut.enclosing_wave[0].effective for cut in prewaves if cut.visible is not None), default=None)
+    if first_observed is not None:
+        newer_selected = {
+            state.address: state.version for state in selection_states
+            if state.version is not None and state.version.effective > first_observed
+        }
+        if newer_selected:
+            query_ownership = selected_timeline_snapshot_ownership(
+                newer_selected,
+                version_index_account=version_index_account,
+                version_deltas=version_deltas,
+                timelines=timelines,
+            )
     materialization_projection = _project_materialization_selection_states(
         selection_states,
         migration_events,
         as_of=as_of,
         source_suppression_events=selection_migration_events,
         timeline_issue_sink=selection_issues,
+        prewaves=prewaves,
+        query_ownership=query_ownership,
     )
     # Projection owns frozen maps; enrichment owns mutable working copies.
     active = dict(materialization_projection.active)
@@ -8713,7 +8781,10 @@ def _materialize_pit_ex_captured(
         admission_context=admission_context,
         timeline_issue_sink=selection_issues,
     )
-    ambiguous_address_tuple = materialization_projection.ambiguous_addresses
+    ambiguous_address_tuple = tuple(dict.fromkeys((
+        *materialization_projection.ambiguous_addresses,
+        *withhold_detached_migration_scopes(active, active_versions, detached_wave, selection_issues),
+    )))
     lineage_branch_addresses = {
         issue.address
         for issue in selection_issues
@@ -8733,7 +8804,7 @@ def _materialize_pit_ex_captured(
                 as_of_date=as_of,
                 address_prefix_matches=_address_prefix_matches,
             )
-        except LineageBranchAmbiguityError as exc:
+        except (LineageBranchAmbiguityError, LineageCycleError) as exc:
             if address not in lineage_branch_addresses:
                 lineage_branch_addresses.add(address)
                 _record_timeline_issue(
@@ -9027,6 +9098,10 @@ def _materialize_pit_ex_captured(
         return False
 
     for addr in list(active):
+        if addr in materialization_projection.migration_arrivals:
+            # These are arrivals into the earlier selected forest. Its older
+            # snapshot cannot close the space opened by the dated move.
+            continue
         parent = addr.parent()
         ancestors: list[LegalAddress] = []
         while parent is not None:
@@ -9268,6 +9343,8 @@ def _materialize_pit_ex_captured(
         emit_warnings=False,
         record_issue=_record_timeline_issue,
         snapshot_ownership=snapshot_ownership,
+        migration_arrivals=materialization_projection.migration_arrivals,
+        synthesized_addresses=_synthesized_addresses,
     )
     supplements = _materialize_root_nodes(
         list(base.supplements) if base else [],
@@ -9282,6 +9359,7 @@ def _materialize_pit_ex_captured(
         emit_warnings=False,
         record_issue=_record_timeline_issue,
         snapshot_ownership=snapshot_ownership,
+        migration_arrivals=materialization_projection.migration_arrivals,
     )
 
     statute_id = base.statute_id if base else "unknown/unknown"
