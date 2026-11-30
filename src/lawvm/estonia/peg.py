@@ -4948,6 +4948,28 @@ def extract_ee_ops(
     if has_structural_repeal:
         repeal = _read_ee_repeal_subject(clause.operand or "")
         proposed = _ee_proposed_repeal_members(ops)
+        if repeal is not None and proposed is not None and (excess := proposed - repeal.body_members):
+            sentence_hosts = frozenset(
+                _EERepealMember(address=member.address)
+                for member in repeal.body_members if member.sentence_indexes
+            )
+            independent = proposed & repeal.body_members
+            if (
+                independent and excess <= sentence_hosts
+                and not any(
+                    member.address.path[:extra.address.depth()] == extra.address.path
+                    or extra.address.path[:member.address.depth()] == member.address.path
+                    for member in independent for extra in excess
+                )
+            ):
+                # The source completely identifies the independently named
+                # repeals. The coarse proposal for a sentence stays unadmitted
+                # and the exact missing sentence is reported below.
+                ops = [
+                    op for op in ops
+                    if op.action is not StructuralAction.REPEAL or _EERepealMember(address=op.target) not in excess
+                ]
+                proposed = independent
         if repeal is None or proposed is None or not proposed <= repeal.body_members:
             ops = [_ee_parse_residual_op(
                 per_op_clause_text, source, seq_start, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
