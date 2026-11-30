@@ -8,11 +8,15 @@ carries the clause, it is reported as ``ee_cross_act_transitional_repeal_unlower
 (strict disposition ``block``) with the clause snippet, and the target text is kept.
 """
 
+from argparse import Namespace
+import json
+import xml.etree.ElementTree as ET
+
 import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.estonia.fetch import _DEFAULT_RT_DB, open_rt_archive
+from lawvm.estonia.fetch import _DEFAULT_RT_DB, fetch_rt_xml, open_rt_archive
 from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
 from lawvm.replay_adjudication import CompileAdjudication
 
@@ -20,6 +24,17 @@ _RULE_ID = "ee_cross_act_transitional_repeal_unlowered"
 _TITLE = "Proovi kord"
 _TITLE_CITATION = "Vabariigi Valitsuse 1. jaanuari 2000. a määruse nr 1 „Proovi kord”"
 _REPEAL_STEM = _TITLE_CITATION + " §-d 2–4 tunnistatakse kehtetuks"
+_BUDGET_LAW = "103022011005"
+_JANUARY_REDACTION = "103022011007"
+_REPEAL_ACT = "13361493"
+_APPLICATION_UNRESOLVED = "statutory_repeal_application_scope_unproved"
+_JANUARY_PROVISIONS = (*(str(number) for number in range(1, 26)), "26_1")
+
+
+def _sections_by_label(node: IRNode) -> dict[str, IRNode]:
+    if node.kind is IRNodeKind.SECTION and node.label is not None:
+        return {node.label: node}
+    return {label: section for child in node.children for label, section in _sections_by_label(child).items()}
 
 
 def _transitional_act_xml(*paragraphs: str, section_title: str = "Rakendussätted") -> bytes:
@@ -108,6 +123,159 @@ def test_real_mixed_list_lowered_by_the_amendment_parser_is_not_reported() -> No
     }
     assert repealed == expected
     assert not [a for a in adjudications if a.kind == _RULE_ID]
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_archived_dated_repeals_explain_stated_dates_without_asserting_application(capsys) -> None:
+    from lawvm.estonia.replay import replay_ee_to_pit
+    from lawvm.tools.ee_explain import main
+
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        december = replay_ee_to_pit(_BUDGET_LAW, "2011-12-31", archive=archive, oracle_id=_BUDGET_LAW)
+        january = replay_ee_to_pit(_BUDGET_LAW, "2012-01-01", archive=archive, oracle_id=_JANUARY_REDACTION)
+        june = replay_ee_to_pit(_BUDGET_LAW, "2012-06-30", archive=archive, oracle_id=_JANUARY_REDACTION)
+
+    for result in (december, january, june):
+        assert result.error is None and result.replayed is not None
+        sections = _sections_by_label(result.replayed.body)
+        assert all(not sections[number].attrs.get("kehtetu") for number in (*_JANUARY_PROVISIONS, "26"))
+        assert not any(
+            op.action is StructuralAction.REPEAL
+            and op.target.path in {(("section", number),) for number in _JANUARY_PROVISIONS}
+            for op in result.compiled_ops
+        )
+    assert december.replayed and january.replayed and june.replayed and january.oracle
+    assert _sections_by_label(january.oracle.body)["26_1"].attrs["kehtetu"] is True
+    assert _sections_by_label(january.replayed.body)["26"] == _sections_by_label(december.replayed.body)["26"]
+    assert january.replayed.body == june.replayed.body
+    assert {op.target.path for op in january.compiled_ops} == {
+        (("section", "8"), ("subsection", number)) for number in ("6", "7", "8", "9")
+    } | {(("section", "8_1"),)}
+
+    args = Namespace(base_id=_BUDGET_LAW, oracle_id=_JANUARY_REDACTION, verbose=False, json=True)
+    main(args)
+    report = json.loads(capsys.readouterr().out)
+    january_notice, july_notice = [row for row in report["adjudications"] if row["kind"] == _RULE_ID]
+    for finding in (january_notice, july_notice):
+        assert finding["source_statute"] == f"ee/{_REPEAL_ACT}"
+        assert finding["blocking"] is True
+        assert finding["detail"]["strict_disposition"] == "block"
+        assert finding["detail"]["source_section"] == "66"
+        assert "unresolved" in finding["message"]
+    details = january_notice["detail"]
+    assert details["reason"] == _APPLICATION_UNRESOLVED
+    assert details["source_subsection"] == "1"
+    assert details["stated_date"] == "2012-01-01"
+    assert details["stated_repeal_scope"] == "provisions"
+    assert details["stated_provisions"] == [f"section:{number}" for number in _JANUARY_PROVISIONS]
+    assert "26¹" in details["clause_text"]
+    assert any(
+        clause.startswith("§ 59. (2) 2011. aasta eelarve")
+        and "valla- ja linnaeelarve seaduse ja sellest lähtuvalt kehtestatud õigusaktide alusel" in clause
+        for clause in details["application_clauses"]
+    )
+    assert july_notice["detail"]["source_subsection"] == "2"
+    assert july_notice["detail"]["stated_date"] == "2012-07-01"
+    assert july_notice["detail"]["stated_repeal_scope"] == "whole_act"
+    assert july_notice["detail"]["stated_provisions"] == []
+
+    args.json = False
+    main(args)
+    text = capsys.readouterr().out
+    assert "Repeals withheld" in text
+    assert "§66(1)" in text and "§66(2)" in text
+    assert "Date stated in source 2012-01-01" in text
+    assert "Date stated in source 2012-07-01" in text
+    assert "§ 59. (2) 2011. aasta eelarve" in text
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+@pytest.mark.parametrize(("governing_text", "isolate_repeal"), [
+    ("Käesolevat seadust rakendatakse alates 2012. aasta 1. septembrist.", False),
+    ("Käesolevat seadust kohaldatakse üksnes volikogu nõusolekul.", False),
+    ("Käesolevat seadust rakendatakse 2020. aasta ja sellele järgnevate aastate suhtes.", False),
+    ("Käesolevat seadust kohaldatakse üksnes volikogu nõusolekul.", True),
+])
+def test_application_changes_do_not_become_unconditional_statutory_repeals(
+    governing_text: str, isolate_repeal: bool,
+) -> None:
+    from lawvm.estonia.replay import replay_ee_to_pit
+
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        source = ET.fromstring(fetch_rt_xml(_REPEAL_ACT, archive))
+        application = next(
+            row for row in source.iterfind(".//{*}paragrahv")
+            if row.findtext("{*}paragrahvPealkiri") == "Seaduse rakendamine"
+        )
+        original = application.find("{*}loige/{*}sisuTekst/{*}tavatekst")
+        assert original is not None and "2012. aasta" in (original.text or "")
+        original.text = governing_text
+        if isolate_repeal:
+            repeal = next(
+                row for row in source.iterfind(".//{*}paragrahv")
+                if row.findtext("{*}paragrahvNr") == "66"
+            )
+            heading = repeal.find("{*}paragrahvPealkiri")
+            whole_repeal = repeal.find("{*}loige[{*}loigeNr='2']")
+            assert heading is not None and whole_repeal is not None
+            heading.text = "Valla- ja linnaeelarve seaduse muutmine"
+            repeal.remove(whole_repeal)
+        raw = ET.tostring(source, encoding="utf-8")
+
+        class ArchiveView:
+            def get(self, url: str) -> bytes | None:
+                if url == f"https://www.riigiteataja.ee/akt/{_REPEAL_ACT}.xml":
+                    return raw
+                return archive.get(url)
+
+        result = replay_ee_to_pit(_BUDGET_LAW, "2012-01-01", archive=ArchiveView(), oracle_id=_JANUARY_REDACTION)
+    assert result.error is None and result.replayed is not None
+    sections = _sections_by_label(result.replayed.body)
+    assert all(not sections[number].attrs.get("kehtetu") for number in (*_JANUARY_PROVISIONS, "26"))
+    [finding] = [row for row in result.adjudications if row.detail.get("reason") == _APPLICATION_UNRESOLVED]
+    assert finding.blocking is True
+    assert finding.detail["stated_date"] == "2012-01-01"
+    assert any(governing_text in clause for clause in finding.detail["application_clauses"])
+    if isolate_repeal:
+        assert len(finding.detail["withheld_op_ids"]) == len(_JANUARY_PROVISIONS)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_public_dated_replay_serializes_nested_source_findings(capsys) -> None:
+    from lawvm.tools.ee_replay import main
+
+    main(Namespace(
+        base_id=_BUDGET_LAW, as_of="2012-01-01", archive=None, verbose=False,
+        show_text=False, json=True,
+    ))
+    report = json.loads(capsys.readouterr().out)
+    assert report["error"] is None
+    assert any(
+        isinstance(finding["detail"].get("shape_markers"), dict)
+        for finding in report["adjudications"]
+    )
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+@pytest.mark.parametrize(
+    ("source_id", "title", "source_fragment", "reason"),
+    [
+        ("12765603", "Riigilõivuseadus", "välja arvatud käesoleva paragrahvi lõikes 2",
+         "ee_instruction_exception_unread"),
+        ("26568", "Mootorsõidukiaktsiisi seadus", "tunnistatakse kehtetuks alates 2003. aasta 1. jaanuarist",
+         "ee_unparsed_operation_clause"),
+    ],
+)
+def test_other_archived_whole_act_repeals_do_not_become_provision_repeals(
+    source_id: str, title: str, source_fragment: str, reason: str,
+) -> None:
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        source = archive.get(f"https://www.riigiteataja.ee/akt/{source_id}.xml")
+    assert source and source_fragment.encode() in source
+    ops = parse_ee_amendment_ops(source, f"ee/{source_id}", target_title=title)
+    [refused] = [op for op in ops if source_fragment in op.raw_text]
+    assert refused.witness_rule_id == reason
+    assert refused.target.path == ()
 
 
 def test_exception_in_the_section_list_is_reported_not_lowered() -> None:

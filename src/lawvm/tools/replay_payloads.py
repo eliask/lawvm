@@ -12,6 +12,7 @@ from lawvm.core.evidence_surface_report import (
     EvidenceSurfaceReport,
     freeze_evidence_surface_detail,
 )
+from lawvm.core.frozen_values import _jsonable_value
 from lawvm.core.adjudication_evidence import (
     adjudication_finding_evidence_rows,
     adjudication_kind_counts,
@@ -35,7 +36,7 @@ def _text_field(value: Any, *, default: str = "") -> str:
     return str(value)
 
 
-def _adjudication_to_dict(adjudication: Any) -> dict[str, Any]:
+def replay_adjudication_to_dict(adjudication: Any) -> dict[str, Any]:
     return {
         "kind": _text_field(getattr(adjudication, "kind", None), default="compile_adjudication"),
         "message": _text_field(getattr(adjudication, "message", None)),
@@ -43,7 +44,10 @@ def _adjudication_to_dict(adjudication: Any) -> dict[str, Any]:
         "op_id": _text_field(getattr(adjudication, "op_id", None)),
         "blocking": bool(adjudication.blocking),
         "phase": _text_field(getattr(adjudication, "phase", None)),
-        "detail": dict(getattr(adjudication, "detail", {}) or {}),
+        "detail": _jsonable_value(
+            dict(getattr(adjudication, "detail", {}) or {}),
+            path="replay_adjudication.detail",
+        ),
     }
 
 
@@ -152,7 +156,7 @@ def _uk_replay_adjudication_to_dict(adjudication: Any) -> dict[str, Any]:
         classify_uk_replay_adjudication_bucket,
     )
 
-    payload = _adjudication_to_dict(adjudication)
+    payload = replay_adjudication_to_dict(adjudication)
     owner_phase = uk_phase_owner_for_replay_adjudication(adjudication)
     bucket = classify_uk_replay_adjudication_bucket(payload["kind"])
     authorization = uk_execution_authorization_from_replay_adjudication(
@@ -319,7 +323,7 @@ def build_no_replay_payload(
         "ops_count": int(getattr(result, "n_ops", 0) or 0),
         "adjudications_count": len(adjudications),
         "adjudication_kind_counts": adjudication_kind_counts(adjudications),
-        "adjudications": [_adjudication_to_dict(adjudication) for adjudication in adjudications],
+        "adjudications": [replay_adjudication_to_dict(adjudication) for adjudication in adjudications],
         "evidence": {
             "finding_rows": [row.to_dict() for row in finding_rows],
         },
@@ -412,7 +416,7 @@ def build_ee_replay_payload(
         "ops_count": int(getattr(result, "n_ops", 0) or 0),
         "adjudications_count": len(adjudications),
         "adjudication_kind_counts": adjudication_kind_counts(adjudications),
-        "adjudications": [_adjudication_to_dict(adjudication) for adjudication in adjudications],
+        "adjudications": [replay_adjudication_to_dict(adjudication) for adjudication in adjudications],
         "evidence": {
             "finding_rows": [row.to_dict() for row in finding_rows],
         },

@@ -990,6 +990,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_self_consistency_fail_loud.py",
     ),
     "estonia_replay_semantics": (
+        "test_ee_amendment_subject_replay.py",
         "test_ee_apply_conserved.py",
         "test_ee_apply_semantics.py",
         "test_ee_apply_filter_result.py",
