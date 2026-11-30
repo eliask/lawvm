@@ -218,7 +218,10 @@ def test_bound_cli_refuses_changed_source_revision(
         return data
 
     monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", read_changed)
-    reason = "missing_checked_base_origin" if changed_work == "2023/127" else "history_not_compiled"
+    reason = (
+        "missing_checked_base_origin" if changed_work == "2023/127"
+        else "parent_source_terminal_unresolved:source_terminals[0]"
+    )
     with pytest.raises(SystemExit) as refused:
         _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-26")
     assert refused.value.code == 1
@@ -226,6 +229,8 @@ def test_bound_cli_refuses_changed_source_revision(
     assert output.out == ""
     assert "2023/127 section:4 as of 2026-01-26" in output.err
     assert reason in output.err
+    if changed_work == "2026/87":
+        assert "Sources cited by replay checks: 2026/87 (unresolved)" in output.err
     (request,) = process_requests
     assert request.amendment_id == "2026/87"
     # The original check owns the original refusal downstream of the handoff.

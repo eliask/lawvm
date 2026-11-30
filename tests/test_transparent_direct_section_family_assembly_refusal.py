@@ -801,16 +801,13 @@ def test_replay_xml_in_family_witness_raises_typed_refusal() -> None:
         == FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0
     )
     assert evaluation.scoped_source_legal_topology_check_violations == ()
-    # The farchive `fin/main.xml` census supplies the checked base origin;
-    # history itself is still uncompiled on this no-strict-profile request.
-    assert evaluation.reason_code.startswith(
-        "selected_legal_state_cut_unavailable:history_not_compiled"
-    )
     assert evaluation.private_history_refusal is not None
     assert evaluation.private_history_refusal.refusal_kind == (
         "FinlandParentCompositionReceivingOutcomeRefusal"
     )
-    assert "private_history_refused:" in evaluation.reason_code
+    assert "history_not_compiled" not in evaluation.reason_code
+    assert "parent_source_terminal_unresolved:source_terminals[0]" in evaluation.reason_code
+    assert "outside_fragment_residuals=14:documentary=14,unresolved=0" in evaluation.reason_code
 
 
 def test_selected_state_presence_is_the_cut_owner_answer_not_a_constant(

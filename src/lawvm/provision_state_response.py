@@ -194,16 +194,25 @@ def emit_finnish_replay_refusal(args: Any, refusal: ValueError) -> bool:
             f"{subject} ({evaluation.reason_code}).",
             file=sys.stderr,
         )
-        return True
-    disagreement = refusal.finland_disagreement
+        parent = refusal.__cause__
+        if not isinstance(parent, (
+            FinlandParentCompositionReceivingOutcomeRefusal, FinlandParentCompositionReceivingRefusal,
+        )):
+            return True
+    else:
+        parent = refusal
+    disagreement = parent.finland_disagreement
     if not disagreement.findings:
-        return False
+        return isinstance(refusal, TransparentDirectSectionFamilyAssemblyRefusal)
     primary = disagreement.findings[0]
-    print(
-        f"lawvm {command}: replay refused for {subject} ({primary.code.value}). "
-        f"{primary.detail}",
-        file=sys.stderr,
-    )
+    if isinstance(refusal, TransparentDirectSectionFamilyAssemblyRefusal):
+        print(primary.detail, file=sys.stderr)
+    else:
+        print(
+            f"lawvm {command}: replay refused for {subject} ({primary.code.value}). "
+            f"{primary.detail}",
+            file=sys.stderr,
+        )
     # A finding indexes the candidate that was actually checked.
     terminal_paths = {finding.path.partition(".")[0] for finding in disagreement.findings}
     sources = dict.fromkeys(
