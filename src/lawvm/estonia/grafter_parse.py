@@ -9,6 +9,7 @@ ops lanes. ``grafter`` re-imports every public name below so existing
 """
 
 import re
+from datetime import date
 from dataclasses import replace
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, cast
@@ -1400,6 +1401,81 @@ def _detect_ns(root: XmlElement) -> str:
     return NS_BASE
 
 
+_GENITIVE_MONTHS = (
+    "jaanuari", "veebruari", "märtsi", "aprilli", "mai", "juuni",
+    "juuli", "augusti", "septembri", "oktoobri", "novembri", "detsembri",
+)
+
+
+def _mark_published_regulation_items(root: XmlElement, children: tuple[IRNode, ...], title: str) -> tuple[IRNode, ...]:
+    """Retain the printed list and regulation citation on its unnumbered container."""
+    if len(children) != 1 or children[0].kind is not IRNodeKind.SECTION or len(children[0].children) != 1:
+        return children
+    section = children[0]
+    paragraph = section.children[0]
+    if paragraph.kind is not IRNodeKind.SUBSECTION or not paragraph.children or section.text:
+        return children
+    if root.findtext("{*}metaandmed/{*}dokumentLiik") != "määrus":
+        return children
+    provisions = root.findall("{*}sisu/{*}paragrahv")
+    if len(provisions) != 1:
+        return children
+    provision = provisions[0]
+    display = provision.find("{*}kuvatavNr")
+    paragraphs = provision.findall("{*}loige")
+    if display is None or (display.text or "").strip() or len(paragraphs) != 1:
+        return children
+    original = paragraphs[0]
+    if any(original.findtext("{*}" + tag, "").strip() for tag in ("kuvatavNr", "loigeNr")):
+        return children
+    source_items = original.findall("{*}alampunkt")
+    if len(source_items) != len(paragraph.children):
+        return children
+    for printed, item in zip(source_items, paragraph.children, strict=True):
+        if (
+            item.kind is not IRNodeKind.ITEM or not item.label or not item.label.isdecimal()
+            or printed.findtext("{*}alampunktNr", "").strip() != item.label
+            or printed.findtext("{*}kuvatavNr", "").strip() != f"{item.label})"
+        ):
+            return children
+    issuer = root.findtext("{*}metaandmed/{*}valjaandja", "").strip()
+    enacted = root.findtext("{*}metaandmed/{*}vastuvoetud/{*}aktikuupaev", "")
+    number = root.findtext("{*}metaandmed/{*}vastuvoetud/{*}aktiNr", "").strip()
+    if not title or not issuer.endswith("minister") or not number.isdecimal():
+        return children
+    try:
+        day = date.fromisoformat(enacted[:10])
+    except ValueError:
+        return children
+    citation = f'{issuer[:-len("minister")]}ministri {day.day}. {_GENITIVE_MONTHS[day.month-1]} {day.year}. a määrust nr {number} „{title}”'
+    attrs = {**paragraph.attrs, "ee_work_item_citation": citation}
+    ref = root.find("{*}metaandmed/{*}avaldamismarge")
+    if ref is not None:
+        gazette = ref.findtext("{*}RTosa", "").strip()
+        issued = ref.findtext("{*}avaldamineKuupaev", "")[:10]
+        article = ref.findtext("{*}RTartikkel", "").strip()
+        try:
+            published = date.fromisoformat(issued)
+        except ValueError:
+            published = None
+        if published and gazette and article.isdecimal():
+            attrs["ee_work_item_publication"] = f"({gazette}, {published:%d.%m.%Y}, {article})"
+    return (replace(section, children=(replace(paragraph, attrs=attrs),)),)
+
+
+def published_regulation_item_parent(body: IRNode) -> IRNode | None:
+    if len(body.children) != 1:
+        return None
+    section = body.children[0]
+    if section.kind is not IRNodeKind.SECTION or section.text or len(section.children) != 1:
+        return None
+    paragraph = section.children[0]
+    if paragraph.kind is not IRNodeKind.SUBSECTION or not paragraph.attrs.get("ee_work_item_citation"):
+        return None
+    labels = {item.label for item in paragraph.children if item.kind is IRNodeKind.ITEM and item.label}
+    return paragraph if len(labels) == len(paragraph.children) else None
+
+
 def parse_ee_statute(xml_bytes: bytes, statute_id: str = "") -> IRStatute:
     """Parse a tyviseadus or maarus XML document → IRStatute.
 
@@ -1455,6 +1531,7 @@ def parse_ee_statute(xml_bytes: bytes, statute_id: str = "") -> IRStatute:
 
     expanded_children = tuple(_expand_range_sections(body_children))
     expanded_children = _canonicalize_singleton_empty_section_label(expanded_children)
+    expanded_children = _mark_published_regulation_items(root, expanded_children, title)
     body = IRNode(kind=IRNodeKind.BODY, label=None, text="", children=expanded_children)
 
     # Metadata

@@ -71,6 +71,12 @@ class EESubsectionSelectionMeta:
     plain_numeric_ranges: tuple[tuple[str, str], ...] = ()
     label_ranges: tuple[tuple[str, str], ...] = ()
 
+    def for_repeal_member(self, label: str) -> EESubsectionSelectionMeta:
+        """A plain list lowers once per label. Ranges retain their live-member selection."""
+        if self.plain_numeric_ranges or self.label_ranges:
+            return self
+        return EESubsectionSelectionMeta(explicit_labels=(label,))
+
 
 @dataclass(frozen=True)
 class EEItemSelectionMeta:

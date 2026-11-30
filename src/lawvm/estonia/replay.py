@@ -2191,6 +2191,7 @@ def replay_ee_to_pit(
                 amend_xml,
                 f"ee/{ref.aktViide}",
                 target_title=base.title,
+                target_statute=base,
                 ref_effective=ref.joustumine,
                 has_earlier_same_act_slice=any(
                     candidate.joustumine < ref.joustumine
@@ -2309,6 +2310,7 @@ def replay_ee_to_pit(
                     amend_xml,
                     f"ee/{ref.aktViide}",
                     target_title=base.title,
+                    target_statute=base,
                     ref_effective=ref.joustumine,
                     has_earlier_same_act_slice=any(
                         candidate.aktViide == ref.aktViide
