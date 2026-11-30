@@ -1652,6 +1652,9 @@ def _admit_temporal_occurrences(
     admit_expiry: bool,
 ) -> tuple[TemporalApplicabilityClaimOccurrence, ...]:
     """Canonical admission for one atom; expiry is profile-gated."""
+    # The whole-work validity reader returns one date. It cannot bind that
+    # date to separate competing expiry occurrences in the same source atom.
+    single_expiry = admit_expiry and sum(clause.kind is MetaClauseKind.EXPIRY for clause in clauses) == 1
     admitted: list[TemporalApplicabilityClaimOccurrence] = []
     for clause in clauses:
         commencement = _admit_fixed_date_commencement(
@@ -1659,7 +1662,7 @@ def _admit_temporal_occurrences(
         )
         if commencement is not None:
             admitted.append(commencement)
-        if admit_expiry:
+        if single_expiry:
             expiry = _admit_fixed_date_expiry(clause, atom=atom, text=text)
             if expiry is not None:
                 admitted.append(expiry)

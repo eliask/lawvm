@@ -491,6 +491,47 @@ def test_2021_186_mints_checked_origin_with_separate_expiry() -> None:
     ] == [("2021-03-11", 4)]
 
 
+@pytest.mark.parametrize(
+    ("antecedent", "expiry"),
+    [
+        ("Tämä asetus", "Laki on voimassa 30 päivään huhtikuuta 2021."),
+        ("Toinen asetus", "Asetus on voimassa 30 päivään huhtikuuta 2021."),
+        ("Tämä asetus", "Toinen asetus on voimassa 30 päivään huhtikuuta 2021."),
+        ("Tämä asetus", "Erityisasetus on voimassa 30 päivään huhtikuuta 2021."),
+        ("Tämä asetus", '"Asetus on voimassa 30 päivään huhtikuuta 2021."'),
+        ("Tämä asetus", "Jos asetus on voimassa 30 päivään huhtikuuta 2021."),
+        ("Tämä asetus", "Asetus on voimassa 30 päivään huhtikuuta 2021, jos valmius jatkuu."),
+        (
+            "Tämä asetus",
+            "Asetus on voimassa 30 päivään huhtikuuta 2021. Asetus on voimassa vuoden 2022 loppuun.",
+        ),
+    ],
+)
+def test_original_source_withholds_unbound_follow_on_expiry(antecedent: str, expiry: str) -> None:
+    store = get_corpus_store(readonly=True)
+    try:
+        archived = store.read_source("2021/186")
+    finally:
+        store.close()
+    if archived is None:
+        pytest.skip("2021/186 is not in this archive")
+    original = "Tämä asetus tulee voimaan 11 päivänä maaliskuuta 2021. Asetus on voimassa 30 päivään huhtikuuta 2021."
+    replacement = f"{antecedent} tulee voimaan 11 päivänä maaliskuuta 2021. {expiry}"
+    assert archived.count(original.encode()) == 1
+    request = _request(
+        "2021/186",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+        payload_override=archived.replace(original.encode(), replacement.encode()),
+    )
+    composition = body.compute_finland_body_fragment_composition(request)
+    assert composition.outcome is FragmentCompositionOutcome.WITHHELD
+    assert composition.source_owned_closure is not None
+    assert all(
+        fact.claim_kind is not body.FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY
+        for fact in composition.source_owned_closure.fixed_dates
+    )
+
+
 def test_2024_482_relative_one_year_expiry_mints_checked_origin() -> None:
     """A relative fixed term resolves from the same-sentence commencement."""
 

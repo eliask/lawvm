@@ -1242,22 +1242,6 @@ WHOLE_LAW_VALIDITY_REMAINDER_RE = re.compile(
 # Whole-law subjecthood requires the explicit "Tämä ..." in the same
 # sentence as "on voimassa".
 
-# The conservative default above is correct for amendment texts. An original
-# whole-work source is a different context: its own voimaantulosäännös cannot
-# refer to a prior target act, so the bare act-word follow-on is same-act.
-# Callers that have established that context opt in explicitly.
-BARE_ACT_VALIDITY_REMAINDER_RE = compile_classifier_regex(
-    r'(?:Laki|Asetus|Päätös)\s+on\s+voimassa\s+([^\s].{0,159}|)',
-    flags=re.IGNORECASE,
-    classifier_id="fi.fixed_term.bare_act_validity_remainder",
-    required_literals=("voimassa",),
-)
-_ORIGINAL_ACT_COMMENCEMENT_CONTEXT_RE = compile_classifier_regex(
-    r'(?:tulee|tuli|astuu|astui)\s+voimaan',
-    flags=re.IGNORECASE,
-    classifier_id="fi.fixed_term.original_act_commencement_context",
-    required_literals=("voimaan",),
-)
 RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT = (
     "fi_fixed_term_bare_act_subject_same_act"
 )
@@ -1265,7 +1249,7 @@ RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT = (
 # Sentence boundary. A bare [^.] window would truncate dotted numeric dates
 # ("1.1.1993"), so cut at period + space + capital/digit instead.
 _VALIDITY_REMAINDER_SENTENCE_BOUNDARY_RE = compile_classifier_regex(
-    r'(?<=[.!?])\s+(?=[A-ZÄÖÅ0-9§])',
+    r'(?<=[.!?])\s+(?=[A-ZÄÖÅ0-9§"“”«»])',
     classifier_id="fi.metadata.validity_remainder_sentence_boundary",
     enable_prefilter=True,
 )
@@ -1572,6 +1556,42 @@ def _anaphoric_antecedent_years(
     return out
 
 
+def _bare_original_validity(previous: str, sentence: str) -> WholeLawValidityParse | None:
+    """Bind the complete follow-on to the subject of its own commencement."""
+    words = sentence.removesuffix(".").casefold().split(maxsplit=3)
+    if (
+        len(words) != 4 or words[0] not in {"laki", "asetus", "päätös"}
+        or words[1:3] != ["on", "voimassa"]
+    ):
+        return None
+    if (
+        not previous.casefold().startswith(f"tämä {words[0]} ")
+        or not _proves_own_commencement_antecedent(previous)
+    ):
+        return None
+    remainder = words[3]
+    date = match_fi_date(
+        remainder,
+        forms={FiDateForm.ALLATIVE, FiDateForm.YEAR_END, FiDateForm.DOTTED},
+        tolerate_dotted_day=True,
+        tolerate_finlex_typos=True,
+    )
+    if date is None or date.start != 0 or remainder[date.end:].strip() not in {"", "asti", "saakka"}:
+        return None
+    rules = {
+        FiDateForm.ALLATIVE: RULE_FI_FIXED_TERM_DAY_FIRST,
+        FiDateForm.YEAR_END: RULE_FI_FIXED_TERM_YEAR_END,
+        FiDateForm.DOTTED: RULE_FI_FIXED_TERM_DOTTED_NUMERIC,
+    }
+    return WholeLawValidityParse(
+        valid_until=date.value,
+        rule_id=rules[date.form],
+        bound_kind="stated_expiry",
+        source_phrase_kind=RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT,
+        earlier_termination_possible=False,
+    )
+
+
 def parse_whole_law_validity(
     text: str, *, bare_subject_same_act: bool = False
 ) -> WholeLawValidityParse | None:
@@ -1603,29 +1623,16 @@ def parse_whole_law_validity(
     starts = [0] + [b.end() for b in boundaries]
     ends = [b.start() for b in boundaries] + [len(text)]
     m = None
-    bare_anchor = False
     match_start = 0
     match_end = len(text)
     for index, (start, end) in enumerate(zip(starts, ends, strict=True)):
         # lawvm-regex: owning_parser V-validity whole-law validity remainder anchor (canonical owner)
         m = WHOLE_LAW_VALIDITY_REMAINDER_RE.search(text, start, end)
-        if (
-            m is None
-            and bare_subject_same_act
-            and index > 0
-        ):
-            sentence = text[start:end]
+        if m is None and bare_subject_same_act and index:
             previous = text[starts[index - 1] : ends[index - 1]]
-            # Only a follow-on sentence after an explicit commencement may be
-            # the same act. A standalone bare sentence has no antecedent.
-            if (
-                "tämä" not in sentence.casefold()
-                and _ORIGINAL_ACT_COMMENCEMENT_CONTEXT_RE.search(previous) is not None
-                and SECTION_SCOPED_EXPIRY_RE.search(sentence) is None
-                and CHAPTER_SCOPED_EXPIRY_RE.search(sentence) is None
-            ):
-                m = BARE_ACT_VALIDITY_REMAINDER_RE.search(text, start, end)
-                bare_anchor = m is not None
+            parsed = _bare_original_validity(previous, text[start:end])
+            if parsed is not None:
+                return parsed
         if m is not None:
             match_start = start
             match_end = end
@@ -1811,18 +1818,6 @@ def parse_whole_law_validity(
     if not candidates:
         return None
     parse = max(candidates, key=lambda item: item[0])[1]
-    if bare_anchor:
-        parse = WholeLawValidityParse(
-            valid_until=parse.valid_until,
-            rule_id=parse.rule_id,
-            bound_kind=parse.bound_kind,
-            source_phrase_kind=RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT,
-            earlier_termination_possible=parse.earlier_termination_possible,
-            effective_from=parse.effective_from,
-            antecedent_text=parse.antecedent_text,
-            antecedent_span=parse.antecedent_span,
-            ambiguous_years=parse.ambiguous_years,
-        )
 
     # Toistaiseksi cap classification (V3): "toistaiseksi, ei kuitenkaan
     # kau(v)emmin kuin <date>" / "toistaiseksi, enintään <date>" makes the
