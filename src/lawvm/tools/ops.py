@@ -14,8 +14,6 @@ import json
 import sys
 from typing import Any, Literal
 
-from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.core.ir import LegalOperation
 
 # ---------------------------------------------------------------------------
@@ -185,6 +183,9 @@ def _ops_sync(
     target_filter: str | None,
     mode: Literal["official_consolidation", "legal_pit"],
 ) -> None:
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+
     compiled_ops: list[dict[str, Any]] = []
     call_replay_xml(
         replay_xml,
