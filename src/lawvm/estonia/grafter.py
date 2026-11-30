@@ -979,6 +979,7 @@ def parse_ee_amendment_ops(
                 root_ns=root_ns,
                 source_id=source_id,
                 target_title=target_title,
+                target_source_xml=target_source_xml,
                 ref_effective=ref_effective,
                 has_earlier_same_act_slice=has_earlier_same_act_slice,
                 adjudications_out=adjudications_out,
@@ -1008,6 +1009,7 @@ def _parse_ee_amendment_ops_body(
     root_ns: str,
     source_id: str,
     target_title: str,
+    target_source_xml: bytes | None,
     ref_effective: str,
     has_earlier_same_act_slice: bool,
     adjudications_out: list[CompileAdjudication] | None,
@@ -1036,6 +1038,7 @@ def _parse_ee_amendment_ops_body(
         root,
         source_id=source_id,
         target_title=target_title,
+        target_source_xml=target_source_xml,
     )
 
     def _op_merge_key(op: LegalOperation) -> tuple[object, ...]:
@@ -1880,12 +1883,13 @@ def _ee_cross_act_repeal_targets(text: str) -> tuple[LegalAddress, ...]:
 
 @dataclass(frozen=True)
 class _EEStagedRepealExcerpt:
-    """Dates and addresses stated by the source, with no claim of applicability."""
+    """Reported source wording and provision labels, independent of replay targets."""
 
     source_subsection: str
     stated_date: str
     printed_clause: str = ""
-    stated_targets: tuple[LegalAddress, ...] = ()
+    printed_citation: str = ""
+    printed_section_labels: tuple[str, ...] = ()
     application_text: tuple[str, ...] = ()
 
 
@@ -1938,8 +1942,69 @@ def _ee_staged_repeal_excerpt(paragraph: XmlElement) -> str | None:
     return " ".join("".join(parts).split())
 
 
+def _ee_stated_repeal_publication_agrees(
+    printed: str, target_title: str, raw_target: bytes | None,
+) -> bool:
+    """Compare printed imprints with the selected snapshot's publication records."""
+    if raw_target is None:
+        return False
+    try:
+        target = ET.fromstring(raw_target)
+    except ET.ParseError:
+        return False
+    ns = f"{{{NS_BASE}}}"
+    titles = target.findall("{*}aktinimi/{*}nimi/{*}pealkiri")
+    original = target.findall("{*}metaandmed/{*}vastuvoetud/{*}avaldamismarge")
+    if (
+        target.tag != f"{ns}oigusakt"
+        or len(titles) != 1 or titles != target.findall(f"{ns}aktinimi/{ns}nimi/{ns}pealkiri")
+        or len(titles[0])
+        or " ".join((titles[0].text or "").casefold().split()) != target_title
+        or len(original) != 1 or original != target.findall(f"{ns}metaandmed/{ns}vastuvoetud/{ns}avaldamismarge")
+    ):
+        return False
+
+    def has_unique_imprint(
+        records: Sequence[XmlElement], native: set[XmlElement], citation: str,
+    ) -> bool:
+        first, _, article = citation.rpartition(", ")
+        first, _, issue = first.rpartition(", ")
+        journal, _, year = first.rpartition(" ")
+        if not journal.startswith("rt ") or not all(value.isdecimal() for value in (year, issue, article)):
+            return False
+        expected = dict(zip(
+            ("RTosa", "RTaasta", "RTnr", "RTartikkel"), (journal, year, issue, article), strict=True,
+        ))
+        found = False
+        for record in records:
+            fields = {name: record.findall(f"{{*}}{name}") for name in expected}
+            if not all(
+                any(" ".join((node.text or "").casefold().split()) == value for node in fields[name])
+                for name, value in expected.items()
+            ):
+                continue
+            if found or record not in native or any(
+                len(nodes) != 1 or nodes[0].tag != f"{ns}{name}" or len(nodes[0])
+                for name, nodes in fields.items()
+            ):
+                return False
+            found = True
+        return found
+
+    primary, *additional = printed.casefold().split("; ")
+    if not has_unique_imprint(original, set(original), primary):
+        return False
+    journal = primary.partition(",")[0].rpartition(" ")[0]
+    earlier = target.findall("{*}muutmismarge/{*}avaldamismarge")
+    native_earlier = set(target.findall(f"{ns}muutmismarge/{ns}avaldamismarge"))
+    return all(
+        has_unique_imprint(earlier, native_earlier, entry if entry.startswith("rt ") else f"{journal} {entry}")
+        for entry in additional
+    )
+
+
 def _ee_staged_statutory_repeal_notices(
-    root: XmlElement, target_title: str,
+    root: XmlElement, target_title: str, target_source_xml: bytes | None,
 ) -> list[_EECrossActTransitionalRepealClause]:
     """Retain separate native provision and whole-law clauses as evidence only."""
     ns = f"{{{NS_BASE}}}"
@@ -1954,7 +2019,6 @@ def _ee_staged_statutory_repeal_notices(
     application_text = ()
 
     for section in sections:
-        start = len(notices)
         section_label = section.findtext(f"{ns}paragrahvNr", "")
         rows = [
             (row.findtext(f"{ns}loigeNr", ""), p)
@@ -1963,14 +2027,29 @@ def _ee_staged_statutory_repeal_notices(
         ]
         for index, (subsection, paragraph) in enumerate(rows):
             flattened = " ".join(" ".join(paragraph.itertext()).split())
-            citation, marker, remainder = flattened.casefold().partition(" §")
-            _, date_marker, date_text = remainder.rpartition(" alates ")
+            if not len(paragraph) and flattened.casefold().startswith(whole_prefix):
+                stated_date = _extract_clause_local_effective_date(
+                    flattened[len(whole_prefix):].removesuffix("."), whole=True,
+                )
+                if stated_date:
+                    notices.append(_EECrossActTransitionalRepealClause(
+                        witness=flattened,
+                        instruction=flattened,
+                        reason="whole_act_repeal_requires_statute_lifecycle",
+                        amendment_section=section_label,
+                        staged_excerpt=_EEStagedRepealExcerpt(source_subsection=subsection, stated_date=stated_date),
+                    ))
+                continue
+            citation, marker, remainder = flattened.partition(" §")
+            named_work, citation_open, printed = citation.partition(" (")
+            _, date_marker, date_text = remainder.casefold().rpartition(" alates ")
             if (
-                not marker or not citation.startswith(f"{title}e (") or not citation.endswith(")")
-                or verb not in remainder or not date_marker
+                not marker or named_work.casefold() != f"{title}e" or not citation_open or not printed.endswith(")")
+                or verb not in remainder.casefold() or not date_marker
             ):
                 continue
-            if not notices:
+            printed = printed.removesuffix(")")
+            if not application_text:
                 application_text = tuple(
                     f"{application.findtext(f'{ns}kuvatavNr', '').strip()} "
                     f"{row.findtext(f'{ns}kuvatavNr', '').strip()} {text}".strip()
@@ -1989,19 +2068,23 @@ def _ee_staged_statutory_repeal_notices(
                 left[-1].isdigit() and right[0].isdecimal()
                 for left, right in pairwise(operand_head.split())
             ) else None
-            targets = ()
+            printed_sections = ()
             if subject is not None and not subject.appendix_labels and all(
                 member.address.leaf_kind() == "section" and member.address.depth() == 1
                 for member in subject.body_members
             ):
-                targets = tuple(sorted(
-                    (member.address for member in subject.body_members),
-                    key=lambda target: ee_label_sort_key(target.leaf_label()),
+                printed_sections = tuple(sorted(
+                    (member.address.leaf_label() for member in subject.body_members),
+                    key=ee_label_sort_key,
                 ))
             notices.append(_EECrossActTransitionalRepealClause(
                 witness=flattened,
-                instruction="§" + flattened.partition(" §")[2],
-                reason="statutory_repeal_application_scope_unproved",
+                instruction=marker.strip() + remainder,
+                reason=(
+                    "statutory_repeal_application_scope_unproved"
+                    if _ee_stated_repeal_publication_agrees(printed, title, target_source_xml)
+                    else "statutory_repeal_publication_unproved"
+                ),
                 amendment_section=section_label,
                 flattened_instruction=" ".join(
                     " ".join(" ".join(p.itertext()).split()) for _, p in rows[index:]
@@ -2010,23 +2093,10 @@ def _ee_staged_statutory_repeal_notices(
                     source_subsection=subsection,
                     stated_date=_extract_clause_local_effective_date(f"alates {date_text.rstrip('.')}", whole=True),
                     printed_clause=displayed or "",
-                    stated_targets=targets,
+                    printed_citation=printed,
+                    printed_section_labels=printed_sections,
                     application_text=application_text,
                 ),
-            ))
-        if len(notices) == start:
-            continue
-        for subsection, paragraph in rows:
-            whole = " ".join(" ".join(paragraph.itertext()).split())
-            if not whole.casefold().startswith(whole_prefix):
-                continue
-            stated_date = _extract_clause_local_effective_date(whole[len(whole_prefix):].rstrip("."), whole=True)
-            notices.append(_EECrossActTransitionalRepealClause(
-                witness=whole,
-                instruction=whole,
-                reason="whole_act_repeal_requires_statute_lifecycle",
-                amendment_section=section_label,
-                staged_excerpt=_EEStagedRepealExcerpt(source_subsection=subsection, stated_date=stated_date),
             ))
 
     return notices
@@ -2037,6 +2107,7 @@ def _parse_cross_act_transitional_section_repeals(
     *,
     source_id: str,
     target_title: str,
+    target_source_xml: bytes | None,
 ) -> tuple[list[LegalOperation], tuple[_EECrossActTransitionalRepealClause, ...]]:
     """Read complete act-named repeal instructions within individual paragraphs."""
     pattern = _ee_cross_act_repeal_re(target_title)
@@ -2044,7 +2115,7 @@ def _parse_cross_act_transitional_section_repeals(
         return [], ()
     source = OperationSource(statute_id=source_id, title=target_title)
     ops: list[LegalOperation] = []
-    unlowered = _ee_staged_statutory_repeal_notices(root, target_title)
+    unlowered = _ee_staged_statutory_repeal_notices(root, target_title, target_source_xml)
     for amendment_section, paragraphs in groupby(_ee_cross_act_repeal_paragraphs(root), key=lambda row: row[1]):
         witnesses = [text for text, _section in paragraphs]
         if not any(pattern.search(text) for text in witnesses):
@@ -2191,18 +2262,22 @@ def _record_unlowered_cross_act_transitional_repeals(
         detail: dict[str, JsonValue] = {}
         if staged is not None:
             whole_act = clause.reason == "whole_act_repeal_requires_statute_lifecycle"
-            message = (
-                "Replay leaves the law's stated termination unresolved."
-                if whole_act else
-                "Replay leaves the scope of this dated repeal unresolved under the law's application "
-                "and savings clauses."
-            )
+            if whole_act:
+                message = "Replay leaves the law's stated termination unresolved."
+            elif clause.reason == "statutory_repeal_publication_unproved":
+                message = "The printed publication for this repeal remains unverified against the selected law."
+            else:
+                message = (
+                    "Replay leaves the scope of this dated repeal unresolved under the law's application "
+                    "and savings clauses."
+                )
             detail = {
                 "source_section": clause.amendment_section,
                 "source_subsection": staged.source_subsection,
                 "stated_date": staged.stated_date or None,
                 "stated_repeal_scope": "whole_act" if whole_act else "provisions",
-                "stated_provisions": [str(address) for address in staged.stated_targets],
+                "printed_citation": staged.printed_citation,
+                "printed_section_labels": list(staged.printed_section_labels),
                 "application_clauses": list(staged.application_text),
             }
         adjudications_out.append(

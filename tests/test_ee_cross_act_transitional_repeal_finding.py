@@ -167,7 +167,8 @@ def test_archived_dated_repeals_explain_stated_dates_without_asserting_applicati
     assert details["source_subsection"] == "1"
     assert details["stated_date"] == "2012-01-01"
     assert details["stated_repeal_scope"] == "provisions"
-    assert details["stated_provisions"] == [f"section:{number}" for number in _JANUARY_PROVISIONS]
+    assert details["printed_citation"] == "RT I 1993, 42, 615; 2009, 35, 232"
+    assert details["printed_section_labels"] == list(_JANUARY_PROVISIONS)
     assert "26¹" in details["clause_text"]
     assert any(
         clause.startswith("§ 59. (2) 2011. aasta eelarve")
@@ -177,7 +178,7 @@ def test_archived_dated_repeals_explain_stated_dates_without_asserting_applicati
     assert july_notice["detail"]["source_subsection"] == "2"
     assert july_notice["detail"]["stated_date"] == "2012-07-01"
     assert july_notice["detail"]["stated_repeal_scope"] == "whole_act"
-    assert july_notice["detail"]["stated_provisions"] == []
+    assert july_notice["detail"]["printed_section_labels"] == []
 
     args.json = False
     main(args)
@@ -238,6 +239,84 @@ def test_application_changes_do_not_become_unconditional_statutory_repeals(
     assert any(governing_text in clause for clause in finding.detail["application_clauses"])
     if isolate_repeal:
         assert len(finding.detail["withheld_op_ids"]) == len(_JANUARY_PROVISIONS)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+@pytest.mark.parametrize("variant", [
+    "quoted", "conditional", "other law", "whole first", "only whole",
+    "foreign original imprint", "foreign later imprint", "isolated foreign imprint",
+])
+def test_archived_repeal_projection_keeps_separate_clauses_and_printed_claims(variant: str) -> None:
+    from lawvm.estonia.replay import replay_ee_to_pit
+    from lawvm.tools.replay_payloads import build_ee_replay_payload
+
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        root = ET.fromstring(fetch_rt_xml(_REPEAL_ACT, archive))
+        repeal = next(
+            node for node in root.iterfind(".//{*}paragrahv")
+            if node.findtext("{*}paragrahvNr") == "66"
+        )
+        first, whole = repeal.findall("{*}loige")
+        provision_clause = first.find("{*}sisuTekst/{*}tavatekst")
+        assert provision_clause is not None and provision_clause.text and provision_clause[-1].tail
+        if variant == "quoted":
+            provision_clause.text = "„" + provision_clause.text
+            provision_clause[-1].tail += "”"
+        elif variant == "conditional":
+            provision_clause.text = "Kui volikogu annab nõusoleku, siis " + provision_clause.text
+        elif variant == "other law":
+            provision_clause.text = provision_clause.text.replace("Valla- ja linnaeelarve", "Riigieelarve")
+        elif variant == "whole first":
+            repeal.remove(whole)
+            repeal.insert(list(repeal).index(first), whole)
+        elif variant == "only whole":
+            repeal.remove(first)
+        elif variant == "foreign later imprint":
+            provision_clause.text = provision_clause.text.replace("2009, 35, 232", "2009, 35, 233")
+        else:
+            provision_clause.text = provision_clause.text.replace("1993, 42, 615", "2003, 1, 1")
+            if variant == "isolated foreign imprint":
+                repeal.remove(whole)
+                heading = repeal.find("{*}paragrahvPealkiri")
+                assert heading is not None
+                heading.text = "Valla- ja linnaeelarve seaduse muutmine"
+        replacement = ET.tostring(root, encoding="utf-8")
+
+        class ArchiveView:
+            def get(self, url: str) -> bytes | None:
+                if url == f"https://www.riigiteataja.ee/akt/{_REPEAL_ACT}.xml":
+                    return replacement
+                return archive.get(url)
+
+        result = replay_ee_to_pit(
+            _BUDGET_LAW, "2012-01-01", archive=ArchiveView(), oracle_id=_JANUARY_REDACTION
+        )
+
+    assert result.error is None and result.replayed is not None
+    assert not _sections_by_label(result.replayed.body)["26_1"].attrs.get("kehtetu")
+    report = build_ee_replay_payload(result)
+    dated = {
+        row["detail"]["source_subsection"]: row["detail"]
+        for row in report["adjudications"] if row["kind"] == _RULE_ID
+    }
+    if variant != "isolated foreign imprint":
+        assert dated["2"]["reason"] == "whole_act_repeal_requires_statute_lifecycle"
+        assert dated["2"]["stated_date"] == "2012-07-01"
+        assert dated["2"]["strict_disposition"] == "block"
+    if "imprint" in variant:
+        january = dated["1"]
+        assert january["reason"] == "statutory_repeal_publication_unproved"
+        assert january["stated_date"] == "2012-01-01"
+        assert january["printed_section_labels"] == list(_JANUARY_PROVISIONS)
+        assert not any(key in january for key in ("stated_provisions", "resolved_target_addresses"))
+        assert january["printed_citation"] in january["clause_text"]
+        assert january["strict_disposition"] == "block"
+        if variant == "isolated foreign imprint":
+            assert len(january["withheld_op_ids"]) == len(_JANUARY_PROVISIONS)
+    elif variant == "whole first":
+        assert dated["1"]["reason"] == _APPLICATION_UNRESOLVED
+    else:
+        assert "1" not in dated
 
 
 @pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
