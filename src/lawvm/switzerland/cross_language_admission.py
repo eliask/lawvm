@@ -5,6 +5,7 @@ from datetime import date
 from enum import StrEnum
 from typing import ClassVar
 
+from lawvm.core.akn_projection import AKN_NS
 from lawvm.core.expression_account import (
     CanonicalEffectOccurrenceCore,
     EffectDerivationBasis,
@@ -26,17 +27,21 @@ from lawvm.switzerland.amendment_surface import (
     CHTargetCandidate,
 )
 from lawvm.switzerland.identity import adapt_work_ref
-from lawvm.switzerland.parsers import REPEAL_GRAMMARS
-from lawvm.switzerland.parsers._common import modification_clause, read_repeal_frame
-from lawvm.switzerland.payload_surface import payload_from_modification, payload_from_partial_article_repeal
+from lawvm.switzerland.parsers import DOCUMENT_PARSERS
 from lawvm.switzerland.required_expression_profile import CHExpressionRole, CHSourceCellStatus
 from lawvm.switzerland.source_dossier import CHSourceDossier
 from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind
-from lawvm.switzerland.source_units import CHSourceUnitIndex
+from lawvm.switzerland.source_units import (
+    CHAddressResolutionStatus,
+    CHSourceUnitIndex,
+    canonical_insert_parent_path,
+    insertion_address_in_before_tree,
+)
 from lawvm.switzerland.sources import (
     CHArtifactRole,
     CHImpactWitness,
     CHLanguage,
+    CHLanguageArtifactSet,
     CH_SUPPORTED_LANGUAGES,
     FEDLEX_BASE_URI,
     FEDLEX_LEGICONSO_INFORMATION_SOURCE,
@@ -331,64 +336,115 @@ def _policy_cell_ref(result: ExpressionRequirementResult) -> str:
     )
 
 
-def _bound_repeal_source_matches(
+def _classified_document(
+    dossier: CHSourceDossier, groups: tuple[CHLanguageArtifactSet, ...], language: CHLanguage,
+) -> CHSourceDocument | None:
+    artifacts = tuple(
+        artifact for group in groups for artifact in group.artifacts
+        if group.language is language and artifact.language is language
+        and artifact.artifact_role is CHArtifactRole.CLASSIFIED_XML
+    )
+    documents = dossier.documents_for_artifact(artifacts[0]) if len(artifacts) == 1 else ()
+    return documents[0] if len(documents) == 1 else None
+
+
+def _impact_source_level(index: CHSourceUnitIndex, impact: CHImpactWitness) -> CHSourceUnit | None:
+    prefix = impact.source_work_uri + "/"
+    if not impact.source_node_uri.startswith(prefix):
+        return None
+    identifier = impact.source_node_uri.removeprefix(prefix)
+    owners = index.by_source_eid(identifier).values
+    if len(owners) == 1 and owners[0].local_name == "level" and owners[0].namespace_uri == AKN_NS:
+        return owners[0]
+    return None
+
+
+def _level_owns_modification(index: CHSourceUnitIndex, event_id: str | None, level: CHSourceUnit) -> bool:
+    if event_id is None:
+        return False
+    event = index.get(event_id).require_one(subject=event_id)
+    if event.local_name != "mod" or event.namespace_uri != AKN_NS:
+        return False
+    ancestors = index.ancestors(event_id)
+    if any(
+        unit.namespace_uri != AKN_NS or unit.local_name in {"mod", "quotedStructure", "quotedText"}
+        for unit in ancestors
+    ):
+        return False
+    return next((unit for unit in reversed(ancestors) if unit.local_name == "level"), None) == level
+
+
+def _native_target_matches(
+    candidate: CHLanguageOperationCandidate, address: LegalAddress, label: str,
+    before: CHSourceDocument, after: CHSourceDocument | None,
+) -> bool:
+    earlier = CHSourceUnitIndex.build(before).unique_address_for_label(
+        kind=CHSourceUnitKind.SECTION, label=label,
+    )
+    if candidate.action is not StructuralAction.INSERT:
+        return earlier.address == address
+    if after is None or candidate.payload is None:
+        return False
+    published = CHSourceUnitIndex.build(after).unique_address_for_label(
+        kind=CHSourceUnitKind.SECTION, label=label,
+    ).address
+    if published is None:
+        return False
+    write_target = candidate.payload.write_target
+    if write_target is not None:
+        return (
+            address == LegalAddress((*write_target.path, ("section", label)))
+            and canonical_insert_parent_path(LegalAddress(published.path[:-1])) == canonical_insert_parent_path(write_target)
+        )
+    return (
+        earlier.status is CHAddressResolutionStatus.MISSING_LABEL
+        and address == insertion_address_in_before_tree(before, published)
+    )
+
+
+def _native_source_matches(
     candidate: CHLanguageOperationCandidate,
     dossier: CHSourceDossier,
     document: CHSourceDocument,
     event: CHSourceUnit,
     impact: CHImpactWitness,
 ) -> bool:
-    """Recheck an asserted repeal or a physical repeal marker against its original."""
-    claims_repeal = candidate.action is StructuralAction.REPEAL or candidate.parser_rule_id.endswith(
-        ".partial_article_repeal.v1"
-    )
-    grammar = REPEAL_GRAMMARS.get(document.language)
-    if grammar is None or event.local_name != "mod":
-        return not claims_repeal
-    row = modification_clause(document, event)
-    if row.quoted_structure_unit_id is None:
-        return not claims_repeal
-    before_artifacts = tuple(
-        artifact for group in dossier.transition.before_expressions for artifact in group.artifacts
-        if group.language is document.language and artifact.language is document.language
-        and artifact.artifact_role is CHArtifactRole.CLASSIFIED_XML
-    )
-    before_documents = (
-        dossier.documents_for_artifact(before_artifacts[0]) if len(before_artifacts) == 1 else ()
-    )
-    before = before_documents[0] if len(before_documents) == 1 else None
+    """Recompute the exact source candidate with its independently archived context."""
     work = adapt_work_ref(impact.target_work_uri)
-    frame = read_repeal_frame(document, row, target_work=work, before=before, grammar=grammar)
-    if frame is None:
-        return not claims_repeal
     label = impact.target_subdivision_label
     target = _single_target(candidate)
-    level = frame.governing_level
+    parser = DOCUMENT_PARSERS.get(document.language)
     if (
-        before is None or label is None or label not in frame.articles
+        parser is None or label is None or target is None or target.target_work != work
         or impact.target_subdivision_type != f"{FEDLEX_BASE_URI}vocabulary/subdivision-type/art"
-        or level is None or not level.raw_eid
-        or impact.source_node_uri != f"{impact.source_work_uri}/{level.raw_eid}"
-        or sum(unit.raw_eid == level.raw_eid for unit in document.units) != 1
-        or target is None or target.target_work != work
-        or candidate.clause != row.clause or candidate.temporal.effective_date != impact.impact_date
-        or candidate.payload is None
+        or candidate.temporal.effective_date != impact.impact_date or candidate.payload is None
     ):
         return False
-    address = CHSourceUnitIndex.build(before).unique_address_for_label(
-        kind=CHSourceUnitKind.SECTION, label=label,
-    ).address
-    action = StructuralAction.REPLACE if frame.paragraphs else StructuralAction.REPEAL
-    if address is None or target.address != address or candidate.action is not action:
+    index = CHSourceUnitIndex.build(document)
+    level = _impact_source_level(index, impact)
+    if level is None or not _level_owns_modification(index, event.unit_id, level):
+        return False
+    before = _classified_document(dossier, dossier.transition.before_expressions, document.language)
+    if before is None or target.address.path[-1] != ("section", label):
         return False
     try:
-        payload = (
-            payload_from_partial_article_repeal(document, before, frame)
-            if frame.paragraphs else payload_from_modification(document, event.unit_id, label=label)
+        account = parser(document, target_work=work, effect_date=impact.impact_date, before_document=before)
+        selected = account.select_target_label(label, address=target.address).selected
+        expected = tuple(
+            item for item in selected.candidates
+            if _level_owns_modification(index, item.clause.source_event_id, level)
         )
-        return candidate.payload == payload and candidate.payload.ir_node() == payload.ir_node()
+        if len(expected) != 1 or candidate != expected[0] or expected[0].payload is None:
+            return False
+        if candidate.payload.ir_node() != expected[0].payload.ir_node():
+            return False
     except (KeyError, ValueError):
         return False
+    after = (
+        _classified_document(dossier, dossier.transition.after_expressions, document.language)
+        if expected[0].action is StructuralAction.INSERT else None
+    )
+    return _native_target_matches(expected[0], target.address, label, before, after)
 
 
 def _source_binding_check(
@@ -566,8 +622,8 @@ def _source_binding_check(
             }:
                 reasons.append(f"ch.admission.occurrence.payload_source_mismatch:{language.value}")
                 continue
-            if not _bound_repeal_source_matches(candidate, dossier, document, event, impact):
-                reasons.append(f"ch.admission.occurrence.repeal_source_unproved:{language.value}")
+            if not _native_source_matches(candidate, dossier, document, event, impact):
+                reasons.append(f"ch.admission.occurrence.native_source_unproved:{language.value}")
                 continue
             manifestation_refs.append((candidate.expression.derived_id(), candidate.source_manifestation_id))
             artifact_refs.append((candidate.expression.derived_id(), expected_artifact.artifact_id))
@@ -743,15 +799,21 @@ def admit_source_bound_cross_language(
             CHAdmissionDisposition.BLOCKED_OCCURRENCE_ASSOCIATION,
             association_reasons,
         )
-    base = admit_cross_language(request.accounts, request.alignment)
-    if base.disposition is not CHAdmissionDisposition.ADMITTED or base.occurrence is None:
-        return base
     if binding is None:
         raise AssertionError("source-bound admission lost its source binding")
+    return _attach_source_binding(admit_cross_language(request.accounts, request.alignment), binding)
+
+
+def _attach_source_binding(
+    base: CHCrossLanguageOperationAdmission, binding: CHOccurrenceSourceBinding,
+) -> CHCrossLanguageOperationAdmission:
+    """Carry the checked source association through realization of the same events."""
+    if base.disposition is not CHAdmissionDisposition.ADMITTED or base.occurrence is None:
+        return base
     occurrence = replace(base.occurrence, source_binding=binding)
     return CHCrossLanguageOperationAdmission(
-        request.accounts,
-        request.alignment,
+        base.accounts,
+        base.alignment,
         CHAdmissionDisposition.ADMITTED,
         (),
         occurrence,

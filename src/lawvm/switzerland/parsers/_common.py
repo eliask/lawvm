@@ -647,8 +647,8 @@ def read_repeal_frame(
         return None
     by_id = {unit.unit_id: unit for unit in document.units}
     mod = by_id[row.modification_unit_id]
-    if _standalone_repeal_quote(by_id, mod, quote) and (
-        level := _repeal_governing_level(document, by_id, mod, target_work, before)
+    if _standalone_repeal_quote(by_id, mod, quote) and _repeal_governing_level(
+        document, by_id, mod, target_work, before,
     ) is not None:
         text = row.clause.text
         articles = scan_article_labels(
@@ -656,7 +656,7 @@ def read_repeal_frame(
             continuation_pattern=grammar.continuation_pattern, complete=True,
         )
         if articles and marker == (grammar.singular if len(articles) == 1 else grammar.plural):
-            return CHRepealFrame(quote, articles, governing_level=level)
+            return CHRepealFrame(quote, articles)
         if marker == grammar.plural and (paragraphs := scan_paragraph_range(
             text, marker_pattern=grammar.paragraph_pattern,
             article_pattern=grammar.article_pattern, continuation_pattern=grammar.continuation_pattern,
@@ -664,7 +664,7 @@ def read_repeal_frame(
             articles = scan_article_labels(
                 text, article_pattern=grammar.article_pattern, continuation_pattern=grammar.continuation_pattern,
             )
-            return CHRepealFrame(quote, articles, paragraphs, governing_level=level)
+            return CHRepealFrame(quote, articles, paragraphs)
     return CHRepealFrame(quote)
 
 

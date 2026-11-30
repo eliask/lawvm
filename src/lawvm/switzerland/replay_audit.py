@@ -35,6 +35,8 @@ from lawvm.switzerland.amendment_surface import (
 from lawvm.switzerland.cross_language_admission import (
     CHAdmissionDisposition,
     CHSourceBoundAdmissionRequest,
+    _attach_source_binding,
+    admit_cross_language,
     admit_source_bound_cross_language,
 )
 from lawvm.switzerland.dry_run import CHExpressionState
@@ -44,9 +46,7 @@ from lawvm.switzerland.fixture_manifest import verify_fixture_manifest
 from lawvm.switzerland.identity import adapt_work_ref
 from lawvm.switzerland.lowering import lower_admitted_operation
 from lawvm.switzerland.payload_surface import payload_rebased_to_current_article
-from lawvm.switzerland.parsers.de import parse_de_document
-from lawvm.switzerland.parsers.fr import parse_fr_document
-from lawvm.switzerland.parsers.it import parse_it_document
+from lawvm.switzerland.parsers import DOCUMENT_PARSERS
 from lawvm.switzerland.parsers._common import paragraph_range_labels
 from lawvm.switzerland.replay import dry_run_admitted_operations
 from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind
@@ -58,7 +58,13 @@ from lawvm.switzerland.sources import (
     CHTransitionBundle,
 )
 from lawvm.switzerland.source_dossier import CHSourceDossier
-from lawvm.switzerland.source_units import CHAddressResolutionStatus, CHSourceUnitIndex
+from lawvm.switzerland.source_units import (
+    CHAddressResolutionStatus,
+    CHSourceUnitIndex,
+    EDITORIAL_METADATA_MARKERS,
+    canonical_insert_parent_path,
+    insertion_address_in_before_tree,
+)
 
 class CHReplayAuditArchive(Protocol):
     def get(self, locator: str, *, at: datetime | None = None) -> bytes | None: ...
@@ -291,13 +297,6 @@ class CHReplayAuditReport:
         }
 
 
-_PARSERS = {
-    CHLanguage.DE: parse_de_document,
-    CHLanguage.FR: parse_fr_document,
-    CHLanguage.IT: parse_it_document,
-}
-
-
 def _document_by_artifact(
     dossier: CHSourceDossier,
     artifact: CHArtifactWitness,
@@ -358,26 +357,6 @@ _SECTION_REBIRTH_RULE_ID = "ch.replay_audit.section_rebirth_compound_insert.v1"
 _TEXT_BOUNDARY_WHITESPACE_RULE_ID = "ch.replay_audit.text_boundary_whitespace_normalized.v1"
 _EDITORIAL_ITEM_LABEL_RULE_ID = "ch.replay_audit.editorial_item_label_metadata.v1"
 _LANGUAGE_LOCAL_UNCHANGED_RULE_ID = "ch.replay_audit.language_local_unchanged.v1"
-_EDITORIAL_METADATA_MARKERS = (
-    "fassung gemäss",
-    "fassung gemäß",
-    "nouvelle teneur",
-    "nouvelle version",
-    "nuovo testo",
-    "nuovo tenore",
-    "eingefügt durch",
-    "introduit par",
-    "introduite par",
-    "introdotto dall",
-    "introdotta dalla",
-    "aufgehoben",
-    "abrogé",
-    "abrogato",
-    "abrogati",
-    "in kraft seit",
-    "en vigueur depuis",
-    "in vigore dal",
-)
 _EDITORIAL_ITEM_LABEL_MARKERS = (
     "fassung gemäss",
     "fassung gemäß",
@@ -406,7 +385,7 @@ def _editorial_metadata_block(node: IRNode) -> bool:
         for current in (node, *node.children)
         if current.text.strip()
     ).casefold()
-    return any(marker in text for marker in _EDITORIAL_METADATA_MARKERS)
+    return any(marker in text for marker in EDITORIAL_METADATA_MARKERS)
 
 
 def _project_item_label(node: IRNode, comparison_rules: set[str]) -> str | None:
@@ -630,24 +609,6 @@ def _canonical_address_path(address: LegalAddress) -> tuple[tuple[str, str], ...
     """Canonicalize only source-label whitespace for migration comparison."""
 
     return tuple((kind, " ".join(label.split())) for kind, label in address.path)
-
-
-def _canonical_insert_parent_path(
-    address: LegalAddress,
-) -> tuple[tuple[str, str], ...]:
-    """Strip one known publisher-history suffix from an insertion parent."""
-
-    canonical: list[tuple[str, str]] = []
-    for kind, label in address.path:
-        normalized = " ".join(label.split())
-        folded = normalized.casefold()
-        for marker in _EDITORIAL_METADATA_MARKERS:
-            marker_start = folded.find(marker)
-            if marker_start > 0 and normalized[:marker_start].endswith((" ", "\u00a0")):
-                normalized = normalized[:marker_start].rstrip()
-                break
-        canonical.append((kind, normalized))
-    return tuple(canonical)
 
 
 def _target_fingerprint(root: IRNode, address: LegalAddress) -> str | None:
@@ -1122,6 +1083,42 @@ def _audit_ordered_item_impacts(
     operation_ids: list[str] = []
     rebased_any = False
     for step_index, (impact, _source_order, candidates) in enumerate(ordered_steps):
+        step_accounts = tuple(
+            CHLanguageSurfaceAccount(candidate.expression, (candidate.clause,), (candidate,))
+            for _, candidate in candidates
+        )
+        alignment = build_alignment(
+            step_accounts,
+            work_id=adapt_work_ref(impact.target_work_uri).canonical_id,
+            legal_time_scope=impact.impact_date.isoformat(),
+        )
+        policy_results = tuple(
+            evaluate_swiss_expression(
+                work_id=account.expression.work.canonical_id,
+                work_kind=account.expression.work.work_kind,
+                work_subkind=None,
+                work_date=impact.impact_date,
+                expression_role="authentic_enacted_text",
+                language=account.expression.language,
+                source_presence_status="present",
+                strict=False,
+            )
+            for account in step_accounts
+        )
+        admission = admit_source_bound_cross_language(
+            CHSourceBoundAdmissionRequest(
+                dossier=dossier,
+                accounts=step_accounts,
+                alignment=alignment,
+                impact_id=impact.impact_id,
+                policy_results=policy_results,
+            )
+        )
+        if admission.occurrence is None:
+            return _row(
+                bundle, label, impact_ids, CHReplayAuditStatus.BLOCKED_ADMISSION,
+                *admission.blocking_reasons, operation_ids=tuple(operation_ids),
+            )
         effective_candidates: list[tuple[CHLanguage, CHLanguageOperationCandidate]] = []
         for language, candidate in candidates:
             if step_index > 0:
@@ -1180,41 +1177,22 @@ def _audit_ordered_item_impacts(
                 candidate = replace(candidate, payload=rebased_payload)
                 rebased_any = True
             effective_candidates.append((language, candidate))
-        step_accounts = tuple(
-            CHLanguageSurfaceAccount(
-                account_by_language[language].expression,
-                (candidate.clause,),
-                (candidate,),
+        if step_index > 0:
+            # The original terms are already admitted. The new payload above
+            # is derived from this attempt's preceding checked replay state.
+            binding = admission.occurrence.source_binding
+            if binding is None:
+                raise AssertionError("ordered replay lost the original source binding")
+            rebased_accounts = tuple(
+                CHLanguageSurfaceAccount(candidate.expression, (candidate.clause,), (candidate,))
+                for _, candidate in effective_candidates
             )
-            for language, candidate in effective_candidates
-        )
-        alignment = build_alignment(
-            step_accounts,
-            work_id=adapt_work_ref(impact.target_work_uri).canonical_id,
-            legal_time_scope=impact.impact_date.isoformat(),
-        )
-        policy_results = tuple(
-            evaluate_swiss_expression(
-                work_id=account.expression.work.canonical_id,
-                work_kind=account.expression.work.work_kind,
-                work_subkind=None,
-                work_date=impact.impact_date,
-                expression_role="authentic_enacted_text",
-                language=account.expression.language,
-                source_presence_status="present",
-                strict=False,
+            rebased_alignment = build_alignment(
+                rebased_accounts, work_id=alignment.work_id, legal_time_scope=alignment.legal_time_scope,
             )
-            for account in step_accounts
-        )
-        admission = admit_source_bound_cross_language(
-            CHSourceBoundAdmissionRequest(
-                dossier=dossier,
-                accounts=step_accounts,
-                alignment=alignment,
-                impact_id=impact.impact_id,
-                policy_results=policy_results,
+            admission = _attach_source_binding(
+                admit_cross_language(rebased_accounts, rebased_alignment), binding,
             )
-        )
         if admission.disposition is not CHAdmissionDisposition.ADMITTED or admission.occurrence is None:
             return _row(
                 bundle,
@@ -1426,22 +1404,10 @@ def _audit_target_group(
                 # provisional insertion subject.  The parser must still
                 # prove an explicit multilingual insertion declaration and
                 # admission/replay must prove the exact parent write.
-                insertion_address = after_resolution.address
+                insertion_address = insertion_address_in_before_tree(document, after_resolution.address)
                 insertion_rules = [_INSERT_TARGET_ABSENT_RULE_ID]
-                parent_path = _canonical_insert_parent_path(
-                    LegalAddress(after_resolution.address.path[:-1])
-                )
-                if parent_path != after_resolution.address.path[:-1] and parent_path:
-                    parent_address = LegalAddress(parent_path)
-                    parent_node = resolve(
-                        document.to_ir_node(),
-                        tree_path_from_legal_address(parent_address),
-                    )
-                    if parent_node is not None:
-                        insertion_address = LegalAddress(
-                            (*parent_path, after_resolution.address.path[-1])
-                        )
-                        insertion_rules.append(_INSERT_PARENT_EDITORIAL_RULE_ID)
+                if insertion_address != after_resolution.address:
+                    insertion_rules.append(_INSERT_PARENT_EDITORIAL_RULE_ID)
                 addresses[language] = insertion_address
                 after_addresses[language] = after_resolution.address
                 address_comparison_rules[language] = tuple(insertion_rules)
@@ -1491,7 +1457,7 @@ def _audit_target_group(
         selected_accounts: list[CHLanguageSurfaceAccount] = []
         surface_accounts: dict[CHLanguage, CHLanguageSurfaceAccount] = {}
         for language in (CHLanguage.DE, CHLanguage.FR, CHLanguage.IT):
-            surface_account = _PARSERS[language](
+            surface_account = DOCUMENT_PARSERS[language](
                 source_documents[language],
                 target_work=target_work,
                 effect_date=impact.impact_date,
@@ -1555,8 +1521,8 @@ def _audit_target_group(
                 continue
             write_target = candidate.payload.write_target
             after_parent = LegalAddress(after_address.path[:-1])
-            canonical_after_parent = _canonical_insert_parent_path(after_parent)
-            canonical_write_target = _canonical_insert_parent_path(write_target)
+            canonical_after_parent = canonical_insert_parent_path(after_parent)
+            canonical_write_target = canonical_insert_parent_path(write_target)
             if canonical_after_parent != canonical_write_target:
                 rebirth_errors.append(f"{_TARGET_MIGRATION_RULE_ID}:{language.value}")
                 continue

@@ -44,7 +44,7 @@ pytestmark = pytest.mark.skipif(
 farchive = pytest.importorskip("farchive")
 
 
-def test_source_bound_replay_rechecks_received_repeals_against_archived_wording() -> None:
+def test_source_bound_replay_rechecks_received_acts_against_archived_wording() -> None:
     with farchive.Farchive(str(_CH_ARCHIVE), readonly=True) as archive:
         verification = verify_fixture_manifest(_FIXTURE, archive)
     bundle = verification.bundle
@@ -72,7 +72,10 @@ def test_source_bound_replay_rechecks_received_repeals_against_archived_wording(
 
     for label, alterations in (
         ("35b", ("redated", "wrong_address", "wrong_clause", "wrong_governing_level")),
-        ("35c", ("wrong_action",)),
+        ("35c", (
+            "wrong_action", "wrong_replacement", "wrong_source_and_replacement", "missing_classified",
+            "wrong_compartment", "wrong_ordinal",
+        )),
         ("32e", ("wrong_replacement",)),
     ):
         impact, = (item for item in bundle.impact_witnesses if item.target_subdivision_label == label)
@@ -111,16 +114,29 @@ def test_source_bound_replay_rechecks_received_repeals_against_archived_wording(
                     candidate = replace(candidate, target_candidates=(replace(
                         target, address=LegalAddress((("chapter", "7"), ("section", label))),
                     ),))
+                elif case in {"wrong_compartment", "wrong_ordinal"}:
+                    target, = candidate.target_candidates
+                    address = (
+                        replace(target.address, root="supplements")
+                        if case == "wrong_compartment"
+                        else replace(target.address, ordinals=((len(target.address.path) - 1, 2),))
+                    )
+                    candidate = replace(candidate, target_candidates=(replace(target, address=address),))
                 elif case == "wrong_clause":
                     clause = replace(candidate.clause, text="Article 35b is merely quoted.")
                     account = replace(account, clauses=(clause,))
                     candidate = replace(candidate, clause=clause)
                 elif case == "wrong_action":
                     candidate = replace(candidate, action=StructuralAction.REPEAL)
-                elif case == "wrong_replacement":
+                elif case in {"wrong_replacement", "wrong_source_and_replacement"}:
                     assert candidate.payload is not None
-                    wrong_node = replace(candidate.payload.ir_node(), children=())
+                    wrong_node = replace(candidate.payload.ir_node(), children=(), text="Fabricated wording.")
                     candidate = replace(candidate, payload=replace(candidate.payload, _ir_node=wrong_node))
+                    if case == "wrong_source_and_replacement":
+                        candidate = replace(
+                            candidate,
+                            parser_rule_id=f"ch.parser.{candidate.expression.language.value}.quoted_article_replace.v1",
+                        )
                 accounts.append(replace(account, candidates=(candidate,)))
             supplied = tuple(accounts)
             alignment = build_alignment(supplied, work_id=work.canonical_id, legal_time_scope=effective.isoformat())
@@ -130,6 +146,14 @@ def test_source_bound_replay_rechecks_received_repeals_against_archived_wording(
                 request_dossier = replace(dossier, transition=replace(
                     bundle,
                     impact_witnesses=tuple(request_impact if item == impact else item for item in bundle.impact_witnesses),
+                ))
+            elif case == "missing_classified":
+                before_ids = {
+                    item.artifact_id for group in bundle.before_expressions for item in group.artifacts
+                }
+                request_dossier = replace(dossier, artifacts=tuple(
+                    replace(item, document=None) if item.record.artifact_id in before_ids else item
+                    for item in dossier.artifacts
                 ))
             admission = admit_source_bound_cross_language(CHSourceBoundAdmissionRequest(
                 dossier=request_dossier, accounts=supplied, alignment=alignment, impact_id=request_impact.impact_id,
@@ -142,7 +166,7 @@ def test_source_bound_replay_rechecks_received_repeals_against_archived_wording(
                 assert admission.disposition is CHAdmissionDisposition.BLOCKED_OCCURRENCE_ASSOCIATION
                 assert admission.occurrence is None
                 assert all(
-                    f"ch.admission.occurrence.repeal_source_unproved:{language.value}" in admission.blocking_reasons
+                    f"ch.admission.occurrence.native_source_unproved:{language.value}" in admission.blocking_reasons
                     for language in parsers
                 )
                 operations = ()

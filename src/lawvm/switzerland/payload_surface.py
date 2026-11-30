@@ -24,7 +24,6 @@ class CHRepealFrame:
     quoted_structure: CHSourceUnit
     articles: tuple[str, ...] = ()
     paragraphs: tuple[str, ...] = ()
-    governing_level: CHSourceUnit | None = None
 
 
 @dataclass(frozen=True, slots=True)
