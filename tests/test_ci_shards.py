@@ -2613,6 +2613,18 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
     assert module.affected_shards(["src/lawvm/us_federal/bootstrap.py"]) == ["us_federal"]
 
 
+@pytest.mark.parametrize("path", [
+    "src/lawvm/finland/spec_ledger_catalog_meta.py",
+    "src/lawvm/finland/spec_ledger_catalog_supplement.py",
+    "src/lawvm/uk_legislation/spec_ledger_catalog.py",
+    "src/lawvm/new_zealand/spec_ledger_adapter.py",
+])
+def test_frontend_ledger_changes_exercise_the_public_report(path: str) -> None:
+    module = _load_test_shard_module()
+    frontend = module.affected_shards([str(Path(path).parent)])
+    assert set(module.affected_shards([path])) == {*frontend, "tools_cli_debug"}
+
+
 def test_test_shard_maps_vocab02_baseline_to_its_gate() -> None:
     module = _load_test_shard_module()
 
