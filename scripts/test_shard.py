@@ -98,9 +98,9 @@ DEFAULT_DIRECT_SHARD_MEMCAP = "8G"
 # short-lived allocation spikes.  This is an aggregate scheduling headroom,
 # not a per-shard memory limit.
 PARALLEL_SHARD_HEADROOM_BYTES = 1 * 1024**3
-# Packing-only stand-in when a shard has no p95 RSS yet.  Measured p95 on
-# 2026-09-11 is below 7 GiB for every shard; 8 GiB refuses to treat an
-# unmeasured shard as light.
+# Conservative budget for an unprofiled shard. The 2026-09-11 shard p95s
+# were below 7 GiB. Packing reserves 8 GiB when a measurement is missing.
+# A lower requested cap also defaults to pytest without xdist workers.
 MISSING_SHARD_RSS_BYTES = 8 * 1024**3
 _CGROUP_ROOT = Path("/sys/fs/cgroup")
 
@@ -5634,15 +5634,17 @@ def _report_memcap_oom(shard: str, exit_code: int) -> None:
 def _pytest_workers_for_shard(shard: str) -> str:
     """Return the bounded worker setting for one shard.
 
-    A process-wide override is deliberately authoritative so a caller can
-    lower concurrency before applying an external cgroup memory cap.  The
-    shard default is a small, explicit table rather than an implicit
-    ``os.cpu_count()`` expansion.
+    An explicit worker setting takes precedence. Below the conservative
+    budget for one unprofiled shard, run pytest in-process to avoid the
+    additional memory of xdist workers. Otherwise use the shard default.
     """
 
     override = os.environ.get("LAWVM_PYTEST_WORKERS")
     if override is not None:
         return override
+    aggregate_budget = _aggregate_memory_cap_bytes()
+    if aggregate_budget is not None and aggregate_budget < MISSING_SHARD_RSS_BYTES:
+        return "0"
     return _SHARD_PYTEST_WORKER_DEFAULTS.get(shard, _DEFAULT_PYTEST_WORKERS)
 
 
