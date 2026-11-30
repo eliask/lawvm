@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from typing import cast
 
-from lawvm.spec_ledger import SpecLedger
+from lawvm.semantic.spec_ledger import SpecLedger
 
 GroundingRow = tuple[str, str]  # (authority_tier, status)
 _VALID_STATUS = ("HAVE", "GAP", "SPEC")

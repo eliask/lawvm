@@ -12,7 +12,7 @@ from lawvm.spec_ledger_report import (
 from lawvm.spec_ledger_report import persist_ledger as _persist_ledger
 from pathlib import Path
 
-from lawvm.spec_ledger import SpecLedger
+from lawvm.semantic.spec_ledger import SpecLedger
 
 
 def persist_ledger(ledger: SpecLedger, out_dir: Path) -> Path:

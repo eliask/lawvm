@@ -39,8 +39,8 @@ PROFILES = frozenset({"semantic", "boundary", "tooling"})
 
 BASELINE_PATH = Path("tests/data/python_profile_assignment_baseline.json")
 
-# Top-level packages that are named boundary adapters unless elevated.
-_BOUNDARY_TOP_LEVEL = frozenset({"api", "integrations", "ingest"})
+# Top-level boundary adapters, unless elevated by their consumers.
+_BOUNDARY_TOP_LEVEL = frozenset({"api", "integrations", "ingest", "spec_ledger"})
 
 # Path segments that mark boundary adapters (directory names).
 _BOUNDARY_PATH_SEGMENTS = frozenset(
@@ -109,7 +109,6 @@ _SHARED_SEMANTIC_MODULES = frozenset(
         "lawvm.spec_ledger_report",
         "lawvm.timeline_integrity",
         "lawvm.roman",
-        "lawvm.spec_ledger",
         "lawvm.blocked_p5_scaffold",
     }
 )

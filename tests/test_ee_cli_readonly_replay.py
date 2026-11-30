@@ -90,20 +90,46 @@ def _stub_curl(tmp_path: Path, url: str, response: bytes) -> Path:
     return calls
 
 
-@pytest.mark.parametrize("unified_cli", [True, False], ids=["lawvm", "preloaded-adapter"])
+@pytest.mark.parametrize(
+    "route", ["unified", "module", "preloaded-module", "direct", "preloaded-direct"],
+)
 def test_spec_ledger_installs_source_reader_for_the_archived_pair(
-    tmp_path: Path, archive_path: Path, unified_cli: bool,
+    tmp_path: Path, archive_path: Path, route: str,
 ) -> None:
     with Farchive(archive_path) as archive:
         archive.store(_RT_ACT_URL.format(_ACT_ID), _ACT_XML)
         archive.store(_RT_ACT_URL.format(_ORACLE_ID), _ORACLE_XML)
-    entry = (
-        ["-m", "lawvm.tools.cli", "spec-ledger"]
-        if unified_cli else
-        ["-c", "import lawvm.estonia.spec_ledger_adapter; from lawvm.tools.spec_ledger import main; raise SystemExit(main())"]
-    )
+    pair = f"{_ACT_ID}/{_ORACLE_ID}"
+    if route in {"direct", "preloaded-direct"}:
+        preloaded = "import lawvm.estonia.spec_ledger_adapter\n" if route == "preloaded-direct" else ""
+        script = preloaded + f"""
+import json
+import sys
+from pathlib import Path
+from lawvm.spec_ledger import get_ledger_adapter, run_ledger
+from lawvm.semantic.spec_ledger import SpecLedger
+bridge = "lawvm.estonia.acquisition.spec_ledger_bridge"
+assert bridge not in sys.modules
+adapter = get_ledger_adapter("ee")
+assert adapter.jurisdiction == "ee" and bridge in sys.modules
+ledger = run_ledger("ee", [{pair!r}], "official_consolidation")
+assert isinstance(ledger, SpecLedger)
+Path("ledger.json").write_text(json.dumps(ledger.to_dict()))
+"""
+        entry = ["-c", script]
+    else:
+        cli_entries = {
+            "unified": ["-m", "lawvm.tools.cli", "spec-ledger"],
+            "module": ["-m", "lawvm.tools.spec_ledger"],
+            "preloaded-module": [
+                "-c",
+                "import lawvm.estonia.spec_ledger_adapter; "
+                "from lawvm.tools.spec_ledger import main; raise SystemExit(main())",
+            ],
+        }
+        entry = [*cli_entries[route], "-j", "ee", pair, "--json", "ledger.json"]
     run = subprocess.run(
-        [sys.executable, *entry, "-j", "ee", f"{_ACT_ID}/{_ORACLE_ID}", "--json", "ledger.json"],
+        [sys.executable, *entry],
         cwd=tmp_path,
         env={**os.environ, "PYTHONPATH": str(tmp_path / "src"), "PATH": str(tmp_path)},
         capture_output=True, text=True, timeout=30, check=False,
@@ -118,13 +144,16 @@ def test_unified_spec_ledger_uses_the_registered_adapter(tmp_path: Path, archive
 import sys
 from dataclasses import replace
 from lawvm.estonia.spec_ledger_adapter import EE_LEDGER_ADAPTER
-from lawvm.spec_ledger import StatuteLedgerInput, register_ledger_adapter
+from lawvm.spec_ledger import StatuteLedgerInput, get_ledger_adapter, register_ledger_adapter
 from lawvm.tools.cli import main
 
 def injected_inputs(sids, mode):
     yield StatuteLedgerInput(sid=sids[0], rule_firings={"injected": 2}, divergences=[])
 
-register_ledger_adapter(replace(EE_LEDGER_ADAPTER, ledger_inputs=injected_inputs))
+injected = replace(EE_LEDGER_ADAPTER, ledger_inputs=injected_inputs)
+register_ledger_adapter(injected)
+assert get_ledger_adapter("ee") is injected
+assert "lawvm.estonia.acquisition.spec_ledger_bridge" not in sys.modules
 sys.argv = ["lawvm", "spec-ledger", "-j", "ee", "100/200", "--json", "ledger.json"]
 main()
 """

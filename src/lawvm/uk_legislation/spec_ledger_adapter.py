@@ -16,7 +16,7 @@ from collections import defaultdict
 from dataclasses import replace
 from collections.abc import Iterator
 
-from lawvm.spec_ledger import (
+from lawvm.semantic.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,

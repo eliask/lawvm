@@ -57,7 +57,7 @@ from lawvm.new_zealand.dry_run import (
 )
 from lawvm.new_zealand.dry_run_corpus import build_nz_dry_run_repeal_corpus_report
 from lawvm.corpus_store import resolve_farchive_path
-from lawvm.spec_ledger import (
+from lawvm.semantic.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,

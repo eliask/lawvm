@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, cast
 from collections.abc import Iterator, Mapping, Sequence
 
-from lawvm.spec_ledger import (
+from lawvm.semantic.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,

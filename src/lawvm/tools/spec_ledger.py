@@ -1,4 +1,4 @@
-"""Witness-attribution ledger CLI — core lives in :mod:`lawvm.spec_ledger`."""
+"""Command-line entry for the witness-attribution ledger."""
 import argparse
 import json
 import sys
