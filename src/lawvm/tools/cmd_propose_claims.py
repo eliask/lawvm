@@ -116,8 +116,8 @@ def _get_store(graph_store_root: str | None) -> GraphStore:
 
 
 def _requested_claim_kind(args: object) -> str:
-    kind = getattr(args, "kind", _PROPOSABLE_CLAIM_KIND)
-    if kind != _PROPOSABLE_CLAIM_KIND:
+    kind = getattr(args, "kind", None)
+    if kind is not None and kind != _PROPOSABLE_CLAIM_KIND:
         raise SystemExit(f"Unsupported proposal kind {kind!r}. Use {_PROPOSABLE_CLAIM_KIND}.")
     return _PROPOSABLE_CLAIM_KIND
 

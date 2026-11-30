@@ -15485,7 +15485,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     propose_claims_p.add_argument(
         "--kind", metavar="CLAIM_KIND", default="fi.v1.INLINE_STATUTE_RESOLUTION",
-        help="claim kind to propose (default: fi.v1.INLINE_STATUTE_RESOLUTION)",
+        help="the supported inline citation kind (fi.v1.INLINE_STATUTE_RESOLUTION)",
     )
     propose_claims_p.add_argument(
         "--limit", type=int, default=100,

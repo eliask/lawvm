@@ -474,6 +474,21 @@ def test_propose_claims_command_verifies_supported_citation(tmp_path: Path) -> N
 
 
 @pytest.mark.usefixtures("citation_frontier_command")
+def test_propose_from_frontier_uses_default_kind_for_none(tmp_path: Path) -> None:
+    from argparse import Namespace
+
+    from lawvm.tools.cmd_propose_claims import cmd_propose_from_frontier
+
+    args = Namespace(
+        kind=None, data_dir=str(tmp_path), graph_store_root=str(tmp_path / "provenance_graph"),
+    )
+    assert cmd_propose_from_frontier(args) == 0
+    assert [obj["kind"] for obj in _load_all_objects(tmp_path) if "kind" in obj] == [
+        "fi.v1.INLINE_STATUTE_RESOLUTION",
+    ]
+
+
+@pytest.mark.usefixtures("citation_frontier_command")
 def test_propose_claims_discards_reply_with_different_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
