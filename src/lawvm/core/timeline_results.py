@@ -2043,6 +2043,7 @@ TimelineIssueKind = Literal[
     "ambiguous_missing_scope",
     "equal_rank_same_source_selection_conflict",
     "cross_source_same_moment_selection_conflict",
+    "ambiguous_write_prestate",
     "ambiguous_migration_branch",
     "ambiguous_projection_collision",
     "empty_same_day_interval",

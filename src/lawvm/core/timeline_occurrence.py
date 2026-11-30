@@ -11420,7 +11420,8 @@ class TimelineMapWorkspace:
         return join_index
 
     def read_timelines(self) -> Mapping[LegalAddress, ProvisionTimeline]:
-        return MappingProxyType(dict(self._state.timelines))
+        """Keep the current immutable timeline values across later landings."""
+        return MappingProxyType(self._state.timelines.detached())
 
     def contains_address(self, address: LegalAddress) -> bool:
         return address in self._state.timelines
