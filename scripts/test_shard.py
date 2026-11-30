@@ -3502,6 +3502,15 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # Jurisdiction-owned ledger adapters and catalogs also feed the public CLI report.
+    ("src/lawvm/estonia/spec_ledger_", ("estonia", "tools_cli_debug")),
+    ("src/lawvm/eu/spec_ledger_", ("eu", "tools_cli_debug")),
+    ("src/lawvm/finland/spec_ledger_", ("finland", "tools_cli_debug")),
+    ("src/lawvm/new_zealand/spec_ledger_", ("new_zealand", "tools_cli_debug")),
+    ("src/lawvm/norway/spec_ledger_", ("norway", "tools_cli_debug")),
+    ("src/lawvm/sweden/spec_ledger_", ("sweden", "tools_cli_debug")),
+    ("src/lawvm/uk_legislation/spec_ledger_", ("uk", "tools_cli_debug")),
+    ("src/lawvm/us_federal/spec_ledger_", ("us_federal", "tools_cli_debug")),
     # Authored UK manual-compilation claims are replay inputs, not documentation;
     # changes must select the bounded UK frontend shard.
     ("data/uk/manual_claims/", ("uk",)),
