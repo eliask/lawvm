@@ -58,8 +58,9 @@ def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
 
     This test owns the target-selector codec, not parent product assembly.  A
     later parent-composition refusal is therefore an unrelated terminal: retain
-    the ops already captured at the real ``compile_amendment_ops`` chokepoint
-    and stop the replay.  Other replay failures remain test failures.
+    the ops already captured at ``compile_amendment_ops`` for that statute and
+    continue with the next pinned statute. Other replay failures remain test
+    failures.
     """
     from tests.corpus_pin_helpers import ORACLE_VERSIONS, pinned_replay
     import lawvm.finland.process_pipeline as process_pipeline
@@ -89,7 +90,7 @@ def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
                 build_full_products=False,
             )
         except FinlandParentCompositionReceivingOutcomeRefusal:
-            break
+            continue
     return captured
 
 
