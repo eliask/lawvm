@@ -11144,7 +11144,11 @@ def apply_ee_ops(
                     op=op, detail={"action": action, "target": str(op.target), "source_family": _EE_PUBLISHED_REGULATION_ITEM},
                 )
                 continue
-        if action == "meta":
+        unparsed_without_address = (
+            action != "meta" and not op.target.path and op.target.special is None
+            and op.witness_rule_id == _EE_UNPARSED_OPERATION_CLAUSE_RULE
+        )
+        if action == "meta" or unparsed_without_address:
             detail: dict[str, str] = {"action": action, "target": str(op.target)}
             if op.payload is not None and op.payload.attrs:
                 source_family = op.payload.attrs.get("source_family")
@@ -11153,6 +11157,16 @@ def apply_ee_ops(
                 parser_action = op.payload.attrs.get("parser_action")
                 if parser_action:
                     detail["parser_action"] = str(parser_action)
+            if unparsed_without_address:
+                # Legacy lowerers retain the proposed verb even when they
+                # could not identify a target. The verb is diagnostic only.
+                detail["source_family"] = _EE_UNPARSED_OPERATION_CLAUSE_RULE
+                detail.setdefault("parser_action", action)
+                clause = op.raw_text or (op.source.raw_text if op.source else None)
+                if not clause and op.payload is not None:
+                    clause = op.payload.text
+                if clause:
+                    detail["snippet"] = clause[:400]
             if detail.get("source_family") == _EE_UNPARSED_OPERATION_CLAUSE_RULE:
                 # θ: (META, unparsed_operation) — table-sourced Reject (§2.3).
                 disposition = EE_TOTALIZATION_TABLE.lookup(

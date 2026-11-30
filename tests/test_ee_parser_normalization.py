@@ -445,6 +445,45 @@ def test_effectiveness_of_court_decision_is_not_commencement_of_its_enclosing_ac
 
 
 @pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_unaddressed_archived_insert_is_a_blocking_residual_at_apply() -> None:
+    from contextlib import closing
+    from lawvm.core.tree_ops import find_unique, resolve_required
+
+    with closing(open_rt_archive(readonly=True)) as archive:
+        base = parse_ee_statute(fetch_rt_xml("171515", archive), "ee/171515")
+        operations = parse_ee_amendment_ops(
+            fetch_rt_xml("1047192", archive), "ee/1047192", target_title=base.title,
+        )
+    targetless = [
+        op for op in operations
+        if op.action is StructuralAction.INSERT and not op.target.path
+        and op.witness_rule_id == "ee_unparsed_operation_clause"
+    ]
+    assert len(targetless) == 8
+    findings: list[CompileAdjudication] = []
+    result = apply_ee_ops_conserved(base, operations, adjudications_out=findings)
+    assert result.statute == base
+    assert not result.applied_ops
+    refused = {
+        f.op_id: f.detail for f in findings
+        if f.blocking and f.kind == "ee_replay_unparsed_operation_skipped"
+    }
+    for op in targetless:
+        assert refused[op.op_id]["parser_action"] == "insert"
+        assert refused[op.op_id]["snippet"]
+
+    independent = extract_ee_ops(
+        "seadustikku täiendatakse §-ga 999 järgmises sõnastuses: „§ 999. Uus säte”.",
+        OperationSource(statute_id="ee/independent"),
+    )
+    result = apply_ee_ops_conserved(base, [targetless[0], *independent])
+    assert result.applied_ops == tuple(independent)
+    location = find_unique(result.statute.body, "section", "999")
+    assert location is not None
+    assert "Uus säte" in resolve_required(result.statute.body, location).text
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
 def test_compound_enabling_exception_withholds_wrongly_dated_medicines_amendment() -> None:
     from contextlib import closing
 
