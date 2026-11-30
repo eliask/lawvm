@@ -1112,6 +1112,24 @@ def test_test_shard_memcap_wraps_a_direct_shard_with_systemd(
     assert wrapped[-1] == "true"
 
 
+@pytest.mark.parametrize("option", ("--help", "-h"))
+def test_canonical_ci_prints_help_with_default_aggregate_budget(
+    option: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.delenv("LAWVM_CI_AGGREGATE_MEMCAP", raising=False)
+    monkeypatch.delenv("LAWVM_CI_MEMCAP", raising=False)
+    result = subprocess.run(
+        ["bash", str(root / "scripts/ci.sh"), option],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "./scripts/ci_sharded.sh --affected" in result.stdout
+
+
 def test_canonical_ci_declares_one_thirty_two_gib_aggregate_scope() -> None:
     script = (Path(__file__).resolve().parents[1] / "scripts/ci.sh").read_text(
         encoding="utf-8"

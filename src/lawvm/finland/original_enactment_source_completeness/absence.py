@@ -12,7 +12,7 @@ locator unread stays an unresolved acquisition obligation.
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Literal, Protocol, get_args
 
 from lawvm.core.source_read_result import SourceReadProduced, SourceReadResult
 
@@ -57,6 +57,8 @@ class AbsenceCompartmentStatus(StrEnum):
 
 HitCompartment = Literal["attachment", "supplement", "both"]
 HitKind = Literal["element", "hcontainer", "media", "unclassified_locator"]
+_HIT_COMPARTMENTS = frozenset(get_args(HitCompartment))
+_HIT_KINDS = frozenset(get_args(HitKind))
 
 
 @dataclass(frozen=True, slots=True)
@@ -675,8 +677,8 @@ def _captured_hit_species_holds(hit: AbsenceHit) -> bool:
         return False
     try:
         return (
-            type(hit.compartment) is str and hit.compartment in {"attachment", "supplement", "both"}
-            and type(hit.kind) is str and hit.kind in {"element", "hcontainer", "media", "unclassified_locator"}
+            type(hit.compartment) is str and hit.compartment in _HIT_COMPARTMENTS
+            and type(hit.kind) is str and hit.kind in _HIT_KINDS
             and type(hit.witness) is str
         )
     except AttributeError:

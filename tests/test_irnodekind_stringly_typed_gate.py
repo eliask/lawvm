@@ -70,10 +70,6 @@ _ALLOWLIST: frozenset[str] = frozenset(
         "src/lawvm/tools/oracle_check.py:315",
         "src/lawvm/tools/oracle_check.py:318",
         "src/lawvm/tools/oracle_check.py:323",
-        # AbsenceHit.kind is a genuine string HitKind literal that includes
-        # "hcontainer" (element / hcontainer / media / unclassified_locator),
-        # not an IRNodeKind comparison.
-        "src/lawvm/finland/original_enactment_source_completeness/absence.py:625",
     }
 )
 
