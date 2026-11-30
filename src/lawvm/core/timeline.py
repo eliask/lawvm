@@ -2805,11 +2805,17 @@ def _write_admitted_timelines(
 
     def _require_write_prestate(
         selected: VersionSelectionResult | ProvisionVersion | None,
+        *,
+        before_effective: str = "",
     ) -> ProvisionVersion | None:
         """Keep a selected history conflict distinct from a missing version."""
         if isinstance(selected, VersionSelectionResult):
-            if selected.precedence_conflicts:
-                raise VersionSelectionAmbiguityError(selected.precedence_conflicts)
+            conflicts = tuple(
+                conflict for conflict in selected.precedence_conflicts
+                if not before_effective or conflict.effective < before_effective
+            )
+            if conflicts:
+                raise VersionSelectionAmbiguityError(conflicts)
             return selected.version
         return selected
 
@@ -2817,7 +2823,10 @@ def _write_admitted_timelines(
         timeline: ProvisionTimeline,
         effective: str,
     ) -> ProvisionVersion | None:
-        return _require_write_prestate(_select_active_cached(timeline, effective))
+        # Live, non-wave-bound reads can observe unfinished same-day claims.
+        return _require_write_prestate(
+            _select_active_cached(timeline, effective), before_effective=effective,
+        )
 
     def _owned_timeline_map() -> dict[LegalAddress, ProvisionTimeline]:
         return dict(map_workspace.iter_timeline_items())
@@ -3191,7 +3200,9 @@ def _write_admitted_timelines(
             if cursor in visited_addresses:
                 return None, ()
             visited_addresses.add(cursor)
-            snapshot = _require_write_prestate(wave_snapshots.get(cursor))
+            snapshot = _require_write_prestate(
+                wave_snapshots.get(cursor), before_effective=effective,
+            )
             if snapshot is not None and snapshot.content is not None:
                 return snapshot, tuple(witness_event_ids)
             candidates = tuple(
@@ -3223,9 +3234,37 @@ def _write_admitted_timelines(
             return None, ()
         return None, ()
 
+    def _exact_expiry_prestate(
+        live: ProvisionTimeline,
+        prior: ProvisionTimeline,
+        writer: TimelinePlanOperationRef,
+    ) -> ProvisionTimeline:
+        if live is prior:
+            return prior
+        # The workspace only appends operation outputs within this date.
+        # The plan orders strictly earlier sequences from this source, but
+        # merely visiting another source first does not order its effects.
+        landed = live.versions[len(prior.versions):]
+        predecessors = tuple(
+            version for version in landed
+            if writer.source_statute
+            and version_source_grouping_key(version) == writer.source_statute
+            and version.operation_sequence < writer.sequence
+        )
+        if not predecessors:
+            return prior
+        if len(predecessors) == len(landed):
+            return live
+        return ProvisionTimeline(address=live.address, versions=(*prior.versions, *predecessors))
+
     def _active_temporary_expiry_for_target_or_ancestor(
         target: LegalAddress,
         effective: str,
+        *,
+        writer: TimelinePlanOperationRef,
+        prior: ProvisionTimeline | None,
+        uses_proved_dependency: bool,
+        declared_expires: str,
     ) -> str:
         """Find a temporary expiry to inherit for a replace/text_replace.
 
@@ -3245,28 +3284,25 @@ def _write_admitted_timelines(
         replaces the 1458/2019 fee schedule that is valid through that same
         day; inheriting there would kill the new schedule one day later.
         """
-        tl = _get_timeline(target)
-        if tl is not None:
-            selection = _select_active_cached(tl, effective)
-            if selection.precedence_conflicts and all(
-                conflict.effective == effective
-                and conflict.variant_kind == "permanent"
-                and all(not candidate.expires for candidate in conflict.candidate_states)
-                for conflict in selection.precedence_conflicts
-            ):
-                # The exact slot's concurrent permanent claims all agree on
-                # expiry. Keep admitting co-claims for selection after the
-                # wave; folding order cannot choose which ones are considered.
-                return ""
-            prev_active = _require_write_prestate(selection)
+        live = _get_timeline(target)
+        if live is not None:
+            # A checked citation already proves its within-day producer.
+            # Otherwise, for established slots, only use the prior wave and
+            # that writer's own earlier sequences to decide inherited expiry.
+            tl = (
+                _exact_expiry_prestate(live, prior, writer)
+                if prior is not None and not uses_proved_dependency else live
+            )
+            selection = (
+                _select_active_cached(live, effective) if tl is live
+                else select_active_version_ex(tl, effective)
+            )
+            prev_active = _require_write_prestate(
+                selection, before_effective=effective if prior is None and not uses_proved_dependency else "",
+            )
             if prev_active is not None:
-                if prev_active.expires and prev_active.expires > _day_after_iso(effective):
-                    background = select_background_version(
-                        tl,
-                        effective,
-                        query_type="governing",
-                        territory=None,
-                    )
+                if not declared_expires and prev_active.expires and prev_active.expires > _day_after_iso(effective):
+                    background = select_background_version(tl, effective)
                     if background is not None:
                         return ""
                     return prev_active.expires
@@ -4289,6 +4325,8 @@ def _write_admitted_timelines(
         return snapshot
 
     standalone_index = 0
+    wave_date: str | None = None
+    prior_wave: Mapping[LegalAddress, ProvisionTimeline] = MappingProxyType({})
     for planned_member in selected_iteration:
         selection_row = planned_member.selection_row
         if selection_row is None:
@@ -4307,6 +4345,9 @@ def _write_admitted_timelines(
             )
             active_selection_cache.clear()
             standalone_index += 1
+        if op_date != wave_date:
+            prior_wave = map_workspace.read_timelines()
+            wave_date = op_date
         coordinate = _ops_occurrence_index_for(selection_row)
         execution_record = TimelineVersionExecution(
             occurrence_ref=_input_operation_ref(coordinate),
@@ -4664,7 +4705,7 @@ def _write_admitted_timelines(
                     blocked = False
                     for source_address, destination_address in normalized_steps:
                         source_active = _require_write_prestate(
-                            source_snapshot.get(source_address),
+                            source_snapshot.get(source_address), before_effective=effective,
                         )
                         if (
                             source_active is None
@@ -4692,7 +4733,7 @@ def _write_admitted_timelines(
                             )
                         if destination_address not in source_addresses:
                             destination_active = _require_write_prestate(
-                                source_snapshot.get(destination_address),
+                                source_snapshot.get(destination_address), before_effective=effective,
                             )
                             current_destination = _get_timeline(destination_address)
                             current_destination_active = (
@@ -4917,11 +4958,13 @@ def _write_admitted_timelines(
                 source_snapshot = _renumber_wave_snapshot(
                     source_id, effective, enacted,
                 )
-                _require_write_prestate(source_snapshot.get(destination))
+                _require_write_prestate(source_snapshot.get(destination), before_effective=effective)
                 current_destination = _get_timeline(destination)
                 if current_destination is not None:
                     _select_write_prestate(current_destination, effective)
-                source_active = _require_write_prestate(source_snapshot.get(target))
+                source_active = _require_write_prestate(
+                    source_snapshot.get(target), before_effective=effective,
+                )
                 if source_active is None or source_active.content is None:
                     historical_source, witness_event_ids = (
                         _migration_history_source_snapshot(
@@ -5262,9 +5305,17 @@ def _write_admitted_timelines(
                 continue
 
             execution_record = dc_replace(execution_record, prestate=capture_prestate(coordinate, target))
+            declared_expires = (
+                temporal_overrides.expires
+                if temporal_overrides.matched and op.action is not StructuralAction.REPEAL else ""
+            )
             inherited_expires = _active_temporary_expiry_for_target_or_ancestor(
                 target,
                 effective,
+                writer=planned_member.info.reference,
+                prior=prior_wave.get(target),
+                uses_proved_dependency=planned_member.dependency.disposition == "admitted",
+                declared_expires=declared_expires,
             )
             execution = execute_timeline_version(
                 execution_record,
@@ -5272,9 +5323,7 @@ def _write_admitted_timelines(
                 write_address=target,
                 effective=effective,
                 enacted=enacted,
-                temporal_expires=(
-                    temporal_overrides.expires if temporal_overrides.matched else ""
-                ),
+                temporal_expires=declared_expires,
                 temporal_applicability=temporal_overrides.applicability,
                 operation_applicability=op.applicability,
                 replay_origin=_replay_origin(

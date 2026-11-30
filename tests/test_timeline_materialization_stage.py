@@ -22,6 +22,7 @@ The real-corpus dossier tests are skipped when ``data/finlex.farchive`` is absen
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace as dc_replace
+from itertools import permutations
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,6 +42,7 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     CommittedContributionWriteOrigin,
     ScopePredicate,
+    TargetVersionDependency,
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
@@ -187,6 +189,157 @@ def _writer_commencement(base: IRStatute, operation: LegalOperation) -> Temporal
         effective=operation.source.effective,
         scope=TemporalScope(target_statute=base.statute_id),
     )
+
+
+def _writer_expiry(base: IRStatute, operation: LegalOperation, day: str) -> TemporalEvent:
+    return TemporalEvent(
+        event_id=f"expire-{operation.op_id}",
+        group_id=operation.group_id,
+        kind="expire",
+        expires=day,
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2, 3, 4), (3, 4, 0, 1, 2), (0, 3, 1, 4, 2)])
+def test_same_day_mixed_claims_conserve_all_versions_over_durable_text(order: tuple[int, ...]) -> None:
+    base = _small_statute()
+    section = LegalAddress(path=(("section", "1"),))
+    claims = tuple(
+        _writer_operation(
+            f"claim-{index}", section, statute=f"2021/{index}", effective="2021-02-01",
+            action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text=f"Claim {index}"),
+        )
+        for index in range(1, 6)
+    )
+    compiled = compile_timelines_ex(
+        base, [claims[index] for index in order], temporal_events=(
+            *(_writer_commencement(base, claim) for claim in claims),
+            _writer_expiry(base, claims[3], "2021-02-13"),
+            _writer_expiry(base, claims[4], "2021-02-19"),
+        ),
+    )
+    assert compiled.issues == ()
+    assert sorted(
+        (v.source.statute_id, v.expires) for v in compiled.timelines[section].versions
+        if v.source is not None
+    ) == [("2021/1", ""), ("2021/2", ""), ("2021/3", ""), ("2021/4", "2021-02-13"), ("2021/5", "2021-02-19")]
+    selected = materialize_compiled_pit_ex(compiled, "2021-02-15", base=base)
+    assert [n.text for n in require_materialized_statute(selected, consumer="test").body.children] == [
+        "Claim 5", "Toinen pykala.",
+    ]
+    after_expiry = materialize_compiled_pit_ex(compiled, "2021-02-19", base=base)
+    assert after_expiry.ambiguous_addresses == (section,)
+    assert [n.text for n in after_expiry.statute.body.children] == ["Toinen pykala."]
+
+
+@pytest.mark.parametrize("order", tuple(permutations(range(3))))
+def test_independent_same_day_writes_inherit_only_pre_wave_expiry(order: tuple[int, ...]) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    section = LegalAddress(path=(("section", "1"),))
+    first = _writer_operation(
+        "prior-temporary-insert", section, statute="2021/1", effective="2021-01-05",
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="January wording"),
+    )
+    claims = tuple(
+        _writer_operation(
+            f"claim-{index}", section, statute=f"2021/{index}", effective="2021-02-01",
+            action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text=f"Claim {index}"),
+        )
+        for index in (2, 3, 4)
+    )
+    later = dc_replace(
+        claims[2], op_id="later-write", group_id="later-write",
+        source=OperationSource(statute_id="2021/5", effective="2021-02-10", enacted="2021-02-10"),
+    )
+    compiled = compile_timelines_ex(
+        base, [first, *(claims[index] for index in order), later], temporal_events=(
+            *(_writer_commencement(base, op) for op in (first, *claims, later)),
+            _writer_expiry(base, first, "2021-03-01"),
+            _writer_expiry(base, claims[0], "2021-02-15"),
+            _writer_expiry(base, claims[1], "2021-02-18"),
+            _writer_expiry(base, later, "2021-04-01"),
+        ),
+    )
+    issue, = compiled.issues
+    assert issue.rule_id == "timeline.ambiguous_write_prestate" and issue.blocking
+    assert issue.address == section and issue.source_statute == "2021/5"
+    assert sorted(
+        (v.source.statute_id, v.expires) for v in compiled.timelines[section].versions
+        if v.source is not None
+    ) == [("2021/1", "2021-03-01"), ("2021/2", "2021-02-15"), ("2021/3", "2021-02-18"), ("2021/4", "2021-03-01")]
+    later_read = materialize_compiled_pit_ex(compiled, "2021-02-10", base=base)
+    assert later_read.ambiguous_addresses == (section,)
+    for day, expected in (
+        ("2021-01-31", {"1": "January wording", "2": "Toinen pykala."}),
+        ("2021-02-18", {"1": "Claim 4", "2": "Toinen pykala."}),
+        ("2021-03-01", {"2": "Toinen pykala."}),
+    ):
+        result = materialize_compiled_pit_ex(compiled, day, base=base)
+        assert {n.label: n.text for n in result.statute.body.children} == expected
+        assert materialization_result_to_stage_account(result, compilation_issues=compiled.issues).coverage.violation == 1
+
+
+@pytest.mark.parametrize("predecessor", ["same source", "cited source"])
+def test_same_day_expiry_inheritance_preserves_proved_predecessor(predecessor: str) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    section = LegalAddress(path=(("section", "1"),))
+    first = _writer_operation(
+        "prior-insert", section, statute="2021/1", effective="2021-01-05",
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="January wording"),
+    )
+    replace_on_february = _writer_operation(
+        "start-february", section, statute="2021/2", effective="2021-02-01",
+        action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Opening February wording"),
+    )
+    rewrite = dc_replace(
+        replace_on_february, op_id="rewrite-february", group_id="rewrite-february", sequence=2,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Revised February wording"),
+    )
+    operations = [first, rewrite, replace_on_february]
+    extra_events = []
+    if predecessor == "same source":
+        competing = dc_replace(
+            replace_on_february, op_id="independent", group_id="independent",
+            source=OperationSource(statute_id="2021/4", effective="2021-02-01", enacted="2021-02-01"),
+        )
+        operations.insert(1, competing)
+        extra_events.append(_writer_expiry(base, competing, "2021-04-01"))
+    else:
+        rewrite = dc_replace(
+            rewrite,
+            source=OperationSource(statute_id="2021/3", effective="2021-02-01", enacted="2021-02-02"),
+            target_version_dependency=TargetVersionDependency(
+                source_statute_id="2021/2", target=section,
+                rule_id="test.cited_target_version", source_span=(1, 3),
+            ),
+        )
+        operations[1] = rewrite
+    compiled = compile_timelines_ex(
+        base, operations, temporal_events=(
+            *(_writer_commencement(base, op) for op in operations), *extra_events,
+            _writer_expiry(base, first, "2021-05-01"),
+            _writer_expiry(base, replace_on_february, "2021-03-01"),
+        ),
+    )
+    assert not any(issue.blocking for issue in compiled.issues)
+    version, = (
+        v for v in compiled.timelines[section].versions
+        if v.replay_origin is not None and type(v.replay_origin) is ProvisionWriteOrigin
+        and v.replay_origin.op_id == rewrite.op_id
+    )
+    assert version.expires == "2021-03-01"
+    read = materialize_compiled_pit_ex(compiled, "2021-04-02", base=base)
+    assert {n.label: n.text for n in require_materialized_statute(read, consumer="test").body.children} == {
+        "1": "January wording", "2": "Toinen pykala.",
+    }
 
 
 @pytest.mark.parametrize("later_action", [StructuralAction.REPLACE, StructuralAction.REPEAL])
