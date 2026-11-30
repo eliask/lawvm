@@ -479,7 +479,8 @@ def test_profile_uk_dispatches_compile_and_replay_under_cprofile(
 
     fake_archive = _FakeArchive()
 
-    def fake_farchive(_db_path: Any) -> Any:
+    def fake_farchive(_db_path: Any, *, readonly: bool) -> Any:
+        assert readonly
         return fake_archive
 
     def fake_resolve(name: str, *, explicit_env: str = "") -> Any:
@@ -563,7 +564,8 @@ def test_profile_uk_fails_loud_when_no_enacted_xml(
         def close(self) -> None:
             pass
 
-    def fake_farchive(_db_path: Any) -> Any:
+    def fake_farchive(_db_path: Any, *, readonly: bool) -> Any:
+        assert readonly
         return _FakeArchive()
 
     def fake_resolve(name: str, *, explicit_env: str = "") -> Any:
