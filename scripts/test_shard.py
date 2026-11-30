@@ -4304,6 +4304,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("tools_ctsf_gate",): (
         "src/lawvm/tools/ctsf_gate.py",
         "src/lawvm/tools/ctsf_gate_corpus.py",
+        "src/lawvm/tools/op_diff.py",
     ),
     ("tools_audit_blame",): ("src/lawvm/tools/blame.py",),
     ("tools_audit_release",): (
