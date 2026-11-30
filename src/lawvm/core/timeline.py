@@ -3299,6 +3299,7 @@ def _write_admitted_timelines(
         *,
         writer: TimelinePlanOperationRef,
         prior: ProvisionTimeline | None,
+        prior_ancestor_binding: _ActiveAncestorTargetBinding | None,
         uses_proved_dependency: bool,
         declared_expires: str,
     ) -> str:
@@ -3320,6 +3321,11 @@ def _write_admitted_timelines(
         replaces the 1458/2019 fee schedule that is valid through that same
         day; inheriting there would kill the new schedule one day later.
         """
+        if prior_ancestor_binding is not None:
+            # The replacement was bound to this earlier descendant. The live
+            # exact key belongs to an unordered insertion in the current wave.
+            expires = prior_ancestor_binding.version.expires
+            return expires if expires > effective else ""
         live = _get_timeline(target)
         if live is not None:
             # A checked citation already proves its within-day producer.
@@ -4625,6 +4631,7 @@ def _write_admitted_timelines(
                     emit_warnings=emit_warnings,
                 )
 
+            prior_ancestor_binding = None
             if target is None and (
                 op.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
                 or is_text_patch_replace(op)
@@ -4641,6 +4648,8 @@ def _write_admitted_timelines(
                 )
                 if ancestor_binding is not None:
                     target = op.target
+                    if bind_replacement_before_wave:
+                        prior_ancestor_binding = ancestor_binding
                     if ancestor_binding.traversed_transparent_carrier:
                         _record_timeline_issue(
                             issue_sink,
@@ -5370,6 +5379,7 @@ def _write_admitted_timelines(
                 effective,
                 writer=planned_member.info.reference,
                 prior=prior_wave.get(target),
+                prior_ancestor_binding=prior_ancestor_binding,
                 uses_proved_dependency=planned_member.dependency.disposition == "admitted",
                 declared_expires=declared_expires,
             )
