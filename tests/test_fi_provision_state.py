@@ -5754,6 +5754,7 @@ def test_source_snapshot_keeps_old_context_and_new_compile_receives_replacement(
     original = compile_provision_state_runtime(statute_id="2000/1")
     replacement = sources["2019/1"].replace(b"<content>", b"<content>New archive context. ")
     with Farchive(path) as archive:
+        assert archive._conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
         archive.store(statute_url("2019/1"), replacement)
         # The new read must see committed source bytes still held in live WAL.
         assert path.with_name(path.name + "-wal").stat().st_size > 0
