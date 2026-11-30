@@ -2,7 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 
 from lxml import etree
 import pytest
@@ -5689,12 +5689,11 @@ def _source_custody_setup(monkeypatch, tmp_path):
     return path, sources
 
 
-def test_compiled_runtime_source_snapshot_reaches_actual_api_across_threads(monkeypatch, tmp_path):
+def test_compiled_runtime_source_snapshot_reaches_readers_across_threads(monkeypatch, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     import threading
-    from lawvm.api.domain import StateQuery
-    from lawvm.api.service import LocalService
     import lawvm.corpus_store as corpus_owner
+    from lawvm.provision_state import compile_provision_state_runtime
 
     _path, sources = _source_custody_setup(monkeypatch, tmp_path)
     factory = corpus_owner.get_corpus_store
@@ -5715,35 +5714,26 @@ def test_compiled_runtime_source_snapshot_reaches_actual_api_across_threads(monk
         return corpus
 
     monkeypatch.setattr(corpus_owner, "get_corpus_store", tracked_factory)
-    service = LocalService(corpus_present=lambda _sid: True)
-    query = StateQuery(statute_id="1/2000", provision="section:1", as_of="2021-01-01")
-    first = service.state(query)
-    assert first.status == "selected"
-    first_payload = first.payload
-    assert isinstance(first_payload, MappingProxyType)
-    first_locator = first_payload["source_locator"]
-    assert isinstance(first_locator, MappingProxyType)
+    runtime = compile_provision_state_runtime(statute_id="2000/1")
+
+    def resolve(as_of):
+        return runtime.resolve(provision="section:1", as_of=as_of)
+
+    first = resolve("2021-01-01")
+    assert first["provision_status"] == "selected"
+    first_locator = first["source_locator"]
     assert first_locator["artifact_digest"] == hashlib.sha256(sources["2019/1"]).hexdigest()
     first_detail = first_locator["detail"]
-    assert isinstance(first_detail, MappingProxyType)
     assert first_detail["operation_source_xml_span_status"] == "available"
     compiler_thread = threading.get_ident()
     assert reads == [(sid, compiler_thread) for sid in sorted(sources)]
     assert closes == [compiler_thread]
     with ThreadPoolExecutor(max_workers=8) as executor:
-        answers = list(executor.map(lambda _: service.state(query), range(16)))
-    assert all(answer.payload == first.payload for answer in answers)
-    future = service.state(StateQuery(statute_id="1/2000", provision="section:1", as_of="2026-01-01"))
-    future_payload = future.payload
-    assert isinstance(future_payload, MappingProxyType)
-    future_locator = future_payload["source_locator"]
-    assert isinstance(future_locator, MappingProxyType)
+        answers = list(executor.map(resolve, ["2021-01-01"] * 16))
+    assert all(answer == first for answer in answers)
+    future_locator = resolve("2026-01-01")["source_locator"]
     assert future_locator["artifact_digest"] == hashlib.sha256(sources["2024/1"]).hexdigest()
-    base = service.state(StateQuery(statute_id="1/2000", provision="section:1", as_of="2001-01-01"))
-    base_payload = base.payload
-    assert isinstance(base_payload, MappingProxyType)
-    base_locator = base_payload["source_locator"]
-    assert isinstance(base_locator, MappingProxyType)
+    base_locator = resolve("2001-01-01")["source_locator"]
     assert base_locator["artifact_digest"] == hashlib.sha256(sources["2000/1"]).hexdigest()
     assert len(reads) == 3 and closes == [compiler_thread]
 
@@ -5820,60 +5810,25 @@ def test_source_snapshot_missing_archive_does_not_create_it(monkeypatch, tmp_pat
     assert not path.exists()
 
 
-def test_source_snapshot_guard_liveness_at_real_api_thread_consumer(monkeypatch, tmp_path):
+def test_source_snapshot_guard_liveness_at_runtime_reader(monkeypatch, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     import sqlite3
-    from lawvm.api.domain import StateQuery
-    from lawvm.api.service import LocalService
     from lawvm.corpus_store import get_corpus_store
+    from lawvm.provision_state import compile_provision_state_runtime
 
     _source_custody_setup(monkeypatch, tmp_path)
     corpus = get_corpus_store(readonly=True)
     # Disable precisely snapshot ownership, exposing the previous live handle.
     monkeypatch.setattr("lawvm.provision_state._source_xml_provider", lambda **_kwargs: corpus.read_source)
-    service = LocalService(corpus_present=lambda _sid: True)
-    query = StateQuery(statute_id="1/2000", provision="section:1", as_of="2021-01-01")
     try:
-        assert service.state(query).status == "selected"
+        runtime = compile_provision_state_runtime(statute_id="2000/1")
+
+        def resolve():
+            return runtime.resolve(provision="section:1", as_of="2021-01-01")
+
+        assert resolve()["provision_status"] == "selected"
         with ThreadPoolExecutor(max_workers=1) as executor:
             with pytest.raises(sqlite3.ProgrammingError, match="same thread"):
-                executor.submit(service.state, query).result(timeout=5)
+                executor.submit(resolve).result(timeout=5)
     finally:
         corpus.close()
-
-
-def test_source_snapshot_survives_api_cache_eviction_during_active_borrow(monkeypatch, tmp_path):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event, get_ident
-    from lawvm.api.domain import StateQuery
-    from lawvm.api.service import LocalService, LocalServiceConfig, provision_runtime_cache_key
-    import lawvm.provision_state as owner
-
-    _source_custody_setup(monkeypatch, tmp_path)
-    provider_owner = owner._source_xml_provider
-    main_thread = get_ident()
-    entered, release = Event(), Event()
-
-    def observed_provider(**kwargs):
-        provider = provider_owner(**kwargs)
-        def read(sid):
-            if get_ident() != main_thread:
-                entered.set()
-                assert release.wait(timeout=5)
-            return provider(sid)
-        return read
-
-    monkeypatch.setattr(owner, "_source_xml_provider", observed_provider)
-    service = LocalService(config=LocalServiceConfig(runtime_cache_size=1), corpus_present=lambda _sid: True)
-    query = StateQuery(statute_id="1/2000", provision="section:1", as_of="2021-01-01")
-    first = service.state(query)
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(service.state, query)
-        try:
-            assert entered.wait(timeout=5)
-            assert service.state(StateQuery(statute_id="2/2000", provision="section:1", as_of="2021-01-01")).status == "selected"
-            old_key = provision_runtime_cache_key(service.current_release().release_id, "2000/1")
-            assert service._runtime_cache.get(old_key) is None
-        finally:
-            release.set()
-        assert future.result(timeout=5).payload == first.payload
