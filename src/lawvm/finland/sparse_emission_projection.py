@@ -30,6 +30,7 @@ from lawvm.finland.source_model import (
     EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
     EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
 )
+from lawvm.finland.subsection_context_account import checked_historical_sparse_target
 
 if TYPE_CHECKING:
     from lawvm.finland.process_result_builder import FinlandCompositionProcessEvidence
@@ -42,6 +43,7 @@ class FiSparseProjectionReason(StrEnum):
     DELTA_MISMATCH = "projection_delta_mismatch"
     STATE_REGION_MISMATCH = "projection_state_region_mismatch"
     POPULATION = "unsupported_population_transformation"
+    HISTORICAL_CITATION_CUSTODY = "historical_citation_custody_unresolved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,6 +427,20 @@ def check_finland_emission_projection(
         if completeness is None or "unassigned_sparse_payload_slots" not in completeness.reasons:
             continue
         captures = tuple(c for c in process.member_emission_captures if original_member_capture(c).applied_member is member)
+        source = member.source_rop
+        if not captures and source is not None and source.target_version_statute_id is not None:
+            authored = source.resolved_target_address
+            target = checked_historical_sparse_target(member)
+            if authored is not None and target is not None and target != authored.path:
+                path = "/".join(f"{kind}:{label}" for kind, label in target)
+                refuse(
+                    FiSparseProjectionReason.HISTORICAL_CITATION_CUSTODY,
+                    "capture.historical_citation",
+                    f"The Finnish replay located the insertion by {source.target_version_statute_id} at {path}. "
+                    "The dated history cannot verify the citation and the insertion's earlier effective date from its source evidence.",
+                    member.rop.op.lo,
+                )
+                continue
         if len(captures) != 1:
             refuse(
                 TimelineParentUnresolvedMemberEmissionReason.ABSENT_ORIGINALS if not captures else TimelineParentUnresolvedMemberEmissionReason.AMBIGUOUS_OCCURRENCE_JOIN,
