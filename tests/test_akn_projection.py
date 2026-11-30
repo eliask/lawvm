@@ -9,7 +9,7 @@ import pytest
 
 from lawvm.api.app import create_app
 from lawvm.api.profiles import adapter_for
-from lawvm.api.sdk import RemoteService
+from lawvm.api.sdk import RemoteService, RemoteServiceError
 from lawvm.api.service import LocalService, LocalServiceConfig, SourceDocumentReader
 from lawvm.core.akn_projection import (
     AKN_CANONICAL_PROFILE,
@@ -472,27 +472,7 @@ def test_local_service_pit_akn_projection_materializes_runtime(monkeypatch, tmp_
     )
 
 
-def test_http_content_negotiation_serves_source_and_pit_akn(monkeypatch, tmp_path: Path) -> None:
-    address = LegalAddress(path=(("section", "1"),))
-    base = IRStatute(statute_id="2023/9", title="Test law", body=_body("old"))
-    replacement = _body("new").children[0]
-    timeline = ProvisionTimeline(
-        address=address,
-        versions=(
-            ProvisionVersion(effective="2023-01-01", content=base.body.children[0]),
-            ProvisionVersion(effective="2024-01-01", content=replacement),
-        ),
-    )
-
-    class Runtime:
-        pass
-
-    runtime: Any = Runtime()
-    runtime.timelines = {address: timeline}
-    runtime.migration_events = ()
-    runtime.base = base
-    runtime.absence_admission_context = None
-    monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", lambda *, statute_id: runtime)
+def test_http_akn_negotiates_source_and_reports_unavailable_pit(tmp_path: Path) -> None:
     service = LocalService(
         LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
         source_reader=_synthetic_source_reader(),
@@ -576,31 +556,24 @@ def test_http_content_negotiation_serves_source_and_pit_akn(monkeypatch, tmp_pat
             params={"jurisdiction": "fi", "language": "fi", "as_of": "2024-01-01"},
             headers={"Accept": "application/akn+xml"},
         )
-        assert pit.status_code == 200
-        assert pit.headers["x-lawvm-projection-kind"] == "pit"
-        assert _akn_find(etree.fromstring(pit.content), ".//{%s}act" % AKN_NS).get("contains") == "singleVersion"
+        assert pit.status_code == 503
+        assert pit.headers["content-type"].startswith("application/json")
+        assert pit.json()["code"] == "AKN.SELECTED_LEGAL_STATE_UNAVAILABLE"
+        assert pit.json()["as_of"] == "2024-01-01"
 
         remote = RemoteService(base_url)
         try:
-            remote_pit = remote.akn_document(
-                "9/2023",
-                jurisdiction="fi",
-                language="fi",
-                as_of="2024-01-01",
-            )
-            assert remote_pit.kind == "pit"
-            assert remote_pit.status == "qualified"
-            assert remote_pit.diagnostics
-            assert remote_pit.content_sha256 == pit.headers["etag"].strip('"')
-            remote_pit_diagnostic = remote.akn_document(
-                "9/2023",
-                jurisdiction="fi",
-                language="fi",
-                as_of="2024-01-01",
-                diagnostic_mode="all",
-            )
-            assert remote_pit_diagnostic.diagnostic_mode == "all"
-            assert remote_pit_diagnostic.content_sha256 != remote_pit.content_sha256
+            for mode in (None, "all"):
+                with pytest.raises(RemoteServiceError, match="body withheld") as refusal:
+                    remote.akn_document(
+                        "9/2023",
+                        jurisdiction="fi",
+                        language="fi",
+                        as_of="2024-01-01",
+                        diagnostic_mode=mode,
+                    )
+                assert refusal.value.status_code == 503
+                assert refusal.value.payload == pit.json()
             remote_source = remote.source_akn(
                 "9/2023",
                 jurisdiction="fi",

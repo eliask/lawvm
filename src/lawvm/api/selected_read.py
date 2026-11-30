@@ -245,6 +245,9 @@ def summary_text_projection(
     }
 
 
+AKN_SELECTED_LEGAL_STATE_UNAVAILABLE = "AKN.SELECTED_LEGAL_STATE_UNAVAILABLE"
+
+
 def refused_akn_projection(
     *,
     statute_id: str,
@@ -261,7 +264,7 @@ def refused_akn_projection(
     """Qualified AKN envelope with no ``body`` element and no legal text."""
 
     diagnostic = AknProjectionDiagnostic(
-        code="AKN.SELECTED_LEGAL_STATE_UNAVAILABLE",
+        code=AKN_SELECTED_LEGAL_STATE_UNAVAILABLE,
         path="act",
         detail="selected legal state is not completed for this query; body withheld",
         blocking=True,
@@ -279,7 +282,7 @@ def refused_akn_projection(
         f'queryType="{query_type}"{territory_attr}{as_of_attr}>'
         f"<lawvm:statuteId>{statute_id}</lawvm:statuteId>"
         f"<lawvm:language>{metadata.language}</lawvm:language>"
-        "<lawvm:diagnostic code=\"AKN.SELECTED_LEGAL_STATE_UNAVAILABLE\" "
+        f'<lawvm:diagnostic code="{diagnostic.code}" '
         'path="act" blocking="true">'
         "selected legal state is not completed for this query; body withheld"
         "</lawvm:diagnostic>"
