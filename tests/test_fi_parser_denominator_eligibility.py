@@ -3026,8 +3026,9 @@ def test_base_unique_chapter_scope_enrichment_partitions(
     amendment_id: str,
     chapter: str,
     section: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A partitioned chapter still needs its full part address at the writer."""
+    """A unique section label is scoped to the same part/chapter and work pair."""
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
@@ -3040,20 +3041,67 @@ def test_base_unique_chapter_scope_enrichment_partitions(
         ParserOperationPartitionAgreement,
     )
     from lawvm.finland.process_result_builder import (
-        FinlandFixedDatePlanRouteBlocked,
-        FinlandFixedDatePlanRouteBlockReason,
+        FinlandCheckedCompiledExactSectionReplace,
+        FinlandFixedDatePlanRouteAdmissionError,
     )
+    from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress
+    from lawvm.core.timeline_results import (
+        TimelineCommittedVersionInput,
+        TimelineCompositionConsumerDisposition,
+        TimelineCompositionMemberDisposition,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        EffectiveTimeProgrammeWithholdReason,
+        select_owned_history_point_in_time,
+    )
+    from lawvm.finland.scope import (
+        FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS,
+        checked_whole_section_replace_address,
+    )
+    from lawvm.finland.section_keys import extract_ir_sections, section_key_from_path
+    from lawvm.finland.structural_replace_transition import TransitionApplied
 
-    partitions: list[Any] = []
-    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as refused:
-        _run_process(
-            amendment_id, "2006/395",
-            sinks_out={"parser_operation_partition_results_out": partitions},
+    checked_calls: list[tuple[Any, Any, str, str]] = []
+    real_check = process_pipeline._check_compiled_section_scope_partition
+
+    def observe_check(
+        handoff: Any,
+        partition: Any,
+        *,
+        expected_affecting_work_id: str,
+        expected_affected_work_id: str,
+    ) -> None:
+        checked_calls.append(
+            (
+                handoff,
+                partition,
+                expected_affecting_work_id,
+                expected_affected_work_id,
+            )
         )
-    assert refused.value.reason is FinlandFixedDatePlanRouteBlockReason.NON_POSITIVE_MEMBERS
-    assert refused.value.sealed_population is None
-    (partition,) = partitions
+        return real_check(
+            handoff,
+            partition,
+            expected_affecting_work_id=expected_affecting_work_id,
+            expected_affected_work_id=expected_affected_work_id,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_check_compiled_section_scope_partition",
+        observe_check,
+    )
+    run = _run_process(amendment_id, "2006/395")
+    assert type(run.result) is FinlandProcessPhaseResult
+    (partition,) = run.result.parser_operation_partition_results
     assert type(partition) is ParserOperationPartitionAgreement
+    assert len(checked_calls) == 1
+    handoff, checked_partition, affecting_work_id, affected_work_id = checked_calls[0]
+    assert checked_partition is partition
+    assert affecting_work_id == amendment_id
+    assert affected_work_id == "2006/395"
+    assert len(partition.selected_operations) == 1
     [normalized] = partition.evidence.inputs.normalization.ops
     assert normalized.lo is not None
     assert normalized.lo.target.path == (
@@ -3073,6 +3121,207 @@ def test_base_unique_chapter_scope_enrichment_partitions(
         is ScopeResolutionConfidence.INFERRED
     )
     assert normalized.scope_confidence.resolved_chapter == chapter
+
+    evidence, = run.result.checked_transition_history_evidence
+    assert evidence.account.affecting_work_id == amendment_id
+    assert evidence.account.affected_work_id == "2006/395"
+    committed = tuple(
+        terminal
+        for terminal in evidence.account.member_terminals
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+    assert len(committed) == 1
+    (terminal,) = committed
+    expected_target = checked_whole_section_replace_address(
+        LegalAddress(path=(("section", section),)),
+        handoff.account.scope_base,
+    )
+    assert expected_target is not None
+    assert len(expected_target.path) == 3
+    assert expected_target.path[-2:] == (("chapter", chapter), ("section", section))
+    assert terminal.resolved_target_path == expected_target.path
+    assert terminal.compiled_occurrence_root == terminal.input_unit_ref
+    assert terminal.source_member_order == 0
+    assert terminal.transition_instant
+    assert terminal.landed_section.to_ir_node().label == section
+    assert terminal.checked_postcondition_root == terminal.returned_afterstate_root
+    output_section = extract_ir_sections(run.result.output.ir)[
+        section_key_from_path(terminal.resolved_target_path)
+    ]
+    assert output_section.to_jsonable_dict() == terminal.landed_section.to_ir_node().to_jsonable_dict()
+    assert evidence.account.unresolved_required_effect_terminal_count == 0
+    assert evidence.wave_evidence.consumer_disposition is (
+        TimelineCompositionConsumerDisposition.INSTALLED_CHANGED
+    )
+    assert tuple(member.disposition for member in evidence.wave_evidence.members) == (
+        TimelineCompositionMemberDisposition.APPLIED,
+    )
+    transition_bodies = evidence.ingress.transition_bodies
+    assert transition_bodies is not None
+    (computation,) = transition_bodies.checked_population.population.computations
+    assert type(computation.result) is TransitionApplied
+    assert computation.result.reason_codes == ()
+
+    # The source supplies a section reference only. The Part and Chapter are
+    # taken from one unique immutable-base address, never from parser text.
+    source_clause = partition.evidence.inputs.acquired_clause_text
+    assert section in source_clause
+    if amendment_id == "2013/42":
+        assert "395/2006" in source_clause
+        assert "10 luku" not in source_clause.lower()
+        assert "osa" not in source_clause.lower()
+        assert expected_target.path[0] == ("part", "3")
+
+    def visible_children(node: IRNode) -> tuple[IRNode, ...]:
+        visible: list[IRNode] = []
+        for child in node.children:
+            if child.kind.value in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS:
+                visible.extend(visible_children(child))
+            else:
+                visible.append(child)
+        return tuple(visible)
+
+    def clone(node: IRNode) -> IRNode:
+        return IRNode(
+            kind=node.kind,
+            label=node.label,
+            text=node.text,
+            attrs=node.attrs,
+            children=tuple(clone(child) for child in node.children),
+        )
+
+    base = handoff.account.scope_base
+    assert base is not None
+    part = next(
+        child
+        for child in visible_children(base)
+        if child.kind is IRNodeKind.PART
+        and child.label == expected_target.path[0][1]
+    )
+    base_chapter = next(
+        child
+        for child in visible_children(part)
+        if child.kind is IRNodeKind.CHAPTER and child.label == chapter
+    )
+    second_part = IRNode(
+        kind=IRNodeKind.PART,
+        label="999",
+        children=(clone(base_chapter),),
+    )
+    duplicate_base = IRNode(
+        kind=base.kind,
+        label=base.label,
+        text=base.text,
+        attrs=base.attrs,
+        children=base.children + (second_part,),
+    )
+    assert checked_whole_section_replace_address(
+        LegalAddress(path=(("section", section),)),
+        duplicate_base,
+    ) is None
+    assert not process_pipeline._base_unique_part_chapter_projection_matches(
+        handoff.account.member_terminals[0],
+        partition.selected_operations[0],
+        scope_base=duplicate_base,
+    )
+
+    # The actual check rejects both a foreign affected-work expectation and a
+    # duplicate section label in a second Part.
+    with pytest.raises(FinlandFixedDatePlanRouteAdmissionError) as wrong_work:
+        real_check(
+            handoff,
+            partition,
+            expected_affecting_work_id=amendment_id,
+            expected_affected_work_id="1995/283",
+        )
+    assert wrong_work.value.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_CHAPTER_SCOPE_MISMATCH"
+    from types import SimpleNamespace
+
+    duplicate_handoff = cast(
+        FinlandCheckedCompiledExactSectionReplace,
+        SimpleNamespace(
+            account=SimpleNamespace(
+                scope_base=duplicate_base,
+                member_terminals=handoff.account.member_terminals,
+                source_population=handoff.account.source_population,
+            )
+        ),
+    )
+    with pytest.raises(FinlandFixedDatePlanRouteAdmissionError) as duplicate_part_error:
+        real_check(
+            duplicate_handoff,
+            partition,
+            expected_affecting_work_id=amendment_id,
+            expected_affected_work_id="2006/395",
+        )
+    assert duplicate_part_error.value.diagnostic_code == (
+        "FI_FIXED_DATE_PLAN_ROUTE_CHAPTER_SCOPE_MISMATCH"
+    )
+
+    if amendment_id == "2013/42":
+        # The archived payload omits its publisher eId. The checked local
+        # consumer instead binds the full path and source occurrence; no
+        # compiled-lineage claim is made. The whole-work programme remains
+        # withheld, so its future selector must not serve this local result.
+        from lawvm.finland.compiled_exact_section_replace import (
+            FinlandCompiledLineageStatus,
+        )
+
+        computation, = transition_bodies.checked_population.population.computations
+        assert computation.subject.construction.payload.attrs.get("eId") is None
+        assert computation.subject.compiled_occurrence.source_claims.lineage is (
+            FinlandCompiledLineageStatus.NOT_ASSERTED
+        )
+        assert terminal.landed_section.to_ir_node().attrs.get("eId") is None
+        assert output_section.attrs.get("eId") is None
+        consumption = evidence.programme_consumption
+        assert consumption is not None
+        assert consumption.programme_status is (
+            EffectiveTimeProgrammeStatus.WITHHELD
+        )
+        assert consumption.withhold_reason is (
+            EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
+        )
+        with pytest.raises(
+            ValueError,
+            match="selector requires the consumed history projection",
+        ):
+            select_owned_history_point_in_time(
+                consumption,
+                as_of=terminal.transition_instant,
+                occurrence_id=terminal.compiled_occurrence_root,
+            )
+
+        def find_visible_path(
+            node: IRNode,
+            wanted: tuple[tuple[str, str], ...],
+            prefix: tuple[tuple[str, str], ...] = (),
+        ) -> IRNode | None:
+            for child in node.children:
+                next_prefix = prefix
+                if child.kind.value not in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS:
+                    if child.label is not None:
+                        next_prefix = prefix + ((child.kind.value, child.label),)
+                    else:
+                        next_prefix = prefix
+                if next_prefix == wanted:
+                    return child
+                found = find_visible_path(child, wanted, next_prefix)
+                if found is not None:
+                    return found
+            return None
+
+        output_ir = run.result.output.ir
+        for sibling in ("163",):
+            address = (
+                expected_target.path[0],
+                ("chapter", chapter),
+                ("section", sibling),
+            )
+            before = find_visible_path(base, address)
+            after = find_visible_path(output_ir, address)
+            assert before is not None and after is not None
+            assert before.to_jsonable_dict() == after.to_jsonable_dict()
 
 
 def test_cross_expression_conjunction_does_not_contradict_single_section() -> None:
