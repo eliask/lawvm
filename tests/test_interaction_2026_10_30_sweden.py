@@ -121,26 +121,6 @@ def _base_ir() -> IRStatute:
     )
 
 
-def _archive_with_lowered_ops(monkeypatch, ops_by_sfs: dict[str, list[LegalOperation]]) -> _MemArchive:
-    base = _base_ir()
-    stored = {
-        se_official_base_ir_locator("2015:284"): json.dumps(
-            base.to_jsonable_dict(),
-            ensure_ascii=False,
-        ).encode("utf-8"),
-    }
-    for sfs_id in ops_by_sfs:
-        stored[se_official_act_locator(sfs_id)] = b"{}"
-
-    def compile_fixture(act, *, source_id, adjudications_out, load_official_text=None):
-        operations = tuple(ops_by_sfs[source_id])
-        return SEOfficialActCompilation(operations, (), len(operations))
-
-    monkeypatch.setattr("lawvm.sweden.fetch.compile_se_official_act_compilation", compile_fixture)
-    monkeypatch.setattr("lawvm.sweden.fetch._se_archive_is_writable", lambda archive: False)
-    return _MemArchive(stored=stored)
-
-
 def test_duplicate_section_label_rejects_repeal_replace_and_renumber() -> None:
     statute = _statute(
         _section("1", "First body."),
@@ -243,15 +223,21 @@ def test_unqualified_occurrence_refuses_when_the_phrase_is_not_unique() -> None:
     assert result.skipped_items[0].reason_code == "se_replay_text_replace_selection_mismatch"
 
 
-def test_chain_op_without_a_target_is_rejected_and_not_a_complete_rebuild(monkeypatch) -> None:
-    op = LegalOperation(
-        op_id="se_repeal_missing_99",
-        sequence=1,
-        action=StructuralAction.REPEAL,
-        target=_section_address("99"),
-        source=_source("se/2016:13"),
-    )
-    archive = _archive_with_lowered_ops(monkeypatch, {"2016:13": [op]})
+def test_chain_op_without_a_target_is_rejected_and_not_a_complete_rebuild() -> None:
+    archive = _MemArchive(stored={
+        se_official_base_ir_locator("2015:284"): json.dumps(_base_ir().to_jsonable_dict()).encode("utf-8"),
+        se_official_act_locator("2016:13"): json.dumps(
+            {
+                "sfs_id": "2016:13",
+                "title": "Förordning om ändring i förordningen (2015:284) om något",
+                "is_amending_act": True,
+                "enacting_clause": (
+                    "Regeringen föreskriver att 99 § förordningen (2015:284) om något ska upphöra att gälla."
+                ),
+                "effective_clause": "Denna förordning träder i kraft den 1 juli 2016.",
+            },
+        ).encode("utf-8"),
+    })
 
     rebuilt = rebuild_se_older_base_from_official_chain(
         archive,
@@ -263,7 +249,8 @@ def test_chain_op_without_a_target_is_rejected_and_not_a_complete_rebuild(monkey
     assert rebuilt.unpartitioned == ()
     assert len(rebuilt.rejected) == 1
     assert rebuilt.rejected[0].reason_code == "se_replay_target_not_found"
-    assert rebuilt.skipped[0].item.op_id == "se_repeal_missing_99"
+    assert rebuilt.skipped[0].item.action is StructuralAction.REPEAL
+    assert rebuilt.skipped[0].item.target == _section_address("99")
     assert _direct_sections(rebuilt.statute) == [("1", "Bas 1 §.")]
 
 
@@ -371,13 +358,28 @@ def test_empty_and_duplicate_chain_op_ids_are_rejected_without_raising(monkeypat
         source=_source("se/2016:14"),
     )
 
+    # Malformed operation identities are faults in the lowered output.
+    ops_by_sfs = {"2016:13": (missing,), "2016:14": (first, second)}
+    archive = _MemArchive(stored={
+        se_official_base_ir_locator("2015:284"): json.dumps(_base_ir().to_jsonable_dict()).encode("utf-8"),
+        se_official_act_locator("2016:13"): b'{"sfs_id": "2016:13"}',
+        se_official_act_locator("2016:14"): b'{"sfs_id": "2016:14"}',
+    })
+
+    def compile_fixture(plan, source_id, residuals):
+        operations = ops_by_sfs[source_id]
+        return SEOfficialActCompilation(operations, tuple(residuals), len(operations))
+
+    monkeypatch.setattr("lawvm.sweden.fetch._compile_se_official_effects_plan", compile_fixture)
+    monkeypatch.setattr("lawvm.sweden.fetch._se_archive_is_writable", lambda archive: False)
+
     missing_rebuild = rebuild_se_older_base_from_official_chain(
-        _archive_with_lowered_ops(monkeypatch, {"2016:13": [missing]}),
+        archive,
         "2018:1381",
         plan=_ready_plan("2016:13"),
     )
     duplicate_rebuild = rebuild_se_older_base_from_official_chain(
-        _archive_with_lowered_ops(monkeypatch, {"2016:14": [first, second]}),
+        archive,
         "2018:1381",
         plan=_ready_plan("2016:14"),
     )
