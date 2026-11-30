@@ -21,7 +21,7 @@ from lawvm.core.ir import (
     TargetVersionDependency,
 )
 from lawvm.core.parse_witness import ParseWitness
-from lawvm.core.semantic_types import FacetKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, StructuralAction, StructureKind
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.target_selector import TargetSelector
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -710,7 +710,7 @@ def _partition_witness_matches(
 
 
 def _has_annex_target(operation: LegalOperation) -> bool:
-    return any(kind == "appendix" for kind, _ in operation.target.path)
+    return any(kind == StructureKind.APPENDIX.value for kind, _ in operation.target.path)
 
 
 def _instruction_excerpt(instruction: LegalOperation | None, parser_evidence: ClauseParserEvidenceTape) -> str:
@@ -1899,7 +1899,10 @@ def check_parser_operation_partition(
         selector = operation.target_selector
         if (
             (operation.lo is not None and _has_annex_target(operation.lo))
-            or any(segment.kind == "appendix" for segment in (*selector.scope.path, *selector.relative_path))
+            or any(
+                segment.kind == StructureKind.APPENDIX.value
+                for segment in (*selector.scope.path, *selector.relative_path)
+            )
         ):
             reject(
                 ParserOperationPartitionCheckCode.WITHHELD_ANNEX_CORRESPONDENCE,
