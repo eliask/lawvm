@@ -65,6 +65,8 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 if TYPE_CHECKING:
     from farchive import Farchive
 
+    from lawvm.estonia.replay import EEPitResult
+
 UNIT_SEPARATOR = "|"
 UNATTRIBUTED_ACT = "<unattributed>"
 
@@ -135,6 +137,7 @@ class TargetDump:
     target: str
     population: tuple[str, ...]
     units: Mapping[str, UnitRecord]
+    population_issue: str = ""
 
     def unaccounted(self) -> tuple[str, ...]:
         """Population acts that contributed no op and no residual to the target."""
@@ -152,6 +155,8 @@ def build_target_dump(
     ops_by_act: Rows,
     residuals_by_act: Rows,
     observations_by_act: Rows | None = None,
+    *,
+    population_issue: str = "",
 ) -> TargetDump:
     observed = observations_by_act or {}
     pop = tuple(dict.fromkeys(population))
@@ -167,7 +172,7 @@ def build_target_dump(
         )
         for act in acts
     }
-    return TargetDump(target=target, population=pop, units=units)
+    return TargetDump(target=target, population=pop, units=units, population_issue=population_issue)
 
 
 # ---------------------------------------------------------------------------
@@ -579,19 +584,25 @@ _UK_OBSERVATION_RULE_IDS = frozenset(
     }
 )
 _UK_FRONTIER_RULE_ID = "uk_manual_compile_frontier_classified"
-_UK_FRONTIER_NON_ACCOUNT_STATUSES = frozenset(
-    {"deterministic_frontend_supported", "unclassified_frontier"}
-)
+_UK_FRONTIER_RESIDUAL_STATUSES = frozenset({
+    "manual_compile_candidate", "source_insufficient", "non_textual_or_out_of_scope",
+    "deterministic_frontend_candidate", "source_or_feed_target_conflict",
+})
 
 
 def _uk_row_is_observation(row: Mapping[str, Any]) -> bool:
     rule_id = row.get("rule_id")
     if rule_id in _UK_OBSERVATION_RULE_IDS:
         return True
-    return (
-        rule_id == _UK_FRONTIER_RULE_ID
-        and row.get("manual_compile_status") in _UK_FRONTIER_NON_ACCOUNT_STATUSES
-    )
+    if rule_id == _UK_FRONTIER_RULE_ID:
+        return row.get("manual_compile_status") not in _UK_FRONTIER_RESIDUAL_STATUSES
+    # Successful extraction, target expansion and source selection are diagnostics
+    # too. Only a recorded refusal can explain why no operation was produced.
+    if not rule_id or (row.get("blocking") is not True and row.get("strict_disposition") != "block"):
+        return True
+    from lawvm.core.compile_records import is_blocking_compile_record
+
+    return not is_blocking_compile_record(row)
 
 
 def _uk_op_wire(op: Any) -> Any:
@@ -655,8 +666,17 @@ def _uk_dump(target: str) -> TargetDump:
             sink_rows = observations_by_act if _uk_row_is_observation(row) else residuals_by_act
             sink_rows[act or UNATTRIBUTED_ACT].append({"sink": sink, **to_wire(row)})
     population = sorted({e.affecting_act_id for e in effects})
+    # Only the native loader's feed defects can make this source list
+    # unavailable. A downstream lowering refusal can still account for an act.
+    population_issues = dict.fromkeys(
+        str(row["reason"])
+        for row in feed_parse
+        if row.get("blocking") is True
+        or row.get("rule_id") == "uk_effect_feed_pages_absent_recorded"
+    )
     return build_target_dump(
-        target, population, ops_by_act, residuals_by_act, observations_by_act
+        target, population, ops_by_act, residuals_by_act, observations_by_act,
+        population_issue=" ".join(population_issues),
     )
 
 
@@ -829,6 +849,10 @@ def _ee_dump(target: str) -> TargetDump:
         result = replay_ee_to_pit(base, as_of=as_of, archive=archive, oracle_id=oracle)
     if result.pair_plan is None:
         raise RuntimeError(f"EE window {target} has no pair plan: {result.error}")
+    return _ee_attempt_dump(target, listed_acts, result)
+
+
+def _ee_attempt_dump(target: str, listed_acts: tuple[str, ...], result: EEPitResult) -> TargetDump:
     ops_by_act: dict[str, list[Any]] = defaultdict(list)
     for op in result.compiled_ops:
         act = op.source.statute_id if op.source is not None else UNATTRIBUTED_ACT

@@ -501,6 +501,8 @@ def _patch_fi_only_data_present(monkeypatch) -> None:
     """
     _patch_all_corpus_availability_false(monkeypatch, ctsf_gate_impl)
     monkeypatch.setattr(ctsf_gate_impl, "real_anchor_corpus_available", lambda: True)
+    # These synthetic residual verdicts declare no archived amendment anchors.
+    monkeypatch.setattr(ctsf_gate_impl, "REAL_ANCHOR_CORPUS_SIDS", ())
 
 
 def test_gate_is_primary_and_scalar_is_demoted():
@@ -536,7 +538,9 @@ def test_cli_json_mode_data_absent_returns_zero(monkeypatch, capsys):
     rc = ctsf_gate_main(["--json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["verdict"] in ("PASS", "WARN", "FAIL")
+    assert payload["verdict"] == "PASS"
+    assert payload["verdict_jurisdiction"] == "finland"
+    assert payload["command_exit_code"] == rc
     assert "current" in payload and "baseline" in payload
     assert "corpus_absent" in payload.get("note", "")
 

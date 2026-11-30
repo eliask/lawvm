@@ -2638,6 +2638,21 @@ def test_test_shard_maps_vocab02_baseline_to_its_gate() -> None:
     })
 
 
+@pytest.mark.parametrize(
+    ("path", "consumer"),
+    [
+        ("tests/data/frozen_residue_sensor_frontier.json", "tests/test_frozen_residue_sensors_ratchet.py"),
+        ("notes/UK_LEGAL_ADDRESS_INVENTORY.json", "tests/test_uk_address_inventory.py"),
+        ("notes/UK_MANUAL_CLAIM_CARRIER_INVENTORY.json", "tests/test_uk_manual_claim_carrier_inventory.py"),
+    ],
+)
+def test_machine_read_inventories_select_their_consumers(path: str, consumer: str) -> None:
+    module = _load_test_shard_module()
+    required = module.affected_shards([consumer])
+    assert required
+    assert module.affected_shards([path]) == required
+
+
 def test_test_shard_affected_plan_ignores_documentation_paths() -> None:
     module = _load_test_shard_module()
 

@@ -6,11 +6,13 @@ Anchor-manifest glue for FI/EE/UK/EU/NZ/SE/NO/US corpora. Pure diff logic lives 
 
 import json
 import logging
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from lawvm.contracts import WireValue
 from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
 from lawvm.core.ctsf_gate import (
     FAIL_FAMILIES,
@@ -25,6 +27,13 @@ from lawvm.core.ctsf_gate import (
     residual_set_diff_gate,
 )
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
+
+if TYPE_CHECKING:
+    from farchive import Farchive
+
+    from lawvm.estonia.replay import EEPitResult
+    from lawvm.tools.ee_anchor_manifest import AnchorObservation, EEAnchorRef
+    from lawvm.tools.op_diff import TargetDump
 
 _LOG = logging.getLogger(__name__)
 
@@ -833,46 +842,149 @@ def ee_anchor_corpus_available() -> bool:
         return False
 
 
-@memoize_default_corpus(detach=detach_count_score)
-def score_ee_real_corpus(
-    sids: Iterable[str] | None = None,
-) -> dict[str, dict[str, int]]:
-    """Score the EE #183 touch-relation corpus into its typed-residual set.
+@dataclass(frozen=True, slots=True)
+class _CoverageWindow:
+    anchor: str
+    population: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+    status: Literal["checked", "unscorable", "unavailable"] = "checked"
+    reason: str = ""
 
-    For each grupi_id, run the ``ee_anchor_manifest`` attribution engine over its
-    published-terviktekst anchors and project each ``TouchObservation`` into its CTSF
-    residual family (the shared ``_VERDICT_TO_FAMILY``). Returns the same diffable
-    ``{sid: {family: count}}`` shape as :func:`score_real_corpus`, only non-zero
-    families retained, a clean-but-scored statute present with an empty family map.
-    Deterministic in sid order.
+    def to_wire(self) -> dict[str, WireValue]:
+        if self.status == "checked":
+            return {
+                "anchor": self.anchor,
+                "status": "missing_amendments" if self.missing else "checked",
+                "amending_acts": list(self.population),
+            }
+        return {"anchor": self.anchor, "status": self.status, "reason": self.reason}
 
-    Reads the RT Farchive (per-anchor EE replay). Deterministic given the frozen
-    corpus bytes; NOT the wall-clock-free path — same as the FI real corpus.
-    """
-    from lawvm.estonia.fetch import open_rt_archive
+
+@dataclass(frozen=True, slots=True)
+class _EECorpusScore:
+    residuals: dict[str, dict[str, int]]
+    coverage: tuple[_CoverageWindow, ...]
+
+    def detached(self) -> "_EECorpusScore":
+        return _EECorpusScore(detach_count_score(self.residuals), self.coverage)
+
+
+def _checked_window(anchor: str, attempt: TargetDump) -> _CoverageWindow:
+    if attempt.population_issue:
+        return _CoverageWindow(anchor, status="unavailable", reason=attempt.population_issue)
+    return _CoverageWindow(anchor, attempt.population, attempt.unaccounted())
+
+
+def _score_ee_subject(
+    sid: str, refs: Iterable[EEAnchorRef], archive: Farchive,
+) -> tuple[dict[str, int], list[_CoverageWindow]]:
     from lawvm.tools.ee_anchor_manifest import (
         _VERDICT_TO_FAMILY as _EE_VERDICT_TO_FAMILY,
-        attribute_statute as ee_attribute_statute,
+        _attribute_anchor_refs,
     )
-    from lawvm.tools.ee_bench import _DEFAULT_DB
+    from lawvm.tools.op_diff import _ee_attempt_dump, _ee_listed_acts
+
+    refs = tuple(refs)
+    scorable = [ref for ref in refs if ref.scorable]
+    base = scorable[0].akt_viide if scorable else ""
+    coverage: list[_CoverageWindow] = []
+    for ref in refs:
+        if not ref.scorable:
+            reason = (
+                "The archived version has no statute body." if not ref.has_body
+                else "The archived version has no placeable effective date."
+            )
+            anchor = f"{base}@{ref.as_of}@{ref.akt_viide}" if base else f"{sid}/{ref.akt_viide}"
+            coverage.append(_CoverageWindow(anchor, status="unscorable", reason=reason))
+    if len(scorable) < 2:
+        coverage.append(_CoverageWindow(
+            sid, status="unavailable", reason="Fewer than two scorable archived versions.",
+        ))
+        return {}, coverage
+
+    declared = {(ref.as_of, ref.akt_viide) for ref in scorable[1:]}
+    observed: dict[
+        tuple[str | None, str], list[tuple[AnchorObservation, _CoverageWindow]]
+    ] = defaultdict(list)
+
+    def observe(ref: EEAnchorRef, attempt: EEPitResult, score: AnchorObservation) -> None:
+        anchor = f"{base}@{ref.as_of}@{ref.akt_viide}"
+        key = (ref.as_of, ref.akt_viide)
+        plan = attempt.pair_plan
+        if (
+            key not in declared or ref.grupi_id != sid
+            or attempt.error or plan is None or attempt.oracle is None
+            or (attempt.base_id, attempt.as_of, attempt.oracle_id) != (base, ref.as_of, ref.akt_viide)
+            or (plan.base_id, plan.as_of, plan.oracle_id) != (base, ref.as_of, ref.akt_viide)
+            or plan.grupi_id != sid or plan.oracle_grupi_id != sid
+        ):
+            row = _CoverageWindow(
+                anchor, status="unavailable",
+                reason=attempt.error or "The replay could not bind the declared window.",
+            )
+        else:
+            # The returned plan may have dropped the same source reference as the compiler.
+            listed = _ee_listed_acts(base, ref.as_of, ref.akt_viide, archive)
+            row = _checked_window(anchor, _ee_attempt_dump(anchor, listed, attempt))
+        observed[key].append((score, row))
+
+    attr = _attribute_anchor_refs(sid, scorable, archive=archive, observe_replay=observe)
+    scores: dict[tuple[str | None, str], list[AnchorObservation]] = defaultdict(list)
+    for scored in attr.anchors:
+        scores[scored.as_of, scored.version_tag].append(scored)
+    for ref in scorable[1:]:
+        key = (ref.as_of, ref.akt_viide)
+        candidates = scores.get(key, [])
+        attempts = observed.get(key, [])
+        anchor = f"{base}@{ref.as_of}@{ref.akt_viide}"
+        if (attr.grupi_id, attr.base_id) != (sid, base):
+            reason = "The scorer returned a different archive group or base."
+        elif not candidates:
+            reason = "The scorer returned no result for the declared window."
+        elif len(candidates) != 1 or len(attempts) > 1:
+            reason = "The scorer returned more than one result or replay for the declared window."
+        elif candidates[0].status != "OK":
+            reason = candidates[0].status
+        elif len(attempts) == 1 and attempts[0][0] is candidates[0]:
+            coverage.append(attempts[0][1])
+            continue
+        else:
+            reason = "The score is missing its replay for the declared window."
+        coverage.append(_CoverageWindow(anchor, status="unavailable", reason=reason))
+    for as_of, oracle in dict.fromkeys((*scores, *observed)):
+        if (as_of, oracle) not in declared:
+            coverage.append(_CoverageWindow(
+                f"{base}@{as_of}@{oracle}", status="unavailable",
+                reason="The scorer returned a window outside the archive declaration.",
+            ))
+
+    families: dict[str, int] = {}
+    for obs in attr.observations:
+        family = _EE_VERDICT_TO_FAMILY[obs.verdict]
+        families[family] = families.get(family, 0) + 1
+    return dict(sorted(families.items())), coverage
+
+
+@memoize_default_corpus(detach=_EECorpusScore.detached)
+def _score_ee_corpus(sids: Iterable[str] | None = None) -> _EECorpusScore:
+    from lawvm.tools.ee_anchor_manifest import _build_anchor_index
+    from lawvm.tools.op_diff import _ee_archive
 
     corpus_sids = tuple(sids) if sids is not None else REAL_ANCHOR_EE_CORPUS_SIDS
-    # Open ONE archive handle for the whole corpus so the ee_anchor_manifest
-    # archive-wide index is built once (not re-scanned per statute) — a corpus sweep
-    # is then a single archive pass + per-statute replay.
-    archive = open_rt_archive(_DEFAULT_DB, readonly=True)
-    try:
-        out: dict[str, dict[str, int]] = {}
+    residuals: dict[str, dict[str, int]] = {}
+    coverage: list[_CoverageWindow] = []
+    with _ee_archive() as archive:
+        # Keep the declared anchors and scoring attempts under one archive handle.
+        index = _build_anchor_index(archive)
         for sid in corpus_sids:
-            attr = ee_attribute_statute(sid, archive=archive)
-            families: dict[str, int] = {}
-            for obs in attr.observations:
-                family = _EE_VERDICT_TO_FAMILY[obs.verdict]
-                families[family] = families.get(family, 0) + 1
-            out[sid] = {fam: n for fam, n in sorted(families.items()) if n}
-        return dict(sorted(out.items()))
-    finally:
-        archive.close()
+            residuals[sid], windows = _score_ee_subject(sid, index.get(sid, ()), archive)
+            coverage.extend(windows)
+    return _EECorpusScore(dict(sorted(residuals.items())), tuple(coverage))
+
+
+def score_ee_real_corpus(sids: Iterable[str] | None = None) -> dict[str, dict[str, int]]:
+    """Score the declared Riigi Teataja anchor corpus into typed residual counts."""
+    return _score_ee_corpus(sids).residuals
 
 
 def real_anchor_corpus_available() -> bool:
@@ -1207,7 +1319,8 @@ def run_gate(baseline_path: Path | None = None) -> int:
     data-backed jurisdictions. For each jurisdiction whose archive is
     PRESENT, score its real
     corpus, diff against the frozen baseline, emit the verdict signals, and fail red
-    (1) iff a NEW billable (``replay_bug``/``unknown``) residual appeared. A
+    (1) on a new billable (``replay_bug``/``unknown``) residual or an unaccounted
+    amending act. A
     jurisdiction whose archive is ABSENT SKIPS cleanly (its corpus is derived via
     replay), so data-less CI is never failed. The exit code is NONZERO iff ANY present
     jurisdiction FAILs.
@@ -1256,21 +1369,15 @@ def run_gate(baseline_path: Path | None = None) -> int:
         emit_verdict_signals(us_result)
         if us_result.failed():
             rc = 1
-    return rc
+    return _fold_unaccounted_into_rc(rc, json_mode=True)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint: the PRIMARY gate — exit NONZERO on a new billable residual.
+    """Exit 1 on a new billable residual or an unaccounted amending act.
 
-    ``--update-baseline`` rewrites the frozen baseline from the current corpus (a
-    preregistered predict-then-compare event; always exits 0). Otherwise:
-
-    * corpus PRESENT → score the real #183 corpus, diff against the frozen baseline,
-      print/log the verdict, and return NONZERO (1) iff a NEW billable
-      (``replay_bug``/``unknown``) residual appeared (FAIL). WARN/PASS return 0.
-    * corpus ABSENT → the real corpus cannot be scored (derived via replay), so the
-      gate SKIPS cleanly: report the frozen baseline as the pinned state and return 0.
-      Data-less CI is never failed by this gate.
+    Each available corpus is scored independently. If Finlex is absent, report
+    its frozen baseline and continue checking the other installed archives.
+    The baseline update options explicitly replace a frozen residual baseline.
     """
     import argparse
 
@@ -1425,43 +1532,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote CTSF gate residual baseline: {out}")
         return 0
 
-    if not real_anchor_corpus_available():
-        # Corpus-free context: the real corpus cannot be scored (it is derived via
-        # replay). Report the frozen baseline as the pinned state and exit 0 — the
-        # PRIMARY gate SKIPS cleanly when the archive is absent, so data-less CI is
-        # never failed. The fail-red enforcement runs where the corpus is present.
-        # (EE mirrors this: an absent RT archive skips its lane too.)
+    fi_available = real_anchor_corpus_available()
+    if fi_available:
+        result = run_gate_report()
+        emit_verdict_signals(result)
+    else:
         baseline = load_baseline()
-        frozen = residual_set_diff_gate(baseline, baseline)
-        if args.json:
-            payload = frozen.to_dict()
+        result = residual_set_diff_gate(baseline, baseline)
+
+    payload = result.to_dict() if args.json else None
+    if payload is not None:
+        if not fi_available:
             payload["note"] = "corpus_absent: skipped clean, reporting frozen baseline"
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-        else:
-            print(format_report(frozen))
+    else:
+        print(format_report(result))
+        if not fi_available:
             print(
                 "  NOTE: Finlex corpus absent — PRIMARY gate SKIPPED clean; reporting "
                 "the frozen baseline as the pinned state (fail-red runs where the "
                 "corpus is present)."
             )
-        # Even with FI absent, the EE / UK / EU corpora may be present — gate
-        # independently.
-        rc = _fold_ee_gate_into_rc(0, json_mode=args.json)
-        rc = _fold_uk_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_eu_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_nz_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_se_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_no_gate_into_rc(rc, json_mode=args.json)
-        return _fold_us_gate_into_rc(rc, json_mode=args.json)
 
-    result = run_gate_report()
-    emit_verdict_signals(result)
-    if args.json:
-        print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
-    else:
-        print(format_report(result))
-    # PRIMARY GATE: a new billable residual (FAIL) flips the exit code red; WARN/PASS
-    # exit 0. Fold the EE + UK jurisdictions' verdicts into the same exit code.
     rc = 1 if result.failed() else 0
     rc = _fold_ee_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_uk_gate_into_rc(rc, json_mode=args.json)
@@ -1469,7 +1560,13 @@ def main(argv: list[str] | None = None) -> int:
     rc = _fold_nz_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_se_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_no_gate_into_rc(rc, json_mode=args.json)
-    return _fold_us_gate_into_rc(rc, json_mode=args.json)
+    rc = _fold_us_gate_into_rc(rc, json_mode=args.json)
+    rc = _fold_unaccounted_into_rc(rc, json_mode=args.json, json_report=payload)
+    if payload is not None:
+        payload["verdict_jurisdiction"] = REAL_ANCHOR_JURISDICTION
+        payload["command_exit_code"] = rc
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return rc
 
 
 def _fold_ee_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1651,6 +1748,199 @@ def _fold_us_gate_into_rc(rc: int, *, json_mode: bool) -> int:
             )
         )
     return 1 if us_result.failed() else rc
+
+
+
+
+# ---------------------------------------------------------------------------
+# Unaccounted amendments.
+#
+# The residual-set diff compares replay text with the consolidation, so an
+# amendment the parser drops leaves its units "untouched" and the difference is
+# typed as an oracle-side residual. This check does not look at text. For each
+# anchor statute it takes the amending acts from a list the parser does not
+# produce (FI consolidation versions, the UK effects feed, NZ reprint endnotes,
+# the EE consolidation's amendment list, the Lovdata amendment header, the EU
+# Cellar ``amends`` closure; SE has no register, so the anchor act itself),
+# compiles the statute through the frontend's production entry (the op_diff
+# adapter), and reports every listed act that contributed neither an operation
+# nor a typed residual to it; observation rows the compiler emits whatever
+# happened do not count. Each one is a FAIL with no baseline: an act the
+# compiler neither applied nor accounted for has no honest frozen state. A FI
+# statute whose replay a typed whole-statute refusal withholds accounts for
+# every listed amendment through that refusal.
+# ---------------------------------------------------------------------------
+
+UNACCOUNTED_AMENDMENT_RULE_ID = "ctsf.unaccounted_amendment"
+
+
+@dataclass(frozen=True, slots=True)
+class UnaccountedAmendment:
+    """One listed amending act with no op and no typed residual for its anchor."""
+
+    jurisdiction: str
+    anchor: str
+    amendment: str
+
+    def line(self) -> str:
+        return f"{self.anchor}: {self.amendment}"
+
+
+def _eu_oracle_bases() -> tuple[str, ...]:
+    from lawvm.tools.eu_anchor_manifest import REAL_ANCHOR_EU_ORACLE_BASES
+
+    return tuple(REAL_ANCHOR_EU_ORACLE_BASES)
+
+
+@dataclass(frozen=True, slots=True)
+class _UnaccountedLane:
+    frontend: str
+    available: Callable[[], bool]
+    anchors: Callable[[], tuple[str, ...]] | None
+
+
+def _unaccounted_lanes() -> dict[str, _UnaccountedLane]:
+    return {
+        REAL_ANCHOR_JURISDICTION: _UnaccountedLane(
+            "fi", real_anchor_corpus_available, lambda: REAL_ANCHOR_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_EE_JURISDICTION: _UnaccountedLane(
+            "ee", ee_anchor_corpus_available, None
+        ),
+        REAL_ANCHOR_UK_JURISDICTION: _UnaccountedLane(
+            "uk", uk_anchor_corpus_available, lambda: REAL_ANCHOR_UK_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_NZ_JURISDICTION: _UnaccountedLane(
+            "nz", nz_anchor_corpus_available, lambda: REAL_ANCHOR_NZ_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_NO_JURISDICTION: _UnaccountedLane(
+            "no", no_anchor_corpus_available, lambda: REAL_ANCHOR_NO_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_SE_JURISDICTION: _UnaccountedLane(
+            "se", se_anchor_corpus_available, lambda: REAL_ANCHOR_SE_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_EU_JURISDICTION: _UnaccountedLane(
+            "eu", eu_anchor_corpus_available, _eu_oracle_bases
+        ),
+    }
+
+
+def _coverage_windows(
+    lane: _UnaccountedLane, anchors: Iterable[str] | None = None,
+) -> tuple[_CoverageWindow, ...]:
+    from lawvm.tools.op_diff import ADAPTERS
+
+    if anchors is None:
+        if lane.anchors is None:
+            return _score_ee_corpus().coverage
+        anchors = lane.anchors()
+    adapter = ADAPTERS[lane.frontend]
+    return tuple(_checked_window(anchor, adapter.dump(anchor)) for anchor in anchors)
+
+
+def _missing_amendments(
+    jurisdiction: str, windows: Iterable[_CoverageWindow],
+) -> tuple[UnaccountedAmendment, ...]:
+    return tuple(
+        UnaccountedAmendment(jurisdiction, window.anchor, act)
+        for window in windows
+        for act in window.missing
+    )
+
+
+def unaccounted_amendments(
+    jurisdiction: str, anchors: Iterable[str] | None = None,
+) -> tuple[UnaccountedAmendment, ...]:
+    """Listed amending acts that contributed no op and no typed residual to their checked anchor."""
+    return _missing_amendments(
+        jurisdiction, _coverage_windows(_unaccounted_lanes()[jurisdiction], anchors),
+    )
+
+
+def format_unaccounted_report(
+    jurisdiction: str, found: Iterable[UnaccountedAmendment],
+) -> str:
+    rows = tuple(found)
+    lines = [
+        f"CTSF unaccounted-amendment check — {jurisdiction}",
+        f"  verdict: {'FAIL' if rows else 'PASS'}",
+    ]
+    if rows:
+        lines.append(
+            f"  {UNACCOUNTED_AMENDMENT_RULE_ID}: listed amending acts with no op and no "
+            "typed residual for the anchor:"
+        )
+        lines += [f"    {row.line()}" for row in rows]
+    return "\n".join(lines)
+
+
+def _fold_unaccounted_into_rc(
+    rc: int, *, json_mode: bool, json_report: dict[str, WireValue] | None = None,
+) -> int:
+    """Expose the exact checked populations and any unavailable input."""
+    missing: list[WireValue] = []
+    coverage: dict[str, WireValue] = {}
+    for jurisdiction, lane in _unaccounted_lanes().items():
+        if not lane.available():
+            if json_report is not None:
+                coverage[jurisdiction] = {"status": "archive_unavailable", "anchors": []}
+            elif not json_mode:
+                print(f"\nCTSF amendment coverage — {jurisdiction}\n  Archive unavailable.")
+            continue
+
+        windows = _coverage_windows(lane)
+        found = _missing_amendments(jurisdiction, windows)
+        unavailable = [window for window in windows if window.status == "unavailable"]
+        checked = sum(window.status == "checked" for window in windows)
+        if found:
+            _LOG.error(
+                "CTSF gate FAIL (%s, %s): %s amending act(s) with no op and no typed residual: %s",
+                jurisdiction, UNACCOUNTED_AMENDMENT_RULE_ID, len(found),
+                ", ".join(row.line() for row in found),
+            )
+        if unavailable:
+            _LOG.error(
+                "CTSF gate incomplete (%s): %s",
+                jurisdiction,
+                "; ".join(f"{row.anchor}: {row.reason}" for row in unavailable),
+            )
+        if found or unavailable:
+            rc = 1
+
+        if json_report is not None:
+            status = "incomplete" if unavailable else (
+                "missing_amendments" if found else ("checked" if checked else "no_scorable_anchors")
+            )
+            coverage[jurisdiction] = {
+                "status": status, "anchors": [window.to_wire() for window in windows],
+            }
+            missing.extend(
+                {
+                    "rule_id": UNACCOUNTED_AMENDMENT_RULE_ID,
+                    "jurisdiction": row.jurisdiction,
+                    "anchor": row.anchor,
+                    "amendment": row.amendment,
+                }
+                for row in found
+            )
+        elif not json_mode:
+            if checked and not unavailable:
+                print("\n" + format_unaccounted_report(jurisdiction, found))
+            else:
+                print(f"\nCTSF amendment coverage — {jurisdiction}")
+                print("  Incomplete." if unavailable else "  No anchors were checked.")
+            if checked:
+                print(f"  Checked {checked} anchor(s).")
+            for window in windows:
+                if window.status != "checked":
+                    print(f"  {window.anchor}: {window.reason}")
+            if unavailable and found:
+                for row in found:
+                    print(f"  {row.line()}")
+    if json_report is not None:
+        json_report["amendment_coverage"] = coverage
+        json_report["unaccounted_amendments"] = missing
+    return rc
 
 
 if __name__ == "__main__":  # pragma: no cover
