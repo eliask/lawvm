@@ -197,12 +197,12 @@ def test_json_distinguishes_checked_archive_from_unavailable_archive(
     checked = report(True)
     absent = report(False)
     assert checked["unaccounted_amendments"] == absent["unaccounted_amendments"] == []
-    assert checked["amendment_coverage"]["european_union"]["status"] == "checked"
+    assert checked["amendment_coverage"]["european_union"]["coverage_status"] == "checked"
     [row] = checked["amendment_coverage"]["european_union"]["anchors"]
     assert row["anchor"] == "32008R0402"
     assert row["amending_acts"]
     assert absent["amendment_coverage"]["european_union"] == {
-        "status": "archive_unavailable", "anchors": [],
+        "coverage_status": "archive_unavailable", "anchors": [],
     }
 
 
@@ -220,8 +220,8 @@ def test_checked_empty_amending_population_is_a_checked_anchor(
     assert gate._fold_unaccounted_into_rc(0, json_mode=True, json_report=report) == 0
     assert report["amendment_coverage"] == {
         "test_jurisdiction": {
-            "status": "checked",
-            "anchors": [{"anchor": "statute/9", "status": "checked", "amending_acts": []}],
+            "coverage_status": "checked",
+            "anchors": [{"anchor": "statute/9", "coverage_status": "checked", "amending_acts": []}],
         },
     }
 
@@ -259,15 +259,15 @@ def test_uk_coverage_distinguishes_a_missing_feed_from_a_published_empty_feed(
     if hide_feed:
         assert len(hidden) == 5
         assert exc.value.code == 1
-        assert coverage["status"] == "incomplete"
+        assert coverage["coverage_status"] == "incomplete"
         row, = coverage["anchors"]
-        assert row["anchor"] == work and row["status"] == "unavailable"
+        assert row["anchor"] == work and row["coverage_status"] == "unavailable"
         assert "payload bytes were missing" in row["reason"]
     else:
         assert exc.value.code == 0
         assert coverage == {
-            "status": "checked",
-            "anchors": [{"anchor": work, "status": "checked", "amending_acts": []}],
+            "coverage_status": "checked",
+            "anchors": [{"anchor": work, "coverage_status": "checked", "amending_acts": []}],
         }
 
 
@@ -338,24 +338,24 @@ def test_estonian_coverage_is_bound_to_the_actual_scoring_attempt(
     coverage = report["amendment_coverage"]["estonia"]
     if has_oracle_body:
         expected_attempts = [(original, as_of, consolidated)]
-        expected_anchors = [{"anchor": anchor, "status": "missing_amendments", "amending_acts": [f"ee/{act}"]}]
+        expected_anchors = [{"anchor": anchor, "coverage_status": "missing_amendments", "amending_acts": [f"ee/{act}"]}]
         if later:
             later_oracle, later_day, later_act = later
             expected_attempts.append((original, later_day, later_oracle))
             expected_anchors.append({
-                "anchor": f"{original}@{later_day}@{later_oracle}", "status": "checked",
+                "anchor": f"{original}@{later_day}@{later_oracle}", "coverage_status": "checked",
                 "amending_acts": [f"ee/{act}", f"ee/{later_act}"],
             })
         assert attempts == expected_attempts
         assert coverage == {
-            "status": "missing_amendments",
+            "coverage_status": "missing_amendments",
             "anchors": expected_anchors,
         }
         assert [row["amendment"] for row in report["unaccounted_amendments"]] == [f"ee/{act}"]
     else:
         assert attempts == []
-        assert coverage["status"] == "incomplete"
-        assert [(row["anchor"], row["status"]) for row in coverage["anchors"]] == [
+        assert coverage["coverage_status"] == "incomplete"
+        assert [(row["anchor"], row["coverage_status"]) for row in coverage["anchors"]] == [
             (anchor, "unscorable"), (sid, "unavailable"),
         ]
         assert report["unaccounted_amendments"] == []
@@ -426,16 +426,16 @@ def test_estonian_coverage_reconciles_every_declared_window(
         clear_all_corpus_caches()
 
     coverage = report["amendment_coverage"]["estonia"]
-    assert coverage["status"] == "incomplete"
+    assert coverage["coverage_status"] == "incomplete"
     early, late, *extra = coverage["anchors"]
     assert early["anchor"] == f"{base}@{first_day}@{first}"
-    assert early["status"] == "unavailable"
+    assert early["coverage_status"] == "unavailable"
     assert late == {
-        "anchor": f"{base}@{last_day}@{last}", "status": "checked",
+        "anchor": f"{base}@{last_day}@{last}", "coverage_status": "checked",
         "amending_acts": ["ee/102092014005", "ee/125112014022"],
     }
     if change == "foreign_score":
-        assert [(row["anchor"], row["status"]) for row in extra] == [
+        assert [(row["anchor"], row["coverage_status"]) for row in extra] == [
             (f"{base}@{first_day}@130092020007", "unavailable"),
         ]
     else:
