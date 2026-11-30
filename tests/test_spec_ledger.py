@@ -4,6 +4,8 @@ The aggregation/ranking core is exercised with synthetic ``StatuteLedgerInput``s
 (no corpus needed). The Finland adapter's diagnosis->disposition map is checked
 directly. The corpus-backed FI path is intentionally not exercised here.
 """
+import json
+
 from lawvm.finland.spec_ledger_adapter import _FI_DIAGNOSIS_DISPOSITION
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -141,3 +143,40 @@ def test_fi_diagnosis_disposition_map_key_buckets():
     assert _FI_DIAGNOSIS_DISPOSITION["EDITORIAL_CONVENTION"] == "oracle_suspect"
     # incomplete source
     assert _FI_DIAGNOSIS_DISPOSITION["SOURCE_INCOMPLETE"] == "missing_source"
+
+
+def test_finnish_classification_failures_reach_both_reports(monkeypatch, capsys, tmp_path):
+    from lawvm.finland import oracle_classify_impl
+    from lawvm.finland.oracle_classify_result import ClassifyResult
+    from lawvm.tools.spec_ledger import main
+
+    rule = "fi.lettered_appendix_item_ref"
+    error = "classification stopped\nsource unavailable"
+    results = {
+        "2000/1": ClassifyResult(sid="2000/1", compiled_ops=[{"witness_rule_id": rule}]),
+        "2000/2": ClassifyResult(sid="2000/2", error=error, compiled_ops=[{"witness_rule_id": rule}]),
+        "2000/3": None,
+        "2000/4": ClassifyResult(sid="2000/4", error=""),
+    }
+    monkeypatch.setattr(oracle_classify_impl, "_classify_statute_sync", lambda sid, mode: results[sid])
+    assert main(["-j", "fi", *results, "--out-dir", str(tmp_path)]) == 0
+    console = capsys.readouterr().out
+    saved = (tmp_path / "spec_ledger.md").read_text()
+    payload = json.loads((tmp_path / "spec_ledger.json").read_text())
+    assert (payload["statutes"], payload["statute_errors"]) == (1, 3)
+    row, = payload["rules"]
+    assert (row["rule_id"], row["firings"], row["rule_role"]) == (rule, 1, "S")
+    assert row["falsifier"]
+    diagnostics = payload["input_diagnostics"]
+    assert [(d["statute"], d["rule_id"], d["detail"]) for d in diagnostics] == [
+        ("2000/2", "fi_spec_ledger_classification_failed", error),
+        ("2000/3", "fi_spec_ledger_classification_unavailable", "No classification was returned for this statute."),
+        ("2000/4", "fi_spec_ledger_classification_failed", "The classifier returned an empty error message."),
+    ]
+    for diagnostic in diagnostics:
+        assert diagnostic["blocking"] and diagnostic["strict_disposition"] == "block"
+        line = (
+            f'{diagnostic["statute"]} (oracle_classification, {diagnostic["rule_id"]})'
+            f' — {" ".join(diagnostic["detail"].splitlines())}'
+        )
+        assert line in console and line in saved

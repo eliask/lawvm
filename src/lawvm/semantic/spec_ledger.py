@@ -464,6 +464,16 @@ def build_ledger(
     return ledger
 
 
+def input_diagnostic_lines(ledger: SpecLedger) -> list[str]:
+    if not ledger.input_diagnostics:
+        return []
+    lines = ["", "## Input diagnostics", ""]
+    for diagnostic in ledger.input_diagnostics:
+        detail = " ".join(diagnostic.detail.splitlines())
+        lines.append(f"- {diagnostic.sid} ({diagnostic.stage}, {diagnostic.rule_id}) — {detail}")
+    return lines
+
+
 def render_markdown(ledger: SpecLedger) -> str:
     rc = ledger.role_counts()
     lines = [
@@ -515,6 +525,7 @@ def render_markdown(ledger: SpecLedger) -> str:
             lines.append(
                 f"- {u['statute']} {u['section']} [{u['diagnosis']}] blame={u['blame_source']}"
             )
+    lines.extend(input_diagnostic_lines(ledger))
     return "\n".join(lines)
 
 

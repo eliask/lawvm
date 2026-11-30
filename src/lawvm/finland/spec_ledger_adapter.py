@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from lawvm.semantic.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
+    LedgerInputDiagnostic,
     Mode,
     RuleRole,
     StatuteLedgerInput,
@@ -138,8 +139,21 @@ def fi_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput
 
     for sid in sids:
         cr = _classify_statute_sync(sid, mode)
-        if cr is None or cr.error:
-            continue  # caller counts errors separately via the sentinel below
+        if cr is None or cr.error is not None:
+            if cr is None:
+                reason = "No classification was returned for this statute."
+                rule_id = "fi_spec_ledger_classification_unavailable"
+            else:
+                reason = cr.error or "The classifier returned an empty error message."
+                rule_id = "fi_spec_ledger_classification_failed"
+            diagnostic = LedgerInputDiagnostic(
+                rule_id=rule_id,
+                sid=sid,
+                stage="oracle_classification",
+                detail=reason,
+            )
+            yield StatuteLedgerInput(sid=sid, rule_firings={}, divergences=[], diagnostics=(diagnostic,))
+            continue
         firings: dict[str, int] = defaultdict(int)
         for op in cr.compiled_ops:
             if isinstance(op, dict):

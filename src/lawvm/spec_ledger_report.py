@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from typing import cast
 
-from lawvm.semantic.spec_ledger import SpecLedger
+from lawvm.semantic.spec_ledger import SpecLedger, input_diagnostic_lines
 
 GroundingRow = tuple[str, str]  # (authority_tier, status)
 _VALID_STATUS = ("HAVE", "GAP", "SPEC")
@@ -208,6 +208,7 @@ def render_report_markdown(
 
     lines += ["", render_p_rule_density(ledger)]
     lines += ["", render_blind_spot_frontier(ledger)]
+    lines.extend(input_diagnostic_lines(ledger))
     return "\n".join(lines)
 
 
