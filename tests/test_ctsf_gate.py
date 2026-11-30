@@ -536,7 +536,9 @@ def test_cli_json_mode_data_absent_returns_zero(monkeypatch, capsys):
     rc = ctsf_gate_main(["--json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["verdict"] in ("PASS", "WARN", "FAIL")
+    assert payload["verdict"] == "PASS"
+    assert payload["verdict_jurisdiction"] == "finland"
+    assert payload["command_exit_code"] == rc
     assert "current" in payload and "baseline" in payload
     assert "corpus_absent" in payload.get("note", "")
 

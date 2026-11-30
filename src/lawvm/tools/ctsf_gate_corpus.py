@@ -6,11 +6,12 @@ Anchor-manifest glue for FI/EE/UK/EU/NZ/SE/NO/US corpora. Pure diff logic lives 
 
 import json
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from lawvm.contracts import WireValue
 from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
 from lawvm.core.ctsf_gate import (
     FAIL_FAMILIES,
@@ -1207,7 +1208,8 @@ def run_gate(baseline_path: Path | None = None) -> int:
     data-backed jurisdictions. For each jurisdiction whose archive is
     PRESENT, score its real
     corpus, diff against the frozen baseline, emit the verdict signals, and fail red
-    (1) iff a NEW billable (``replay_bug``/``unknown``) residual appeared. A
+    (1) on a new billable (``replay_bug``/``unknown``) residual or an unaccounted
+    amending act. A
     jurisdiction whose archive is ABSENT SKIPS cleanly (its corpus is derived via
     replay), so data-less CI is never failed. The exit code is NONZERO iff ANY present
     jurisdiction FAILs.
@@ -1256,21 +1258,15 @@ def run_gate(baseline_path: Path | None = None) -> int:
         emit_verdict_signals(us_result)
         if us_result.failed():
             rc = 1
-    return rc
+    return _fold_unaccounted_into_rc(rc, json_mode=True)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint: the PRIMARY gate — exit NONZERO on a new billable residual.
+    """Exit 1 on a new billable residual or an unaccounted amending act.
 
-    ``--update-baseline`` rewrites the frozen baseline from the current corpus (a
-    preregistered predict-then-compare event; always exits 0). Otherwise:
-
-    * corpus PRESENT → score the real #183 corpus, diff against the frozen baseline,
-      print/log the verdict, and return NONZERO (1) iff a NEW billable
-      (``replay_bug``/``unknown``) residual appeared (FAIL). WARN/PASS return 0.
-    * corpus ABSENT → the real corpus cannot be scored (derived via replay), so the
-      gate SKIPS cleanly: report the frozen baseline as the pinned state and return 0.
-      Data-less CI is never failed by this gate.
+    Each available corpus is scored independently. If Finlex is absent, report
+    its frozen baseline and continue checking the other installed archives.
+    The baseline update options explicitly replace a frozen residual baseline.
     """
     import argparse
 
@@ -1425,43 +1421,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote CTSF gate residual baseline: {out}")
         return 0
 
-    if not real_anchor_corpus_available():
-        # Corpus-free context: the real corpus cannot be scored (it is derived via
-        # replay). Report the frozen baseline as the pinned state and exit 0 — the
-        # PRIMARY gate SKIPS cleanly when the archive is absent, so data-less CI is
-        # never failed. The fail-red enforcement runs where the corpus is present.
-        # (EE mirrors this: an absent RT archive skips its lane too.)
+    fi_available = real_anchor_corpus_available()
+    if fi_available:
+        result = run_gate_report()
+        emit_verdict_signals(result)
+    else:
         baseline = load_baseline()
-        frozen = residual_set_diff_gate(baseline, baseline)
-        if args.json:
-            payload = frozen.to_dict()
+        result = residual_set_diff_gate(baseline, baseline)
+
+    payload = result.to_dict() if args.json else None
+    if payload is not None:
+        if not fi_available:
             payload["note"] = "corpus_absent: skipped clean, reporting frozen baseline"
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
-        else:
-            print(format_report(frozen))
+    else:
+        print(format_report(result))
+        if not fi_available:
             print(
                 "  NOTE: Finlex corpus absent — PRIMARY gate SKIPPED clean; reporting "
                 "the frozen baseline as the pinned state (fail-red runs where the "
                 "corpus is present)."
             )
-        # Even with FI absent, the EE / UK / EU corpora may be present — gate
-        # independently.
-        rc = _fold_ee_gate_into_rc(0, json_mode=args.json)
-        rc = _fold_uk_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_eu_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_nz_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_se_gate_into_rc(rc, json_mode=args.json)
-        rc = _fold_no_gate_into_rc(rc, json_mode=args.json)
-        return _fold_us_gate_into_rc(rc, json_mode=args.json)
 
-    result = run_gate_report()
-    emit_verdict_signals(result)
-    if args.json:
-        print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
-    else:
-        print(format_report(result))
-    # PRIMARY GATE: a new billable residual (FAIL) flips the exit code red; WARN/PASS
-    # exit 0. Fold the EE + UK jurisdictions' verdicts into the same exit code.
     rc = 1 if result.failed() else 0
     rc = _fold_ee_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_uk_gate_into_rc(rc, json_mode=args.json)
@@ -1469,7 +1449,13 @@ def main(argv: list[str] | None = None) -> int:
     rc = _fold_nz_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_se_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_no_gate_into_rc(rc, json_mode=args.json)
-    return _fold_us_gate_into_rc(rc, json_mode=args.json)
+    rc = _fold_us_gate_into_rc(rc, json_mode=args.json)
+    rc = _fold_unaccounted_into_rc(rc, json_mode=args.json, json_report=payload)
+    if payload is not None:
+        payload["verdict_jurisdiction"] = REAL_ANCHOR_JURISDICTION
+        payload["command_exit_code"] = rc
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return rc
 
 
 def _fold_ee_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1651,6 +1637,173 @@ def _fold_us_gate_into_rc(rc: int, *, json_mode: bool) -> int:
             )
         )
     return 1 if us_result.failed() else rc
+
+
+
+
+# ---------------------------------------------------------------------------
+# Unaccounted amendments.
+#
+# The residual-set diff compares replay text with the consolidation, so an
+# amendment the parser drops leaves its units "untouched" and the difference is
+# typed as an oracle-side residual. This check does not look at text. For each
+# anchor statute it takes the amending acts from a list the parser does not
+# produce (FI consolidation versions, the UK effects feed, NZ reprint endnotes,
+# the EE consolidation's amendment list, the Lovdata amendment header, the EU
+# Cellar ``amends`` closure; SE has no register, so the anchor act itself),
+# compiles the statute through the frontend's production entry (the op_diff
+# adapter), and reports every listed act that contributed neither an operation
+# nor a typed residual to it; observation rows the compiler emits whatever
+# happened do not count. Each one is a FAIL with no baseline: an act the
+# compiler neither applied nor accounted for has no honest frozen state. A FI
+# statute whose replay a typed whole-statute refusal withholds accounts for
+# every listed amendment through that refusal.
+# ---------------------------------------------------------------------------
+
+UNACCOUNTED_AMENDMENT_RULE_ID = "ctsf.unaccounted_amendment"
+
+
+@dataclass(frozen=True, slots=True)
+class UnaccountedAmendment:
+    """One listed amending act with no op and no typed residual for its anchor."""
+
+    jurisdiction: str
+    anchor: str
+    amendment: str
+
+    def line(self) -> str:
+        return f"{self.anchor}: {self.amendment}"
+
+
+def _ee_last_anchor_windows() -> tuple[str, ...]:
+    """One op_diff EE window per corpus statute: first to last scorable anchor.
+
+    The gate's EE attribution replays the first scorable anchor forward to each
+    later one; the last window applies every amendment of the chain.
+    """
+    from lawvm.estonia.fetch import open_rt_archive
+    from lawvm.tools.ee_anchor_manifest import enumerate_ee_anchors
+    from lawvm.tools.ee_bench import _DEFAULT_DB
+
+    archive = open_rt_archive(_DEFAULT_DB, readonly=True)
+    try:
+        windows = []
+        for sid in REAL_ANCHOR_EE_CORPUS_SIDS:
+            scorable = [r for r in enumerate_ee_anchors(sid, archive=archive) if r.scorable]
+            if len(scorable) < 2:
+                continue
+            last = scorable[-1]
+            windows.append(f"{scorable[0].akt_viide}@{last.as_of}@{last.akt_viide}")
+        return tuple(windows)
+    finally:
+        archive.close()
+
+
+def _eu_oracle_bases() -> tuple[str, ...]:
+    from lawvm.tools.eu_anchor_manifest import REAL_ANCHOR_EU_ORACLE_BASES
+
+    return tuple(REAL_ANCHOR_EU_ORACLE_BASES)
+
+
+@dataclass(frozen=True, slots=True)
+class _UnaccountedLane:
+    frontend: str
+    available: Callable[[], bool]
+    anchors: Callable[[], tuple[str, ...]]
+
+
+def _unaccounted_lanes() -> dict[str, _UnaccountedLane]:
+    return {
+        REAL_ANCHOR_JURISDICTION: _UnaccountedLane(
+            "fi", real_anchor_corpus_available, lambda: REAL_ANCHOR_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_EE_JURISDICTION: _UnaccountedLane(
+            "ee", ee_anchor_corpus_available, _ee_last_anchor_windows
+        ),
+        REAL_ANCHOR_UK_JURISDICTION: _UnaccountedLane(
+            "uk", uk_anchor_corpus_available, lambda: REAL_ANCHOR_UK_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_NZ_JURISDICTION: _UnaccountedLane(
+            "nz", nz_anchor_corpus_available, lambda: REAL_ANCHOR_NZ_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_NO_JURISDICTION: _UnaccountedLane(
+            "no", no_anchor_corpus_available, lambda: REAL_ANCHOR_NO_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_SE_JURISDICTION: _UnaccountedLane(
+            "se", se_anchor_corpus_available, lambda: REAL_ANCHOR_SE_CORPUS_SIDS
+        ),
+        REAL_ANCHOR_EU_JURISDICTION: _UnaccountedLane(
+            "eu", eu_anchor_corpus_available, _eu_oracle_bases
+        ),
+    }
+
+
+def unaccounted_amendments(
+    jurisdiction: str, anchors: Iterable[str] | None = None
+) -> tuple[UnaccountedAmendment, ...]:
+    """Listed amending acts that contributed no op and no typed residual to an anchor."""
+    from lawvm.tools.op_diff import ADAPTERS
+
+    lane = _unaccounted_lanes()[jurisdiction]
+    adapter = ADAPTERS[lane.frontend]
+    found: list[UnaccountedAmendment] = []
+    for anchor in tuple(anchors) if anchors is not None else lane.anchors():
+        for act in adapter.dump(anchor).unaccounted():
+            found.append(UnaccountedAmendment(jurisdiction, anchor, act))
+    return tuple(found)
+
+
+def format_unaccounted_report(
+    jurisdiction: str, found: Iterable[UnaccountedAmendment]
+) -> str:
+    rows = tuple(found)
+    lines = [
+        f"CTSF unaccounted-amendment check — {jurisdiction}",
+        f"  verdict: {'FAIL' if rows else 'PASS'}",
+    ]
+    if rows:
+        lines.append(
+            f"  {UNACCOUNTED_AMENDMENT_RULE_ID}: listed amending acts with no op and no "
+            "typed residual for the anchor:"
+        )
+        lines += [f"    {row.line()}" for row in rows]
+    return "\n".join(lines)
+
+
+def _fold_unaccounted_into_rc(
+    rc: int, *, json_mode: bool, json_report: dict[str, WireValue] | None = None
+) -> int:
+    """Run the check for every jurisdiction whose archive is present; FAIL on any."""
+    rows: list[WireValue] = []
+    for jurisdiction, lane in _unaccounted_lanes().items():
+        if not lane.available():
+            continue
+        found = unaccounted_amendments(jurisdiction)
+        if found:
+            _LOG.error(
+                "CTSF gate FAIL (%s, %s): %s amending act(s) with no op and no typed "
+                "residual: %s",
+                jurisdiction,
+                UNACCOUNTED_AMENDMENT_RULE_ID,
+                len(found),
+                ", ".join(row.line() for row in found),
+            )
+            rc = 1
+        if json_report is not None:
+            rows.extend(
+                {
+                    "rule_id": UNACCOUNTED_AMENDMENT_RULE_ID,
+                    "jurisdiction": row.jurisdiction,
+                    "anchor": row.anchor,
+                    "amendment": row.amendment,
+                }
+                for row in found
+            )
+        elif not json_mode:
+            print("\n" + format_unaccounted_report(jurisdiction, found))
+    if json_report is not None:
+        json_report["unaccounted_amendments"] = rows
+    return rc
 
 
 if __name__ == "__main__":  # pragma: no cover

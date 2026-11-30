@@ -3149,6 +3149,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # mis-typed replay-bug can't ride an 11-family non-failing space to a green gate.
         "test_ctsf_gate_family_typing_canary.py",
         "test_ctsf_predecessor_audit.py",
+        "test_ctsf_unaccounted_amendment.py",
         "test_op_diff.py",
     ),
     "tools_runtime_io": (
@@ -3670,6 +3671,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/fi_apply_guard_mutation_runner.py": ("finland_replay_rules",),
     "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
+    "tests/data/frozen_residue_sensor_frontier.json": ("core_discipline_gates",),
     # Pre-change parity golden for the request-free source-expression
     # denominator; its consumer test rides the parser shard.
     "tests/data/fi_source_expression_denominator_parity.json": ("finland_parse_payload",),
@@ -3943,10 +3945,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # constructor/ordinal ratchet; route edits through the production UK shard
     # so the catalog cannot be changed without exercising its consumers.
     "scripts/inventory_uk_legal_addresses.py": ("uk",),
+    "notes/UK_LEGAL_ADDRESS_INVENTORY.json": ("uk",),
     # The manual-claim carrier inventory is the typed authority-boundary
     # ratchet; route edits through the UK shard so catalog changes exercise the
     # production claim store consumers.
     "scripts/inventory_uk_manual_claim_carriers.py": ("uk",),
+    "notes/UK_MANUAL_CLAIM_CARRIER_INVENTORY.json": ("uk",),
     # The source-first causal baseline is a typed UK evidence producer; route
     # edits through the UK shard so its production review seam remains live.
     "scripts/uk_source_first_causal_baseline.py": ("uk",),

@@ -481,3 +481,35 @@ def test_ee_cli_population_reads_the_cited_acts_before_replay(
         f"{target}|ee/171515",
         f"{target}|ee/177120",
     ]
+
+
+@pytest.mark.skipif(not _EE_ARCHIVE.exists(), reason="Riigi Teataja archive absent")
+def test_ee_gate_retains_listed_acts_when_the_returned_replay_omits_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from farchive import Farchive
+
+    from lawvm.estonia import replay
+    from lawvm.tools.ctsf_gate_corpus import unaccounted_amendments
+
+    native = replay.replay_ee_to_pit
+
+    def lose_amendments(
+        base: str, *, as_of: str, archive: Farchive, oracle_id: str,
+    ) -> replay.EEPitResult:
+        result = native(base, as_of=as_of, archive=archive, oracle_id=oracle_id)
+        assert result.pair_plan is not None
+        result.pair_plan = replace(result.pair_plan, amendments_to_apply=(), oracle_refs=())
+        result.compiled_ops = ()
+        result.adjudications.clear()
+        result.apply_filter_result = None
+        return result
+
+    target = "184444@2002-09-01@184444"
+    assert unaccounted_amendments("estonia", anchors=[target]) == ()
+    monkeypatch.setattr(replay, "replay_ee_to_pit", lose_amendments)
+    assert [row.amendment for row in unaccounted_amendments("estonia", anchors=[target])] == [
+        "ee/171515", "ee/177120",
+    ]

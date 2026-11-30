@@ -579,19 +579,25 @@ _UK_OBSERVATION_RULE_IDS = frozenset(
     }
 )
 _UK_FRONTIER_RULE_ID = "uk_manual_compile_frontier_classified"
-_UK_FRONTIER_NON_ACCOUNT_STATUSES = frozenset(
-    {"deterministic_frontend_supported", "unclassified_frontier"}
-)
+_UK_FRONTIER_RESIDUAL_STATUSES = frozenset({
+    "manual_compile_candidate", "source_insufficient", "non_textual_or_out_of_scope",
+    "deterministic_frontend_candidate", "source_or_feed_target_conflict",
+})
 
 
 def _uk_row_is_observation(row: Mapping[str, Any]) -> bool:
     rule_id = row.get("rule_id")
     if rule_id in _UK_OBSERVATION_RULE_IDS:
         return True
-    return (
-        rule_id == _UK_FRONTIER_RULE_ID
-        and row.get("manual_compile_status") in _UK_FRONTIER_NON_ACCOUNT_STATUSES
-    )
+    if rule_id == _UK_FRONTIER_RULE_ID:
+        return row.get("manual_compile_status") not in _UK_FRONTIER_RESIDUAL_STATUSES
+    # Successful extraction, target expansion and source selection are diagnostics
+    # too. Only a recorded refusal can explain why no operation was produced.
+    if not rule_id or (row.get("blocking") is not True and row.get("strict_disposition") != "block"):
+        return True
+    from lawvm.core.compile_records import is_blocking_compile_record
+
+    return not is_blocking_compile_record(row)
 
 
 def _uk_op_wire(op: Any) -> Any:
