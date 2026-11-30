@@ -12,13 +12,16 @@ each revision) and puts every unit in exactly one bucket:
 ``equal``
     Same operations, residual rows and observation rows.
 ``new_residual``
-    The head keeps a subset of the base operations and carries a residual row
-    the base did not: an operation became an account, never a silent drop.
+    The head keeps every base operation and residual row and adds a residual.
+    This report groups a target and amending act together, so it does not infer
+    that a new residual accounts for a dropped operation within that act.
 ``new_only``
-    The head emits every base operation and more.
+    The head keeps every base operation and adds one or more operations, without
+    losing any prior residual or observation row.
 ``differ``
-    Anything else, including a dropped operation with no new residual. Each
-    one is read against the source.
+    Anything else, including dropped operations even when an unbound residual
+    was added, lost prior residual or observation rows, or changed operations.
+    Each one is read against the source.
 ``missing``
     A unit absent from one of the dumps: the evidence is incomplete.
 
@@ -27,8 +30,10 @@ not produce (the UK effects feed, the NZ reprint endnotes, the EE
 consolidation's amendment list). Units the dumps hold outside the population
 (an unattributed bucket, an act the list does not name) are bucketed too and
 reported separately. ``diff`` exits 1 when a population unit is missing or an
-outside unit is not ``equal``. Run the base revision from its own checkout so
-its parser is the one measured::
+outside unit is not ``equal``. An in-population ``differ`` is report data for
+source review and does not make the measured population incomplete or change
+that exit policy. Run the base revision from its own checkout so its parser is
+the one measured::
 
     cd <base checkout> && uv run python -I -B <head>/src/lawvm/tools/op_diff.py \\
         dump --frontend uk --targets targets.txt --out base.jsonl
@@ -185,9 +190,19 @@ def classify_unit(base: UnitRecord | None, head: UnitRecord | None) -> Bucket:
         and _multiset(base.observations) == _multiset(head.observations)
     ):
         return "equal"
-    if head_ops <= base_ops and head_res - base_res:
+    base_observations = _multiset(base.observations)
+    head_observations = _multiset(head.observations)
+    if (
+        head_ops == base_ops
+        and base_res < head_res
+        and base_observations <= head_observations
+    ):
         return "new_residual"
-    if base_ops < head_ops:
+    if (
+        base_ops < head_ops
+        and base_res <= head_res
+        and base_observations <= head_observations
+    ):
         return "new_only"
     return "differ"
 
@@ -257,7 +272,10 @@ class DumpDiff:
 
     @property
     def complete(self) -> bool:
-        """No population unit is missing and every outside unit is equal."""
+        """All population units exist and every unit outside it is unchanged.
+
+        In-population deltas are the report's subject, not an incomplete run.
+        """
         return not self.counts()["missing"] and all(
             d.bucket == "equal" for d in self.outside_deltas
         )
@@ -321,10 +339,31 @@ def read_dump(path: Path) -> tuple[dict[str, Any], dict[str, UnitRecord]]:
     units: dict[str, UnitRecord] = {}
     for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         row = json.loads(line)
-        if row["kind"] == "header":
+        if not isinstance(row, dict):
+            raise ValueError(f"{path}:{line_no}: dump row must be a JSON object")
+        kind = row.get("kind")
+        if line_no == 1:
+            if kind != "header":
+                raise ValueError(f"{path}:{line_no}: first dump row must be the header")
+            if any(type(row.get(field)) is not str or not row[field] for field in (
+                "frontend", "source_root", "commit"
+            )):
+                raise ValueError(
+                    f"{path}:{line_no}: dump header requires frontend, source_root, and commit"
+                )
             header = row
             continue
-        unit = row["unit"]
+        if kind == "header":
+            raise ValueError(f"{path}:{line_no}: dump must contain exactly one leading header")
+        if kind != "unit":
+            raise ValueError(f"{path}:{line_no}: expected an explicit unit row")
+        unit = row.get("unit")
+        if type(unit) is not str or not unit:
+            raise ValueError(f"{path}:{line_no}: unit row requires a non-empty unit id")
+        if any(not isinstance(row.get(field), list) for field in ("ops", "residuals", "observations")):
+            raise ValueError(
+                f"{path}:{line_no}: unit row requires ops, residuals, and observations arrays"
+            )
         if unit in units:
             raise ValueError(f"{path}:{line_no}: duplicate unit {unit!r}")
         units[unit] = UnitRecord(
@@ -334,7 +373,7 @@ def read_dump(path: Path) -> tuple[dict[str, Any], dict[str, UnitRecord]]:
             observations=tuple(row["observations"]),
         )
     if header is None:
-        raise ValueError(f"{path}: no header record")
+        raise ValueError(f"{path}: no leading header record")
     return header, units
 
 

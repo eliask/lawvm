@@ -31,6 +31,9 @@ _OP_A = {"action": "repeal", "target": [["section", "1"]]}
 _OP_B = {"action": "replace", "target": [["section", "2"]]}
 _RES = {"rule_id": "x_rejected", "reason": "no target"}
 _OBS = {"rule_id": "x_stage_receipt"}
+_OP_EFFECT_A = {**_OP_A, "effect_id": "effect-a"}
+_OP_EFFECT_B = {**_OP_B, "effect_id": "effect-b"}
+_RES_EFFECT_C = {"effect_id": "effect-c", "rule_id": "x_rejected", "reason": "no target"}
 
 
 def _rec(ops=(), residuals=(), unit="t|a", observations=()) -> UnitRecord:
@@ -43,14 +46,42 @@ class TestBuckets:
     def test_same_ops_and_residuals_are_equal(self) -> None:
         assert classify_unit(_rec([_OP_A], [_RES]), _rec([_OP_A], [_RES])) == "equal"
 
-    def test_op_turned_into_residual(self) -> None:
-        assert classify_unit(_rec([_OP_A, _OP_B]), _rec([_OP_A], [_RES])) == "new_residual"
+    def test_unbound_residual_does_not_account_for_dropped_op(self) -> None:
+        assert classify_unit(_rec([_OP_A, _OP_B]), _rec([_OP_A], [_RES])) == "differ"
+
+    def test_residual_for_another_effect_does_not_account_for_dropped_op(self) -> None:
+        assert classify_unit(
+            _rec([_OP_EFFECT_A, _OP_EFFECT_B]),
+            _rec([_OP_EFFECT_A], [_RES_EFFECT_C]),
+        ) == "differ"
 
     def test_residual_added_with_ops_kept(self) -> None:
         assert classify_unit(_rec([_OP_A]), _rec([_OP_A], [_RES])) == "new_residual"
 
+    def test_new_residual_preserves_prior_residuals_and_operations(self) -> None:
+        old_residual = {"rule_id": "x_old", "reason": "existing"}
+        new_residual = {"rule_id": "x_new", "reason": "additional"}
+        assert classify_unit(
+            _rec([_OP_A], [old_residual]),
+            _rec([_OP_A], [old_residual, new_residual]),
+        ) == "new_residual"
+
+    def test_new_residual_does_not_hide_lost_prior_residual(self) -> None:
+        old_residual = {"rule_id": "x_old", "reason": "existing"}
+        new_residual = {"rule_id": "x_new", "reason": "unrelated"}
+        assert classify_unit(
+            _rec([_OP_A], [old_residual]),
+            _rec([_OP_A], [new_residual]),
+        ) == "differ"
+
     def test_head_accepts_more(self) -> None:
         assert classify_unit(_rec([_OP_A]), _rec([_OP_A, _OP_B])) == "new_only"
+
+    def test_new_only_does_not_hide_lost_residual(self) -> None:
+        assert classify_unit(
+            _rec([_OP_A], [_RES]),
+            _rec([_OP_A, _OP_B]),
+        ) == "differ"
 
     def test_silently_dropped_op_is_differ(self) -> None:
         # Fewer ops and no new residual: a drop the head does not account for.
@@ -64,7 +95,7 @@ class TestBuckets:
         assert classify_unit(_rec([_OP_A], [_RES]), _rec([_OP_A])) == "differ"
 
     def test_duplicate_ops_count_as_a_multiset(self) -> None:
-        assert classify_unit(_rec([_OP_A, _OP_A]), _rec([_OP_A], [_RES])) == "new_residual"
+        assert classify_unit(_rec([_OP_A, _OP_A]), _rec([_OP_A], [_RES])) == "differ"
         assert classify_unit(_rec([_OP_A]), _rec([_OP_A, _OP_A])) == "new_only"
 
     def test_op_turned_into_an_observation_is_differ(self) -> None:
@@ -110,6 +141,11 @@ class TestPopulation:
         unattributed = "t|<unattributed>"
         both = {"t|a": _rec([_OP_A]), unattributed: _rec([_OP_B], unit=unattributed)}
         assert diff_dumps(["t|a"], both, both).complete
+
+    def test_in_population_difference_is_complete_measurement(self) -> None:
+        result = diff_dumps(["t|a"], {"t|a": _rec([_OP_A])}, {"t|a": _rec([_OP_B])})
+        assert result.counts()["differ"] == 1
+        assert result.complete
 
     def test_differ_reports_both_sides(self) -> None:
         result = diff_dumps(["t|a"], {"t|a": _rec([_OP_A, _OP_B])}, {"t|a": _rec([_OP_A])})
@@ -160,7 +196,7 @@ class TestCli:
         assert list(tmp_path.iterdir()) == [output]
 
     def test_dump_files_round_trip_through_diff(self, tmp_path: Path) -> None:
-        base = build_target_dump("t", ["a", "b"], {"a": [_OP_A, _OP_B], "b": [_OP_A]}, {})
+        base = build_target_dump("t", ["a", "b"], {"a": [_OP_A], "b": [_OP_A]}, {})
         head = build_target_dump("t", ["a", "b"], {"a": [_OP_A], "b": [_OP_A]}, {"a": [_RES]})
         op_diff.write_dump(tmp_path / "base.jsonl", "uk", [base])
         op_diff.write_dump(tmp_path / "head.jsonl", "uk", [head])
@@ -179,6 +215,82 @@ class TestCli:
         assert report["buckets"]["new_residual"] == 1
         assert report["buckets"]["equal"] == 1
         assert [u["unit"] for u in report["units"]] == ["t|a"]
+
+    def test_cli_reports_unbound_cross_effect_drop_as_differ(self, tmp_path: Path) -> None:
+        base = build_target_dump(
+            "t", ["a"], {"a": [_OP_EFFECT_A, _OP_EFFECT_B]}, {}
+        )
+        head = build_target_dump("t", ["a"], {"a": [_OP_EFFECT_A]}, {"a": [_RES_EFFECT_C]})
+        op_diff.write_dump(tmp_path / "base.jsonl", "uk", [base])
+        op_diff.write_dump(tmp_path / "head.jsonl", "uk", [head])
+        (tmp_path / "pop.txt").write_text("t|a\n", encoding="utf-8")
+
+        rc = op_diff.main(
+            [
+                "diff",
+                "--population", str(tmp_path / "pop.txt"),
+                "--out", str(tmp_path / "diff.json"),
+                str(tmp_path / "base.jsonl"),
+                str(tmp_path / "head.jsonl"),
+            ]
+        )
+        report = json.loads((tmp_path / "diff.json").read_text(encoding="utf-8"))
+        (delta,) = report["units"]
+        assert rc == 0
+        assert report["buckets"]["differ"] == 1
+        assert report["buckets"]["new_residual"] == 0
+        assert delta["base_only_ops"] == [_OP_EFFECT_B]
+        assert delta["head_only_residuals"] == [_RES_EFFECT_C]
+
+    def test_cli_rejects_concatenated_dump_headers(self, tmp_path: Path) -> None:
+        base = build_target_dump("t", ["a"], {"a": [_OP_A]}, {})
+        op_diff.write_dump(tmp_path / "base.jsonl", "uk", [base])
+        head_path = tmp_path / "head.jsonl"
+        op_diff.write_dump(head_path, "uk", [base])
+        with head_path.open("a", encoding="utf-8") as stream:
+            stream.write(
+                json.dumps(
+                    {
+                        "kind": "header",
+                        "frontend": "uk",
+                        "source_root": "/another/checkout",
+                        "commit": "another-commit",
+                    }
+                )
+                + "\n"
+            )
+        (tmp_path / "pop.txt").write_text("t|a\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="exactly one leading header"):
+            op_diff.main(
+                [
+                    "diff",
+                    "--population", str(tmp_path / "pop.txt"),
+                    "--out", str(tmp_path / "diff.json"),
+                    str(tmp_path / "base.jsonl"),
+                    str(head_path),
+                ]
+            )
+        assert not (tmp_path / "diff.json").exists()
+
+    def test_dump_rejects_non_unit_records_after_header(self, tmp_path: Path) -> None:
+        dump = tmp_path / "dump.jsonl"
+        op_diff.write_dump(dump, "uk", [])
+        with dump.open("a", encoding="utf-8") as stream:
+            stream.write(
+                json.dumps(
+                    {
+                        "unit": "t|a",
+                        "ops": [],
+                        "residuals": [],
+                        "observations": [],
+                    }
+                )
+                + "\n"
+            )
+
+        with pytest.raises(ValueError, match="expected an explicit unit row"):
+            op_diff.read_dump(dump)
 
     def test_changed_outside_unit_fails_the_diff(self, tmp_path: Path) -> None:
         base = build_target_dump("t", ["a"], {"a": [_OP_A], "<unattributed>": [_OP_A]}, {})
