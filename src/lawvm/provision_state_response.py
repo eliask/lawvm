@@ -325,6 +325,7 @@ def build_provision_state_response(
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
     spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
+    _selection_breaks: tuple[TimelineBreak, ...] = (),
 ) -> dict[str, Any]:
     """Return a stable provision-state response for one PIT address query."""
 
@@ -395,7 +396,7 @@ def build_provision_state_response(
     if not _timeline_integrity_enabled():
         timeline_breaks = ()
     relevant_breaks = _relevant_timeline_breaks(
-        timeline_breaks,
+        (*timeline_breaks, *_selection_breaks),
         address=resolution.address,
         candidates=resolution.candidates,
         requested=provision,

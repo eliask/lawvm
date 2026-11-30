@@ -170,7 +170,7 @@ if TYPE_CHECKING:
         AddressOccupancyMaterializationCompleted,
         AddressOccupancyMaterializationOutcome,
     )
-    from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.core.selected_legal_state_cut import MaterializationCompleted, SelectedLegalStateRequest
     from lawvm.core.timeline_results import (
         TimelineCompilationResult,
         TimelineCommittedVersionInput,
@@ -897,6 +897,8 @@ class ReplayProducts:
     selected_legal_state: (
         "MaterializationCompleted | AddressOccupancyMaterializationCompleted | None"
     ) = None
+    # Exact internal request for that outcome, used to check downstream evidence.
+    _selected_legal_state_request: "SelectedLegalStateRequest | None" = field(default=None, kw_only=True)
     # The canonical occupancy computation. With no vacancies, selected_legal_state
     # is its independently checked V1 projection; otherwise it is this exact
     # completed outcome. Neither carrier grants mutation authority.

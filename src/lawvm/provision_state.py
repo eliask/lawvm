@@ -3,9 +3,9 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import cast, Any, TextIO
+from typing import cast, Any, TextIO, TYPE_CHECKING
 
-from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
+from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, ProvisionTimeline, version_source_grouping_key
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
@@ -28,6 +28,17 @@ from lawvm.provision_state_response import (
 )
 from lawvm.timeline_integrity import TimelineBreak
 
+if TYPE_CHECKING:
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
+    from lawvm.finland.replay_products import ReplayProducts
+
+
+@dataclass(frozen=True, slots=True)
+class _CheckedBaseOverride:
+    contribution: "TimelineProducedVersionRow"
+    superseded: "TimelineProducedVersionRow"
+
+
 @dataclass(frozen=True, slots=True)
 class ProvisionStateRuntime:
     """Replay-backed provision-state read model for repeated queries."""
@@ -45,6 +56,7 @@ class ProvisionStateRuntime:
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None
     committed_source_locator_provider: CommittedSourceLocatorProvider | None = None
     spec_version: ProvisionStateSpecVersion = SPEC_VERSION
+    _checked_base_overrides: tuple[_CheckedBaseOverride, ...] = ()
 
     def resolve(
         self,
@@ -67,6 +79,15 @@ class ProvisionStateRuntime:
                 query_type=query_type,
                 spec_version=self.spec_version,
             )
+        selection_breaks = ()
+        if self._checked_base_overrides and provision_query_diagnostic(as_of=as_of, query_type=query_type) is None:
+            selection_breaks = _legacy_base_override_breaks(
+                self._checked_base_overrides,
+                self.timelines,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
         return build_provision_state_response(
             timelines=self.timelines,
             migration_events=self.migration_events,
@@ -87,6 +108,7 @@ class ProvisionStateRuntime:
             admission_context=self.absence_admission_context,
             required_effect_influence_account=self.required_effect_influence_account,
             spec_version=self.spec_version,
+            _selection_breaks=selection_breaks,
         )
 
 
@@ -233,10 +255,95 @@ def compile_provision_state_runtime(
         committed_source_locator_provider=checked_replace_source_locator_provider(
             master.products, master.source_read_results,
         ),
+        _checked_base_overrides=_checked_base_overrides(master.products, base_ir.statute_id),
         required_effect_influence_account=(
             master.products.required_effect_influence_account
         ),
     )
+
+
+def _checked_base_overrides(products: "ReplayProducts", work_id: str) -> tuple[_CheckedBaseOverride, ...]:
+    """Retain only same-instant precedence actually established by this cut."""
+    from lawvm.core.selected_legal_state_cut import (
+        FI_SELECTED_CUT_COMMITTED_CONTRIBUTION_OVERRIDES_BASE_V1,
+        CandidateDisposition,
+        MaterializationCompleted,
+        _check_selected_legal_state_admitted,
+    )
+
+    outcome = products.selected_legal_state
+    if type(outcome) is not MaterializationCompleted:
+        return ()
+    rule = FI_SELECTED_CUT_COMMITTED_CONTRIBUTION_OVERRIDES_BASE_V1
+    loci = tuple(
+        locus for locus in outcome.cut.loci
+        if any(rule in candidate.reasons for candidate in locus.candidates)
+    )
+    if not loci:
+        return ()
+    request = products._selected_legal_state_request
+    receiving = products.verified_parent_receiving_subject
+    spec = products.materialization_spec
+    if (
+        request is None or receiving is None or spec is None
+        or request.receiving_subject is not receiving
+        or request.history is not receiving.compiled
+        or request.work_id != work_id or request.instant != spec.as_of
+        or _check_selected_legal_state_admitted(request, outcome)
+    ):
+        return ()
+    outputs = {
+        row.output_key.key_root: row
+        for row in receiving.compiled.finish_bundle.produced_version_population.rows
+    }
+    overrides = []
+    for locus in loci:
+        pair = {
+            candidate.disposition: outputs[candidate.output_occurrence_id]
+            for candidate in locus.candidates if rule in candidate.reasons
+        }
+        overrides.append(_CheckedBaseOverride(
+            contribution=pair[CandidateDisposition.ELIGIBLE_SELECTED],
+            superseded=pair[CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION],
+        ))
+    return tuple(overrides)
+
+
+def _legacy_base_override_breaks(
+    overrides: tuple[_CheckedBaseOverride, ...],
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    *,
+    as_of: str,
+    query_type: str,
+    territory: str | None,
+) -> tuple[TimelineBreak, ...]:
+    from lawvm.core.timeline_selection import eligible, select_active_version_ex
+
+    breaks = []
+    for override in overrides:
+        address = override.superseded.address
+        superseded = override.superseded.final_version
+        contribution = override.contribution.final_version
+        timeline = timelines.get(address)
+        if (
+            timeline is None or not eligible(contribution, as_of, query_type)
+            or contribution.content == superseded.content
+            or contribution not in timeline.versions
+            or select_active_version_ex(timeline, as_of=as_of, query_type=query_type, territory=territory).version
+            != superseded
+        ):
+            continue
+        breaks.append(TimelineBreak(
+            amendment_id=version_source_grouping_key(contribution),
+            diagnostic_code="selection.checked_same_instant_override_unverified",
+            scope="address",
+            target_address=address,
+            target_unit_kind=address.path[-1][0],
+            target_section=address.leaf_label(),
+            effective=contribution.effective,
+            reason="The amendment replaces the original wording at commencement, but this reader selected the original.",
+        ))
+    return tuple(breaks)
 
 
 def _source_xml_provider(

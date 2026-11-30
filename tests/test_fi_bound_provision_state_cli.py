@@ -12,9 +12,11 @@ from lawvm.corpus_store import get_corpus_store
 from lawvm.finland import amendment_index, process_pipeline, replay_entrypoint
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
-from lawvm.finland.statute import ReplayState
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.statute import ReplayResult, ReplayState
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.finland.transparent_store import TransparentCorpusStore
+from lawvm.provision_state import _checked_base_overrides, compile_provision_state_runtime
 from lawvm.runtime_frame_reserve import cli_main
 
 _AMENDMENT_URI = "finlex://sd/2026/87/fin/main.xml"
@@ -220,3 +222,67 @@ def test_bound_cli_does_not_profile_other_registered_use(
     (request,) = process_requests
     assert request.amendment_id == "2026/100"
     assert request.strict_profile is None
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch: pytest.MonkeyPatch) -> None:
+    actual_replay = replay_entrypoint.replay_xml
+    replays: list[ReplayResult] = []
+
+    def observe(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        result = actual_replay(request=request, sinks=sinks)
+        replays.append(result)
+        return result
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", observe)
+    runtime = compile_provision_state_runtime(statute_id="2021/186")
+    (result,) = replays
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    assert "lukuun ottamatta Ahvenanmaan maakuntaa" in irnode_to_text(result.ir)
+    for query_type in ("governing", "in_force"):
+        emitted = runtime.resolve(provision="section:2", as_of="2021-04-30", query_type=query_type, include_ir=True)
+        assert emitted["provision_status"] == "timeline_unverified"
+        assert emitted["version"] is emitted["source"] is emitted["ir"] is None
+        assert emitted["text"] == {"available": False, "rendered": ""}
+        assert emitted["timeline_broken_at"] == {
+            "amendment_id": "2021/194",
+            "diagnostic_code": "selection.checked_same_instant_override_unverified",
+        }
+    before = runtime.resolve(provision="section:2", as_of="2021-03-10")
+    assert before["provision_status"] == "absent"
+    assert "timeline_broken_at" not in before
+    sibling = runtime.resolve(provision="section:1", as_of="2021-04-30")
+    assert sibling["provision_status"] == "selected" and sibling["text"]["available"]
+    assert "timeline_broken_at" not in sibling
+
+    monkeypatch.setenv("LAWVM_ENABLE_TIMELINE_INTEGRITY_SURFACING", "0")
+    still_withheld = runtime.resolve(provision="section:2", as_of="2021-04-30")
+    assert still_withheld["provision_status"] == "timeline_unverified"
+
+    address = next(address for address in runtime.timelines if str(address) == "section:2")
+    timeline = runtime.timelines[address]
+    original = next(version for version in timeline.versions if version.replay_origin is None)
+    assert original.content is not None
+    later_version = replace(
+        original,
+        effective="2021-04-28",
+        content=replace(original.content, text="Later independent wording."),
+    )
+    later_timeline = replace(timeline, versions=(*timeline.versions, later_version))
+    later_runtime = replace(runtime, timelines={**runtime.timelines, address: later_timeline})
+    later = later_runtime.resolve(provision="section:2", as_of="2021-04-30")
+    assert later["provision_status"] == "selected"
+    assert "Later independent wording." in later["text"]["rendered"]
+    assert "timeline_broken_at" not in later
+
+    positive = result.products
+    request = positive._selected_legal_state_request
+    assert request is not None and request.receiving_subject is not None
+    # A content-equal verified subject from another receiving instance cannot
+    # lend this request its accounting. The same cut also cannot justify a
+    # ruling borrowed from the wrong legal instant.
+    transferred = replace(positive, verified_parent_receiving_subject=replace(request.receiving_subject))
+    moved = replace(positive, _selected_legal_state_request=replace(request, instant="2021-03-10"))
+    assert _checked_base_overrides(transferred, "2021/186") == ()
+    assert _checked_base_overrides(moved, "2021/186") == ()

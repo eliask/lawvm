@@ -780,6 +780,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     outcome=served,
                 ),
                 selected_legal_state=served,
+                _selected_legal_state_request=evaluation.selected_legal_state_request,
                 tombstones=selected_legal_state_tombstones(served.value),
                 selected_legal_state_occupancy=occupancy_outcome,
                 selected_legal_state_occupancy_check_violations=(
