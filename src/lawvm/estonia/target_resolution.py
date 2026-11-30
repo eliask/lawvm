@@ -4791,13 +4791,18 @@ def parse_constitutional_review_ops(
         (registry_record is not None and _registry_record_matches_all(registry_record, target_title, statute_fragment))
         or _judgment_title_matches(target_title, statute_fragment)
     ):
-        reason = "registry_mismatch" if registry_record is not None else "target_title_mismatch"
+        if registry_record is None:
+            reason = "target_title_mismatch"
+            rule_id = "ee_parse_constitutional_review_target_title_mismatch"
+        else:
+            reason = "registry_mismatch"
+            rule_id = "ee_parse_constitutional_review_registry_mismatch"
         _record_ee_parse_rejection(
             adjudications_out,
             kind="ee_parse_constitutional_review_rejected",
             message="The judgment's operative citation does not identify the requested act.",
             source_id=source_id,
-            rule_id=f"ee_parse_constitutional_review_{reason}",
+            rule_id=rule_id,
             reason=reason,
             family="target_resolution_recovery",
             target_title=target_title,

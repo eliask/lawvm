@@ -300,6 +300,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_parse_constitutional_review_rejected": "A constitutional-review instruction failing its parse preconditions is rejected with a recorded reason.",
     "ee_constitutional_judgment_provision_invalidated": "An unconditional dispositive sentence of the court identifies the statute and provision it invalidates.",
     "ee_regulation_repeal_without_provision_target": "A numbered amending clause that repeals a named regulation cannot supply its own number as a provision target.",
+    "ee_parse_constitutional_review_unconfirmed_issuer": "A constitutional-review title without a Supreme Court issuer and judgment document type cannot establish an invalidation.",
     "ee_parse_constitutional_review_missing_target_title": "A constitutional-review clause lacking a target title is rejected.",
     "ee_parse_constitutional_review_registry_mismatch": "A constitutional-review clause whose target fails registry identity is rejected.",
     "ee_parse_constitutional_review_target_sentence_unmatched": "A constitutional-review clause whose target sentence does not match the live text is rejected.",

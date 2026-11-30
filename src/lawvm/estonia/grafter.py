@@ -780,7 +780,7 @@ def _payload_authors_rename_target_surface(
     return False
 
 
-_EE_PUBLISHED_REGULATION_ITEM = "ee_published_regulation_item"
+_EE_PUBLISHED_REGULATION_ITEM_RULE = "ee_published_regulation_item"
 _EE_CITATION_PUNCTUATION = str.maketrans({'„': '"', '“': '"', '”': '"', '‒': '-', '–': '-'})
 
 
@@ -871,8 +871,8 @@ def _bind_published_regulation_items(
                 additions.append(replace(
                     op, op_id=f"{op.op_id}-item-{label}", action=action, target=target, payload=payload,
                     raw_text=clause, source=replace(op.source, raw_text=clause, source_anchor=None),
-                    witness_rule_id=_EE_PUBLISHED_REGULATION_ITEM,
-                    provenance_tags=(*op.provenance_tags, citation, _EE_PUBLISHED_REGULATION_ITEM),
+                    witness_rule_id=_EE_PUBLISHED_REGULATION_ITEM_RULE,
+                    provenance_tags=(*op.provenance_tags, citation, _EE_PUBLISHED_REGULATION_ITEM_RULE),
                 ))
         result.extend(additions or [op])
     if len(result) != len(ops):
@@ -11311,7 +11311,7 @@ def apply_ee_ops(
 
     for op in reordered_ops:
         action = legacy_text_action_value(op)
-        if op.witness_rule_id == _EE_PUBLISHED_REGULATION_ITEM:
+        if op.witness_rule_id == _EE_PUBLISHED_REGULATION_ITEM_RULE:
             parent = published_regulation_item_parent(body)
             item_label = op.target.path[-1][1] if op.target.path and op.target.path[-1][0] == "item" else ""
             if (
@@ -11322,7 +11322,7 @@ def apply_ee_ops(
                 _append_ee_replay_adjudication(
                     adjudications_out, kind="ee_replay_target_not_found",
                     message="The originally cited regulation no longer has this unnumbered list of items.",
-                    op=op, detail={"action": action, "target": str(op.target), "source_family": _EE_PUBLISHED_REGULATION_ITEM},
+                    op=op, detail={"action": action, "target": str(op.target), "source_family": _EE_PUBLISHED_REGULATION_ITEM_RULE},
                 )
                 continue
         unparsed_without_address = (
