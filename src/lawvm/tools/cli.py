@@ -12702,8 +12702,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     sr_p.add_argument("--compact", action="store_true", help="with --dump: omit identical nodes, show only diffs")
     sr_p.add_argument("--triple", action="store_true", help="with --dump: three-column LawVM / Finlex XML / Finlex HTML view")
     sr_p.add_argument("--cache-only", action="store_true", dest="cache_only", help="with --triple: skip live HTML fetch, use cached HTML only")
-    sr_p.add_argument("--replay-only", action="store_true", dest="replay_only", help="dump full LawVM replay text (all sections, no diff)")
-    sr_p.add_argument("--oracle-only", action="store_true", dest="oracle_only", help="dump full Finlex oracle text (all sections, no diff)")
+    sr_p.add_argument("--replay-only", action="store_true", dest="replay_only", help="[-j fi] dump full LawVM replay text (all sections, no diff)")
+    sr_p.add_argument("--oracle-only", action="store_true", dest="oracle_only", help="[-j fi] dump full Finlex oracle text (all sections, no diff)")
     sr_p.add_argument(
         "--oracle-selector-mode",
         default="bench_comparable",
@@ -18298,6 +18298,28 @@ def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         fi_producer_compare_main(args)
 
     elif args.command == "structural-review":
+        jurisdiction = args.jurisdiction
+        if jurisdiction == "uk":
+            if not args.dump or any((
+                args.replay_only, args.oracle_only, args.triple, args.cache_only,
+                args.stats, args.unreviewed, args.all, args.corpus_summary, args.corpus_scan,
+                args.workers, args.oracle_selector_mode != "bench_comparable",
+            )):
+                print("UK structural review supports --dump with --section and --compact.", file=sys.stderr)
+                raise SystemExit(2)
+            if not args.statute_id:
+                print("A UK statute ID is required for structural-review --dump.", file=sys.stderr)
+                raise SystemExit(2)
+            from lawvm.tools.uk_structural_review import dump_uk_statute
+
+            sys.stdout.write(dump_uk_statute(
+                args.statute_id, compact=args.compact, section_filter=args.section,
+            ))
+            return
+        if jurisdiction != "fi":
+            print(f"Structural review for {jurisdiction} is unavailable. Select fi or uk.", file=sys.stderr)
+            raise SystemExit(2)
+
         from lawvm.tools.structural_review import (
             review_sections,
             show_corpus_summary,
@@ -18317,23 +18339,7 @@ def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
                 oracle_selector_mode=getattr(args, "oracle_selector_mode", "bench_comparable"),
             ))
         elif getattr(args, "dump", False):
-            _jur = str(getattr(args, "jurisdiction", "fi") or "fi")
-            if _jur == "uk":
-                from lawvm.tools.uk_structural_review import dump_uk_statute
-                from pathlib import Path as _Path
-                if not args.statute_id:
-                    print("ERROR: statute_id required for -j uk --dump", file=sys.stderr)
-                    sys.exit(1)
-                _db_arg = getattr(args, "db", None)
-                _db_path = _Path(_db_arg) if _db_arg else None
-                result = dump_uk_statute(
-                    args.statute_id,
-                    compact=getattr(args, "compact", False),
-                    section_filter=getattr(args, "section", None),
-                    db_path=_db_path,
-                )
-                sys.stdout.write(result)
-            elif getattr(args, "triple", False):
+            if getattr(args, "triple", False):
                 from lawvm.tools.structural_review import dump_triple_view
                 if not args.statute_id:
                     print("ERROR: statute_id required for --dump --triple", file=sys.stderr)

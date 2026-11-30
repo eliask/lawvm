@@ -192,6 +192,30 @@ def test_structural_review_production_path_blocks_wrong_enacted_manifestation(
     assert "SOURCE_BLOCKED" in output
     assert "wrong_manifestation" in output
 
+@pytest.mark.parametrize(
+    ("jurisdiction", "options", "message"),
+    [
+        ("uk", ["--replay-only"], "UK structural review supports --dump"),
+        ("uk", ["--dump", "--oracle-only"], "UK structural review supports --dump"),
+        ("uk", ["--stats"], "UK structural review supports --dump"),
+        ("ee", ["--dump"], "Structural review for ee is unavailable"),
+    ],
+)
+def test_structural_review_only_runs_modes_owned_by_the_selected_jurisdiction(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    jurisdiction: str, options: list[str], message: str,
+) -> None:
+    from lawvm.tools import cli
+
+    monkeypatch.setattr("sys.argv", ["lawvm", "structural-review", "-j", jurisdiction, "ukpga/1860/106", *options])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    streams = capsys.readouterr()
+    assert streams.out == ""
+    assert message in streams.err
+
+
 def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> None:
     statute = IRStatute(
         statute_id="ukpga/test/review",
@@ -517,13 +541,14 @@ def test_render_diff_markers() -> None:
     reason="uk_legislation.farchive not present — skipping live pipeline test",
 )
 @pytest.mark.slow
-def test_dump_uk_statute_basic_ukpga_1978_30() -> None:
-    """dump_uk_statute for ukpga/1978/30 produces non-empty output with required markers."""
-    from lawvm.tools.uk_structural_review import dump_uk_statute
+def test_dump_uk_statute_basic_ukpga_1978_30(monkeypatch, capsys) -> None:
+    """The public UK dump reads the local enacted and oracle sources."""
+    from lawvm.tools import cli, uk_structural_review
 
-    result = dump_uk_statute("ukpga/1978/30", compact=True, db_path=_DB_PATH)
-    assert isinstance(result, str)
-    assert len(result) > 0, "expected non-empty output"
+    monkeypatch.setattr(uk_structural_review, "_DEFAULT_DB", _DB_PATH)
+    monkeypatch.setattr("sys.argv", ["lawvm", "structural-review", "-j", "uk", "ukpga/1978/30", "--dump", "--compact"])
+    cli.main()
+    result = capsys.readouterr().out
     assert "ukpga/1978/30" in result, "statute id must appear in header"
     assert "Source enacted: quality=" in result
     assert "Source oracle: quality=" in result
