@@ -251,12 +251,52 @@ class TestRawReSiteLines:
         text = "import re\ndef f(x):\n    re = x\n    return re.search(1)\n"
         assert self._lines(text) == []
 
+    def test_comprehension_binding_shadows_only_its_own_scope(self) -> None:
+        text = (
+            "import re\n"
+            "def f(local):\n"
+            "    pattern = re.compile('a')\n"
+            "    others = [re.search('b') for re in local]\n"
+            "    own = [entry for re in re.finditer('d', local) for entry in re]\n"
+            "    return re.search('c', local)\n"
+        )
+        assert self._lines(text) == [3, 5, 6]
+
+    def test_lexical_aliases_do_not_export_to_sibling_scopes(self) -> None:
+        text = (
+            "import re\n"
+            "def first():\n"
+            "    operator = re\n"
+            "    return lambda: operator.compile('a')\n"
+            "def second(operator):\n"
+            "    return operator.compile('file')\n"
+            "def third():\n"
+            "    import some_other_module as operator\n"
+            "    return operator.compile('file')\n"
+        )
+        assert self._lines(text) == [4]
+
+    def test_global_lookup_uses_module_owner(self) -> None:
+        text = (
+            "import re\n"
+            "def outer(re):\n"
+            "    def use_global():\n"
+            "        global re\n"
+            "        return re.compile('a')\n"
+            "    return (re.compile('file'), use_global)\n"
+        )
+        assert self._lines(text) == [5]
+
     @pytest.mark.parametrize(
         "text",
         [
             "from re import *\n",
             "import importlib\nm = importlib.import_module('re')\n",
             "m = __import__('regex')\n",
+            "from importlib import import_module as acquire\nr = acquire('re')\nr.compile('a')\n",
+            "import importlib as lib\nacquire = lib.import_module\nr = acquire(name='regex')\n",
+            "from builtins import __import__ as acquire\nr = acquire('re')\n",
+            "import re as raw\nfrom builtins import getattr as get\nr = get(raw, 'compile')\n",
             "import re\nf = getattr(re, 'compile')\n",
         ],
     )
@@ -266,3 +306,10 @@ class TestRawReSiteLines:
 
     def test_dynamic_import_of_other_modules_is_allowed(self) -> None:
         assert self._lines("import importlib\nm = importlib.import_module('json')\n") == []
+        assert self._lines(
+            "from importlib import import_module as acquire\nm = acquire('json')\n"
+        ) == []
+        assert self._lines(
+            "from importlib import import_module as acquire\n"
+            "def local(acquire):\n    return acquire('re')\n"
+        ) == []

@@ -573,7 +573,6 @@ RAW_RE_FUNCTIONS: frozenset[str] = frozenset(
     }
 )
 RAW_RE_MODULES: frozenset[str] = frozenset({"re", "regex"})
-_DYNAMIC_IMPORT_FUNCS = frozenset({"__import__", "import_module"})
 RATCHET_BASELINE_PATH = Path("tests/data/regex_ratchet_baseline.json")
 
 
@@ -600,162 +599,159 @@ def iter_scanned_files(repo_root: Path | None = None) -> list[str]:
     return scanned
 
 
-def _call_name(func: ast.expr) -> str:
-    if isinstance(func, ast.Name):
-        return func.id
-    if isinstance(func, ast.Attribute):
-        return func.attr
-    return ""
+_RAW_FUNCTION_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_RAW_COMPREHENSION_SCOPES = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
-def _scope_bound_names(scope: ast.AST) -> set[str]:
-    """Parameters and names stored directly in one function scope (not nested ones)."""
-    bound: set[str] = set()
-    args = getattr(scope, "args", None)
-    if isinstance(args, ast.arguments):
-        for a in (*args.posonlyargs, *args.args, *args.kwonlyargs):
-            bound.add(a.arg)
-        for a in (args.vararg, args.kwarg):
-            if a is not None:
-                bound.add(a.arg)
-    stack: list[ast.AST] = []
-    if isinstance(scope, ast.Lambda):
-        stack.append(scope.body)
-    elif isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        stack.extend(scope.body)
+def _raw_scope_nodes(body: Iterable[ast.AST]) -> Iterable[ast.AST]:
+    """Names evaluated in this scope, including headers of nested scopes."""
+    stack = list(body)
     while stack:
         node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            bound.add(node.name)
-            continue
-        if isinstance(node, ast.Lambda):
-            continue
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            bound.add(node.id)
-        stack.extend(ast.iter_child_nodes(node))
-    return bound
+        yield node
+        if isinstance(node, _RAW_FUNCTION_SCOPES):
+            stack.extend(ast.iter_child_nodes(node.args))
+            if not isinstance(node, ast.Lambda):
+                stack.extend(node.decorator_list)
+                if node.returns is not None:
+                    stack.append(node.returns)
+        elif isinstance(node, ast.ClassDef):
+            stack.extend((*node.bases, *node.keywords, *node.decorator_list))
+        elif isinstance(node, _RAW_COMPREHENSION_SCOPES):
+            stack.append(node.generators[0].iter)
+        else:
+            stack.extend(ast.iter_child_nodes(node))
 
 
 def raw_re_site_lines(text: str, *, filename: str = "<text>") -> list[int]:
-    """Line numbers of every raw ``re``/``regex`` engine reference in one module.
-
-    A file that does not parse raises ``SyntaxError`` and a construction the
-    counter cannot follow raises ``UncountableRawReUse``: either would otherwise
-    count as zero and pass the ratchet.
-    """
+    """Line numbers of raw engine references, using lexical alias ownership."""
     tree = ast.parse(text, filename=filename)
-    module_aliases: set[str] = set()
-    function_aliases: set[str] = set()
-    alias_targets: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                if alias.name in RAW_RE_MODULES:
-                    module_aliases.add(alias.asname or alias.name)
-                elif root in RAW_RE_MODULES and alias.asname is None:
-                    module_aliases.add(root)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            for alias in node.names:
-                if node.module in RAW_RE_MODULES:
-                    if alias.name == "*":
-                        raise UncountableRawReUse(f"{filename}:{node.lineno}: from {node.module} import *")
-                    if alias.name in RAW_RE_FUNCTIONS:
-                        function_aliases.add(alias.asname or alias.name)
-                elif alias.name in RAW_RE_MODULES:
-                    module_aliases.add(alias.asname or alias.name)
-        elif isinstance(node, ast.Call) and _call_name(node.func) in _DYNAMIC_IMPORT_FUNCS:
-            first = node.args[0] if node.args else None
-            if (
-                isinstance(first, ast.Constant)
-                and isinstance(first.value, str)
-                and first.value.split(".")[0] in RAW_RE_MODULES
-            ):
-                raise UncountableRawReUse(
-                    f"{filename}:{node.lineno}: dynamic import of {first.value!r}"
-                )
-
-    def engine_reference(expr: ast.expr | None) -> bool:
-        if isinstance(expr, ast.Attribute) and expr.attr in RAW_RE_FUNCTIONS:
-            value = expr.value
-            if isinstance(value, ast.Name) and value.id in module_aliases:
-                return True
-            if isinstance(value, ast.Attribute) and value.attr in RAW_RE_MODULES:
-                return True
-        return isinstance(expr, ast.Name) and expr.id in function_aliases
-
-    changed = True
-    while changed:
-        changed = False
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign):
-                targets, value = node.targets, node.value
-            elif isinstance(node, ast.AnnAssign):
-                targets, value = [node.target], node.value
-            else:
-                continue
-            names = [t.id for t in targets if isinstance(t, ast.Name)]
-            if isinstance(value, ast.Name) and value.id in module_aliases:
-                new = set(names) - module_aliases
-                module_aliases |= new
-            elif engine_reference(value):
-                new = set(names) - function_aliases
-                function_aliases |= new
-            else:
-                continue
-            if new:
-                alias_targets |= new
-                changed = True
-
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and _call_name(node.func) == "getattr"
-            and node.args
-            and isinstance(node.args[0], ast.Name)
-            and node.args[0].id in module_aliases
-        ):
-            raise UncountableRawReUse(f"{filename}:{node.lineno}: getattr on {node.args[0].id}")
-
     lines: list[int] = []
 
-    def visit(node: ast.AST, shadowed: frozenset[str]) -> None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            for child in (
-                *node.args.defaults,
-                *(d for d in node.args.kw_defaults if d is not None),
-                *getattr(node, "decorator_list", ()),
-            ):
-                visit(child, shadowed)
-            inner = shadowed | (_scope_bound_names(node) - alias_targets)
-            body = [node.body] if isinstance(node, ast.Lambda) else node.body
-            for child in body:
-                visit(child, frozenset(inner))
-            return
-        if (
-            isinstance(node, ast.Attribute)
-            and node.attr in RAW_RE_FUNCTIONS
-            and (
-                (
-                    isinstance(node.value, ast.Name)
-                    and node.value.id in module_aliases
-                    and node.value.id not in shadowed
-                )
-                or (isinstance(node.value, ast.Attribute) and node.value.attr in RAW_RE_MODULES)
-            )
-        ):
-            lines.append(node.lineno)
-        elif (
-            isinstance(node, ast.Name)
-            and isinstance(node.ctx, ast.Load)
-            and node.id in function_aliases
-            and node.id not in shadowed
-        ):
-            lines.append(node.lineno)
-        for child in ast.iter_child_nodes(node):
-            visit(child, shadowed)
+    def scan(
+        body: Iterable[ast.AST],
+        outer: dict[str, set[str]],
+        parameters: Iterable[str] = (),
+        *,
+        class_scope: bool = False,
+        module: dict[str, set[str]] | None = None,
+    ) -> None:
+        nodes = list(_raw_scope_nodes(body))
+        local: dict[str, set[str]] = {name: set() for name in parameters}
+        assignments: list[tuple[str, ast.expr]] = []
+        external: set[str] = set()
+        globals_: set[str] = set()
+        for node in nodes:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root = alias.name.split(".")[0]
+                    bound = local.setdefault(alias.asname or root, set())
+                    if alias.name in RAW_RE_MODULES or (root in RAW_RE_MODULES and not alias.asname):
+                        bound.add("engine")
+                    elif alias.name in {"importlib", "builtins"} or (root == "importlib" and not alias.asname):
+                        bound.add(root)
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    bound = local.setdefault(alias.asname or alias.name, set())
+                    if node.level:
+                        continue
+                    if node.module in RAW_RE_MODULES:
+                        if alias.name == "*":
+                            raise UncountableRawReUse(f"{filename}:{node.lineno}: from {node.module} import *")
+                        if alias.name in RAW_RE_FUNCTIONS:
+                            bound.add("site")
+                    elif alias.name in RAW_RE_MODULES:
+                        bound.add("engine")
+                    elif (node.module, alias.name) in {("importlib", "import_module"), ("builtins", "__import__")}:
+                        bound.add("dynamic_import")
+                    elif (node.module, alias.name) == ("builtins", "getattr"):
+                        bound.add("attribute_lookup")
+            elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+                targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
+                if node.value is not None:
+                    assignments.extend((target.id, node.value) for target in targets if isinstance(target, ast.Name))
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                local.setdefault(node.id, set())
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                local.setdefault(node.name, set())
+            elif isinstance(node, (ast.Global, ast.Nonlocal)):
+                external.update(node.names)
+                if isinstance(node, ast.Global):
+                    globals_.update(node.names)
+            elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+                local.setdefault(node.name, set())
+            elif isinstance(node, ast.MatchMapping) and node.rest:
+                local.setdefault(node.rest, set())
+        for name in external:
+            declared = outer if name not in globals_ or module is None else module
+            local.setdefault(name, set()).update(declared.get(name, ()))
 
-    visit(tree, frozenset())
+        def kinds(expr: ast.AST) -> set[str]:
+            if isinstance(expr, ast.Name):
+                return local.get(expr.id, outer.get(expr.id, set()))
+            if not isinstance(expr, ast.Attribute):
+                return set()
+            receiver = kinds(expr.value)
+            if expr.attr in RAW_RE_MODULES:
+                return {"engine"}
+            if expr.attr in RAW_RE_FUNCTIONS and "engine" in receiver:
+                return {"site"}
+            if (expr.attr == "import_module" and "importlib" in receiver) or (
+                expr.attr == "__import__" and "builtins" in receiver
+            ):
+                return {"dynamic_import"}
+            if expr.attr == "getattr" and "builtins" in receiver:
+                return {"attribute_lookup"}
+            return set()
+
+        changed = True
+        while changed:
+            changed = False
+            for name, value in assignments:
+                bound = local.setdefault(name, set(outer.get(name, ())))
+                inferred = kinds(value) - bound
+                if inferred:
+                    bound.update(inferred)
+                    changed = True
+
+        visible = outer | local
+        if module is None:
+            module = visible
+        enclosing = outer if class_scope else visible
+        for node in nodes:
+            if isinstance(node, ast.Call):
+                callee = kinds(node.func)
+                if "dynamic_import" in callee:
+                    argument = node.args[0] if node.args else next(
+                        (kw.value for kw in node.keywords if kw.arg == "name"), None
+                    )
+                    if (
+                        isinstance(argument, ast.Constant)
+                        and isinstance(argument.value, str)
+                        and argument.value.split(".")[0] in RAW_RE_MODULES
+                    ):
+                        raise UncountableRawReUse(f"{filename}:{node.lineno}: dynamic import of {argument.value!r}")
+                if "attribute_lookup" in callee and node.args and "engine" in kinds(node.args[0]):
+                    raise UncountableRawReUse(f"{filename}:{node.lineno}: getattr on a regex engine")
+            elif isinstance(node, (ast.Name, ast.Attribute)):
+                if isinstance(node.ctx, ast.Load) and "site" in kinds(node):
+                    lines.append(node.lineno)
+            elif isinstance(node, _RAW_FUNCTION_SCOPES):
+                args = node.args
+                params = (
+                    param.arg
+                    for param in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
+                    if param is not None
+                )
+                scan((node.body,) if isinstance(node, ast.Lambda) else node.body, enclosing, params, module=module)
+            elif isinstance(node, ast.ClassDef):
+                scan(node.body, enclosing, class_scope=True, module=module)
+            elif isinstance(node, _RAW_COMPREHENSION_SCOPES):
+                generator, *rest = node.generators
+                produced = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+                scan((generator.target, *generator.ifs, *rest, *produced), enclosing, module=module)
+
+    scan(tree.body, {"__import__": {"dynamic_import"}, "getattr": {"attribute_lookup"}})
     return sorted(lines)
 
 
