@@ -171,13 +171,13 @@ def test_valid_transitions_table_has_six_entries():
 # ---------------------------------------------------------------------------
 
 
-from types import SimpleNamespace
-
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_policy import _check_occupancy_policy
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.target_selector_facades import fi_section_target
 
 
 def _section(label: str, *children: IRNode) -> IRNode:
@@ -215,19 +215,15 @@ def _replace_intent(address: LegalAddress | None = None):
     )
 
 
-def _fake_replace_rop(*, muutos_ir, target_special=None):
-    return SimpleNamespace(
-        resolved_action_type="REPLACE",
-        move_clause_target_unit_kind=None,
-        effective_target_paragraph=None,
-        effective_target_item_label=None,
-        effective_target_special=target_special,
-        muutos_ir=muutos_ir,
-        resolved_source_statute="1922/144",
-        op_id="op-test",
-        target_norm="75",
-        resolved_target_address=LegalAddress(path=(("section", "75"),)),
-        targets_whole_unit=lambda kind: kind == "section",
+def _section_replacement(muutos_ir: IRNode, *, chapter: str | None = None) -> ResolvedOp:
+    op = AmendmentOp(
+        op_id="op-test", op_type=OpType.REPLACE, source_statute="1922/144",
+        **fi_section_target("75", chapter=chapter),
+    )
+    return ResolvedOp.from_amendment_op(
+        op, muutos_ir=muutos_ir, cross_ir=None,
+        target_unit_kind="section", target_norm="75", target_chapter=chapter,
+        op_source=OperationSource(statute_id=op.source_statute),
     )
 
 
@@ -242,7 +238,7 @@ def test_occupancy_skips_base_frame_empty_whole_section_replace() -> None:
     """
     state = ReplayState(ir=_body())  # empty base frame: §75 absent
     payload = _section("75", _content("installed body text"))
-    rop = _fake_replace_rop(muutos_ir=payload)
+    rop = _section_replacement(payload)
     findings: list[Finding] = []
     _check_occupancy_policy(
         state, rop, _replace_intent(), None, "[1922/144] REPLACE 75 §",
@@ -257,7 +253,7 @@ def test_occupancy_flags_replace_on_absent_with_no_substantive_payload() -> None
     # Heading/num shell only — no substantive child to install: a dropped-create,
     # not a legitimate base-frame install.
     shell = _section("75", IRNode(kind=IRNodeKind.HEADING, text="Otsikko"))
-    rop = _fake_replace_rop(muutos_ir=shell)
+    rop = _section_replacement(shell)
     findings: list[Finding] = []
     _check_occupancy_policy(
         state, rop, _replace_intent(), None, "[1922/144] REPLACE 75 §",
@@ -272,8 +268,7 @@ def test_absent_section_observation_uses_the_bound_chapter_in_both_readers() -> 
     from lawvm.tools.self_consistency import _occupancy_rows_from_findings
 
     address = LegalAddress(path=(("chapter", "2"), ("section", "75")))
-    rop = _fake_replace_rop(muutos_ir=_section("75"))
-    rop.resolved_target_address = address
+    rop = _section_replacement(_section("75"), chapter="2")
     findings: list[Finding] = []
     _check_occupancy_policy(
         ReplayState(ir=_body()), rop, _replace_intent(address), None,
@@ -302,7 +297,7 @@ def test_occupancy_not_flagged_when_apply_resolves_substantive_via_fallback() ->
     sec_path = _tops.find(state.ir, "section", "75")
     assert sec_path is not None
     payload = _section("75", _content("new body"))
-    rop = _fake_replace_rop(muutos_ir=payload)
+    rop = _section_replacement(payload)
     findings: list[Finding] = []
     _check_occupancy_policy(
         state, rop, _replace_intent(), sec_path, "[1922/144] REPLACE 75 §",
