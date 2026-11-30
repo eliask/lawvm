@@ -185,7 +185,7 @@ def emit_finnish_replay_refusal(args: Any, refusal: ValueError) -> bool:
     )
     if provision := getattr(args, "provision", None):
         subject += f" {provision}"
-    if as_of := getattr(args, "as_of", None):
+    if command != "ops" and (as_of := getattr(args, "as_of", None)):
         subject += f" as of {as_of}"
     if isinstance(refusal, TransparentDirectSectionFamilyAssemblyRefusal):
         evaluation = refusal.evaluation

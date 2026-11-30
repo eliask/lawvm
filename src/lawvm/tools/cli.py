@@ -16549,7 +16549,8 @@ def _main_impl() -> None:
     try:
         _run_command(parser, args)
     except ValueError as exc:
-        if args.command not in {"show", "read", "replay", "explain", "diff"}:
+        fi_ops = args.command == "ops" and args.jurisdiction == "fi"
+        if not fi_ops and args.command not in {"show", "read", "replay", "explain", "diff"}:
             raise
         from lawvm.provision_state_response import emit_finnish_replay_refusal
 

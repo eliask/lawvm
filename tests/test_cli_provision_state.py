@@ -193,8 +193,16 @@ def test_checked_refusal_diagnostic(
         assert "source attribution unavailable" in captured.err.lower()
 
 
-def test_show_prints_the_cited_amendment_and_reason_on_refusal(
+@pytest.mark.parametrize(
+    ("command", "replay_call", "expected_subject"),
+    [
+        ("show", "lawvm.tools.show.call_replay_xml", "2000/1 as of 2021-01-01"),
+        ("ops", "lawvm.finland.replay_request.call_replay_xml", "2000/1"),
+    ],
+)
+def test_command_prints_the_cited_amendment_and_reason_on_refusal(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    command: str, replay_call: str, expected_subject: str,
 ) -> None:
     refusal = _refusal(
         FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
@@ -204,14 +212,14 @@ def test_show_prints_the_cited_amendment_and_reason_on_refusal(
     def refuse(*args: object, **kwargs: object) -> Never:
         raise refusal
 
-    monkeypatch.setattr("lawvm.tools.show.call_replay_xml", refuse)
-    monkeypatch.setattr("sys.argv", ["lawvm", "show", "2000/1", "--as-of", "2021-01-01"])
+    monkeypatch.setattr(replay_call, refuse)
+    monkeypatch.setattr("sys.argv", ["lawvm", command, "2000/1", "--as-of", "2021-01-01"])
     with pytest.raises(SystemExit) as exited:
         cli.main()
     assert exited.value.code == 1
     output = capsys.readouterr()
     assert output.out == ""
-    assert "2000/1 as of 2021-01-01" in output.err
+    assert f"lawvm {command}: replay refused for {expected_subject} (" in output.err
     assert "test refusal" in output.err
     assert "2019/20 (rejected)" in output.err
 
