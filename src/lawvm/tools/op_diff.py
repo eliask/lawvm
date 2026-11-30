@@ -600,9 +600,9 @@ def _uk_row_is_observation(row: Mapping[str, Any]) -> bool:
     # too. Only a recorded refusal can explain why no operation was produced.
     if not rule_id or (row.get("blocking") is not True and row.get("strict_disposition") != "block"):
         return True
-    from lawvm.core.compile_records import is_blocking_compile_record
+    from lawvm.core.compile_records import CompileRecord
 
-    return not is_blocking_compile_record(row)
+    return not CompileRecord.from_mapping(row).is_blocking()
 
 
 def _uk_op_wire(op: Any) -> Any:
