@@ -88,6 +88,12 @@ _FI_RULE_SPECS_SUPPLEMENT: dict[str, str] = {
         "sections."
     ),
     "fi.part_ref": "A '<n> osa' citation (often Roman numerals) targets the live part <n>.",
+    "fi.lettered_appendix_item_ref": (
+        "A citation such as 'liitteen E 2 kohta' names item 2 within appendix E."
+    ),
+    "fi.insertion_lettered_appendix": (
+        "An insertion clause ending in 'lakiin uusi liite F' names the entire new appendix F at statute level."
+    ),
     "fi.appendix_ref": "A 'liite [N]' citation targets the statute appendix (liite).",
     "fi.nimike_ref": "A bare nimike citation targets the statute's own title.",
     "fi.chapter_ref_reversed": (
