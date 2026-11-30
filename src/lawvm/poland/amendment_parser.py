@@ -1016,7 +1016,10 @@ def _has_quoted_local_selector(
     return False
 
 
-_TITLE_COMPARE_RE = re.compile(r"[^0-9a-ząćęłńóśźż§]+", re.IGNORECASE)
+_TITLE_COMPARE_RE = compile_classifier_regex(
+    r"[^0-9a-ząćęłńóśźż§]+", re.IGNORECASE,
+    classifier_id="pl.amendment_parser.title_separators", enable_prefilter=False,
+)
 _NAMED_ACT_DATE_RE = compile_classifier_regex(
     r"\bz\s+dnia\s+(?P<day>[0-3]?[0-9])\s+"
     r"(?P<month>stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|"
