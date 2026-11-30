@@ -53,7 +53,7 @@ def test_to_ee_parsed_instructions_maps_structural_family() -> None:
 def test_to_ee_parsed_instructions_maps_text_replace_family() -> None:
     source = OperationSource(statute_id="ee/test", title="Testseadus")
     ops = extract_ee_ops(
-        'paragrahvi 12 lõige 1 asendatakse sõnaga „koolieelne lasteasutus” '
+        'paragrahvi 12 lõikes 1 asendatakse sõnad „koolieelne lasteasutus” '
         'sõnaga „lastehoid”.',
         source,
     )
@@ -76,6 +76,18 @@ def test_to_ee_parsed_instructions_maps_text_replace_family() -> None:
     )
 
 
+def test_unparsed_wording_survives_the_instruction_adapter() -> None:
+    source = OperationSource(statute_id="ee/test", title="Testseadus")
+    clause = 'paragrahvi 12 lõige 1 asendatakse sõnaga „koolieelne lasteasutus” sõnaga „lastehoid”.'
+
+    (instruction,) = to_ee_parsed_instructions(extract_ee_ops(clause, source))
+
+    assert instruction.action is StructuralAction.META
+    assert instruction.rewrite is None
+    assert instruction.payload_text == clause
+    assert "ee_unparsed_operation_clause" in instruction.provenance_tags
+
+
 def test_to_ee_parsed_instructions_preserves_rewrite_mode() -> None:
     source = OperationSource(statute_id="ee/test", title="Testseadus")
     ops = extract_ee_ops(
@@ -95,7 +107,7 @@ def test_to_ee_parsed_instructions_preserves_rewrite_mode() -> None:
 def test_to_ee_parsed_instructions_exposes_text_rewrite_witness() -> None:
     source = OperationSource(statute_id="ee/test", title="Testseadus")
     ops = extract_ee_ops(
-        'paragrahvi 12 lõige 1 asendatakse sõnaga „koolieelne lasteasutus” '
+        'paragrahvi 12 lõikes 1 asendatakse sõnad „koolieelne lasteasutus” '
         'sõnaga „lastehoid”.',
         source,
     )
@@ -105,7 +117,7 @@ def test_to_ee_parsed_instructions_exposes_text_rewrite_witness() -> None:
     assert len(instructions) == 1
     assert instructions[0].rewrite_witness is not None
     assert isinstance(instructions[0].rewrite_witness, EETextRewriteWitness)
-    assert instructions[0].rewrite_witness.source_text.startswith("paragrahvi 12 lõige 1")
+    assert instructions[0].rewrite_witness.source_text.startswith("paragrahvi 12 lõikes 1")
     assert instructions[0].rewrite_witness.rewrite == instructions[0].rewrite
 
 
@@ -478,7 +490,7 @@ def test_make_text_rewrite_witness_carries_appendix_metadata() -> None:
 def test_to_ee_parsed_instructions_maps_wrapper_quoted_payload_family() -> None:
     source = OperationSource(statute_id="ee/test", title="Toiduseadus")
     nested_clause = (
-        "Toiduseaduse § 8 lõige 1 punktis 1² asendatakse sõnaga "
+        "§ 8 lõike 1 punktis 1² asendatakse sõnad "
         '„koolieelne lasteasutus” sõnaga „lastehoid”.'
     )
 

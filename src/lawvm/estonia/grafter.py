@@ -41,10 +41,12 @@ import html as _html
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from datetime import date
 from functools import lru_cache
 from itertools import groupby
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 import xml.etree.ElementTree as ET
 
 if TYPE_CHECKING:
@@ -117,6 +119,9 @@ from lawvm.estonia.peg import (
     _ee_exception_gate_residual,
     _ee_instruction_surface,
     _ee_mask_quoted_spans,
+    _ee_parse_residual_op,
+    _ee_wording_anchor_residual,
+    _extract_clause_local_effective_date,
     _normalize_ee_parse_text,
     _parse_complete_ee_label_list,
     extract_ee_ops,
@@ -136,6 +141,13 @@ from lawvm.estonia.exact_replace import (
 from lawvm.estonia.target_resolution import (
     collect_embedded_target_sections as _tr_collect_embedded_target_sections,
     direct_target_clause_matches_registry as _tr_direct_target_clause_matches_registry,
+    ee_check_published_regulation_chapeau,
+    ee_complete_genitive_regulation_citation,
+    ee_html_work_fragments,
+    ee_published_single_work_title,
+    ee_single_work_fragment,
+    ee_source_work_names_target,
+    strip_direct_target_title_prefix,
     extract_intro_statute_fragment as _tr_extract_intro_statute_fragment,
     filter_direct_target_clause_op_texts as _tr_filter_direct_target_clause_op_texts,
     is_omnibus_amendment as _tr_is_omnibus_amendment,
@@ -144,6 +156,7 @@ from lawvm.estonia.target_resolution import (
     old_format_collect_all_ops as _tr_old_format_collect_all_ops,
     old_format_collect_nested_direct_target_ops as _tr_old_format_collect_nested_direct_target_ops,
     old_format_section_matches_target as _tr_old_format_section_matches_target,
+    old_format_split_sections as _tr_old_format_split_sections,
     old_format_has_section_ref as _tr_old_format_has_section_ref,
     old_format_lower_op_texts as _tr_old_format_lower_op_texts,
     old_format_section_from_header_text as _tr_old_format_section_from_header_text,
@@ -189,6 +202,7 @@ from lawvm.estonia.text_morphology import (
 # here verbatim so the public `from lawvm.estonia.grafter import X` surface is
 # unchanged after the packaging split.
 from lawvm.estonia.grafter_parse import (  # noqa: F401
+    published_regulation_item_parent,
     NS_BASE,
     _EE_DROP_LOIKE_TEKST_PLACEHOLDER_RULE,
     _EE_DROP_ORPHAN_APPENDIX_MARKER_RULE,
@@ -766,6 +780,106 @@ def _payload_authors_rename_target_surface(
     return False
 
 
+_EE_PUBLISHED_REGULATION_ITEM_RULE = "ee_published_regulation_item"
+_EE_CITATION_PUNCTUATION = str.maketrans({'„': '"', '“': '"', '”': '"', '‒': '-', '–': '-'})
+
+
+def _ee_regulation_citation_text(text: str) -> str:
+    return " ".join(text.translate(_EE_CITATION_PUNCTUATION).casefold().split())
+
+
+def _ee_regulation_item_payload(quoted: str, label: str) -> str:
+    quoted = quoted.strip().removesuffix(".")
+    if not quoted.startswith(("„", "“")) or not quoted.endswith("”"):
+        return ""
+    depth = 0
+    for i, char in enumerate(quoted):
+        if char in "„“":
+            depth += 1
+        elif char == "”":
+            depth -= 1
+            if depth == 0 and i != len(quoted) - 1:
+                return ""
+    body_label, separator, text = quoted[1:-1].partition(")")
+    return text.strip() if depth == 0 and separator and body_label == label else ""
+
+
+def _ee_regulation_numbered_clauses(root: XmlElement, citations: set[str], expected: str) -> set[str]:
+    """Bind relative operands to one named introduction and its direct numbered clauses."""
+    wrapper_title = root.findtext("{*}aktinimi/{*}nimi/{*}pealkiri", "")
+    if _ee_regulation_citation_text(wrapper_title) != expected.replace(" määrust nr ", " määruse nr ", 1) + " muutmine":
+        return set()
+    texts = root.findall("{*}sisu/{*}sisuTekst/{*}tavatekst")
+    if len(texts) != 1:
+        return set()
+    groups = [texts[0].text or ""]
+    for child in texts[0]:
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "b" and (child.text or "").strip() == f"{len(groups)})" and len(child) == 0:
+            groups.append("")
+        elif tag != "reavahetus" or (child.text or "").strip() or len(child):
+            return set()
+        groups[-1] += " " + (child.tail or "")
+    intro = _ee_regulation_citation_text(groups[0])
+    if not any(intro == citation + " muudetakse järgmiselt:" for citation in citations):
+        return set()
+    clauses = [" ".join(group.split()) for group in groups[1:]]
+    return set(clauses) if len(set(clauses)) == len(clauses) else set()
+
+
+def _bind_published_regulation_items(
+    ops: list[LegalOperation], root: XmlElement, statute: IRStatute,
+) -> list[LegalOperation]:
+    """Bind a complete work-level item instruction to the originally printed item list."""
+    parent = published_regulation_item_parent(statute.body)
+    if parent is None or not parent.label or not statute.body.children[0].label:
+        return ops
+    citation = str(parent.attrs["ee_work_item_citation"])
+    expected = _ee_regulation_citation_text(citation)
+    published = str(parent.attrs.get("ee_work_item_publication", ""))
+    complete_citations = {expected, _ee_regulation_citation_text(f"{citation} {published}")}
+    numbered_clauses = _ee_regulation_numbered_clauses(root, complete_citations, expected)
+    path = (("section", statute.body.children[0].label), ("subsection", parent.label))
+    result: list[LegalOperation] = []
+    for op in ops:
+        additions: list[LegalOperation] = []
+        if op.witness_rule_id == "ee_target_section_missing" and op.payload is not None and op.source is not None:
+            # payload.text retains the full original clause. raw_text is a display excerpt.
+            clause = op.payload.text.strip()
+            subject, verb, operand = clause.partition(" täiendatakse punktiga ")
+            labels: tuple[str, ...] = ()
+            payload: IRNode | None = None
+            if verb and (
+                _ee_regulation_citation_text(subject) in complete_citations
+                or (clause in numbered_clauses and subject.casefold() == "määrust")
+            ):
+                label, marker, quoted = operand.partition(" järgmises sõnastuses:")
+                if label.isascii() and label.isdecimal() and marker:
+                    text = _ee_regulation_item_payload(quoted, label)
+                    if text:
+                        labels = (label,)
+                        payload = IRNode(kind=IRNodeKind.CONTENT, text=text)
+            elif clause in numbered_clauses and clause.startswith("määruse punktid "):
+                targets, marker, end = clause[len("määruse punktid "):].partition(" tunnistatakse kehtetuks")
+                if marker and end in ("", ".", ";"):
+                    parsed = _parse_complete_ee_label_list(targets)
+                    if parsed and len(set(parsed)) == len(parsed):
+                        labels = tuple(parsed)
+            for label in labels:
+                target = LegalAddress(path=(*path, ("item", label)))
+                action = StructuralAction.INSERT if payload is not None else StructuralAction.REPEAL
+                additions.append(replace(
+                    op, op_id=f"{op.op_id}-item-{label}", action=action, target=target, payload=payload,
+                    raw_text=clause, source=replace(op.source, raw_text=clause, source_anchor=None),
+                    witness_rule_id=_EE_PUBLISHED_REGULATION_ITEM_RULE,
+                    provenance_tags=(*op.provenance_tags, citation, _EE_PUBLISHED_REGULATION_ITEM_RULE),
+                ))
+        result.extend(additions or [op])
+    if len(result) != len(ops):
+        return [replace(op, sequence=i) for i, op in enumerate(result, 1)]
+    return result
+
+
 def parse_ee_amendment_ops(
     xml_bytes: bytes,
     source_id: str = "",
@@ -773,6 +887,9 @@ def parse_ee_amendment_ops(
     ref_effective: str = "",
     has_earlier_same_act_slice: bool = False,
     adjudications_out: list[CompileAdjudication] | None = None,
+    *,
+    target_statute: IRStatute | None = None,
+    target_source_xml: bytes | None = None,
 ) -> list[LegalOperation]:
     """Parse an amendment XML document → List[LegalOperation].
 
@@ -785,6 +902,9 @@ def parse_ee_amendment_ops(
     target_title: Optional title of the target (base) statute for old-format
                   disambiguation, e.g. "Kohtute seadus".  Without this, old-
                   format acts will produce ops for ALL base acts mentioned.
+    target_source_xml: The selected target's publisher XML. A chapeau that
+                       requires an exact printed regulation citation checks it
+                       against this source before lowering the body.
     """
     root = ET.fromstring(xml_bytes)
 
@@ -814,33 +934,67 @@ def parse_ee_amendment_ops(
         if not source_id:
             source_id = "ee/unknown"
 
+    chapeau = ee_check_published_regulation_chapeau(
+        root, root_ns, target_title, target_source_xml, ref_effective=ref_effective,
+    )
+    target_title = chapeau.target_title
+    if chapeau.refusal:
+        return [_ee_parse_residual_op(
+            chapeau.refusal, OperationSource(statute_id=source_id, raw_text=chapeau.refusal), 1,
+            rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+            parser_action=chapeau.refusal_action, unconsumed=chapeau.refusal,
+        )]
+
     # Publish the raw amendment artifact so the final anchor pass
     # (estonia/peg.py::mint_ee_source_anchors, applied to the assembled op
     # stream below) can mint a TRUE byte-span SourceAnchor for every op whose
     # recorded clause text survives text-flattening as a verbatim, unique byte
     # run of these bytes . The token is reset in the finally below so
     # the context never leaks across amendments or to other frontends. Setting
-    # it here (not threaded through the ~10 extract_ee_ops call sites /
-    # extract_ops= callback) keeps the change confined to estonia/ and
-    # additive-metadata-only.
-    _raw_source_token = set_ee_raw_source_context(source_id, xml_bytes)
+    # it here also preserves the requested work when the lowerer reads a
+    # nested instruction that names its own work.
+    _raw_source_token = set_ee_raw_source_context(source_id, xml_bytes, target_title=target_title)
     try:
-        ops = _parse_ee_amendment_ops_body(
-            xml_bytes=xml_bytes,
-            root=root,
-            root_ns=root_ns,
-            source_id=source_id,
-            target_title=target_title,
-            ref_effective=ref_effective,
-            has_earlier_same_act_slice=has_earlier_same_act_slice,
-            adjudications_out=adjudications_out,
-        )
+        if chapeau.wording_clauses:
+            ops, _ = _tr_new_format_lower_op_texts(
+                op_texts=chapeau.wording_clauses,
+                source=OperationSource(statute_id=source_id, title=target_title, effective=chapeau.effective),
+                target_title=target_title,
+                base_act_name=target_title,
+                amendment_section_label=chapeau.section_label,
+                seq_start=1,
+                extract_ops=extract_ee_ops,
+                has_section_ref=_has_section_ref,
+                section_from_ops=_section_from_ops,
+                normalize_act_id=_paragrahv_to_act_id,
+                adjudications_out=adjudications_out,
+            )
+        else:
+            commencement = _extract_old_format_commencement_effects(root, fallback_effective=ref_effective)
+            ops = _parse_ee_amendment_ops_body(
+                xml_bytes=xml_bytes,
+                root=root,
+                root_ns=root_ns,
+                source_id=source_id,
+                target_title=target_title,
+                target_source_xml=target_source_xml,
+                ref_effective=ref_effective,
+                has_earlier_same_act_slice=has_earlier_same_act_slice,
+                adjudications_out=adjudications_out,
+                commencement=commencement,
+            )
+            if commencement.inline or commencement.unresolved:
+                ops = _apply_old_format_commencement_effects(
+                    commencement, ops, fallback_effective=ref_effective, source_id=source_id,
+                )
         # Final uniform byte-span anchor pass over the WHOLE op stream (every
         # mint path), while the raw artifact is still published in context.
         # Final additive family attribution is the typed witness consumed by
         # exact payload elaboration.  It never changes action, target, payload,
         # order, or replay semantics; parser-specific witness ids remain owned
         # and untouched by the back-fill.
+        if target_statute is not None and target_statute.title == target_title:
+            ops = _bind_published_regulation_items(ops, root, target_statute)
         return mint_ee_source_anchors(_attribute_generic_structural_ops(ops))
     finally:
         reset_ee_raw_source_context(_raw_source_token)
@@ -853,11 +1007,21 @@ def _parse_ee_amendment_ops_body(
     root_ns: str,
     source_id: str,
     target_title: str,
+    target_source_xml: bytes | None,
     ref_effective: str,
     has_earlier_same_act_slice: bool,
     adjudications_out: list[CompileAdjudication] | None,
+    commencement: _EEOldFormatCommencement,
 ) -> list[LegalOperation]:
     """Body of :func:`parse_ee_amendment_ops` (raw-source context already set)."""
+    constitutional_review_ops = _parse_constitutional_review_ops(
+        root,
+        source_id=source_id,
+        target_title=target_title,
+        adjudications_out=adjudications_out,
+    )
+    if constitutional_review_ops is not None:
+        return constitutional_review_ops
     generic_minister_ops = _parse_generic_minister_rename_ops(
         xml_bytes,
         source_id=source_id,
@@ -868,16 +1032,11 @@ def _parse_ee_amendment_ops_body(
         source_id=source_id,
         target_title=target_title,
     )
-    constitutional_review_ops = _parse_constitutional_review_ops(
-        xml_bytes,
-        source_id=source_id,
-        target_title=target_title,
-        adjudications_out=adjudications_out,
-    )
     cross_act_transitional_ops, cross_act_unlowered_repeals = _parse_cross_act_transitional_section_repeals(
         root,
         source_id=source_id,
         target_title=target_title,
+        target_source_xml=target_source_xml,
     )
 
     def _op_merge_key(op: LegalOperation) -> tuple[object, ...]:
@@ -1223,7 +1382,7 @@ def _parse_ee_amendment_ops_body(
                                 payload=updated_payload,
                                 provenance_tags=(
                                     *op.provenance_tags,
-                                    (_EE_COMPOSE_GLOBAL_TEXT_REPLACE_EMPTY_OLD_SURFACE_RULE,),
+                                    _EE_COMPOSE_GLOBAL_TEXT_REPLACE_EMPTY_OLD_SURFACE_RULE,
                                 ),
                             )
                         else:
@@ -1443,23 +1602,6 @@ def _parse_ee_amendment_ops_body(
                         )
                         for op in old_format_ops
                     ]
-            old_has_carried_section_scope = any(
-                "ee_old_format_carried_section_scope" in op.provenance_tags
-                for op in old_format_ops
-            )
-            preambul_uses_live_unique_singleton_scope = any(
-                "ee_flat_sectionless_singleton_subsection_scope" in op.provenance_tags
-                for op in preambul_ops
-            )
-            if old_has_carried_section_scope and preambul_uses_live_unique_singleton_scope:
-                return [
-                    replace(
-                        op,
-                        provenance_tags=(*op.provenance_tags, rule_id),
-                        witness_rule_id=op.witness_rule_id or rule_id,
-                    )
-                    for op in old_format_ops
-                ]
             preambul_meta_count = sum(1 for op in preambul_ops if op.action is StructuralAction.META)
             old_meta_count = sum(1 for op in old_format_ops if op.action is StructuralAction.META)
             if old_meta_count < preambul_meta_count:
@@ -1524,7 +1666,7 @@ def _parse_ee_amendment_ops_body(
     )
 
     if has_paragrahv:
-        parsed_ops = constitutional_review_ops or _parse_muutmisseadus_ops(
+        parsed_ops = _parse_muutmisseadus_ops(
             root,
             source_id,
             root_ns,
@@ -1539,22 +1681,20 @@ def _parse_ee_amendment_ops_body(
             ref_effective=ref_effective,
             has_earlier_same_act_slice=has_earlier_same_act_slice,
             adjudications_out=adjudications_out,
+            commencement=commencement,
         )
-        if constitutional_review_ops:
-            parsed_ops = constitutional_review_ops
-        else:
-            preambul_ops = _parse_preambul_single_target_ops(
-                root,
-                source_id,
-                root_ns,
-                target_title,
-                adjudications_out=adjudications_out,
-            )
-            parsed_ops = (
-                _prefer_old_format_html_parser(preambul_ops, old_format_ops)
-                if preambul_ops and old_format_ops
-                else preambul_ops or old_format_ops
-            )
+        preambul_ops = _parse_preambul_single_target_ops(
+            root,
+            source_id,
+            root_ns,
+            target_title,
+            adjudications_out=adjudications_out,
+        )
+        parsed_ops = (
+            _prefer_old_format_html_parser(preambul_ops, old_format_ops)
+            if preambul_ops and old_format_ops
+            else preambul_ops or old_format_ops
+        )
     if has_paragrahv and target_title:
         plain_paragraph_ops = _parse_muutmisseadus_plain_paragraph_item_ops(
             root,
@@ -1588,22 +1728,6 @@ def _parse_ee_amendment_ops_body(
         )
         if plain_paragraph_ops and any(op.action is not StructuralAction.META for op in plain_paragraph_ops):
             parsed_ops = plain_paragraph_ops
-    if (
-        not has_paragrahv
-        and target_title
-        and (not parsed_ops or all(op.action is StructuralAction.META for op in parsed_ops))
-    ):
-        inline_directive_ops = _parse_ee_inline_directive_via_synthetic_paragrahv(
-            root,
-            source_id,
-            root_ns,
-            target_title,
-            adjudications_out=adjudications_out,
-        )
-        if inline_directive_ops and any(
-            op.action is not StructuralAction.META for op in inline_directive_ops
-        ):
-            parsed_ops = inline_directive_ops
     if not parsed_ops and has_paragrahv and target_title:
         html_blocks: list[str] = []
         for el in root.iter():
@@ -1619,10 +1743,6 @@ def _parse_ee_amendment_ops_body(
                 adjudications_out=adjudications_out,
             )
     target_section_labels = _extract_old_format_target_section_labels(root, target_title)
-    item_effects, section_effects, _whole_act_effective = _extract_old_format_commencement_effects(
-        root,
-        fallback_effective=ref_effective,
-    )
     has_old_format_provenance = any(
         any(tag.startswith("old_format_amendment_section:") for tag in op.provenance_tags)
         for op in parsed_ops
@@ -1630,10 +1750,11 @@ def _parse_ee_amendment_ops_body(
     if (
         has_old_format_provenance
         and has_earlier_same_act_slice
+        and not commencement.unresolved
         and not _old_format_target_has_ref_owned_slice(
             target_section_labels=target_section_labels,
-            item_effects=item_effects,
-            section_effects=section_effects,
+            item_effects=commencement.items,
+            section_effects=commencement.sections,
             ref_effective=ref_effective,
         )
     ):
@@ -1645,7 +1766,7 @@ def _parse_ee_amendment_ops_body(
         )
         parsed_ops = []
     parsed_ops = _apply_old_format_commencement_effects(
-        root,
+        commencement,
         parsed_ops,
         target_section_labels=target_section_labels,
         fallback_effective=ref_effective,
@@ -1720,15 +1841,7 @@ _EE_CROSS_ACT_REPEAL_CHILD_MARKER_RE = compile_classifier_regex(
 )
 # The citation must occupy the complete text before the quoted title.
 # Additional words can qualify the date or applicability of the repeal.
-_EE_REGULATION_CITATION_RE = compile_classifier_regex(
-    r"(?:Vabariigi Valitsuse|[a-zõäöüšž-]{1,48}ministri) "
-    r"(?:[12][0-9]|3[01]|[1-9])\. "
-    r"(?:jaanuari|veebruari|märtsi|aprilli|mai|juuni|juuli|augusti|septembri|oktoobri|novembri|detsembri) "
-    r"[0-9]{4}\. a määruse nr [0-9]{1,6} ",
-    re.IGNORECASE,
-    classifier_id="estonia.grafter.cross_act_repeal.regulation_citation",
-    enable_prefilter=False,
-)
+
 
 
 def _ee_has_complete_repeal_citation(prefix: str, after_title: str) -> bool:
@@ -1740,7 +1853,7 @@ def _ee_has_complete_repeal_citation(prefix: str, after_title: str) -> bool:
         return False
     citation = prefix[:-1]
     # lawvm-regex: owning_parser — consume the regulation citation ending at the opening title quote.
-    return not citation or _EE_REGULATION_CITATION_RE.fullmatch(citation) is not None
+    return not citation or ee_complete_genitive_regulation_citation(citation)
 
 
 def _ee_cross_act_repeal_targets(text: str) -> tuple[LegalAddress, ...]:
@@ -1801,19 +1914,164 @@ def _ee_cross_act_repeal_paragraphs(
         yield from _ee_cross_act_repeal_paragraphs(child, amendment_section)
 
 
+def _ee_statute_original_publication(raw: bytes | None, target_title: str) -> str:
+    """Read the original citation of the selected statutory work."""
+    if raw is None:
+        return ""
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return ""
+    prefix = root.tag.rpartition("}")[0] + "}" if "}" in root.tag else ""
+    titles = root.findall(f"{prefix}aktinimi/{prefix}nimi/{prefix}pealkiri")
+    metadata = root.findall(f"{prefix}metaandmed")
+    if len(titles) != 1 or len(metadata) != 1:
+        return ""
+    title = " ".join("".join(titles[0].itertext()).split())
+    meta = metadata[0]
+    if title.casefold() != target_title.casefold() or meta.findtext(f"{prefix}dokumentLiik") != "seadus":
+        return ""
+    publications = meta.findall(f"{prefix}vastuvoetud/{prefix}avaldamismarge")
+    if len(publications) != 1:
+        return ""
+    publication = publications[0]
+    fields = [
+        [(node.text or "").strip() for node in publication.findall(f"{prefix}{name}")]
+        for name in ("RTosa", "RTaasta", "RTnr", "RTartikkel")
+    ]
+    if any(len(values) != 1 or not values[0] for values in fields):
+        return ""
+    series, year, number, article = (values[0] for values in fields)
+    return f"{series} {year}, {number}, {article}"
+
+
+def _ee_staged_statutory_repeals(
+    root: XmlElement,
+    source: OperationSource,
+    target_source_xml: bytes | None,
+) -> tuple[list[LegalOperation], list[_EECrossActTransitionalRepealClause]]:
+    """Read an independently cited provision repeal before the same act's termination."""
+    prefix = root.tag.rpartition("}")[0] + "}" if "}" in root.tag else ""
+    bodies = root.findall(f"{prefix}sisu")
+    if len(bodies) != 1 or root.findtext(f"{prefix}metaandmed/{prefix}dokumentLiik") != "seadus":
+        return [], []
+    body = bodies[0]
+    sections = (
+        (section, chapter)
+        for chapter in body.findall(f"{prefix}peatykk")
+        for section in chapter.findall(f"{prefix}paragrahv")
+    )
+    ops: list[LegalOperation] = []
+    unlowered: list[_EECrossActTransitionalRepealClause] = []
+    admitted: list[_EECrossActTransitionalRepealClause] = []
+
+    def no_outer_prose(node: XmlElement) -> bool:
+        return not (node.text or "").strip() and not any((child.tail or "").strip() for child in node)
+
+    def closed_children(node: XmlElement, *local_names: str) -> bool:
+        return no_outer_prose(node) and [child.tag for child in node] == [f"{prefix}{name}" for name in local_names]
+
+    for section, chapter in sections:
+        if section.findtext(f"{prefix}paragrahvPealkiri") != "Seaduse kehtetuks tunnistamine":
+            continue
+        subsections = section.findall(f"{prefix}loige")
+        paragraphs = [
+            row.findall(f"{prefix}sisuTekst/{prefix}tavatekst")
+            for row in subsections
+        ]
+        if len(paragraphs) != 2 or any(len(rows) != 1 for rows in paragraphs):
+            continue
+        first, last = (rows[0] for rows in paragraphs)
+        witness = " ".join(" ".join(first.itertext()).split())
+        whole = " ".join((last.text or "").split())
+        operand, named = strip_direct_target_title_prefix(witness, source.title)
+        _, opening, cited = witness.partition(" (")
+        journal, closing, _ = cited.partition(") ")
+        if not named or not opening or not closing or " alates " not in operand:
+            continue
+        if not _normalize_ee_parse_text(operand).startswith("§–d "):
+            continue
+        section_label = section.findtext(f"{prefix}paragrahvNr", "")
+        clause = _EECrossActTransitionalRepealClause(
+            witness=witness, instruction=operand, reason="statutory_repeal_publication_unproved",
+            amendment_section=section_label,
+        )
+        if (
+            chapter.findtext(f"{prefix}peatykkPealkiri") != "RAKENDUSSÄTTED"
+            or not closed_children(body, *("peatykk" for _ in body))
+            or not closed_children(
+                chapter, "peatykkNr", "kuvatavNr", "peatykkPealkiri",
+                *("paragrahv" for _ in chapter.findall(f"{prefix}paragrahv")),
+            )
+            or [row.findtext(f"{prefix}loigeNr") for row in subsections] != ["1", "2"]
+            or not closed_children(section, "paragrahvNr", "kuvatavNr", "paragrahvPealkiri", "loige", "loige")
+            or any(
+                not closed_children(row, "loigeNr", "kuvatavNr", "sisuTekst")
+                or not closed_children(row[-1], "tavatekst")
+                for row in subsections
+            )
+            or len(last)
+            or any(
+                child.tag != f"{prefix}sup" or len(child) or not (child.text or "").isascii()
+                or not (child.text or "").isdecimal()
+                for child in first
+            )
+        ):
+            unlowered.append(replace(clause, reason="statutory_repeal_source_frame_unproved"))
+            continue
+        original = _ee_statute_original_publication(target_source_xml, source.title)
+        if journal.partition("; ")[0] != original:
+            unlowered.append(clause)
+            continue
+        whole_prefix = f"{source.title.casefold()} tunnistatakse kehtetuks "
+        normalized_whole = whole.casefold().rstrip(".")
+        whole_date = _extract_clause_local_effective_date(
+            normalized_whole.removeprefix(whole_prefix), whole=True,
+        ) if normalized_whole.startswith(whole_prefix) else ""
+        candidates = extract_ee_ops(operand, source, seq_start=len(ops) + 1)
+        if not whole_date or not candidates or any(
+            op.action is not StructuralAction.REPEAL or op.target.leaf_kind() != "section"
+            or op.target.depth() != 1 or op.source is None
+            or not op.source.effective or op.source.effective >= whole_date
+            for op in candidates
+        ):
+            unlowered.append(replace(clause, reason="statutory_repeal_temporal_frame_unread"))
+            continue
+        ops.extend(
+            replace(
+                op,
+                source=replace(op.source or source, raw_text=witness),
+                raw_text=witness,
+                witness_rule_id=_EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE,
+            )
+            for op in candidates
+        )
+        admitted.append(clause)
+        unlowered.append(_EECrossActTransitionalRepealClause(
+            witness=whole, instruction=whole, reason="whole_act_repeal_requires_statute_lifecycle",
+            amendment_section=section_label,
+        ))
+    if len(admitted) > 1:
+        unlowered.extend(
+            replace(clause, reason="statutory_repeal_source_frame_ambiguous") for clause in admitted
+        )
+        return [], unlowered
+    return ops, unlowered
+
+
 def _parse_cross_act_transitional_section_repeals(
     root: XmlElement,
     *,
     source_id: str,
     target_title: str,
+    target_source_xml: bytes | None = None,
 ) -> tuple[list[LegalOperation], tuple[_EECrossActTransitionalRepealClause, ...]]:
     """Read complete act-named repeal instructions within individual paragraphs."""
     pattern = _ee_cross_act_repeal_re(target_title)
     if pattern is None:
         return [], ()
-    ops: list[LegalOperation] = []
-    unlowered: list[_EECrossActTransitionalRepealClause] = []
     source = OperationSource(statute_id=source_id, title=target_title)
+    ops, unlowered = _ee_staged_statutory_repeals(root, source, target_source_xml)
     for amendment_section, paragraphs in groupby(_ee_cross_act_repeal_paragraphs(root), key=lambda row: row[1]):
         witnesses = [text for text, _section in paragraphs]
         if not any(pattern.search(text) for text in witnesses):
@@ -1977,106 +2235,20 @@ def _record_unlowered_cross_act_transitional_repeals(
 
 
 def _parse_constitutional_review_ops(
-    xml_bytes: bytes,
+    root: XmlElement,
     *,
     source_id: str,
     target_title: str,
     adjudications_out: list[CompileAdjudication] | None = None,
-) -> list[LegalOperation]:
+) -> list[LegalOperation] | None:
     """Handle Riigikohus constitutional-review judgments that invalidate provisions."""
     return _tr_parse_constitutional_review_ops(
-        xml_bytes,
+        root,
         source_id=source_id,
         target_title=target_title,
         lookup_act_identity=lookup_ee_act_identity,
-        title_matcher=_title_matches_para,
-        normalize_num=_normalize_num,
-        extract_ops=extract_ee_ops,
         adjudications_out=adjudications_out,
     )
-
-
-_EE_INLINE_DIRECTIVE_PUNKT_SUPPLEMENT_RULE = "ee_inline_directive_punkt_supplement"
-
-
-def _parse_ee_inline_directive_via_synthetic_paragrahv(
-    root: XmlElement,
-    source_id: str,
-    ns_str: str,
-    target_title: str,
-    *,
-    adjudications_out: list[CompileAdjudication] | None = None,
-) -> list[LegalOperation]:
-    """Last-resort fallback for amendment acts whose directive text lives in
-    ``<sisuTekst>`` blocks directly under ``<sisu>`` without a ``<paragrahv>``
-    structural wrapper.
-
-    The existing handler chain (``_parse_old_format_amendment_ops`` +
-    ``_parse_preambul_single_target_ops`` + flat HTML) covers amendments
-    whose directives are recognizable by prose-based target-fragment
-    extraction (``extract_intro_statute_fragment``). When that extraction
-    fails (nested quotes, unrecognized directive verbs, or ``täiendatakse
-    punktiga N järgmises sõnastuses:`` patterns), the preambul handler's
-    target-validation gate returns ``[]`` — preventing the ``<sisuTekst>``
-    content from reaching the muutmisseadus parser.
-
-    This handler builds a synthetic ``<paragrahv>`` wrapping the
-    ``<sisuTekst>`` blocks (same pattern as the tail of
-    ``_tr_parse_preambul_single_target_ops`` at target_resolution.py:3529)
-    and delegates to ``_parse_muutmisseadus_ops``, which correctly lowers
-    ``täiendatakse punktiga N`` directives into ``INSERT item N`` ops.
-
-    Called ONLY when all existing handlers returned empty — see
-    ``parse_ee_amendment_ops`` call site. Per AGENTS §2.3: the handler is
-    a frontend-local drafting idiom (inline-directive supplement), not a
-    core change.
-
-    Family: ``ee_inline_directive_punkt_supplement`` (per the 2026-06-27
-    un-lowered-ops sweep journal). Source witnesses:
-    ``101092011002`` (curriculum) + ~30-60 silent-drop amendments.
-    """
-    if not target_title or not ns_str:
-        return []
-    sisu = root.find(_ns(ns_str, "sisu"))
-    if sisu is None:
-        return []
-    direct_sisu_blocks = [
-        child for child in list(sisu)
-        if child.tag == _ns(ns_str, "sisuTekst")
-    ]
-    if not direct_sisu_blocks:
-        return []
-    synthetic_root = ET.Element(root.tag)
-    if root.tag.startswith("{"):
-        synthetic_root.set("xmlns", root.tag.split("}")[0].lstrip("{"))
-    synthetic_sisu = ET.SubElement(synthetic_root, _ns(ns_str, "sisu"))
-    synthetic_para = ET.SubElement(synthetic_sisu, _ns(ns_str, "paragrahv"))
-    para_title = ET.SubElement(synthetic_para, _ns(ns_str, "paragrahvPealkiri"))
-    para_title.text = f"{target_title} muutmine"
-    for child in direct_sisu_blocks:
-        cloned_child = ET.fromstring(ET.tostring(child, encoding="utf-8"))
-        for text_el in cloned_child.iter(_ns(ns_str, "tavatekst")):
-            extracted_text = _element_text_with_bold_section_boundaries(text_el)
-            text_el.clear()
-            text_el.text = extracted_text
-        synthetic_para.append(cloned_child)
-    ops = _parse_muutmisseadus_ops(
-        synthetic_root,
-        source_id,
-        ns_str,
-        target_title=target_title,
-        adjudications_out=adjudications_out,
-    )
-    if ops and any(op.action is not StructuralAction.META for op in ops):
-        return [
-            replace(
-                op,
-                provenance_tags=(*op.provenance_tags, _EE_INLINE_DIRECTIVE_PUNKT_SUPPLEMENT_RULE),
-                witness_rule_id=op.witness_rule_id or _EE_INLINE_DIRECTIVE_PUNKT_SUPPLEMENT_RULE,
-            )
-            for op in ops
-        ]
-    return []
 
 
 def _parse_preambul_single_target_ops(
@@ -2116,7 +2288,6 @@ def _parse_preambul_single_target_ops(
         ns_str,
         target_title,
         lookup_act_identity=lookup_ee_act_identity,
-        title_matcher=_title_matches_para,
         tavatekst_text=lambda element, _ns_str: _element_text_with_bold_section_boundaries(element),
         parse_muutmisseadus_ops=_parse_synthetic_preambul_target,
         adjudications_out=adjudications_out,
@@ -2714,7 +2885,12 @@ def _parse_flat_html_plain_paragraph_item_ops(
         return []
     first_para_text = re.sub(r"<[^>]+>", " ", first_para_match.group(1))
     first_para_text = _html.unescape(re.sub(r"\s+", " ", first_para_text)).strip()
-    if not _title_matches_para(target_title, first_para_text):
+    source_work = ee_single_work_fragment(first_para_text)
+    if not all(ee_source_work_names_target(fragment, target_title)
+               for fragment in (source_work, *ee_html_work_fragments(full_html))):
+        return []
+
+    if sum(bool(section.strip()) for section in _tr_old_format_split_sections(full_html)) != 1:
         return []
 
     op_texts = parse_html_op_items(full_html, allow_plain_paragraph_items=True)
@@ -2726,7 +2902,7 @@ def _parse_flat_html_plain_paragraph_item_ops(
             return []
         source = OperationSource(
             statute_id=source_id,
-            title=target_title,
+            title=source_work,
             raw_text=direct_text[:200],
         )
         direct_ops = extract_ee_ops(direct_text, source, seq_start=1)
@@ -2743,7 +2919,7 @@ def _parse_flat_html_plain_paragraph_item_ops(
             for op in direct_ops
             if op.action is not StructuralAction.META
         ]
-    source = OperationSource(statute_id=source_id, title=target_title)
+    source = OperationSource(statute_id=source_id, title=source_work)
     ops, _global_seq, _last_section = _tr_old_format_lower_op_texts(
         op_texts,
         source,
@@ -2851,18 +3027,16 @@ def _parse_old_format_direct_title_unnumbered_text_replace_ops(
         ):
             continue
 
-        exception_residual = _ee_exception_gate_residual(
-            body_text,
-            OperationSource(statute_id=source_id, title=target_title, raw_text=body_text[:200]),
-            1,
-            "text_replace",
+        source = OperationSource(statute_id=source_id, title=target_title, raw_text=body_text[:200])
+        scope_residual = _ee_wording_anchor_residual(body_text, source, 1) or _ee_exception_gate_residual(
+            body_text, source, 1, "text_replace",
         )
-        if exception_residual is not None:
+        if scope_residual is not None:
             return [
                 replace(
-                    exception_residual,
+                    scope_residual,
                     provenance_tags=(
-                        *exception_residual.provenance_tags,
+                        *scope_residual.provenance_tags,
                         f"old_format_target_header:{header_text[:160]}",
                     ),
                 )
@@ -2880,11 +3054,6 @@ def _parse_old_format_direct_title_unnumbered_text_replace_ops(
                 )
             ]
 
-        source = OperationSource(
-            statute_id=source_id,
-            title=target_title,
-            raw_text=body_text[:200],
-        )
         ops = extract_ee_ops(body_text, source, seq_start=1)
         text_replace_ops = [
             op
@@ -2915,6 +3084,8 @@ def _parse_old_format_amendment_ops(
     ref_effective: str = "",
     has_earlier_same_act_slice: bool = False,
     adjudications_out: list[CompileAdjudication] | None = None,
+    *,
+    commencement: _EEOldFormatCommencement,
 ) -> list[LegalOperation]:
     """Parse tyviseadus-schema amendment acts (pre-~2009 format).
 
@@ -2933,10 +3104,6 @@ def _parse_old_format_amendment_ops(
     Otherwise, all sections are parsed (base_act set from section header).
     """
     target_section_labels = _extract_old_format_target_section_labels(root, target_title)
-    item_effects, section_effects, _whole_act_effective = _extract_old_format_commencement_effects(
-        root,
-        fallback_effective=ref_effective,
-    )
 
     def _parse_plaintext_old_format_sections() -> list[LegalOperation]:
         local_ns = _detect_ns(root)
@@ -3230,10 +3397,10 @@ def _parse_old_format_amendment_ops(
                             )
                             for op in extract_ee_ops(direct_instruction, source, seq_start=seq)
                         ]
-        if has_earlier_same_act_slice and not _old_format_target_has_ref_owned_slice(
+        if has_earlier_same_act_slice and not commencement.unresolved and not _old_format_target_has_ref_owned_slice(
             target_section_labels=target_section_labels,
-            item_effects=item_effects,
-            section_effects=section_effects,
+            item_effects=commencement.items,
+            section_effects=commencement.sections,
             ref_effective=ref_effective,
         ):
             _record_old_format_ref_slice_filtered_ops(
@@ -3244,7 +3411,7 @@ def _parse_old_format_amendment_ops(
             )
             return []
         return _apply_old_format_commencement_effects(
-            root,
+            commencement,
             all_ops,
             target_section_labels=target_section_labels,
             fallback_effective=ref_effective,
@@ -3313,6 +3480,7 @@ def _parse_old_format_amendment_ops(
                 full_html="\n".join(html_parts),
                 source_id=source_id,
                 target_title=target_title,
+                enclosing_work_heading=candidate_title,
                 lookup_act_identity=lookup_ee_act_identity,
                 split_wrapper_blocks=_tr_split_old_format_wrapper_blocks,
                 adjudications_out=adjudications_out,
@@ -3341,10 +3509,10 @@ def _parse_old_format_amendment_ops(
 
         if not all_ops:
             return []
-        if has_earlier_same_act_slice and not _old_format_target_has_ref_owned_slice(
+        if has_earlier_same_act_slice and not commencement.unresolved and not _old_format_target_has_ref_owned_slice(
             target_section_labels=target_section_labels,
-            item_effects=item_effects,
-            section_effects=section_effects,
+            item_effects=commencement.items,
+            section_effects=commencement.sections,
             ref_effective=ref_effective,
         ):
             _record_old_format_ref_slice_filtered_ops(
@@ -3355,7 +3523,7 @@ def _parse_old_format_amendment_ops(
             )
             return []
         return _apply_old_format_commencement_effects(
-            root,
+            commencement,
             all_ops,
             target_section_labels=target_section_labels,
             fallback_effective=ref_effective,
@@ -3405,6 +3573,7 @@ def _parse_old_format_amendment_ops(
         full_html=full_html,
         source_id=source_id,
         target_title=target_title,
+        enclosing_work_heading=ee_published_single_work_title(root, _detect_ns(root)),
         lookup_act_identity=lookup_ee_act_identity,
         split_wrapper_blocks=_tr_split_old_format_wrapper_blocks,
         adjudications_out=adjudications_out,
@@ -3413,10 +3582,10 @@ def _parse_old_format_amendment_ops(
         plaintext_ops = _parse_plaintext_old_format_sections()
         if plaintext_ops:
             return plaintext_ops
-    if has_earlier_same_act_slice and not _old_format_target_has_ref_owned_slice(
+    if has_earlier_same_act_slice and not commencement.unresolved and not _old_format_target_has_ref_owned_slice(
         target_section_labels=target_section_labels,
-        item_effects=item_effects,
-        section_effects=section_effects,
+        item_effects=commencement.items,
+        section_effects=commencement.sections,
         ref_effective=ref_effective,
     ):
         _record_old_format_ref_slice_filtered_ops(
@@ -3427,7 +3596,7 @@ def _parse_old_format_amendment_ops(
         )
         return []
     return _apply_old_format_commencement_effects(
-        root,
+        commencement,
         ops,
         target_section_labels=target_section_labels,
         fallback_effective=ref_effective,
@@ -3662,20 +3831,164 @@ def _old_format_html_commencement_blocks(text: str) -> tuple[str, ...]:
     return tuple(selected)
 
 
+_EE_COMMENCEMENT_MONTH = (
+    r"(?:jaanuaril|veebruaril|märtsil|aprillil|mail|juunil|juulil|augustil|"
+    r"septembril|oktoobril|novembril|detsembril)"
+)
+_EE_COMMENCEMENT_DATE_SURFACE = (
+    rf"(?:\d{{4}}\. aasta \d{{1,2}}\. {_EE_COMMENCEMENT_MONTH}"
+    rf"|\d{{1,2}}\. {_EE_COMMENCEMENT_MONTH} \d{{4}}\. a(?:astal)?)"
+)
+_EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE = compile_classifier_regex(
+    r"\b(?:Käesolev (?:seadus|määrus)|Määrus) jõustub (?P<ordinary>[^,;]{1,100}),? välja arvatud\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_exception_start",
+    enable_prefilter=False,
+)
+_EE_ACT_COMMENCEMENT_CUE_RE = compile_classifier_regex(
+    r"(?:\bKäesolev (?:seadus|määrus)|"
+    r"(?:\A|[.!?] )(?:\([0-9]{1,3}+\) )?[„«\"]?Määrus) jõustub\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.act_commencement_cue",
+    enable_prefilter=False,
+)
+_EE_COMMENCEMENT_ENABLING_EXCEPTION_RE = compile_classifier_regex(
+    r"\bvolitusnormid, mis jõustuvad käesoleva paragrahvi lõikes [0-9]{1,3} sätestatud ajal\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.commencement_enabling_exception",
+    enable_prefilter=False,
+)
+_EE_COMMENCEMENT_EXACT_DATE_RE = compile_classifier_regex(
+    _EE_COMMENCEMENT_DATE_SURFACE,
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_exact_date",
+    enable_prefilter=False,
+)
+_EE_INLINE_COMMENCEMENT_LEADING_RE = compile_classifier_regex(
+    r"\([0-9]{1,3}\)",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_leading",
+    enable_prefilter=False,
+)
+_EE_INLINE_COMMENCEMENT_CLOSING_RE = compile_classifier_regex(
+    r"jõustu(?:b|vad) "
+    r"(?P<exception>"
+    + _EE_COMMENCEMENT_DATE_SURFACE
+    + r")\.",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.inline_commencement_exception",
+    enable_prefilter=False,
+)
+_EE_INLINE_COMMENCEMENT_UNRESOLVED_RULE = "ee_old_format_commencement_group_unresolved"
+
+
+@dataclass(frozen=True)
+class _EEOldFormatCommencement:
+    items: Mapping[tuple[str, str], str]
+    sections: Mapping[str, str]
+    ordinary: str
+    unresolved: str = ""
+    inline: str = ""
+
+
+def _exact_old_format_commencement_date(surface: str) -> str:
+    if _EE_COMMENCEMENT_EXACT_DATE_RE.fullmatch(surface) is None:
+        return ""
+    effective = _old_format_commencement_date(surface)
+    if not effective:
+        return ""
+    try:
+        return date.fromisoformat(effective).isoformat()
+    except ValueError:
+        return ""
+
+
 def _extract_old_format_commencement_effects(
     root: XmlElement,
     *,
     fallback_effective: str = "",
-) -> tuple[dict[tuple[str, str], str], dict[str, str], str]:
+) -> _EEOldFormatCommencement:
     """Read commencement clauses that assign dates to amendment-act sections/items."""
     item_effects: dict[tuple[str, str], str] = {}
     section_effects: dict[str, str] = {}
     whole_act_effective = ""
+    unqualified_clause = ""
+    inline_clause = ""
 
     def _plain_html_text(raw_html: str) -> str:
         text = _html.unescape(raw_html).replace("\xa0", " ")
         text = re.sub(r"<[^>]+>", " ", text)
         return re.sub(r"\s+", " ", text).strip()
+
+    def _structured_commencement_sources(para: XmlElement) -> list[str]:
+        """Read commencement exceptions in publisher blocks and explicit continuations."""
+        blocks = [para.text or ""]
+        for element in para:
+            role = element.tag.rsplit("}", 1)[-1]
+            if role == "loige":
+                blocks.append(element.text or "")
+                for child in element:
+                    if child.tag.rsplit("}", 1)[-1] not in {"loigeNr", "kuvatavNr", "muutmismarge"}:
+                        blocks.append(" ".join(child.itertext()))
+                    blocks.append(child.tail or "")
+            elif role not in {"paragrahvNr", "kuvatavNr", "paragrahvPealkiri", "muutmismarge"}:
+                blocks.append(" ".join(element.itertext()))
+            blocks.append(element.tail or "")
+        selected: list[str] = []
+        previous = ""
+        for raw_block in blocks:
+            block = _plain_html_text(raw_block)
+            if not block:
+                continue
+            # An unfinished prose block, or an explicit continuation, may
+            # straddle markup. A completed clause cannot acquire an exception
+            # from independent prose, editorial metadata or a later annex.
+            folded = block.casefold().lstrip(",; ")
+            if previous and (
+                not previous.endswith((".", "!", "?"))
+                or folded.startswith("välja arvatud")
+            ):
+                if _EE_ACT_COMMENCEMENT_CUE_RE.search(previous):
+                    combined = f"{previous} {block}"
+                    if "välja arvatud" in combined.casefold():
+                        selected.append(combined)
+                        previous = block
+                        continue
+            for projection in (block, _strip_ee_quoted_payload_spans(block)):
+                cue = _EE_ACT_COMMENCEMENT_CUE_RE.search(projection)
+                if cue is not None and "välja arvatud" in projection[cue.end():].casefold():
+                    selected.append(block)
+                    break
+            previous = block
+        return selected
+
+    def _record_inline_commencement_group(sentence: str) -> str:
+        nonlocal inline_clause
+        if inline := _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE.search(sentence):
+            # The data beyond the group's date is part of the authored
+            # restriction. A compound or conditional tail cannot use the
+            # older first-date projection.
+            subject, marker, tail = sentence[inline.end():].casefold().strip().partition(", mis ")
+            parsed = _EE_INLINE_COMMENCEMENT_CLOSING_RE.fullmatch(tail) if marker else None
+            subject_kind, _, members = subject.partition(" ")
+            prefix = sentence[:inline.start()].strip()
+            if (
+                parsed is not None and subject_kind in {"§", "§-d"} and len(members) <= 80
+                and (not prefix or _EE_INLINE_COMMENCEMENT_LEADING_RE.fullmatch(prefix))
+            ):
+                ordinary = _exact_old_format_commencement_date(inline["ordinary"].strip())
+                effective = _exact_old_format_commencement_date(parsed["exception"])
+                section_source, item_marker, item_source = members.partition(" punkt")
+                sections = _parse_complete_ee_label_list(section_source)
+                items = (
+                    _parse_complete_ee_label_list(item_source.removeprefix("id").strip())
+                    if item_marker and item_source.startswith((" ", "id ")) else None
+                )
+                if ordinary and effective and sections and len(sections) == 1 and items:
+                    item_effects.update({(sections[0], item): effective for item in items})
+                    inline_clause = sentence
+                    return ordinary
+        return ""
 
     def _record_commencement_clause(sentence: str, whole_act_effective: str = "") -> str:
         sentence_lower = sentence.lower()
@@ -3718,7 +4031,8 @@ def _extract_old_format_commencement_effects(
         section_sentence = sentence
         for start, end in reversed(item_spans):
             section_sentence = section_sentence[:start] + section_sentence[end:]
-        for section_label in _iter_commencement_section_label_groups(section_sentence):
+        section_labels = _iter_commencement_section_label_groups(section_sentence)
+        for section_label in section_labels:
             section_effects[section_label] = effective
         return whole_act_effective
 
@@ -3737,77 +4051,114 @@ def _extract_old_format_commencement_effects(
                 return explicit_date
         return ""
 
-    saw_structured_commencement = False
+    published_groups: list[str] = []
+    legacy_groups: list[str] = []
+    direct_sections = {
+        para
+        for body in root if body.tag.rsplit("}", 1)[-1] == "sisu"
+        for para in body if para.tag.rsplit("}", 1)[-1] == "paragrahv"
+    }
+    inline_source = ""
+    structured_sources: list[str] = []
     for para in root.iter():
-        tag = para.tag.split("}")[-1] if "}" in para.tag else para.tag
-        if tag != "paragrahv":
+        if para.tag.rsplit("}", 1)[-1] != "paragrahv":
             continue
-        title = ""
+        headings = [node for node in para if node.tag.rsplit("}", 1)[-1] == "paragrahvPealkiri"]
+        if not headings:
+            continue
+        title = "".join(headings[0].itertext()).lower()
+        if not any(stem in title for stem in ("jõustum", "rakendamine", "rakendussätt")):
+            continue
+        body = [para.text or ""]
+        content: list[XmlElement] = []
+        numbering: dict[str, str] = {}
         for child in para:
-            child_tag = child.tag.split("}")[-1] if "}" in child.tag else child.tag
-            if child_tag == "paragrahvPealkiri":
-                title = "".join(str(text) for text in child.itertext()).strip()
-                break
-        para_text = " ".join(text.strip() for text in para.itertext() if text and text.strip())
-        para_text = _html.unescape(para_text).replace("\xa0", " ")
-        para_text = re.sub(r"<[^>]+>", " ", para_text)
-        para_text = re.sub(r"\s+", " ", para_text).strip()
-        para_text = _strip_ee_quoted_payload_spans(para_text)
-        title_lower = title.lower()
+            name = child.tag.rsplit("}", 1)[-1]
+            if name in {"paragrahvNr", "kuvatavNr"} and name not in numbering and not len(child):
+                numbering[name] = (child.text or "").strip()
+            elif name != "paragrahvPealkiri":
+                body.extend(child.itertext())
+                content.append(child)
+            body.append(child.tail or "")
+        published_groups.append(_plain_html_text(" ".join(body)))
+        structured_sources.extend(_structured_commencement_sources(para))
+        # The closed grant is witnessed in ordinary prose directly inside a
+        # published commencement section. A wrapped or quoted subtree does
+        # not establish the same source role by having identical text.
         if (
-            "jõustum" not in title_lower
-            and "rakendamine" not in title_lower
-            and "rakendussätt" not in title_lower
+            para in direct_sections
+            and len(headings) == 1 and not len(headings[0])
+            and title.strip() in {"jõustumine", "seaduse jõustumine", "määruse jõustumine"}
+            and (label := numbering.get("paragrahvNr", "")).isdigit()
+            and numbering.get("kuvatavNr", f"§ {label}.") == f"§ {label}."
+            and len(content) == 1
         ):
-            continue
-        saw_structured_commencement = True
-        clauses = re.findall(
-            r"((?:\(\d+\)\s*)?"
-            r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b.+?"
-            r"(?:jõustu(?:b|vad)|rakendatakse)\b.+?)"
-            r"(?=(?:\s+(?:\(\d+\)\s*)?"
-            r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b|$))",
-            para_text,
-            re.IGNORECASE | re.DOTALL,
-        )
-        whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
-        for sentence in clauses:
-            whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
+            wrapper = content[0]
+            if wrapper.tag.rsplit("}", 1)[-1] == "sisuTekst" and len(wrapper) == 1:
+                line = wrapper[0]
+                if (
+                    line.tag.rsplit("}", 1)[-1] == "tavatekst" and not len(line)
+                    and re.sub(r"\s+", " ", line.text or "").strip() == published_groups[-1]
+                ):
+                    inline_source = published_groups[-1]
+        legacy_groups.append(_strip_ee_quoted_payload_spans(_plain_html_text(" ".join(
+            para.itertext()
+        ))))
 
-    if saw_structured_commencement:
-        return item_effects, section_effects, whole_act_effective
-
-    html_texts: list[str] = []
-    for el in root.iter():
-        tag = el.tag.split("}")[-1] if "}" in el.tag else el.tag
-        if tag != "HTMLKonteiner" or not el.text:
-            continue
-        plain = _plain_html_text(el.text)
-        if "jõustu" in plain.lower():
+    structured = bool(legacy_groups)
+    if not structured:
+        html_texts: list[str] = []
+        for el in root.iter():
+            if el.tag.rsplit("}", 1)[-1] != "HTMLKonteiner" or not el.text:
+                continue
+            plain = _plain_html_text(el.text)
+            if "jõustu" not in plain.lower():
+                continue
             html_texts.extend(_old_format_html_commencement_blocks(_strip_ee_quoted_payload_spans(plain)))
-    if not html_texts:
-        return item_effects, section_effects, whole_act_effective
-    html_text = " ".join(html_texts)
-    clauses = re.findall(
-        r"((?:\(\d+\)\s*)?"
-        r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b.+?"
-        r"(?:jõustu(?:b|vad)|rakendatakse)\b.+?)"
-        r"(?=(?:\s+(?:\(\d+\)\s*)?"
-        r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b|$))",
-        html_text,
-        re.IGNORECASE | re.DOTALL,
+            published_groups.extend(_old_format_html_commencement_blocks(plain))
+        if html_texts:
+            legacy_groups.append(" ".join(html_texts))
+
+    enabling_exception = False
+    if not structured:
+        for group in (*published_groups, *legacy_groups):
+            cue = _EE_ACT_COMMENCEMENT_CUE_RE.search(group)
+            if cue is not None:
+                exceptions = group[cue.end():].casefold().split("välja arvatud")[1:]
+                enabling_exception |= any(_EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(tail) for tail in exceptions)
+    if structured_sources or enabling_exception:
+        # Only the entire authored group can bind the exception. The legacy
+        # projection detects candidates but may have deleted scope or conditions.
+        if structured_sources and len(published_groups) == 1 and inline_source:
+            whole_act_effective = _record_inline_commencement_group(inline_source)
+        if not whole_act_effective:
+            unqualified_clause = " ".join(structured_sources or published_groups or legacy_groups)
+    else:
+        for group in legacy_groups:
+            clauses = re.findall(
+                r"((?:\(\d+\)\s*)?"
+                r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b.+?"
+                r"(?:jõustu(?:b|vad)|rakendatakse)\b.+?)"
+                r"(?=(?:\s+(?:\(\d+\)\s*)?"
+                r"(?:Käesolev\s+(?:seadus|määrus)|Käesoleva\s+(?:seaduse|määruse)|Määruse|Määrus)\b|$))",
+                group,
+                re.IGNORECASE | re.DOTALL,
+            )
+            whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
+            for sentence in clauses:
+                whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
+
+    return _EEOldFormatCommencement(
+        MappingProxyType(item_effects), MappingProxyType(section_effects),
+        whole_act_effective, unqualified_clause, inline_clause,
     )
-    whole_act_effective = _whole_act_effective_from_clauses([clause.strip() for clause in clauses])
-    for sentence in clauses:
-        whole_act_effective = _record_commencement_clause(sentence.strip(), whole_act_effective)
-    return item_effects, section_effects, whole_act_effective
 
 
 def _old_format_target_has_ref_owned_slice(
     *,
     target_section_labels: tuple[str, ...],
-    item_effects: dict[tuple[str, str], str],
-    section_effects: dict[str, str],
+    item_effects: Mapping[tuple[str, str], str],
+    section_effects: Mapping[str, str],
     ref_effective: str,
 ) -> bool:
     """Return whether the current ref slice owns any delayed content for the target."""
@@ -3901,30 +4252,39 @@ _EE_OLD_FORMAT_COMMENCEMENT_WHOLE_ACT_DEFAULT_RULE = "ee_old_format_commencement
 
 
 def _apply_old_format_commencement_effects(
-    root: XmlElement,
+    commencement: _EEOldFormatCommencement,
     ops: list[LegalOperation],
     *,
     target_section_labels: tuple[str, ...] = (),
     fallback_effective: str = "",
+    source_id: str = "",
 ) -> list[LegalOperation]:
     """Stamp old-format item-local commencement dates onto tagged operations."""
-    item_effects, section_effects, whole_act_effective = _extract_old_format_commencement_effects(
-        root,
-        fallback_effective=fallback_effective,
-    )
-    if not item_effects and not section_effects and not whole_act_effective:
+    # Inline exceptions govern the completed stream, including frontloaded
+    # and specialised source readers. Do not resolve one parser branch alone.
+    if (commencement.inline or commencement.unresolved) and not source_id:
+        return ops
+    item_effects = commencement.items
+    section_effects = commencement.sections
+    whole_act_effective = commencement.ordinary
+    if not (item_effects or section_effects or whole_act_effective or commencement.unresolved):
         return ops
 
     updated_ops: list[LegalOperation] = []
+    exceptional_item_sections = {section for section, _item in item_effects}
     for op in ops:
+        if op.action is StructuralAction.META:
+            updated_ops.append(op)
+            continue
         source = op.source
-        if source is None or source.effective:
+        if not (commencement.inline or commencement.unresolved) and (source is None or source.effective):
             updated_ops.append(op)
             continue
         amendment_section = _old_format_provenance_value(op, "old_format_amendment_section:")
-        if not amendment_section and len(target_section_labels) == 1:
-            amendment_section = target_section_labels[0]
         amendment_item = _old_format_provenance_value(op, "old_format_amendment_item:")
+        unresolved = commencement.unresolved
+        if not amendment_section and not commencement.inline and len(target_section_labels) == 1:
+            amendment_section = target_section_labels[0]
         effective = ""
         rule_id = ""
         if (amendment_section, amendment_item) in item_effects:
@@ -3941,7 +4301,27 @@ def _apply_old_format_commencement_effects(
         ):
             effective = whole_act_effective
             rule_id = _EE_OLD_FORMAT_COMMENCEMENT_WHOLE_ACT_DEFAULT_RULE
-        if not effective:
+        if commencement.inline:
+            if not amendment_section or (amendment_section in exceptional_item_sections and not amendment_item):
+                unresolved = commencement.inline
+            if not effective:
+                effective = whole_act_effective
+                rule_id = _EE_OLD_FORMAT_COMMENCEMENT_WHOLE_ACT_DEFAULT_RULE
+            if source is None or (source.effective and source.effective != effective):
+                unresolved = commencement.inline
+        if unresolved:
+            residual = _ee_parse_residual_op(
+                unresolved, source or OperationSource(statute_id=source_id), op.sequence,
+                rule_id=_EE_INLINE_COMMENCEMENT_UNRESOLVED_RULE, parser_action="commencement",
+                unconsumed=unresolved,
+            )
+            updated_ops.append(replace(
+                residual,
+                raw_text=unresolved[:400],
+                provenance_tags=(*op.provenance_tags, *residual.provenance_tags),
+            ))
+            continue
+        if not effective or source is None or source.effective:
             updated_ops.append(op)
             continue
         tags = op.provenance_tags if rule_id in op.provenance_tags else (*op.provenance_tags, rule_id)
@@ -4618,8 +4998,7 @@ def _emit_unrecognized_source_shape_if_zero_ops(
     Strict disposition: ``record`` — the parser cannot lower the shape
     but does NOT block the replay (over-retention is the safe wrong per
     AGENTS §0). The residual is purely informational: it surfaces the gap
-    so a future ``ee_inline_directive_*`` parser family can be promoted
-    to lower these amendments into real ops.
+    so the unsupported shape and its source remain visible.
     """
     if adjudications_out is None:
         return
@@ -5187,9 +5566,12 @@ def _section_labels_implied_by_plain_range_repeal(
     return sorted(implied, key=lambda label: tree_ops.default_label_sort_key(label))
 
 
-def _address_to_path(target) -> tree_ops.Path:
-    """Convert LegalAddress path tuples to tree_ops Path format."""
-    return tuple((kind, label) for kind, label in target.path)
+def _address_to_path(target: LegalAddress) -> tree_ops.Path:
+    """Bind a subitem step to the nested ITEM node used by the RT materializer."""
+    return tuple(
+        ("item" if kind == "subitem" and index > 0 and target.path[index - 1][0] == "item" else kind, label)
+        for index, (kind, label) in enumerate(target.path)
+    )
 
 
 EETextReplaceMode = Literal["replace", "delete", "insert_before", "insert_after", "unknown"]
@@ -10929,7 +11311,25 @@ def apply_ee_ops(
 
     for op in reordered_ops:
         action = legacy_text_action_value(op)
-        if action == "meta":
+        if op.witness_rule_id == _EE_PUBLISHED_REGULATION_ITEM_RULE:
+            parent = published_regulation_item_parent(body)
+            item_label = op.target.path[-1][1] if op.target.path and op.target.path[-1][0] == "item" else ""
+            if (
+                not item_label or parent is None or parent.attrs["ee_work_item_citation"] not in op.provenance_tags
+                or (op.action is StructuralAction.INSERT) == any(item.label == item_label for item in parent.children)
+                or op.target.path[:-1] != (("section", body.children[0].label), ("subsection", parent.label))
+            ):
+                _append_ee_replay_adjudication(
+                    adjudications_out, kind="ee_replay_target_not_found",
+                    message="The originally cited regulation no longer has this unnumbered list of items.",
+                    op=op, detail={"action": action, "target": str(op.target), "source_family": _EE_PUBLISHED_REGULATION_ITEM_RULE},
+                )
+                continue
+        unparsed_without_address = (
+            action != "meta" and not op.target.path and op.target.special is None
+            and op.witness_rule_id == _EE_UNPARSED_OPERATION_CLAUSE_RULE
+        )
+        if action == "meta" or unparsed_without_address:
             detail: dict[str, str] = {"action": action, "target": str(op.target)}
             if op.payload is not None and op.payload.attrs:
                 source_family = op.payload.attrs.get("source_family")
@@ -10938,6 +11338,16 @@ def apply_ee_ops(
                 parser_action = op.payload.attrs.get("parser_action")
                 if parser_action:
                     detail["parser_action"] = str(parser_action)
+            if unparsed_without_address:
+                # Legacy lowerers retain the proposed verb even when they
+                # could not identify a target. The verb is diagnostic only.
+                detail["source_family"] = _EE_UNPARSED_OPERATION_CLAUSE_RULE
+                detail.setdefault("parser_action", action)
+                clause = op.raw_text or (op.source.raw_text if op.source else None)
+                if not clause and op.payload is not None:
+                    clause = op.payload.text
+                if clause:
+                    detail["snippet"] = clause[:400]
             if detail.get("source_family") == _EE_UNPARSED_OPERATION_CLAUSE_RULE:
                 # θ: (META, unparsed_operation) — table-sourced Reject (§2.3).
                 disposition = EE_TOTALIZATION_TABLE.lookup(
@@ -11151,10 +11561,11 @@ def apply_ee_ops(
         target_resolved: bool = True
         flat_path_ambiguity: list[tree_ops.AmbiguousLookupError] = []
         if op.target.path:
+            target_path = _address_to_path(op.target)
             if action == "insert":
-                target_resolved = _ee_resolve_parent_path(pre_op_body, tuple(op.target.path)) is not None
+                target_resolved = _ee_resolve_parent_path(pre_op_body, target_path) is not None
             elif action == "renumber":
-                destination_path = tuple(op.destination.path) if op.destination is not None else ()
+                destination_path = _address_to_path(op.destination) if op.destination is not None else ()
                 destination_resolved = False
                 if destination_path:
                     destination_resolved = (
@@ -11169,14 +11580,13 @@ def apply_ee_ops(
                 target_resolved = (
                     _ee_resolve_full_path(
                         pre_op_body,
-                        tuple(op.target.path),
+                        target_path,
                         ambiguous_out=flat_path_ambiguity,
                     )
                     is not None
                     and destination_resolved
                 )
             else:
-                target_path = tuple(op.target.path)
                 target_resolved = (
                     _ee_resolve_full_path(
                         pre_op_body,

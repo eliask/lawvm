@@ -8,6 +8,8 @@ carries the clause, it is reported as ``ee_cross_act_transitional_repeal_unlower
 (strict disposition ``block``) with the clause snippet, and the target text is kept.
 """
 
+import xml.etree.ElementTree as ET
+
 import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -20,6 +22,13 @@ _RULE_ID = "ee_cross_act_transitional_repeal_unlowered"
 _TITLE = "Proovi kord"
 _TITLE_CITATION = "Vabariigi Valitsuse 1. jaanuari 2000. a määruse nr 1 „Proovi kord”"
 _REPEAL_STEM = _TITLE_CITATION + " §-d 2–4 tunnistatakse kehtetuks"
+_DATED_RULE = "ee_cross_act_transitional_section_repeal"
+
+
+def _sections_by_label(node: IRNode) -> dict[str, IRNode]:
+    if node.kind is IRNodeKind.SECTION and node.label is not None:
+        return {node.label: node}
+    return {label: section for child in node.children for label, section in _sections_by_label(child).items()}
 
 
 def _transitional_act_xml(*paragraphs: str, section_title: str = "Rakendussätted") -> bytes:
@@ -108,6 +117,151 @@ def test_real_mixed_list_lowered_by_the_amendment_parser_is_not_reported() -> No
     }
     assert repealed == expected
     assert not [a for a in adjudications if a.kind == _RULE_ID]
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_archived_statutory_repeal_uses_the_provision_date_and_preserves_the_live_remainder() -> None:
+    from lawvm.estonia.replay import replay_ee_to_pit
+
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        before = replay_ee_to_pit(
+            "103022011005", "2011-12-31", archive=archive, oracle_id="103022011005"
+        )
+        january = replay_ee_to_pit(
+            "103022011005", "2012-01-01", archive=archive, oracle_id="103022011007"
+        )
+        june = replay_ee_to_pit(
+            "103022011005", "2012-06-30", archive=archive, oracle_id="103022011007"
+        )
+        last_edition = archive.get("https://www.riigiteataja.ee/akt/103022011007.xml")
+
+    named_repeals = [
+        op for op in january.compiled_ops
+        if op.witness_rule_id == _DATED_RULE
+    ]
+    assert len(named_repeals) == 26
+    assert {op.target.leaf_label() for op in named_repeals} == {
+        *(str(number) for number in range(1, 26)), "26_1",
+    }
+    assert all(op.source is not None and op.source.effective == "2012-01-01" for op in named_repeals)
+    assert all("RT I 1993, 42, 615" in op.raw_text for op in named_repeals)
+    assert before.replayed is not None
+    assert all(op.witness_rule_id != _DATED_RULE for op in before.compiled_ops)
+    assert january.replayed is not None
+    assert january.oracle is not None
+    assert june.replayed is not None
+    assert last_edition is not None
+    edition = ET.fromstring(last_edition)
+    assert edition.findtext("{*}metaandmed/{*}kehtivus/{*}kehtivuseLopp") == "2012-06-30"
+    previous = _sections_by_label(before.replayed.body)
+    current = _sections_by_label(january.replayed.body)
+    published = _sections_by_label(january.oracle.body)
+    assert previous["8_1"].children and current["8_1"].attrs["kehtetu"] is True
+    assert {key for key, row in current.items() if row.attrs.get("kehtetu")} == {
+        key for key, row in published.items() if row.attrs.get("kehtetu")
+    }
+    assert current["26"] == previous["26"]
+    assert current["26"].text == published["26"].text
+    assert _sections_by_label(june.replayed.body) == current
+    july = [row for row in january.adjudications if row.kind == _RULE_ID]
+    assert [(row.detail["reason"], row.detail["strict_disposition"]) for row in july] == [
+        ("whole_act_repeal_requires_statute_lifecycle", "block"),
+    ]
+    assert "2012. aasta 1. juulist" in str(july[0].detail["clause_text"])
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+@pytest.mark.parametrize(
+    ("variant", "expected_reason"),
+    [
+        ("original publication", "statutory_repeal_publication_unproved"),
+        ("same title without publication", "statutory_repeal_publication_unproved"),
+        ("earlier whole repeal", "statutory_repeal_temporal_frame_unread"),
+        ("whole repeal of another work", "statutory_repeal_temporal_frame_unread"),
+        ("foreign superscript", "statutory_repeal_source_frame_unproved"),
+        ("conditional chapter", "statutory_repeal_source_frame_unproved"),
+        ("competing source section", "statutory_repeal_source_frame_ambiguous"),
+    ],
+)
+def test_archived_dated_repeal_needs_its_exact_work_publication_and_separate_periods(
+    variant: str, expected_reason: str,
+) -> None:
+    from copy import deepcopy
+
+    from lawvm.estonia.grafter import parse_ee_statute
+
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        amender = archive.get("https://www.riigiteataja.ee/akt/13361493.xml")
+        target = archive.get("https://www.riigiteataja.ee/akt/103022011005.xml")
+    assert amender and target
+    source = ET.fromstring(amender)
+    chapter = next(
+        chapter for chapter in source.findall("{*}sisu/{*}peatykk")
+        if any(section.findtext("{*}paragrahvNr") == "66" for section in chapter.findall("{*}paragrahv"))
+    )
+    section = next(
+        section for section in chapter.findall("{*}paragrahv")
+        if section.findtext("{*}paragrahvNr") == "66"
+    )
+    first, whole = section.findall("{*}loige/{*}sisuTekst/{*}tavatekst")
+    assert first.text and whole.text
+    original = target
+    if variant == "original publication":
+        first.text = first.text.replace("1993, 42, 615", "1993, 42, 616")
+    elif variant == "same title without publication":
+        target = None
+    elif variant == "earlier whole repeal":
+        whole.text = whole.text.replace("2012. aasta 1. juulist", "2011. aasta 1. juulist")
+    elif variant == "whole repeal of another work":
+        whole.text = whole.text.replace("Valla- ja linnaeelarve seadus", "Riigieelarve seadus")
+    elif variant == "foreign superscript":
+        first[0].tag = "{urn:other}sup"
+    elif variant == "conditional chapter":
+        heading = chapter.find("{*}peatykkPealkiri")
+        assert heading is not None
+        heading.text = "Kui nõukogu annab nõusoleku"
+    else:
+        chapter.append(deepcopy(section))
+
+    base = parse_ee_statute(original, "ee/103022011005")
+    findings: list[CompileAdjudication] = []
+    ops = parse_ee_amendment_ops(
+        ET.tostring(source, encoding="utf-8"), "ee/13361493", target_title=base.title,
+        target_statute=base, target_source_xml=target, ref_effective="2012-01-01",
+        has_earlier_same_act_slice=True, adjudications_out=findings,
+    )
+    assert all(op.witness_rule_id != _DATED_RULE for op in ops)
+    carried = [finding for finding in findings if finding.kind == _RULE_ID]
+    assert any(
+        finding.detail["reason"] == expected_reason and finding.detail["strict_disposition"] == "block"
+        for finding in carried
+    )
+    result = apply_ee_ops_conserved(base, ops)
+    assert _sections_by_label(result.statute.body)["1"] == _sections_by_label(base.body)["1"]
+    for op in result.filter_result.accepted_items:
+        assert "1–25" not in op.raw_text and "alates 2012. aasta 1. juulist" not in op.raw_text
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+@pytest.mark.parametrize(
+    ("source_id", "title", "source_fragment", "reason"),
+    [
+        ("12765603", "Riigilõivuseadus", "välja arvatud käesoleva paragrahvi lõikes 2",
+         "ee_instruction_exception_unread"),
+        ("26568", "Mootorsõidukiaktsiisi seadus", "tunnistatakse kehtetuks alates 2003. aasta 1. jaanuarist",
+         "ee_unparsed_operation_clause"),
+    ],
+)
+def test_other_archived_whole_act_repeals_do_not_become_provision_repeals(
+    source_id: str, title: str, source_fragment: str, reason: str,
+) -> None:
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        source = archive.get(f"https://www.riigiteataja.ee/akt/{source_id}.xml")
+    assert source and source_fragment.encode() in source
+    ops = parse_ee_amendment_ops(source, f"ee/{source_id}", target_title=title)
+    [refused] = [op for op in ops if source_fragment in op.raw_text]
+    assert refused.witness_rule_id == reason
+    assert refused.target.path == ()
 
 
 def test_exception_in_the_section_list_is_reported_not_lowered() -> None:
