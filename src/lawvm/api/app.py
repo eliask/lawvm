@@ -326,6 +326,7 @@ def create_app(
     dated_read_errors: dict[int | str, dict[str, Any]] = {
         503: {"description": dated_read_unavailable_detail},
     }
+    refused_state_statuses = ("unavailable", "withheld")
 
     def _respond(
         schema: str,
@@ -619,7 +620,7 @@ def create_app(
             detail_requested=query.detail,
             detail_provided=provided,
             detail_note=note,
-            selected_state_unavailable=result.status in ("unavailable", "withheld"),
+            selected_state_unavailable=result.status in refused_state_statuses,
         )
 
     @app.post("/v1/timeline/query")
@@ -880,7 +881,7 @@ def create_app(
             selected_state_unavailable=not result.available,
         )
 
-    @app.post("/v1/compare")
+    @app.post("/v1/compare", responses=dated_read_errors)
     async def compare(request: Request) -> JSONResponse:
         _pin(request)
         body = await _read_object(request)
@@ -897,6 +898,10 @@ def create_app(
             detail_requested=query.detail,
             detail_provided=provided,
             detail_note=note,
+            selected_state_unavailable=(
+                data.get("left_status") in refused_state_statuses
+                or data.get("right_status") in refused_state_statuses
+            ),
         )
 
     @app.post("/v1/documents/query")

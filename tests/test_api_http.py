@@ -1673,6 +1673,36 @@ def test_compare_route(client) -> None:
     assert body["data"]["comparison_status"] == "compared"
 
 
+@pytest.mark.parametrize("detail", ("standard", "summary", "audit"))
+@pytest.mark.parametrize(("right_status", "status_code"), (("withheld", 503), ("address_not_found", 200)))
+def test_compare_transport_distinguishes_withheld_from_observed_absence(
+    client, monkeypatch: pytest.MonkeyPatch, detail: str, right_status: str, status_code: int,
+) -> None:
+    def compare(_service: _FakeService, query: domain.CompareQuery) -> CompareResult:
+        return CompareResult(
+            statute_id=query.left.statute_id,
+            provision=query.left.provision,
+            left_status="selected",
+            right_status=right_status,
+            comparison_status="unavailable_state",
+            diff=None,
+            change_atoms=(),
+            blocking_sides=("right",),
+        )
+
+    monkeypatch.setattr(_FakeService, "compare", compare)
+    left = {"statute_id": "9/2023", "provision": "section:1", "as_of": "2023-06-01"}
+    response = client.post(
+        "/v1/compare",
+        json={"left": left, "right": {**left, "as_of": "2024-01-01"}, "detail": detail},
+    )
+    assert response.status_code == status_code
+    data = response.json()["data"]
+    assert data["right_status"] == right_status
+    assert data["blocking_sides"] == ["right"]
+    assert data["diff"] is None
+
+
 def test_documents_routes(client) -> None:
     resp = client.post("/v1/documents/query", json={})
     assert resp.status_code == 200
@@ -2108,16 +2138,19 @@ def test_remote_sdk_parity(tmp_path: Path) -> None:
     directory = make_transition_dir(tmp_path)
     service = LocalService(
         LocalServiceConfig(transition_dir=directory),
-        state_resolver=_fake_state_resolver,
         corpus_present=lambda engine_id: True,
     )
     app = create_app(service)
     with serve_app(app) as base_url:
         remote = RemoteService(base_url)
         state_query = StateQuery(statute_id="9/2023", provision="section:1", as_of="2026-01-01")
-        remote_state = remote.state(state_query)
-        assert isinstance(remote_state, StateResult)
-        assert dict(remote_state.payload) == dict(service.state(state_query).payload)
+        local_state = service.state(state_query)
+        assert local_state.status == "unavailable"
+        with pytest.raises(RemoteServiceError) as remote_state:
+            remote.state(state_query)
+        assert remote_state.value.status_code == 503
+        assert remote_state.value.payload is not None
+        assert remote_state.value.payload["data"] == to_jsonable(local_state.payload)
         assert to_jsonable(remote.resolve(ResolveQuery(reference="9/2023"))) == to_jsonable(
             service.resolve(ResolveQuery(reference="9/2023"))
         )

@@ -472,7 +472,7 @@ def test_local_service_pit_akn_projection_materializes_runtime(monkeypatch, tmp_
     )
 
 
-def test_http_akn_negotiates_source_and_reports_unavailable_pit(tmp_path: Path) -> None:
+def test_http_akn_negotiates_source(tmp_path: Path) -> None:
     service = LocalService(
         LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
         source_reader=_synthetic_source_reader(),
@@ -551,6 +551,25 @@ def test_http_akn_negotiates_source_and_reports_unavailable_pit(tmp_path: Path) 
             diagnostic_source.headers["x-lawvm-projection-diagnostics"]
         )
 
+        remote = RemoteService(base_url)
+        try:
+            remote_source = remote.source_akn(
+                "9/2023",
+                jurisdiction="fi",
+                language="fi",
+            )
+            assert remote_source.kind == "source"
+            assert remote_source.profile == AKN_SOURCE_PROFILE
+            assert remote_source.profile_uri.endswith("/lawvm.source")
+            assert remote_source.xml == source_bytes.content
+            assert remote.source_xml("9/2023", jurisdiction="fi", language="fi") == source_bytes.content
+        finally:
+            remote._http.close()
+
+
+def test_http_akn_reports_unavailable_pit_as_json() -> None:
+    service = LocalService(source_reader=_synthetic_source_reader())
+    with serve_app(create_app(service)) as base_url, httpx.Client(base_url=base_url, timeout=30.0) as client:
         pit = client.get(
             "/v1/works/9-2023/document",
             params={"jurisdiction": "fi", "language": "fi", "as_of": "2024-01-01"},
@@ -574,15 +593,5 @@ def test_http_akn_negotiates_source_and_reports_unavailable_pit(tmp_path: Path) 
                     )
                 assert refusal.value.status_code == 503
                 assert refusal.value.payload == pit.json()
-            remote_source = remote.source_akn(
-                "9/2023",
-                jurisdiction="fi",
-                language="fi",
-            )
-            assert remote_source.kind == "source"
-            assert remote_source.profile == AKN_SOURCE_PROFILE
-            assert remote_source.profile_uri.endswith("/lawvm.source")
-            assert remote_source.xml == source_bytes.content
-            assert remote.source_xml("9/2023", jurisdiction="fi", language="fi") == source_bytes.content
         finally:
             remote._http.close()

@@ -1471,6 +1471,40 @@ def test_remote_client_retains_dated_state_refusal(
     assert data["provision_status"] == "unavailable"
 
 
+@pytest.mark.parametrize("detail", ("standard", "summary", "audit"))
+def test_compare_retains_unavailable_sides_and_batch_retains_independent_items(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, detail: str,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from lawvm.api.app import create_app
+
+    service = _bilingual_service(tmp_path)
+    monkeypatch.setattr(service, "_release", dc_replace(service.current_release(), immutable=True))
+    monkeypatch.setattr(service, "_corpus_present", lambda work_id: work_id == "2023/9")
+    client = TestClient(create_app(service))
+    selector = {"statute_id": "9/2023", "provision": "section:1"}
+    left = {**selector, "as_of": "2023-06-01"}
+    right = {**selector, "as_of": "2024-01-01"}
+    response = client.post("/v1/compare", json={"left": left, "right": right, "detail": detail})
+    assert response.status_code == 503
+    assert response.headers["Cache-Control"] == "no-store"
+    compared = response.json()["data"]
+    assert compared["comparison_status"] == "unavailable_state"
+    assert compared["left_status"] == compared["right_status"] == "unavailable"
+    assert compared["blocking_sides"] == ["left", "right"]
+    assert compared["diff"] is None
+
+    batch = client.post("/v1/batch", json={"items": [
+        {"key": "state", "op": "state", "query": left},
+        {"key": "resolve", "op": "resolve", "query": {"reference": "9/2023"}},
+    ]})
+    assert batch.status_code == 200
+    state, resolve = batch.json()["data"]["items"]
+    assert state["ok"] and state["data"]["provision_status"] == "unavailable"
+    assert resolve["ok"] and resolve["data"]["outcome"]["status"] == "resolved"
+
+
 def test_evidenced_renumber_vacancy_pit_serves_clean_through_document_affordances(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
