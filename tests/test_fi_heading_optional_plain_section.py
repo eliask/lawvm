@@ -86,6 +86,7 @@ from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
     WholeWorkOriginalConsumptionStatus,
     WholeWorkOriginalWithholdReason,
 )
+from lawvm.substrate.roots import leaf_hash
 
 
 def _request(
@@ -491,10 +492,67 @@ def test_2021_186_mints_checked_origin_with_separate_expiry() -> None:
     ] == [("2021-03-11", 4)]
 
 
+_2021_186_FIXED_TERM = (
+    "Tämä asetus tulee voimaan 11 päivänä maaliskuuta 2021. "
+    "Asetus on voimassa 30 päivään huhtikuuta 2021."
+)
+
+
+def _compose_2021_186_with_fixed_term(text: str) -> body.FinlandBaseBodyFragmentComputation:
+    store = get_corpus_store(readonly=True)
+    try:
+        archived = store.read_source("2021/186")
+    finally:
+        store.close()
+    if archived is None:
+        pytest.skip("2021/186 is not in this archive")
+    source = _2021_186_FIXED_TERM.encode()
+    assert archived.count(source) == 1
+    request = _request(
+        "2021/186",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+        payload_override=archived.replace(source, text.encode()),
+    )
+    return body.compute_finland_body_fragment_composition(request)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("Tämä asetus", "Tämä  asetus"),
+        ("asetus tulee", "asetus\ntulee"),
+        ("Tämä asetus", "Tämä\nasetus"),
+        ("Tämä asetus", "  Tämä asetus"),
+        ("Tämä asetus", "Tämä\u00a0asetus"),
+        ("huhtikuuta 2021.", "huhtikuuta 2021.  "),
+        ("huhtikuuta 2021.", "huhtikuuta 2021.\u00a0"),
+        ("huhtikuuta 2021.", "huhtikuuta 2021.\n"),
+    ],
+)
+def test_original_source_preserves_bare_expiry_with_whitespace(before: str, after: str) -> None:
+    assert _2021_186_FIXED_TERM.count(before) == 1
+    text = _2021_186_FIXED_TERM.replace(before, after)
+    composition = _compose_2021_186_with_fixed_term(text)
+    assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+    assert composition.source_owned_closure.closed
+    assert composition.fpcp is not None
+    occurrences = composition.fpcp.account.temporal_occurrences
+    assert [(occ.expression_kind, occ.payload.calendar_date) for occ in occurrences] == [
+        (TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT, "2021-03-11"),
+        (TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_EXPIRY, "2021-04-30"),
+    ]
+    commencement, expiry = text.split(". ", maxsplit=1)
+    for occurrence, surface in zip(occurrences, (commencement.strip() + ".", expiry.strip()), strict=True):
+        witness = occurrence.syntax_witness
+        assert text[witness.char_span_start:witness.char_span_end] == surface
+        assert witness.surface_text_digest == leaf_hash("fi.fpcp.surface_text", {"text": surface})
+
+
 @pytest.mark.parametrize(
     ("antecedent", "expiry"),
     [
         ("Tämä asetus", "Laki on voimassa 30 päivään huhtikuuta 2021."),
+        ("Tämä\u00a0asetus", "Laki on voimassa 30 päivään huhtikuuta 2021."),
         ("Toinen asetus", "Asetus on voimassa 30 päivään huhtikuuta 2021."),
         ("Tämä asetus", "Toinen asetus on voimassa 30 päivään huhtikuuta 2021."),
         ("Tämä asetus", "Erityisasetus on voimassa 30 päivään huhtikuuta 2021."),
@@ -508,22 +566,9 @@ def test_2021_186_mints_checked_origin_with_separate_expiry() -> None:
     ],
 )
 def test_original_source_withholds_unbound_follow_on_expiry(antecedent: str, expiry: str) -> None:
-    store = get_corpus_store(readonly=True)
-    try:
-        archived = store.read_source("2021/186")
-    finally:
-        store.close()
-    if archived is None:
-        pytest.skip("2021/186 is not in this archive")
-    original = "Tämä asetus tulee voimaan 11 päivänä maaliskuuta 2021. Asetus on voimassa 30 päivään huhtikuuta 2021."
-    replacement = f"{antecedent} tulee voimaan 11 päivänä maaliskuuta 2021. {expiry}"
-    assert archived.count(original.encode()) == 1
-    request = _request(
-        "2021/186",
-        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
-        payload_override=archived.replace(original.encode(), replacement.encode()),
+    composition = _compose_2021_186_with_fixed_term(
+        f"{antecedent} tulee voimaan 11 päivänä maaliskuuta 2021. {expiry}",
     )
-    composition = body.compute_finland_body_fragment_composition(request)
     assert composition.outcome is FragmentCompositionOutcome.WITHHELD
     assert composition.source_owned_closure is not None
     assert all(

@@ -1558,15 +1558,16 @@ def _anaphoric_antecedent_years(
 
 def _bare_original_validity(previous: str, sentence: str) -> WholeLawValidityParse | None:
     """Bind the complete follow-on to the subject of its own commencement."""
-    words = sentence.removesuffix(".").casefold().split(maxsplit=3)
+    words = sentence.strip().removesuffix(".").casefold().split(maxsplit=3)
     if (
         len(words) != 4 or words[0] not in {"laki", "asetus", "päätös"}
         or words[1:3] != ["on", "voimassa"]
     ):
         return None
+    antecedent = " ".join(previous.split())
     if (
-        not previous.casefold().startswith(f"tämä {words[0]} ")
-        or not _proves_own_commencement_antecedent(previous)
+        not antecedent.casefold().startswith(f"tämä {words[0]} ")
+        or not _proves_own_commencement_antecedent(antecedent)
     ):
         return None
     remainder = words[3]
