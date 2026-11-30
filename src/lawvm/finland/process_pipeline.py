@@ -198,7 +198,7 @@ from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_SAMPLED,
 )
 from lawvm.finland.metadata import FinlandOperativeClauseSelection
-from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
+from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
     FinlandExactWholeSectionReplaceEligibilityAccount,
@@ -881,9 +881,71 @@ def _construct_checked_compiled_exact_section_replace(
     )
 
 
+def _base_unique_part_chapter_projection_matches(
+    terminal: CompiledExactSectionReplace,
+    selected_operation: AmendmentOp | None,
+    *,
+    scope_base: "IRNode | None",
+) -> bool:
+    """Admit only the checked parser form that omits an immutable Part prefix."""
+
+    from lawvm.core.ir import LegalAddress, LegalOperation
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+    from lawvm.finland.scope import checked_whole_section_replace_address
+
+    construction = terminal.occurrence.construction
+    source_target = construction.target.address
+    if (
+        scope_base is None
+        or source_target.root is not None
+        or source_target.special is not None
+        or source_target.ordinals
+        or tuple(kind for kind, _label in source_target.path)
+        != ("part", "chapter", "section")
+        or type(selected_operation) is not AmendmentOp
+        or selected_operation.op_type is not OpType.REPLACE
+        or type(selected_operation.lo) is not LegalOperation
+        or selected_operation.lo.action is not StructuralAction.REPLACE
+    ):
+        return False
+
+    part, chapter, section = source_target.path
+    base_target = checked_whole_section_replace_address(
+        LegalAddress(path=(("section", section[1]),)),
+        scope_base,
+    )
+    if base_target != source_target:
+        return False
+
+    tag = "chapter_scope_from_base_unique_section"
+    expected_confidence = ScopeConfidence(
+        tag=tag,
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter=chapter[1],
+    )
+    return (
+        part[0] == "part"
+        and chapter[0] == "chapter"
+        and section[0] == "section"
+        and selected_operation.lo.target == LegalAddress(path=(chapter, section))
+        and selected_operation.scope_provenance_tags == (tag,)
+        and selected_operation.scope_confidence == expected_confidence
+        and selected_operation.lo.provenance_tags == (tag,)
+        and selected_operation.lo.scope_confidence == expected_confidence
+    )
+
+
 def _check_compiled_section_scope_partition(
     handoff: FinlandCheckedCompiledExactSectionReplace,
     partition: ParserOperationPartitionAgreement | None,
+    *,
+    expected_affecting_work_id: str,
+    expected_affected_work_id: str,
 ) -> None:
     """Join a scoped compiled target to the same selected parser occurrence."""
 
@@ -893,6 +955,14 @@ def _check_compiled_section_scope_partition(
     ):
         return
     source_revision = partition.evidence.inputs.source_revision if partition is not None else None
+    population_request = handoff.account.source_population.request
+    process_identity_matches = (
+        partition is not None
+        and population_request.affecting_work_id == expected_affecting_work_id
+        and population_request.affected_work_id == expected_affected_work_id
+        and partition.evidence.inputs.affecting_work_id == expected_affecting_work_id
+        and partition.evidence.inputs.affected_work_id == expected_affected_work_id
+    )
     for terminal in handoff.account.member_terminals:
         if type(terminal) is not CompiledExactSectionReplace:
             continue
@@ -906,15 +976,23 @@ def _check_compiled_section_scope_partition(
             len(selected) != len(handoff.account.member_terminals)
             or source_revision is None
             or source_revision.record_leaf_hash != occurrence.source.formula_account.source_witness_record_leaf_hash
+            or not process_identity_matches
             or op is None
             or span is None
             or not span[0] <= start < end <= span[1]
-            or op.target != occurrence.construction.target.address
+            or (
+                op.target != occurrence.construction.target.address
+                and not _base_unique_part_chapter_projection_matches(
+                    terminal,
+                    selected[order] if order < len(selected) else None,
+                    scope_base=handoff.account.scope_base,
+                )
+            )
         ):
             _raise_fixed_date_plan_route_admission(
                 "FI_FIXED_DATE_PLAN_ROUTE_CHAPTER_SCOPE_MISMATCH",
                 "checked_handoff.account.member_terminals",
-                "join the compiled target to the selected parser occurrence and its proved base scope",
+                "join the compiled target to the selected parser occurrence, current work pair, and unique immutable-base scope",
             )
 
 
@@ -6374,6 +6452,8 @@ def _process_muutoslaki_resolved_body(
             _check_compiled_section_scope_partition(
                 checked_handoff,
                 partitions[0] if len(partitions) == 1 and type(partitions[0]) is ParserOperationPartitionAgreement else None,
+                expected_affecting_work_id=amendment_id,
+                expected_affected_work_id=engine_statute_id(ctx.id),
             )
             # Non-redirect retention: unit compile as public shadow beside incumbent.
             if (
