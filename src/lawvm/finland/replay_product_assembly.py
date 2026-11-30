@@ -83,6 +83,7 @@ from lawvm.finland.replay_products import (
     validate_replay_products,
 )
 from lawvm.finland.transparent_direct_section_family_assembly import (
+    TransparentDirectSectionFamilyAssemblyRefusal,
     TransparentFamilyAssemblyBinding,
     _evaluate_transparent_family_selected_state_admitted,
     evaluate_transparent_direct_section_family_assembly,
@@ -607,14 +608,20 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     {"kind": refusal_kind.value, "detail": message},
                 ),
             )
-            evaluation = replace(
-                evaluation,
-                private_history_refusal=refusal,
-                reason_code=(
-                    f"{evaluation.reason_code};private_history_refused:"
-                    f"{refusal.refusal_kind}"
-                ),
-            )
+            # The attempted build now supplies the cause of the missing history.
+            # Keep the independent source-scope facts recorded after the first clause.
+            _, separator, scope = evaluation.reason_code.partition(";")
+            cause = refusal.detail or refusal.refusal_kind.value
+            raise TransparentDirectSectionFamilyAssemblyRefusal(
+                evaluation=replace(
+                    evaluation,
+                    private_history_refusal=refusal,
+                    reason_code=(
+                        f"selected_legal_state_cut_unavailable:private_history_refused:"
+                        f"{cause}{separator}{scope}"
+                    ),
+                )
+            ) from exc
         if private_history:
             if planned_genesis_origin is not None:
                 if base_seed_crosswalk is None:

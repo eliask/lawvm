@@ -1693,13 +1693,14 @@ def test_replay_cli_without_strict_does_not_serve_a_weaker_value(
             "--json",
         ],
     )
-    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as caught:
+    with pytest.raises(SystemExit) as caught:
         cli.main()
-    evaluation = caught.value.evaluation
-    assert evaluation.selected_legal_state_present is False
-    assert "history_not_compiled" in evaluation.reason_code
-    assert "private_history_refused" in evaluation.reason_code
-    assert capsys.readouterr().out == ""
+    assert caught.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "parent_source_terminal_unresolved:source_terminals[0]" in output.err
+    assert "history_not_compiled" not in output.err
+    assert "Sources cited by replay checks: 2026/87 (unresolved)" in output.err
 
 
 def test_contradicted_family_evaluation_cannot_mint_a_private_positive(
@@ -1880,7 +1881,7 @@ def test_private_history_expected_refusals_surface_as_typed_protected_refusal(
             == refusal_type.__name__
         )
         assert (
-            f";private_history_refused:{refusal_type.__name__}"
+            f":private_history_refused:{refusal_type.__name__}"
             in refused.reason_code
         )
         assert refused.selected_legal_state_present is False
