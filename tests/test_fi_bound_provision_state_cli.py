@@ -255,6 +255,11 @@ def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch:
     sibling = runtime.resolve(provision="section:1", as_of="2021-04-30")
     assert sibling["provision_status"] == "selected" and sibling["text"]["available"]
     assert "timeline_broken_at" not in sibling
+    changed = runtime.resolve(provision="section:2/subsection:1", as_of="2021-04-30")
+    assert changed["provision_status"] == "timeline_unverified"
+    missing = runtime.resolve(provision="section:2/subsection:999", as_of="2021-04-30")
+    assert missing["provision_status"] == "address_not_found"
+    assert "timeline_broken_at" not in missing
 
     monkeypatch.setenv("LAWVM_ENABLE_TIMELINE_INTEGRITY_SURFACING", "0")
     still_withheld = runtime.resolve(provision="section:2", as_of="2021-04-30")
@@ -276,6 +281,19 @@ def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch:
     assert "Later independent wording." in later["text"]["rendered"]
     assert "timeline_broken_at" not in later
 
+    from lawvm.core.ir import LegalAddress, ProvisionTimeline
+    from lawvm.core.semantic_types import IRNodeKind
+
+    child_address = LegalAddress(path=(*address.path, ("subsection", "1")))
+    child = next(node for node in original.content.children if node.kind == IRNodeKind.SUBSECTION)
+    child_version = replace(later_version, content=replace(child, text="Independently selected subsection."))
+    child_timeline = ProvisionTimeline(address=child_address, versions=(child_version,))
+    child_runtime = replace(runtime, timelines={**runtime.timelines, child_address: child_timeline})
+    later_child = child_runtime.resolve(provision="section:2/subsection:1", as_of="2021-04-30")
+    assert later_child["provision_status"] == "selected"
+    assert "Independently selected subsection." in later_child["text"]["rendered"]
+    assert "timeline_broken_at" not in later_child
+
     positive = result.products
     request = positive._selected_legal_state_request
     assert request is not None and request.receiving_subject is not None
@@ -286,3 +304,58 @@ def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch:
     moved = replace(positive, _selected_legal_state_request=replace(request, instant="2021-03-10"))
     assert _checked_base_overrides(transferred, "2021/186") == ()
     assert _checked_base_overrides(moved, "2021/186") == ()
+
+    from lawvm.core.statute_validity import ValidityDisposition
+    from lawvm.provision_state_response import FixedTermSeamOverlay
+
+    monkeypatch.setattr(
+        "lawvm.provision_state_response._fixed_term_overlay",
+        lambda **_query: FixedTermSeamOverlay(
+            disposition=ValidityDisposition.EXPIRED,
+            diagnostic_code="",
+            valid_until="2021-04-30",
+            expires_on="2021-05-01",
+        ),
+    )
+    expired = runtime.resolve(provision="section:2", as_of="2021-05-01")
+    assert expired["provision_status"] == "expired"
+    assert expired["expires"] == "2021-05-01"
+    assert "timeline_broken_at" not in expired
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("subsection", ["introduced", "removed"])
+def test_same_instant_checked_replacement_accounts_for_changed_descendant_presence(
+    monkeypatch: pytest.MonkeyPatch, subsection: str,
+) -> None:
+    from lxml import etree
+
+    read_source = TransparentCorpusStore._read_source_bytes
+
+    def altered_amendment(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
+        raw = read_source(self, sid, lang)
+        if raw is None or sid != "2021/194" or lang != "fin":
+            return raw
+        root = etree.fromstring(raw)
+        ns = etree.QName(root).namespace
+        (section,) = root.findall(f".//{{{ns}}}section[{{{ns}}}num='2 §']")
+        if subsection == "introduced":
+            new = etree.SubElement(section, f"{{{ns}}}subsection")
+            content = etree.SubElement(new, f"{{{ns}}}content")
+            etree.SubElement(content, f"{{{ns}}}p").text = "Erillinen todistajamomentti."
+        else:
+            (old,) = section.findall(f"{{{ns}}}subsection")
+            (content,) = old.findall(f"{{{ns}}}content")
+            section.replace(old, content)
+        return etree.tostring(root, encoding="UTF-8", xml_declaration=True)
+
+    monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", altered_amendment)
+    runtime = compile_provision_state_runtime(statute_id="2021/186")
+    target = "section:2/subsection:2" if subsection == "introduced" else "section:2/subsection:1"
+    result = runtime.resolve(provision=target, as_of="2021-04-30")
+    assert result["provision_status"] == "timeline_unverified"
+    assert result["timeline_broken_at"]["amendment_id"] == "2021/194"
+    assert result["text"] == {"available": False, "rendered": ""}
+    assert result["version"] is None
+    absent = runtime.resolve(provision="section:2/subsection:999", as_of="2021-04-30")
+    assert absent["provision_status"] == "address_not_found"

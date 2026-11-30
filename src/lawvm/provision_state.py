@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import cast, Any, TextIO, TYPE_CHECKING
 
-from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, ProvisionTimeline, version_source_grouping_key
+from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
@@ -19,6 +19,7 @@ from lawvm.provision_state_response import (
     SPEC_VERSION,
     CommittedSourceLocatorProvider,
     ProvisionStateSpecVersion,
+    _CheckedBaseOverride,
     build_provision_state_response,
     invalid_query_payload,
     invalid_provision_selector_payload,
@@ -29,14 +30,7 @@ from lawvm.provision_state_response import (
 from lawvm.timeline_integrity import TimelineBreak
 
 if TYPE_CHECKING:
-    from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
     from lawvm.finland.replay_products import ReplayProducts
-
-
-@dataclass(frozen=True, slots=True)
-class _CheckedBaseOverride:
-    contribution: "TimelineProducedVersionRow"
-    superseded: "TimelineProducedVersionRow"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,15 +73,6 @@ class ProvisionStateRuntime:
                 query_type=query_type,
                 spec_version=self.spec_version,
             )
-        selection_breaks = ()
-        if self._checked_base_overrides and provision_query_diagnostic(as_of=as_of, query_type=query_type) is None:
-            selection_breaks = _legacy_base_override_breaks(
-                self._checked_base_overrides,
-                self.timelines,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-            )
         return build_provision_state_response(
             timelines=self.timelines,
             migration_events=self.migration_events,
@@ -108,7 +93,7 @@ class ProvisionStateRuntime:
             admission_context=self.absence_admission_context,
             required_effect_influence_account=self.required_effect_influence_account,
             spec_version=self.spec_version,
-            _selection_breaks=selection_breaks,
+            _checked_base_overrides=self._checked_base_overrides,
         )
 
 
@@ -307,43 +292,6 @@ def _checked_base_overrides(products: "ReplayProducts", work_id: str) -> tuple[_
             superseded=pair[CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION],
         ))
     return tuple(overrides)
-
-
-def _legacy_base_override_breaks(
-    overrides: tuple[_CheckedBaseOverride, ...],
-    timelines: Mapping[LegalAddress, ProvisionTimeline],
-    *,
-    as_of: str,
-    query_type: str,
-    territory: str | None,
-) -> tuple[TimelineBreak, ...]:
-    from lawvm.core.timeline_selection import eligible, select_active_version_ex
-
-    breaks = []
-    for override in overrides:
-        address = override.superseded.address
-        superseded = override.superseded.final_version
-        contribution = override.contribution.final_version
-        timeline = timelines.get(address)
-        if (
-            timeline is None or not eligible(contribution, as_of, query_type)
-            or contribution.content == superseded.content
-            or contribution not in timeline.versions
-            or select_active_version_ex(timeline, as_of=as_of, query_type=query_type, territory=territory).version
-            != superseded
-        ):
-            continue
-        breaks.append(TimelineBreak(
-            amendment_id=version_source_grouping_key(contribution),
-            diagnostic_code="selection.checked_same_instant_override_unverified",
-            scope="address",
-            target_address=address,
-            target_unit_kind=address.path[-1][0],
-            target_section=address.leaf_label(),
-            effective=contribution.effective,
-            reason="The amendment replaces the original wording at commencement, but this reader selected the original.",
-        ))
-    return tuple(breaks)
 
 
 def _source_xml_provider(
