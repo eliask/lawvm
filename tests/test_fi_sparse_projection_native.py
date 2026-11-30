@@ -648,6 +648,7 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
     expected[historical_key] = {(0, False)}
     observations = {key: set[tuple[int, bool]]() for key in expected}
     observed_history: list[AppliedGroupMemberEvidence] = []
+    historical_residuals: set[tuple[str, str, str]] = set()
 
     def observe(process: FinlandCompositionProcessEvidence) -> tuple[sparse.FiSparseProjectionResidual, ...]:
         residuals = checked_projection(process)
@@ -666,6 +667,12 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
             observations[key].add(
                 (_member_capture_count(process, member), missing_original)
             )
+            if key == historical_key:
+                historical_residuals.update(
+                    (residual.reason.value, residual.path, residual.detail)
+                    for residual in residuals
+                    if residual.operation is operation
+                )
             if key == historical_key and all(prior is not member for prior in observed_history):
                 observed_history.append(member)
         return residuals
@@ -677,6 +684,13 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
         replay_xml_for_test("2013/588", as_of="2020-01-01", mode="legal_pit", quiet=True)
 
     assert observations == expected
+    [(reason, path, detail)] = historical_residuals
+    assert reason == "historical_citation_custody_unresolved"
+    assert path == "projection.capture.historical_citation"
+    assert "resolved part:2/chapter:4/section:26a/subsection:1" in detail
+    assert "local insertion record for 2017/590" in detail
+    assert "replacement cites that insertion" in detail
+    assert "insertion was effective earlier" in detail
     disagreement = refusal.value.finland_disagreement
     findings = disagreement.findings
     assert any(finding.path.endswith("complete_section_replace_audit_refinement.riders") for finding in findings)
