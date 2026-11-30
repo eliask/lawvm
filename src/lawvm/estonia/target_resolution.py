@@ -27,6 +27,7 @@ from lawvm.core.target_resolution import (
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.xml_parse import parse_corpus_xml
 
 if TYPE_CHECKING:
     XmlElement = ET.Element[str]
@@ -3747,7 +3748,7 @@ def _ee_read_cited_item_section(
 
 def _ee_cited_item_html_paragraphs(html: str) -> tuple[etree._Element, ...]:
     try:
-        body = etree.fromstring(f"<body>{html}</body>".encode())
+        body = parse_corpus_xml(f"<body>{html}</body>".encode())
     except etree.XMLSyntaxError:
         return ()
     if (
@@ -3937,7 +3938,7 @@ def _ee_closed_numbered_regulation_paragraphs(
 ) -> tuple[str, ...]:
     """Read one closed paragraph per heading or numbered body operand."""
     try:
-        root = etree.fromstring(f"<body>{html}</body>".encode())
+        root = parse_corpus_xml(f"<body>{html}</body>".encode())
     except etree.XMLSyntaxError:
         return ()
     if len(root) <= int(has_heading) or (root.text or "").strip():
@@ -3966,11 +3967,14 @@ def _ee_closed_numbered_regulation_paragraphs(
 
 def _ee_target_publication_matches(raw: bytes, cited: _EECitedRegulation, printed: str) -> bool:
     try:
-        target = ET.fromstring(raw)
-    except ET.ParseError:
+        target = parse_corpus_xml(raw)
+    except etree.XMLSyntaxError:
         return False
     titles = target.findall("{*}aktinimi/{*}nimi/{*}pealkiri")
-    if len(titles) != 1 or _ee_normalized_work_title("".join(titles[0].itertext())) != _ee_normalized_work_title(cited.title):
+    if len(titles) != 1:
+        return False
+    title = "".join(cast(Iterable[str], titles[0].itertext()))
+    if _ee_normalized_work_title(title) != _ee_normalized_work_title(cited.title):
         return False
     metadata = target.findall("{*}metaandmed")
     if len(metadata) != 1:
@@ -4660,7 +4664,7 @@ def _judgment_decision(root: XmlElement) -> str:
     if len(containers) != 1 or not containers[0].text:
         return ""
     try:
-        document = etree.fromstring(containers[0].text, etree.HTMLParser(no_network=True, recover=False))
+        document = etree.fromstring(containers[0].text, parser=etree.HTMLParser(no_network=True, recover=False))
     except etree.XMLSyntaxError:
         return ""
     body = document.find("body") if document is not None else None
