@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal
 from collections.abc import Callable, Sequence
 
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
-from lawvm.finland.johtolause.surface_model import SurfaceClause
+from lawvm.finland.johtolause.surface_model import SurfaceClause, SurfaceVerbGroup
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -45,6 +45,9 @@ class GrammarDeclineEvidence:
     token_text: str | None = None
     source_span: tuple[int, int] | None = None
     annotation_source_span: tuple[int, int] | None = None
+    # These groups describe what was recognized. A later unknown term can
+    # change their meaning (for example by introducing an exception).
+    provisional_groups: tuple[SurfaceVerbGroup, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.reason:
@@ -93,6 +96,7 @@ def _grammar_decline_evidence(
     tokens: Sequence[Token],
     source_text: str | None,
     annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None,
+    provisional_groups: tuple[SurfaceVerbGroup, ...],
 ) -> GrammarDeclineEvidence:
     """Keep the normalized clause and the source coordinates of the decline."""
     reason = str(decline) or "OutOfScope"
@@ -118,6 +122,7 @@ def _grammar_decline_evidence(
         token_text=token_text,
         source_span=source_span,
         annotation_source_span=annotation_source_span,
+        provisional_groups=provisional_groups,
     )
 
 
@@ -144,6 +149,7 @@ def parse_tokens_production(
     source_text: str | None = None,
     annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None = None,
     source_expression_recorder: "SourceExpressionParseObserver | None" = None,
+    retain_provisional_groups: bool = False,
 ) -> ProductionParseResult:
     """Parse ``tokens`` with the grammar; a decline yields an empty clause.
 
@@ -158,14 +164,18 @@ def parse_tokens_production(
         parse as grammar_parse,
     )
 
+    observed: list[SurfaceVerbGroup] | None = [] if retain_provisional_groups else None
     try:
         clause = grammar_parse(
             tokens,
             jolloin_renumber_pairs=jolloin_renumber_pairs or None,
             source_expression_recorder=source_expression_recorder,
+            observe_groups=observed.extend if observed is not None else None,
         )
     except GrammarOutOfScope as decline:
-        evidence = _grammar_decline_evidence(decline, tokens, source_text, annotation_source_span_at)
+        evidence = _grammar_decline_evidence(
+            decline, tokens, source_text, annotation_source_span_at, tuple(observed or ()),
+        )
         if source_expression_recorder is not None:
             source_expression_recorder.record_parser_decline(evidence.reason)
         return ProductionParseResult(

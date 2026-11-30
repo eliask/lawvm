@@ -148,3 +148,45 @@ def test_archived_decline_report_exposes_parser_coordinates(capsys, sid, span_fi
     out = capsys.readouterr().out
     assert evidence["parser_text"] in out
     assert f"{label} (normalized clause): ({start}, {end})" in out
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_archived_partial_output_retains_syntax_without_emitting_ops(capsys, as_json) -> None:
+    main(argparse.Namespace(sid="2026/410", ops=True, json=True))
+    record = json.loads(capsys.readouterr().out)
+    if "error" in record:
+        pytest.skip("2026/410 is not in this archive")
+    assert "provisional_groups" not in record
+    main(argparse.Namespace(sid="2026/410", ops=True, json=as_json, partial=True))
+    out = capsys.readouterr().out
+    if not as_json:
+        assert "The unresolved clause may qualify these groups." in out
+        assert "  kumota" in out
+        assert "  muuttaa" in out
+        assert "parsed ops (0)" in out
+        return
+    observed = json.loads(out)
+    groups = observed.pop("provisional_groups")
+    assert [(group["verb"], [node["label"] for node in group["nodes"]]) for group in groups] == [
+        ("kumota", ["8"]),
+        ("muuttaa", ["14"]),
+    ]
+    assert observed == record
+    assert observed["parsed_ops"] == []
+
+
+def test_archived_partial_output_preserves_exception(capsys) -> None:
+    main(argparse.Namespace(sid="1994/318", ops=True, json=True, partial=True))
+    record = json.loads(capsys.readouterr().out)
+    if "error" in record:
+        pytest.skip("1994/318 is not in this archive")
+    replace_group = next(group for group in record["provisional_groups"] if group["verb"] == "muuttaa")
+    assert [
+        (block["scope_label"], target["label"])
+        for block in replace_group["nodes"]
+        for target in block.get("targets", [])
+        if target["is_exception"]
+    ] == [
+        ("7", "73"),
+    ]
+    assert record["parsed_ops"] == []

@@ -607,6 +607,7 @@ def parse_clause(
     statute_id: str = "",
     totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
     source_expression_request: "SourceExpressionPopulationRequest | None" = None,
+    retain_provisional_groups: bool = False,
 ) -> ClauseParseResult:
     """Parse a Finnish amendment johtolause to ClauseAST.
 
@@ -625,6 +626,9 @@ def parse_clause(
     it, the maintained parse may still close a producer-derived whole-clause
     observation when unique retained footing exists; ordinary AST/ops and the
     request-free denominator stay independently conserved either way.
+
+    ``retain_provisional_groups`` retains the completed syntax groups in the
+    decline evidence for inspection. They do not enter the clause's AST.
 
     ``totality_policy`` is an explicit typed control. The low-level parser
     defaults to OFF; the production frontend compiler carries SAMPLED, and FULL
@@ -696,6 +700,7 @@ def parse_clause(
         source_text=parser_evidence.parser_text,
         annotation_source_span_at=parser_evidence.annotation_source_span_at,
         source_expression_recorder=source_expression_observer,
+        retain_provisional_groups=retain_provisional_groups,
     )
     _parsed = _production.clause
     parser_lane = _production.parser_lane

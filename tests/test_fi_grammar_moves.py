@@ -22,6 +22,7 @@ import pytest
 
 from lawvm.finland.johtolause.grammar import moves
 from lawvm.finland.johtolause.grammar.diff import _jsonify
+from lawvm.finland.johtolause.grammar.parser import parse
 from lawvm.core.recognizer import Cursor
 from lawvm.finland.johtolause.grammar.sections import _Scan
 from lawvm.finland.johtolause.lexer import tokenize
@@ -42,6 +43,14 @@ def _tokens(text: str):
 
 def _scan(text: str) -> _Scan:
     return _Scan(Cursor(_tokens(text)))
+
+
+def test_observation_cannot_supply_a_grammar_group() -> None:
+    prefilled = parse(_tokens("kumotaan 987 §.")).verb_groups
+    observed = list(prefilled)
+    expected = parse(_tokens("kumotaan 6 §."))
+    assert parse(_tokens("kumotaan 6 §."), observe_groups=observed.extend) == expected
+    assert tuple(observed) == (*prefilled, *expected.verb_groups)
 
 
 def _node_fields(node: object) -> Optional[dict]:

@@ -14002,6 +14002,11 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="also dump the parsed op codes",
     )
     fi_parse_explain_p.add_argument(
+        "--partial",
+        action="store_true",
+        help="show provisional syntax recognized before a grammar decline",
+    )
+    fi_parse_explain_p.add_argument(
         "--json",
         action="store_true",
         help="emit JSON",

@@ -32,7 +32,7 @@ is owned by the section family and never grabbed by the chapter container
 recognizer; the container family declines bare-section shapes itself.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Literal
 
@@ -4825,13 +4825,15 @@ def parse(
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     *,
     source_expression_recorder: "SourceExpressionParseObserver | None" = None,
+    observe_groups: Callable[[tuple[SurfaceVerbGroup, ...]], None] | None = None,
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 
     Includes the native ``jolloin`` consequence-renumber group: when ``jolloin_renumber_pairs`` is
     supplied, the ``JOLLOIN_MOVE`` positions consumed during parsing build a
     synthetic SIIRTAA verb group prepended at index 0. Raises :class:`OutOfScope`
-    for any clause outside the wired families.
+    for any clause outside the wired families. The diagnostic caller may
+    observe groups the driver completed before it declined.
     """
     source_text = " ".join(t.text for t in tokens if t.text)
 
@@ -4909,6 +4911,8 @@ def parse(
                 for surface_group in first_surface_groups
             )
         verb_groups.extend(first_surface_groups)
+        if observe_groups is not None:
+            observe_groups(first_surface_groups)
 
     # Subsequent verb groups, with the old outer loop's verb-seeking skip.
     while not scan.cur.at_end:
@@ -4981,6 +4985,8 @@ def parse(
             scan.goto(saved)
             break
         verb_groups.extend(parsed_group.verb_groups)
+        if observe_groups is not None:
+            observe_groups(parsed_group.verb_groups)
 
     # Native jolloin renumber group: build the synthetic SIIRTAA verb group from
     # the consumed JOLLOIN_MOVE positions + their captured anchor contexts and
