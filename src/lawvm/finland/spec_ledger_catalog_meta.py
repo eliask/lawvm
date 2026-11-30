@@ -78,6 +78,8 @@ _FI_RULE_ROLES: dict[str, RuleRole] = {
     "fi.section_ref_pykala_prefix": "S",
     "fi.part_ref": "S",
     "fi.appendix_ref": "S",
+    "fi.lettered_appendix_item_ref": "S",
+    "fi.insertion_lettered_appendix": "S",
     "fi.nimike_ref": "S",
     "fi.chapter_ref_reversed": "S",
     "fi.coordinated_part_chapter_heading_ref": "S",
@@ -248,6 +250,14 @@ _FI_RULE_FALSIFIERS: dict[str, str] = {
     "fi.section_ref_pykala_prefix": "An oracle triple where a 'pykälien N, M ...' prefix citation targeted a section not in the listed set.",
     "fi.part_ref": "An oracle triple where a '<n> osa' citation targeted a part other than live part <n>.",
     "fi.appendix_ref": "An oracle triple where a 'liite' citation targeted something other than the statute appendix.",
+    "fi.lettered_appendix_item_ref": (
+        "An amendment and its consolidation show that 'liitteen E 2 kohta' changes a unit "
+        "other than item 2 of appendix E."
+    ),
+    "fi.insertion_lettered_appendix": (
+        "An amendment and its consolidation show that 'lakiin uusi liite F' changes an existing "
+        "appendix or inserts a unit below a provision instead of adding appendix F to the statute."
+    ),
     "fi.nimike_ref": "An oracle triple where a bare nimike citation targeted something other than the statute's own title.",
     "fi.chapter_ref_reversed": "An oracle triple where a reversed-order chapter citation spanned chapters other than the intended range.",
     "fi.coordinated_part_chapter_heading_ref": "An oracle triple where the coordinated heading citation targeted a container other than the named part-and-chapter heading.",
