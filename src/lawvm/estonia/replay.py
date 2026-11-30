@@ -18,6 +18,7 @@ import sys
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -1396,6 +1397,7 @@ def _ee_precompose_pending_amendment_text_patches(
     *,
     refs: tuple[AmendmentRef, ...],
     amendment_xml_by_ref: dict[str, bytes],
+    read_prior_publication: Callable[[str], bytes | None] | None = None,
 ) -> tuple[list[LegalOperation], tuple[CompileAdjudication, ...]]:
     """Apply explicit amendments to not-yet-live amendment payloads.
 
@@ -1450,6 +1452,7 @@ def _ee_precompose_pending_amendment_text_patches(
                         f"ee/{later_ref.aktViide}",
                         target_title=earlier_title,
                         target_source_xml=earlier_xml,
+                        read_prior_publication=read_prior_publication,
                         ref_effective=later_ref.joustumine,
                         adjudications_out=adjudications,
                     )
@@ -2110,6 +2113,14 @@ def replay_ee_to_pit(
     ]
     cancellation_filter_adjudications: list[CompileAdjudication] = []
     successful_amendment_xml_cache: dict[str, bytes] = {}
+
+    def read_prior_publication(akt_viide: str) -> bytes | None:
+        try:
+            return _ee_fetch_rt_xml_cached(akt_viide, _archive, successful_amendment_xml_cache)
+        except _EE_AMENDMENT_FETCH_EXPECTED_ERRORS:
+            # The statutory reader records the unresolved imprint at its clause.
+            return None
+
     cancelled_pending_result = _ee_filter_cancelled_pending_refs(
         sorted(pair_plan.amendments_to_apply, key=_ee_ref_sort_key),
         target_title=base.title,
@@ -2194,6 +2205,7 @@ def replay_ee_to_pit(
                 target_title=base.title,
                 target_statute=base,
                 target_source_xml=base_xml,
+                read_prior_publication=read_prior_publication,
                 ref_effective=ref.joustumine,
                 has_earlier_same_act_slice=any(
                     candidate.joustumine < ref.joustumine
@@ -2278,6 +2290,7 @@ def replay_ee_to_pit(
         all_ops,
         refs=tuple(to_apply),
         amendment_xml_by_ref=amendment_xml_by_ref,
+        read_prior_publication=read_prior_publication,
     )
     if precomposition_adjudications:
         _log(f"Pending amendment precompositions: {len(precomposition_adjudications)}")
@@ -2314,6 +2327,7 @@ def replay_ee_to_pit(
                     target_title=base.title,
                     target_statute=base,
                     target_source_xml=base_xml,
+                    read_prior_publication=read_prior_publication,
                     ref_effective=ref.joustumine,
                     has_earlier_same_act_slice=any(
                         candidate.aktViide == ref.aktViide

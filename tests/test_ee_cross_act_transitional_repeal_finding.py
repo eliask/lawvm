@@ -208,6 +208,10 @@ def test_archived_dated_repeal_needs_its_exact_work_publication_and_separate_per
     with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
         amender = archive.get("https://www.riigiteataja.ee/akt/13361493.xml")
         target = archive.get("https://www.riigiteataja.ee/akt/103022011005.xml")
+        prior_publications = {
+            ident: archive.get(f"https://www.riigiteataja.ee/akt/{ident}.xml")
+            for ident in ("28551", "13196585")
+        }
     assert amender and target
     source = ET.fromstring(amender)
     chapter = next(
@@ -297,6 +301,7 @@ def test_archived_dated_repeal_needs_its_exact_work_publication_and_separate_per
         ET.tostring(source, encoding="utf-8"), "ee/13361493", target_title=base.title,
         target_statute=base, target_source_xml=target, ref_effective="2012-01-01",
         has_earlier_same_act_slice=True, adjudications_out=findings,
+        read_prior_publication=prior_publications.get,
     )
     assert all(op.witness_rule_id != _DATED_RULE for op in ops)
     carried = [finding for finding in findings if finding.kind == _RULE_ID]
@@ -309,6 +314,155 @@ def test_archived_dated_repeal_needs_its_exact_work_publication_and_separate_per
     assert _sections_by_label(result.statute.body)["1"] == _sections_by_label(base.body)["1"]
     for op in result.filter_result.accepted_items:
         assert "1–25" not in op.raw_text and "alates 2012. aasta 1. juulist" not in op.raw_text
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_dated_repeal_cannot_use_only_the_selected_target_metadata() -> None:
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        amender = archive.get("https://www.riigiteataja.ee/akt/13361493.xml")
+        target = archive.get("https://www.riigiteataja.ee/akt/103022011005.xml")
+    assert amender and target
+    findings: list[CompileAdjudication] = []
+    ops = parse_ee_amendment_ops(
+        amender, "ee/13361493", target_title="Valla- ja linnaeelarve seadus",
+        target_source_xml=target, adjudications_out=findings,
+    )
+    assert all(op.witness_rule_id != _DATED_RULE for op in ops)
+    assert any(row.kind == _RULE_ID and row.detail["reason"] == "statutory_repeal_publication_unproved" for row in findings)
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+@pytest.mark.parametrize(("variant", "reason"), [
+    ("wrong original reference", "statutory_repeal_publication_unproved"),
+    ("two original references", "statutory_repeal_publication_unproved"),
+    ("wrong secondary reference", "statutory_repeal_publication_unproved"),
+    ("malformed competing imprint", "statutory_repeal_publication_unproved"),
+    ("foreign title rival", "statutory_repeal_publication_unproved"),
+    ("secondary act targets another work", "statutory_repeal_publication_unproved"),
+    ("secondary act names a different original", "statutory_repeal_publication_unproved"),
+    ("governing consent", "statutory_repeal_temporal_frame_unread"),
+    ("governing deferral", "statutory_repeal_temporal_frame_unread"),
+    ("governing application elsewhere in chapter", "statutory_repeal_temporal_frame_unread"),
+    ("commencement conflicts with publisher record", "statutory_repeal_temporal_frame_unread"),
+    ("source revision identifies another act", "statutory_repeal_source_frame_unproved"),
+    ("unrelated consent", None),
+])
+def test_dated_reader_checks_independent_publications_and_final_commencement(
+    variant: str, reason: str | None,
+) -> None:
+    from copy import deepcopy
+
+    from lawvm.estonia.replay import replay_ee_to_pit
+
+    with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
+        base_id, source_id = "103022011005", "13361493"
+        keys = {
+            ident: f"https://www.riigiteataja.ee/akt/{ident}.xml"
+            for ident in (base_id, source_id, "13196585")
+        }
+        base_raw, source_raw, prior_raw = (archive.get(keys[ident]) for ident in (base_id, source_id, "13196585"))
+        assert base_raw and source_raw and prior_raw
+        base, source = ET.fromstring(base_raw), ET.fromstring(source_raw)
+        initial_record = base.find("{*}metaandmed/{*}vastuvoetud/{*}avaldamismarge")
+        assert initial_record is not None
+        original_ref = initial_record.find("{*}aktViide")
+        assert original_ref is not None
+        note = next(
+            row for row in base.findall("{*}muutmismarge")
+            if row.findtext("{*}avaldamismarge/{*}aktViide") == "13196585"
+        )
+        if variant == "wrong original reference":
+            original_ref.text = source_id
+        elif variant == "two original references":
+            rival = deepcopy(original_ref)
+            rival.text = source_id
+            initial_record.append(rival)
+        elif variant == "wrong secondary reference":
+            secondary = note.find("{*}avaldamismarge/{*}aktViide")
+            assert secondary is not None
+            secondary.text = "28551"
+        elif variant == "malformed competing imprint":
+            duplicate = deepcopy(note)
+            publication = duplicate.find("{*}avaldamismarge")
+            assert publication is not None
+            article = publication.find("{*}RTartikkel")
+            assert article is not None
+            alternative = deepcopy(article)
+            alternative.text = "1"
+            publication.append(alternative)
+            base.append(duplicate)
+        elif variant == "foreign title rival":
+            names = base.find("{*}aktinimi/{*}nimi")
+            assert names is not None
+            ET.SubElement(names, "{urn:other}pealkiri").text = "Kohaliku omavalitsuse üksuse finantsjuhtimise seadus"
+        elif variant == "secondary act targets another work":
+            prior_raw = prior_raw.replace(
+                b"Valla ja linnaeelarve seaduses</b>", b"Riigieelarve seaduses</b>",
+            )
+            assert b"Riigieelarve seaduses</b>" in prior_raw
+        elif variant == "secondary act names a different original":
+            old_reference = "Valla ja linnaeelarve seaduses</b> (RT\u00a0I\u00a01993, 42, 615;".encode()
+            assert old_reference in prior_raw
+            prior_raw = prior_raw.replace(old_reference, old_reference.replace(b"42, 615;", b"42, 616;"))
+        elif variant == "governing application elsewhere in chapter":
+            schedule = next(
+                row for row in source.iterfind(".//{*}paragrahv")
+                if row.findtext("{*}paragrahvPealkiri") == "Seaduse rakendamine"
+            )
+            text = schedule.find("{*}loige/{*}sisuTekst/{*}tavatekst")
+            assert text is not None
+            text.text = "Käesoleva seaduse §-d 64–67 jõustuvad 2012. aasta 1. septembril."
+        elif variant == "commencement conflicts with publisher record":
+            ordinary = source.find("{*}metaandmed/{*}kehtivus/{*}kehtivuseAlgus")
+            assert ordinary is not None
+            ordinary.text = "2011-02-01"
+        elif variant == "source revision identifies another act":
+            identity = source.find("{*}metaandmed/{*}globaalID")
+            assert identity is not None
+            identity.text = "28551"
+        else:
+            commencement = next(
+                row for row in source.iterfind(".//{*}paragrahv")
+                if row.findtext("{*}paragrahvPealkiri") == "Seaduse jõustumine"
+            )
+            last = deepcopy(commencement[-1])
+            number, printed = last.find("{*}loigeNr"), last.find("{*}kuvatavNr")
+            text = last.find("{*}sisuTekst/{*}tavatekst")
+            assert number is not None and printed is not None and text is not None
+            number.text, printed.text = "3", "(3)"
+            text.text = {
+                "governing consent": "Käesoleva seaduse § 66 lõiget 1 kohaldatakse üksnes volikogu nõusolekul.",
+                "governing deferral": "Käesoleva seaduse § 66 lõige 1 jõustub 2012. aasta 1. septembril.",
+                "unrelated consent": "Käesoleva seaduse § 65 lõiget 1 kohaldatakse üksnes volikogu nõusolekul.",
+            }[variant]
+            commencement.append(last)
+
+        revisions = {
+            keys[base_id]: ET.tostring(base, encoding="utf-8"),
+            keys[source_id]: ET.tostring(source, encoding="utf-8"),
+            keys["13196585"]: prior_raw,
+        }
+
+        class ArchiveView:
+            def get(self, key: str) -> bytes | None:
+                return revisions[key] if key in revisions else archive.get(key)
+
+        dated = replay_ee_to_pit(base_id, "2012-01-01", archive=ArchiveView(), oracle_id="103022011007")
+
+    assert dated.error is None and dated.replayed is not None
+    sections = _sections_by_label(dated.replayed.body)
+    lowered = [op for op in dated.compiled_ops if op.witness_rule_id == _DATED_RULE]
+    assert not sections["26"].attrs.get("kehtetu")
+    if reason is None:
+        assert len(lowered) == 26 and sections["26_1"].attrs["kehtetu"] is True
+        assert not dated.divergences
+    else:
+        assert not lowered
+        assert not sections["1"].attrs.get("kehtetu") and not sections["26_1"].attrs.get("kehtetu")
+        assert any(
+            row.kind == _RULE_ID and row.detail["reason"] == reason and row.detail["strict_disposition"] == "block"
+            for row in dated.adjudications
+        )
 
 
 @pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
