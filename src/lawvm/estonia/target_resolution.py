@@ -27,6 +27,7 @@ from lawvm.core.target_resolution import (
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.xml_parse import parse_corpus_xml, parse_corpus_xml_target
 
 if TYPE_CHECKING:
     XmlElement = ET.Element[str]
@@ -3618,11 +3619,15 @@ def _ee_read_regulation_temporal_clause(text: str) -> _EERegulationTemporalClaus
     return None
 
 
-def _ee_published_regulation_day(metadata: XmlElement, path: str) -> date | None:
+def _ee_publication_scalar(metadata: XmlElement | etree._Element, path: str) -> str:
     nodes = metadata.findall(path)
     if len(nodes) != 1 or len(nodes[0]):
-        return None
-    value = (nodes[0].text or "").strip()
+        return ""
+    return (nodes[0].text or "").strip()
+
+
+def _ee_published_regulation_day(metadata: XmlElement | etree._Element, path: str) -> date | None:
+    value = _ee_publication_scalar(metadata, path)
     if _EE_PUBLISHED_CALENDAR_DAY_RE.fullmatch(value) is None:
         return None
     try:
@@ -3747,7 +3752,7 @@ def _ee_read_cited_item_section(
 
 def _ee_cited_item_html_paragraphs(html: str) -> tuple[etree._Element, ...]:
     try:
-        body = etree.fromstring(f"<body>{html}</body>".encode())
+        body = parse_corpus_xml(f"<body>{html}</body>".encode())
     except etree.XMLSyntaxError:
         return ()
     if (
@@ -3937,7 +3942,7 @@ def _ee_closed_numbered_regulation_paragraphs(
 ) -> tuple[str, ...]:
     """Read one closed paragraph per heading or numbered body operand."""
     try:
-        root = etree.fromstring(f"<body>{html}</body>".encode())
+        root = parse_corpus_xml(f"<body>{html}</body>".encode())
     except etree.XMLSyntaxError:
         return ()
     if len(root) <= int(has_heading) or (root.text or "").strip():
@@ -3964,34 +3969,97 @@ def _ee_closed_numbered_regulation_paragraphs(
     return tuple(clauses)
 
 
+class _EEPublicationXmlError(ValueError):
+    """The source exceeds the publication reader's XML profile."""
+
+
+class _EEPublicationProjection:
+    """Keep the original direct metadata and title branches while parsing the whole act."""
+
+    def __init__(self) -> None:
+        self._tree = etree.TreeBuilder()
+        self._depth = 0
+        self._retaining = False
+        self._retained_chars = 0
+        self._root_closed = False
+
+    def _charge(self, length: int) -> None:
+        self._retained_chars += length
+        # Legal publication fields are short. Large annex payloads belong outside
+        # this retained projection, and a large retained branch must fail closed.
+        if self._retained_chars > 1024 * 1024:
+            raise _EEPublicationXmlError("Publication metadata exceeds the retained XML budget.")
+
+    def start(self, tag: str | bytes, attrib: dict[str | bytes, str | bytes]) -> None:
+        self._depth += 1
+        if self._depth == 1:
+            self._tree.start(tag, {})
+        elif self._depth == 2:
+            self._retaining = etree.QName(tag).localname in {"metaandmed", "aktinimi"}
+        if self._retaining:
+            self._charge(len(tag) + sum(len(k) + len(v) for k, v in attrib.items()))
+            self._tree.start(tag, attrib)
+
+    def end(self, tag: str | bytes) -> None:
+        if self._retaining or self._depth == 1:
+            self._tree.end(tag)
+        if self._depth == 2:
+            self._retaining = False
+        if self._depth == 1:
+            self._root_closed = True
+        self._depth -= 1
+
+    def data(self, data: str | bytes) -> None:
+        if self._retaining:
+            self._charge(len(data))
+            self._tree.data(data)
+
+    def comment(self, text: str | bytes) -> None:
+        if self._retaining:
+            self._charge(len(text) + 1)
+            self._tree.comment(text)
+
+    def pi(self, target: str, text: str) -> None:
+        if self._retaining:
+            self._charge(len(target) + len(text))
+            self._tree.pi(target, text)
+
+    def doctype(self, _name: str, _public_id: str | None, _system_id: str | None) -> None:
+        raise _EEPublicationXmlError("Publication metadata cannot declare a document type.")
+
+    def close(self) -> etree._Element | None:
+        # lxml calls close on malformed input too. Do not mask its syntax error
+        # by closing an incomplete retained tree.
+        return self._tree.close() if self._root_closed else None
+
+
 def _ee_target_publication_matches(raw: bytes, cited: _EECitedRegulation, printed: str) -> bool:
     try:
-        target = ET.fromstring(raw)
-    except ET.ParseError:
+        target = parse_corpus_xml_target(raw, _EEPublicationProjection())
+    except (etree.XMLSyntaxError, _EEPublicationXmlError):
+        return False
+    if target is None:
         return False
     titles = target.findall("{*}aktinimi/{*}nimi/{*}pealkiri")
-    if len(titles) != 1 or _ee_normalized_work_title("".join(titles[0].itertext())) != _ee_normalized_work_title(cited.title):
+    if len(titles) != 1:
+        return False
+    title = "".join(cast(Iterable[str], titles[0].itertext()))
+    if _ee_normalized_work_title(title) != _ee_normalized_work_title(cited.title):
         return False
     metadata = target.findall("{*}metaandmed")
     if len(metadata) != 1:
         return False
     meta = metadata[0]
-    if any(len(meta.findall(xpath)) != 1 for xpath in (
-        "{*}valjaandja", "{*}vastuvoetud/{*}aktikuupaev", "{*}vastuvoetud/{*}aktiNr",
-    )):
-        return False
-    issuer = meta.findtext("{*}valjaandja", "").strip().casefold()
+    issuer = _ee_publication_scalar(meta, "{*}valjaandja").casefold()
     if issuer == "vabariigi valitsus":
         issuer = "vabariigi valitsuse"
     elif issuer.endswith("minister"):
         issuer = issuer.removesuffix("minister") + "ministri"
     else:
         return False
-    enactment = meta.findtext("{*}vastuvoetud/{*}aktikuupaev", "")[:10]
-    number = meta.findtext("{*}vastuvoetud/{*}aktiNr", "").strip()
-    try:
-        enacted = date.fromisoformat(enactment)
-    except ValueError:
+    enacted = _ee_published_regulation_day(meta, "{*}vastuvoetud/{*}aktikuupaev")
+    number = _ee_publication_scalar(meta, "{*}vastuvoetud/{*}aktiNr")
+    if enacted is None or not number:
         return False
     if cited.instrument != f"{issuer} {enacted.day}. {_EE_REGULATION_MONTHS[enacted.month - 1]} {enacted.year}. a nr {number}":
         return False
@@ -4001,13 +4069,10 @@ def _ee_target_publication_matches(raw: bytes, cited: _EECitedRegulation, printe
     if len(editions) != 1:
         return False
     edition = editions[0]
-    try:
-        published = date.fromisoformat(edition.findtext("{*}avaldamineKuupaev", "")[:10])
-    except ValueError:
-        return False
-    journal = edition.findtext("{*}RTosa", "").strip()
-    article = edition.findtext("{*}RTartikkel", "").strip()
-    return printed == f"{journal}, {published:%d.%m.%Y}, {article}"
+    published = _ee_published_regulation_day(edition, "{*}avaldamineKuupaev")
+    journal = _ee_publication_scalar(edition, "{*}RTosa")
+    article = _ee_publication_scalar(edition, "{*}RTartikkel")
+    return bool(published and journal and article and printed == f"{journal}, {published:%d.%m.%Y}, {article}")
 
 
 _EE_SINGLE_WORK_AMENDMENT_LIST_RE = compile_classifier_regex(
@@ -4660,7 +4725,7 @@ def _judgment_decision(root: XmlElement) -> str:
     if len(containers) != 1 or not containers[0].text:
         return ""
     try:
-        document = etree.fromstring(containers[0].text, etree.HTMLParser(no_network=True, recover=False))
+        document = etree.fromstring(containers[0].text, parser=etree.HTMLParser(no_network=True, recover=False))
     except etree.XMLSyntaxError:
         return ""
     body = document.find("body") if document is not None else None
