@@ -432,6 +432,19 @@ def test_commencement_exception_cannot_be_borrowed_from_an_adjacent_annex_or_sub
 
 
 @pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_effectiveness_of_court_decision_is_not_commencement_of_its_enclosing_act() -> None:
+    from contextlib import closing
+
+    with closing(open_rt_archive(readonly=True)) as archive:
+        for source_id in ("1047192", "171515"):
+            original = fetch_rt_xml(source_id, archive)
+            assert "Kohtuotsus või määrus jõustub" in original.decode()
+            commencement = _extract_old_format_commencement_effects(ET.fromstring(original))
+            assert not commencement.inline
+            assert not commencement.unresolved
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
 def test_compound_enabling_exception_withholds_wrongly_dated_medicines_amendment() -> None:
     from contextlib import closing
 
