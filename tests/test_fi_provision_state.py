@@ -69,10 +69,9 @@ def _subsection(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SUBSECTION, label=label, text=text)
 
 
-def _timeline(*, expires: str = "") -> dict[LegalAddress, ProvisionTimeline]:
-    address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+def _timeline(*, expires: str = "", source_statute_id: str = "2019/1") -> dict[LegalAddress, ProvisionTimeline]:
     content = _section("A provision duty.")
-    return _timeline_with_content(content, expires=expires)
+    return _timeline_with_content(content, expires=expires, source_statute_id=source_statute_id)
 
 
 def _timeline_with_content(
@@ -80,6 +79,7 @@ def _timeline_with_content(
     *,
     expires: str = "",
     raw_text: str = "Section 1 is replaced with a new duty.",
+    source_statute_id: str = "2019/1",
 ) -> dict[LegalAddress, ProvisionTimeline]:
     address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
     version = ProvisionVersion(
@@ -88,7 +88,7 @@ def _timeline_with_content(
         expires=expires,
         content=content,
         source=OperationSource(
-            statute_id="2019/1",
+            statute_id=source_statute_id,
             title="Amending Act",
             enacted="2019-12-01",
             effective="2020-01-01",
@@ -248,7 +248,8 @@ def test_provision_state_masks_descendant_under_selected_chapter_tombstone() -> 
     assert payload["text"]["available"] is False
 
 
-def test_operation_source_locator_anchors_exact_raw_quote_in_source_xml() -> None:
+@pytest.mark.parametrize("source_statute_id", ["2019/1", "1/2019"])
+def test_operation_source_locator_anchors_exact_raw_quote_in_source_xml(source_statute_id: str) -> None:
     source_xml = (
         b"""
         <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
@@ -267,15 +268,16 @@ def test_operation_source_locator_anchors_exact_raw_quote_in_source_xml() -> Non
     ]
     expected_digest = hashlib.sha256(source_xml).hexdigest()
 
+    timelines = _timeline(source_statute_id=source_statute_id)
     without_span = build_provision_state_response(
-        timelines=_timeline(),
+        timelines=timelines,
         statute_id="2000/1",
         jurisdiction="fi",
         provision="section:1",
         as_of="2021-01-01",
     )
     payload = build_provision_state_response(
-        timelines=_timeline(),
+        timelines=timelines,
         statute_id="2000/1",
         jurisdiction="fi",
         provision="section:1",
@@ -285,7 +287,10 @@ def test_operation_source_locator_anchors_exact_raw_quote_in_source_xml() -> Non
 
     locator = payload["source_locator"]
     witness = locator["detail"]["source_witness"]
+    assert payload["source"]["statute_id"] == source_statute_id
     assert locator["artifact_kind"] == "operation_source_statute_xml"
+    assert locator["statute_id"] == "2019/1"
+    assert locator["document_uri"] == "finlex://sd/2019/1/fin/main.xml"
     assert locator["artifact_digest"] == expected_digest
     assert locator["artifact_digest_algorithm"] == "sha256"
     assert "xpath" not in locator
