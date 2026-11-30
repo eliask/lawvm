@@ -121,6 +121,7 @@ from lawvm.estonia.peg import (
     _ee_mask_quoted_spans,
     _ee_parse_residual_op,
     _ee_wording_anchor_residual,
+    _extract_clause_local_effective_date,
     _normalize_ee_parse_text,
     _parse_complete_ee_label_list,
     extract_ee_ops,
@@ -146,6 +147,7 @@ from lawvm.estonia.target_resolution import (
     ee_published_single_work_title,
     ee_single_work_fragment,
     ee_source_work_names_target,
+    strip_direct_target_title_prefix,
     extract_intro_statute_fragment as _tr_extract_intro_statute_fragment,
     filter_direct_target_clause_op_texts as _tr_filter_direct_target_clause_op_texts,
     is_omnibus_amendment as _tr_is_omnibus_amendment,
@@ -976,6 +978,7 @@ def parse_ee_amendment_ops(
                 root_ns=root_ns,
                 source_id=source_id,
                 target_title=target_title,
+                target_source_xml=target_source_xml,
                 ref_effective=ref_effective,
                 has_earlier_same_act_slice=has_earlier_same_act_slice,
                 adjudications_out=adjudications_out,
@@ -1005,6 +1008,7 @@ def _parse_ee_amendment_ops_body(
     root_ns: str,
     source_id: str,
     target_title: str,
+    target_source_xml: bytes | None,
     ref_effective: str,
     has_earlier_same_act_slice: bool,
     adjudications_out: list[CompileAdjudication] | None,
@@ -1033,6 +1037,7 @@ def _parse_ee_amendment_ops_body(
         root,
         source_id=source_id,
         target_title=target_title,
+        target_source_xml=target_source_xml,
     )
 
     def _op_merge_key(op: LegalOperation) -> tuple[object, ...]:
@@ -1910,19 +1915,164 @@ def _ee_cross_act_repeal_paragraphs(
         yield from _ee_cross_act_repeal_paragraphs(child, amendment_section)
 
 
+def _ee_statute_original_publication(raw: bytes | None, target_title: str) -> str:
+    """Read the original citation of the selected statutory work."""
+    if raw is None:
+        return ""
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return ""
+    prefix = root.tag.rpartition("}")[0] + "}" if "}" in root.tag else ""
+    titles = root.findall(f"{prefix}aktinimi/{prefix}nimi/{prefix}pealkiri")
+    metadata = root.findall(f"{prefix}metaandmed")
+    if len(titles) != 1 or len(metadata) != 1:
+        return ""
+    title = " ".join("".join(titles[0].itertext()).split())
+    meta = metadata[0]
+    if title.casefold() != target_title.casefold() or meta.findtext(f"{prefix}dokumentLiik") != "seadus":
+        return ""
+    publications = meta.findall(f"{prefix}vastuvoetud/{prefix}avaldamismarge")
+    if len(publications) != 1:
+        return ""
+    publication = publications[0]
+    fields = [
+        [(node.text or "").strip() for node in publication.findall(f"{prefix}{name}")]
+        for name in ("RTosa", "RTaasta", "RTnr", "RTartikkel")
+    ]
+    if any(len(values) != 1 or not values[0] for values in fields):
+        return ""
+    series, year, number, article = (values[0] for values in fields)
+    return f"{series} {year}, {number}, {article}"
+
+
+def _ee_staged_statutory_repeals(
+    root: XmlElement,
+    source: OperationSource,
+    target_source_xml: bytes | None,
+) -> tuple[list[LegalOperation], list[_EECrossActTransitionalRepealClause]]:
+    """Read an independently cited provision repeal before the same act's termination."""
+    prefix = root.tag.rpartition("}")[0] + "}" if "}" in root.tag else ""
+    bodies = root.findall(f"{prefix}sisu")
+    if len(bodies) != 1 or root.findtext(f"{prefix}metaandmed/{prefix}dokumentLiik") != "seadus":
+        return [], []
+    body = bodies[0]
+    sections = (
+        (section, chapter)
+        for chapter in body.findall(f"{prefix}peatykk")
+        for section in chapter.findall(f"{prefix}paragrahv")
+    )
+    ops: list[LegalOperation] = []
+    unlowered: list[_EECrossActTransitionalRepealClause] = []
+    admitted: list[_EECrossActTransitionalRepealClause] = []
+
+    def no_outer_prose(node: XmlElement) -> bool:
+        return not (node.text or "").strip() and not any((child.tail or "").strip() for child in node)
+
+    def closed_children(node: XmlElement, *local_names: str) -> bool:
+        return no_outer_prose(node) and [child.tag for child in node] == [f"{prefix}{name}" for name in local_names]
+
+    for section, chapter in sections:
+        if section.findtext(f"{prefix}paragrahvPealkiri") != "Seaduse kehtetuks tunnistamine":
+            continue
+        subsections = section.findall(f"{prefix}loige")
+        paragraphs = [
+            row.findall(f"{prefix}sisuTekst/{prefix}tavatekst")
+            for row in subsections
+        ]
+        if len(paragraphs) != 2 or any(len(rows) != 1 for rows in paragraphs):
+            continue
+        first, last = (rows[0] for rows in paragraphs)
+        witness = " ".join(" ".join(first.itertext()).split())
+        whole = " ".join((last.text or "").split())
+        operand, named = strip_direct_target_title_prefix(witness, source.title)
+        _, opening, cited = witness.partition(" (")
+        journal, closing, _ = cited.partition(") ")
+        if not named or not opening or not closing or " alates " not in operand:
+            continue
+        if not _normalize_ee_parse_text(operand).startswith("§–d "):
+            continue
+        section_label = section.findtext(f"{prefix}paragrahvNr", "")
+        clause = _EECrossActTransitionalRepealClause(
+            witness=witness, instruction=operand, reason="statutory_repeal_publication_unproved",
+            amendment_section=section_label,
+        )
+        if (
+            chapter.findtext(f"{prefix}peatykkPealkiri") != "RAKENDUSSÄTTED"
+            or not closed_children(body, *("peatykk" for _ in body))
+            or not closed_children(
+                chapter, "peatykkNr", "kuvatavNr", "peatykkPealkiri",
+                *("paragrahv" for _ in chapter.findall(f"{prefix}paragrahv")),
+            )
+            or [row.findtext(f"{prefix}loigeNr") for row in subsections] != ["1", "2"]
+            or not closed_children(section, "paragrahvNr", "kuvatavNr", "paragrahvPealkiri", "loige", "loige")
+            or any(
+                not closed_children(row, "loigeNr", "kuvatavNr", "sisuTekst")
+                or not closed_children(row[-1], "tavatekst")
+                for row in subsections
+            )
+            or len(last)
+            or any(
+                child.tag != f"{prefix}sup" or len(child) or not (child.text or "").isascii()
+                or not (child.text or "").isdecimal()
+                for child in first
+            )
+        ):
+            unlowered.append(replace(clause, reason="statutory_repeal_source_frame_unproved"))
+            continue
+        original = _ee_statute_original_publication(target_source_xml, source.title)
+        if journal.partition("; ")[0] != original:
+            unlowered.append(clause)
+            continue
+        whole_prefix = f"{source.title.casefold()} tunnistatakse kehtetuks "
+        normalized_whole = whole.casefold().rstrip(".")
+        whole_date = _extract_clause_local_effective_date(
+            normalized_whole.removeprefix(whole_prefix), whole=True,
+        ) if normalized_whole.startswith(whole_prefix) else ""
+        candidates = extract_ee_ops(operand, source, seq_start=len(ops) + 1)
+        if not whole_date or not candidates or any(
+            op.action is not StructuralAction.REPEAL or op.target.leaf_kind() != "section"
+            or op.target.depth() != 1 or op.source is None
+            or not op.source.effective or op.source.effective >= whole_date
+            for op in candidates
+        ):
+            unlowered.append(replace(clause, reason="statutory_repeal_temporal_frame_unread"))
+            continue
+        ops.extend(
+            replace(
+                op,
+                source=replace(op.source or source, raw_text=witness),
+                raw_text=witness,
+                witness_rule_id=_EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE,
+            )
+            for op in candidates
+        )
+        admitted.append(clause)
+        unlowered.append(_EECrossActTransitionalRepealClause(
+            witness=whole, instruction=whole, reason="whole_act_repeal_requires_statute_lifecycle",
+            amendment_section=section_label,
+        ))
+    if len(admitted) > 1:
+        unlowered.extend(
+            replace(clause, reason="statutory_repeal_source_frame_ambiguous") for clause in admitted
+        )
+        return [], unlowered
+    return ops, unlowered
+
+
 def _parse_cross_act_transitional_section_repeals(
     root: XmlElement,
     *,
     source_id: str,
     target_title: str,
+    target_source_xml: bytes | None = None,
 ) -> tuple[list[LegalOperation], tuple[_EECrossActTransitionalRepealClause, ...]]:
     """Read complete act-named repeal instructions within individual paragraphs."""
     pattern = _ee_cross_act_repeal_re(target_title)
     if pattern is None:
         return [], ()
-    ops: list[LegalOperation] = []
-    unlowered: list[_EECrossActTransitionalRepealClause] = []
     source = OperationSource(statute_id=source_id, title=target_title)
+    ops, unlowered = _ee_staged_statutory_repeals(root, source, target_source_xml)
     for amendment_section, paragraphs in groupby(_ee_cross_act_repeal_paragraphs(root), key=lambda row: row[1]):
         witnesses = [text for text, _section in paragraphs]
         if not any(pattern.search(text) for text in witnesses):
