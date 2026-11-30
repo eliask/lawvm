@@ -4727,6 +4727,7 @@ class TestDeclaredProducerPopulation:
             "land_payload_descendant",
             "land_renumber_destination",
             "land_renumber_source",
+            "read_timelines",  # Immutable pre-wave reader used by the writer.
             "reseal_all_chronological_orders",
             "seed_base_structural_version",
             "seed_base_title_or_facet_version",
