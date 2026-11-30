@@ -203,26 +203,11 @@ _KNOWN_UNFIXED: dict[str, str] = {
         "(CATEGORY false-positives partially resolved by A18; genuine nested "
         "quantifiers remain). Pre-existing baseline."
     ),
-    "src/lawvm/finland/frontend_observations.py": (
-        "_SAME_LABEL_MOVE_CLAUSE_RE is the grammar-subordinate same-label move "
-        "ANCHOR (Q6 demotion): every quantifier is explicitly bounded "
-        "(\\s{0,8}, \\d{1,4}, [^§]{0,120}), so the pattern is provably linear and "
-        "the adjacent-variable-repeat risks are gone. The residual 'nested "
-        "backtracking quantifiers' flag is the benign-linear false positive "
-        "(bounded x bounded). Move semantics are modelled by "
-        "johtolause/grammar/moves.py; this is observation-only residue for the "
-        "plural 'joista … siirretään N lukuun' coordination the clause grammar "
-        "still declines."
-    ),
     "src/lawvm/finland/he_branch_parser.py": (
         "Pre-existing baseline from Finland proposal-branch parsing: anchored "
         "government-proposal preamble/relative-section recognizers flagged by "
         "the AST lint. Proposal branch support is non-replay authority; clean up "
         "with the next HE parser grammar pass."
-    ),
-    "src/lawvm/finland/inline_repeal_stub.py": (
-        "Pre-existing baseline: _PARA_KUMOTTU_RE has nested quantifiers. "
-        "Pre-existing baseline."
     ),
     "src/lawvm/finland/johtolause_supplements.py": (
         "_SPARSE_OSALTA_ROW_OMISSION_RE has two BOUNDED lazy gaps "
@@ -242,35 +227,11 @@ _KNOWN_UNFIXED: dict[str, str] = {
         "Pre-existing baseline: _CITE_RE nested quantifiers (CATEGORY false-"
         "positives resolved by A18). Pre-existing baseline."
     ),
-    "src/lawvm/finland/kumotaan.py": (
-        "_WHOLE_SECTION_SITE_RE is the section-run site anchor introduced by the "
-        "Q2 regex->grammar demotion. Every quantifier is explicitly bounded "
-        "(\\d{1,4}, \\s{0,8}, run coordination {0,64}), so the pattern is provably "
-        "linear; the residual 'nested backtracking quantifiers' flag is the "
-        "benign-linear false positive (bounded x bounded). Structure is parsed by "
-        "the grammar (parse_body_provision_tail), not this anchor."
-    ),
     "src/lawvm/finland/metadata.py": (
         "Pre-existing baseline: _LEADING_SECTION_MARKER_AFTER_CITATION_RE has "
         "nullable-separated same-class repeats (\\s* around an optional label) "
         "newly detected by the 2026-05-30 soundness hardening (nullable-separator "
         "look-ahead). Anchored short label pattern; low practical risk. Batch 6."
-    ),
-    "src/lawvm/finland/normalize.py": (
-        "Pre-existing baseline: multiple fallback recognizers in this file "
-        "(_INSERT_*_FALLBACK_RE family, _INSERT_ROOT/CHAPTER_SECTION_FALLBACK_RE, "
-        "and _SECTION_TOKEN_RE) carry adjacent-repeat and nested-quantifier flags "
-        "from the lookahead alternations and ``[a-z]?``/``\\d+`` nullable-separator "
-        "shapes; these are the RETAINED rank-3 load-bearing fallback residual "
-        "(census-proven; see normalize_fallback_heuristic_census).  Per AGENTS.md "
-        "§2.4 the body captures of _INSERT_SUBSECTION_FALLBACK_RE and "
-        "_INSERT_ITEM_FALLBACK_RE (and their inline duplicate at the "
-        "_extract_insert_subsection_ops_fallback call site, plus the §2.4 inline "
-        "``sellaisena kuin`` predicate converted to ``re.match`` start-anchor and "
-        "the ``muutetaan`` tail recognizer) were bounded to ``.{0,400}?`` "
-        "(2026-06-27) to cap the lazy tail-walk on anchor-less clauses — the "
-        "residual flags come from the bounded lookahead (?:...)?/\\d+/[a-z]? "
-        "adjacent groups, not the bounded body capture."
     ),
     "src/lawvm/finland/profile/normalize.py": (
         "Pre-existing baseline: embedded-number patterns with adjacent repeats "
@@ -351,11 +312,6 @@ _KNOWN_UNFIXED: dict[str, str] = {
         "Pre-existing baseline: adjacent .+/.* patterns. Pre-existing baseline."
     ),
     # semantic
-    "src/lawvm/semantic/projection.py": (
-        "Pre-existing baseline: adjacent repeat (CATEGORY false-positive "
-        "partially resolved by A18; genuine adjacent-repeat remains). "
-        "Pre-existing baseline."
-    ),
     # sweden
     "src/lawvm/sweden/fetch.py": (
         "Pre-existing baseline: fetch patterns with adjacent .{0,N} repeats. "
@@ -388,15 +344,6 @@ _KNOWN_UNFIXED: dict[str, str] = {
         "fixes un-masked this gate (hyperlinks merge 514bd8f5 predates this "
         "branch and is not modified here). Batch 6."
     ),
-    "src/lawvm/tools/oracle_check.py": (
-        "_SECTION_HEADING_RE (^\\d+\\s*[a-zäöå]?\\s*§\\s*(.+?)(?:\\s{2,}|\\n|$)) is "
-        "^-anchored, so .match never restarts at a later position; the lazy (.+?) walks "
-        "forward once and is hard-stopped by the \\s{2,}/\\n/$ terminator. Verified "
-        "linear — worst-case 2.3 ms on a 60k single-spaced no-terminator input. The "
-        "lazy (.+?) legitimately captures whitespace (a heading alpha tail), so the "
-        "inter-token \\s* cannot be made possessive without changing the match; the "
-        "static adjacent-\\s* flag is a benign-linear false positive under the anchor."
-    ),
     "src/lawvm/tools/oracle_text.py": (
         "Pre-existing baseline: _REPEAL_MARKER_RE — anchored Finnish "
         "repeal-marker pattern with bounded .{0,40}? leaves adjacent "
@@ -410,27 +357,6 @@ _KNOWN_UNFIXED: dict[str, str] = {
         "nullable-separated \\s repeats flagged by the AST lint. Short anchored "
         "pattern; low risk. Surfaced after earlier-shard fixes un-masked this "
         "gate; not modified here. Batch 6."
-    ),
-    "src/lawvm/tools/divergence_heuristics.py": (
-        "Pre-existing baseline: _SECTION_KEY_RE nested quantifiers (lint flags "
-        "optional prefix group). Pre-existing baseline."
-    ),
-    "src/lawvm/tools/editorial_hygiene.py": (
-        "Pre-existing baseline: adjacent repeat (CATEGORY false-positive "
-        "partially resolved by A18; genuine adjacent-repeat remains). "
-        "Pre-existing baseline."
-    ),
-    "src/lawvm/tools/evidence.py": (
-        "Pre-existing baseline: adjacent repeats. Pre-existing baseline."
-    ),
-    "src/lawvm/tools/faults.py": (
-        "Pre-existing baseline: _SEC_NUM_RE — \\d+\\s*[a-zäöå]? section label with "
-        "trailing \\s*§ leaves nullable-separated \\s repeats, newly detected by "
-        "the 2026-05-30 soundness hardening. Short label pattern; low risk. Batch 6."
-    ),
-    "src/lawvm/tools/section_keys.py": (
-        "Pre-existing baseline: adjacent repeats (CATEGORY false-positives "
-        "partially resolved by A18). Pre-existing baseline."
     ),
     "src/lawvm/tools/verify_chain.py": (
         "Pre-existing baseline: adjacent quantifiers (CATEGORY false-positives "
@@ -666,14 +592,6 @@ _KNOWN_UNFIXED: dict[str, str] = {
         "15-20k adversarial inputs. The static lint flags the optional (?:...)? groups "
         "as nested quantifiers; benign-linear false positives."
     ),
-    "src/lawvm/finland/references/sections.py": (
-        "_CLAUSE_SEP_RE (\\s*(?:,\\s*)?(?:(?:ja|sekä|tai)\\s+)?) is an all-nullable "
-        "separator used with .match at a fixed offset; every branch is bounded literal "
-        "+ \\s* and it consumes a tiny separator — <0.001 ms on 20-30k adversarial "
-        "runs. The static lint flags the optional comma/joiner groups as nested "
-        "quantifiers; benign-linear false positive. (_REF_ID_PAREN_RE was rewritten "
-        "to a bounded tempered-possessive form and is no longer flagged.)"
-    ),
     "src/lawvm/finland/references/cross_refs.py": (
         "_REF_PATTERN and _HE_REF_PATTERN are AKN-href recognizers. The id group "
         "is \\d+(?:-\\d+)? (the optional range half is delimited by a literal '-', "
@@ -883,14 +801,9 @@ class TestAstLintGate:
             )
             pytest.fail("\n".join(lines))
 
-    def test_allowlist_has_no_unknown_entries(self) -> None:
-        """Every entry in _KNOWN_UNFIXED must correspond to a real file."""
-        for rel in _KNOWN_UNFIXED:
-            path = _REPO_ROOT / rel
-            assert path.exists(), (
-                f"_KNOWN_UNFIXED entry {rel!r} does not correspond to a real file. "
-                "Remove it from the allowlist."
-            )
+    def test_exemptions_still_have_lint_findings(self) -> None:
+        unused = sorted(_KNOWN_UNFIXED.keys() - _scan_patterns(_SRC_ROOT).violations.keys())
+        assert not unused, f"Remove regex lint exemptions for clean or deleted files: {unused}"
 
 
 # ---------------------------------------------------------------------------
