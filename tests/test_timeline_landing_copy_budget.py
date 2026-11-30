@@ -276,6 +276,8 @@ def test_landing_shares_untouched_map_leaf_and_slot_list() -> None:
     first = addresses[0]
     leaf = published.timelines._value_node(first)
     slot_list = published.slots[first]
+    with patch.object(_SharedOrderMap, "__iter__", side_effect=AssertionError("copied timeline population")):
+        before_landing = workspace.read_timelines()
     extra = _address(count)
     _land(workspace, producer, address=extra, version=_version("extra"))
 
@@ -286,6 +288,8 @@ def test_landing_shares_untouched_map_leaf_and_slot_list() -> None:
     assert workspace._state.slots[first] is slot_list
     assert workspace._state.slots[extra] is not slot_list
     assert len(slot_list) == 1
+    assert len(before_landing) == count and extra not in before_landing
+    assert before_landing[first] is workspace.read_timelines()[first]
     extra_content = workspace.read_timelines()[extra].versions[0].content
     assert extra_content is not None
     assert extra_content.text == "extra"
