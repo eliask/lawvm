@@ -17,6 +17,7 @@ from lawvm.tools.ee_reporting import (
     build_ee_benchmark_reporting_summary,
     build_ee_comparison_policy_summary,
 )
+from lawvm.tools.replay_payloads import replay_adjudication_to_dict
 
 if TYPE_CHECKING:
     import argparse
@@ -122,6 +123,10 @@ def _build_ee_explain_payload(base_id: str, oracle_id: str, verbose: bool = Fals
         "ops_missing_count": result.n_ops_missing,
         "consolidated_missing_count": result.n_con_missing,
         "applied_amendments": applied_amendments,
+        "adjudications": [
+            replay_adjudication_to_dict(adjudication)
+            for adjudication in getattr(result, "adjudications", ())
+        ],
         "bucket_groups": bucket_groups,
         "divergences": divergences,
         "residual_inventory": residual_inventory,
@@ -165,6 +170,24 @@ def _print_ee_explain(payload: dict[str, Any], verbose: bool = False) -> None:
     print(f"    MISMATCH         : {payload['mismatch_count']}")
     print(f"    OPS_MISSING      : {payload['ops_missing_count']}")
     print(f"    CONSOLIDATED_MISSING: {payload['consolidated_missing_count']}")
+
+    staged_repeals = [
+        finding for finding in payload["adjudications"]
+        if finding["detail"].get("stated_repeal_scope")
+    ]
+    if staged_repeals:
+        print("\n  Repeals withheld")
+        for finding in staged_repeals:
+            detail = finding["detail"]
+            section = detail["source_section"]
+            subsection = detail["source_subsection"]
+            print(f"    {finding['source_statute']} §{section}({subsection})")
+            print(f"      {finding['message']}")
+            if detail["stated_date"]:
+                print(f"      Date stated in source {detail['stated_date']}")
+            print(f"      {detail['clause_text']}")
+            for clause in detail["application_clauses"]:
+                print(f"      {clause}")
 
     # Bucket summary
     bucket_groups = payload.get("bucket_groups", {})
