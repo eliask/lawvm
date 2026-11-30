@@ -17,6 +17,7 @@ from lawvm.tools import cli, ee_replay, no_replay, uk_replay
 from lawvm.tools.replay_payloads import build_uk_replay_payload
 
 _FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
+_UK_ARCHIVE = uk_replay._DEFAULT_DB
 _SOURCE_BACKED_REPLAY_STATUTE = "2009/953"
 _SOURCE_BACKED_REPLAY_AS_OF = "2024-01-01"
 
@@ -911,6 +912,69 @@ def test_cli_parser_accepts_uk_replay_json() -> None:
     assert args.command == "uk-replay"
     assert args.statute_id == "ukpga/1998/42"
     assert args.json is True
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+@pytest.mark.parametrize("command", ["uk-replay", "replay"])
+def test_uk_cli_reports_archived_pit_refusal(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    if command == "uk-replay":
+        args = ["uk-replay", "ukpga/1860/106", "--pit-date", "2004-11-28"]
+    else:
+        args = ["replay", "-j", "uk", "ukpga/1860/106", "--as-of", "2004-11-28"]
+    monkeypatch.setattr("sys.argv", ["lawvm", *args, "--json"])
+
+    with pytest.raises(SystemExit) as failure:
+        cli.main()
+
+    output = capsys.readouterr()
+    assert failure.value.code == 1
+    assert output.out == ""
+    assert "LAWVM_MATERIALIZATION_UNAVAILABLE" in output.err
+    assert "ukpga/1860/106 on 2004-11-28" in output.err
+    assert "https://www.legislation.gov.uk/ukpga/1860/106/enacted/data.xml" in output.err
+    assert "No recorded amendment operation establishes the absence of section:III." in output.err
+    assert "Traceback" not in output.err
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+def test_uk_cli_reports_successful_archived_pit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv", ["lawvm", "uk-replay", "ukpga/1994/37", "--pit-date", "2003-01-01", "--json"],
+    )
+
+    cli.main()
+
+    output = capsys.readouterr()
+    report = json.loads(output.out)
+    assert report["base_id"] == "ukpga/1994/37"
+    assert report["as_of"] == "2003-01-01"
+    assert report["error"] is None
+    assert report["timeline"]["pit_materialized_eids"] > 0
+    assert "LAWVM_MATERIALIZATION_UNAVAILABLE" not in output.err
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+def test_uk_cli_propagates_unexpected_materialization_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failure = RuntimeError("unexpected materialization failure")
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(uk_replay, "materialize_pit", fail)
+    monkeypatch.setattr(
+        "sys.argv", ["lawvm", "uk-replay", "ukpga/1860/106", "--pit-date", "2004-11-28", "--json"],
+    )
+
+    with pytest.raises(RuntimeError) as raised:
+        cli.main()
+
+    assert raised.value is failure
 
 
 def test_generic_replay_dispatch_maps_uk_archive_and_regime_flags(monkeypatch) -> None:

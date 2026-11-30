@@ -39,6 +39,7 @@ from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit, materialize_pit_ex
 from lawvm.core.timeline_results import (
+    MaterializationUnavailableError,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCompilationResult,
     require_materialized_statute,
@@ -771,6 +772,31 @@ def _reject_norway_replay_files(args: "argparse.Namespace") -> bool:
     return raw is True
 
 
+def _report_pit_refusal(exc: MaterializationUnavailableError, enacted_url: str) -> None:
+    print(
+        f"ERROR: {exc.error_code}: Point-in-time replay is unavailable for "
+        f"{exc.statute_id} on {exc.as_of}.",
+        file=sys.stderr,
+    )
+    print(f"  Enacted source: {enacted_url}", file=sys.stderr)
+    for issue in exc.blocking_issues:
+        detail = issue.message
+        if issue.kind == "selected_absence_missing_replay_origin" and issue.address is not None:
+            detail = f"No recorded amendment operation establishes the absence of {issue.address}."
+        sources = dict.fromkeys(
+            source for source in (issue.source_statute, *issue.witness_source_statutes) if source
+        )
+        if sources:
+            detail += f" Source: {', '.join(sources)}."
+        print(f"  {detail}", file=sys.stderr)
+    for residual in exc.residuals:
+        if residual.blocking:
+            print(f"  {residual.text or residual.reason}", file=sys.stderr)
+    if exc.ambiguous_addresses:
+        addresses = ", ".join(str(address) for address in exc.ambiguous_addresses)
+        print(f"  Selection is ambiguous at {addresses}.", file=sys.stderr)
+
+
 def main(args: "argparse.Namespace") -> None:
     score_commencement = _reject_norway_replay_files(args)
     from farchive import Farchive
@@ -1396,20 +1422,15 @@ def main(args: "argparse.Namespace") -> None:
 
     # Materialize PIT if date given
     if pit_date and timelines:
-        if compiled_timelines is not None:
-            pit_statute = materialize_uk_ops_first_pit(
-                compiled_timelines,
-                pit_date,
-                base_ir,
-            )
-        else:
-            from lawvm.core.timeline import materialize_pit
-
-            pit_statute = materialize_pit(
-                timelines,
-                pit_date,
-                base=base_ir,
-            )
+        try:
+            if compiled_timelines is not None:
+                pit_statute = materialize_uk_ops_first_pit(compiled_timelines, pit_date, base_ir)
+            else:
+                pit_statute = materialize_pit(timelines, pit_date, base=base_ir)
+        except MaterializationUnavailableError as exc:
+            # Keep stdout reserved for successful JSON and preserve the failure exit.
+            _report_pit_refusal(exc, enacted_url)
+            raise SystemExit(1) from None
         pit_eids = _get_all_eids([pit_statute.body], pit_date=pit_date)
         _out(f"Materialized PIT ({pit_date}): {len(pit_eids)} EIDs in body")
     else:
