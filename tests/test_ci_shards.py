@@ -984,6 +984,7 @@ def test_test_shard_uses_explicit_worker_budget_for_heavy_finland_source_shard(
     module = _load_test_shard_module()
 
     monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "32G")
     assert module._pytest_workers_for_shard("finland_sources") == "8"
     assert module._pytest_workers_for_shard("tools_cli_debug") == "8"
     assert module._pytest_workers_for_shard("finland_replay_rules") == "4"
@@ -996,6 +997,24 @@ def test_test_shard_global_worker_override_wins_over_shard_budget(
 
     monkeypatch.setenv("LAWVM_PYTEST_WORKERS", "0")
     assert module._pytest_workers_for_shard("finland_sources") == "0"
+
+
+@pytest.mark.parametrize(("budget", "workers"), [("5G", "0"), ("8G", "4")])
+def test_core_ir_worker_default_respects_aggregate_budget(
+    budget: str, workers: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_test_shard_module()
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", budget)
+    assert module._pytest_workers_for_shard("core_ir_contracts") == workers
+    assert module.pytest_workers_for_batch_member(
+        "core_ir_contracts", batch_size=4, available_cores=16
+    ) == workers
+
+    monkeypatch.setenv("LAWVM_PYTEST_WORKERS", "2")
+    assert module._pytest_workers_for_shard("core_ir_contracts") == "2"
+    assert module.pytest_workers_for_batch_member(
+        "core_ir_contracts", batch_size=4, available_cores=16
+    ) == "2"
 
 
 def test_test_shard_assertion_mode_is_opt_in_and_explicit(
@@ -1751,6 +1770,7 @@ def test_pytest_workers_for_batch_member_caps_shard_default(
 ) -> None:
     module = _load_test_shard_module()
     monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "32G")
 
     assert (
         module.pytest_workers_for_batch_member(

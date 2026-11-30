@@ -5634,15 +5634,17 @@ def _report_memcap_oom(shard: str, exit_code: int) -> None:
 def _pytest_workers_for_shard(shard: str) -> str:
     """Return the bounded worker setting for one shard.
 
-    A process-wide override is deliberately authoritative so a caller can
-    lower concurrency before applying an external cgroup memory cap.  The
-    shard default is a small, explicit table rather than an implicit
-    ``os.cpu_count()`` expansion.
+    An explicit worker setting takes precedence. Below the conservative
+    budget for one unprofiled shard, run pytest in-process to avoid the
+    additional memory of xdist workers. Otherwise use the shard default.
     """
 
     override = os.environ.get("LAWVM_PYTEST_WORKERS")
     if override is not None:
         return override
+    aggregate_budget = _aggregate_memory_cap_bytes()
+    if aggregate_budget is not None and aggregate_budget < MISSING_SHARD_RSS_BYTES:
+        return "0"
     return _SHARD_PYTEST_WORKER_DEFAULTS.get(shard, _DEFAULT_PYTEST_WORKERS)
 
 
