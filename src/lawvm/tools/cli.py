@@ -19173,18 +19173,6 @@ def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
                 print(_sec.statutory_text)
 
     elif args.command == "spec-ledger":
-        # Literal imports are a production consumer edge for the module-role ratchet.
-        # ``tools.spec_ledger.main`` also lazy-loads through its registry map; these
-        # imports are idempotent self-registration and keep every adapter visibly wired
-        # without making the neutral core import jurisdiction packages at module import.
-        import lawvm.estonia.acquisition.spec_ledger_bridge  # noqa: F401  (self-registers ee)
-        import lawvm.eu.spec_ledger_adapter  # noqa: F401  (self-registers eu)
-        import lawvm.finland.spec_ledger_adapter  # noqa: F401  (self-registers fi)
-        import lawvm.new_zealand.spec_ledger_adapter  # noqa: F401  (self-registers nz)
-        import lawvm.norway.spec_ledger_adapter  # noqa: F401  (self-registers no)
-        import lawvm.sweden.spec_ledger_adapter  # noqa: F401  (self-registers se)
-        import lawvm.uk_legislation.spec_ledger_adapter  # noqa: F401  (self-registers uk)
-        import lawvm.us_federal.spec_ledger_adapter  # noqa: F401  (self-registers us)
         from lawvm.tools.spec_ledger import main as spec_ledger_main
 
         _argv = ["-j", args.jurisdiction]

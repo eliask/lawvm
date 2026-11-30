@@ -11,18 +11,6 @@ from lawvm.spec_ledger import (
     run_ledger,
 )
 
-_ADAPTER_MODULES = {
-    "fi": "lawvm.finland.spec_ledger_adapter",
-    "uk": "lawvm.uk_legislation.spec_ledger_adapter",
-    "ee": "lawvm.estonia.acquisition.spec_ledger_bridge",
-    "no": "lawvm.norway.spec_ledger_adapter",
-    "se": "lawvm.sweden.spec_ledger_adapter",
-    "eu": "lawvm.eu.spec_ledger_adapter",
-    "us": "lawvm.us_federal.spec_ledger_adapter",
-    "nz": "lawvm.new_zealand.spec_ledger_adapter",
-}
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Witness-attribution spec-discovery ledger")
     ap.add_argument("sids", nargs="*", help="statute ids, e.g. 1958/370")
@@ -71,8 +59,7 @@ def main(argv: list[str] | None = None) -> int:
             loader = adapter.corpus_loaders.get("bench")
             if loader is None:
                 ap.error(
-                    "--corpus-bench is only wired for -j "
-                    f"{sorted(_ADAPTER_MODULES)}"
+                    f"--corpus-bench is unavailable for -j {args.jurisdiction}"
                 )
             else:
                 sids = loader()

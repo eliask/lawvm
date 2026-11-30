@@ -113,6 +113,31 @@ def test_spec_ledger_installs_source_reader_for_the_archived_pair(
     assert (report["jurisdiction"], report["statutes"], report["statute_errors"]) == ("ee", 1, 0)
 
 
+def test_unified_spec_ledger_uses_the_registered_adapter(tmp_path: Path, archive_path: Path) -> None:
+    script = """
+import sys
+from dataclasses import replace
+from lawvm.estonia.spec_ledger_adapter import EE_LEDGER_ADAPTER
+from lawvm.spec_ledger import StatuteLedgerInput, register_ledger_adapter
+from lawvm.tools.cli import main
+
+def injected_inputs(sids, mode):
+    yield StatuteLedgerInput(sid=sids[0], rule_firings={"injected": 2}, divergences=[])
+
+register_ledger_adapter(replace(EE_LEDGER_ADAPTER, ledger_inputs=injected_inputs))
+sys.argv = ["lawvm", "spec-ledger", "-j", "ee", "100/200", "--json", "ledger.json"]
+main()
+"""
+    run = subprocess.run(
+        [sys.executable, "-c", script], cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(tmp_path / "src"), "PATH": str(tmp_path)},
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    report = json.loads((tmp_path / "ledger.json").read_text())
+    assert [(row["rule_id"], row["firings"]) for row in report["rules"]] == [("injected", 2)]
+
+
 @pytest.mark.skipif(os.name != "posix", reason="Stub curl uses a POSIX executable script")
 @pytest.mark.parametrize("command", ["ops", "explain"])
 @pytest.mark.parametrize("missing_id", [_ACT_ID, _ORACLE_ID], ids=["base", "oracle"])

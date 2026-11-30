@@ -37,6 +37,8 @@ Run:  uv run python -m lawvm.tools.spec_ledger 1958/370 [more sids ...]
       uv run python -m lawvm.tools.spec_ledger -j uk asp/2000/1 [more sids ...]
 """
 import math
+from importlib import import_module
+from types import ModuleType
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Literal
@@ -591,19 +593,17 @@ class LedgerAdapter:
 
 _LEDGER_ADAPTERS: dict[str, LedgerAdapter] = {}
 
-# Jurisdiction -> the module that, when imported, self-registers that adapter.  The core
-# loads these lazily (never at import time) so it carries no compile-time dependency on a
-# jurisdiction package.  Standalone jurisdiction CLIs may still exist; this table is the
-# shared cross-jurisdiction spine used by ``run_ledger`` / ``lawvm spec-ledger``.
-_ADAPTER_MODULES: dict[str, str] = {
-    "fi": "lawvm.finland.spec_ledger_adapter",
-    "uk": "lawvm.uk_legislation.spec_ledger_adapter",
-    "ee": "lawvm.estonia.acquisition.spec_ledger_bridge",
-    "no": "lawvm.norway.spec_ledger_adapter",
-    "se": "lawvm.sweden.spec_ledger_adapter",
-    "eu": "lawvm.eu.spec_ledger_adapter",
-    "us": "lawvm.us_federal.spec_ledger_adapter",
-    "nz": "lawvm.new_zealand.spec_ledger_adapter",
+# Loading a default can install archive readers. Load only the requested jurisdiction
+# after checking for an explicitly registered adapter.
+_DEFAULT_ADAPTER_LOADERS: dict[str, Callable[[], ModuleType]] = {
+    "fi": lambda: import_module("lawvm.finland.spec_ledger_adapter"),
+    "uk": lambda: import_module("lawvm.uk_legislation.spec_ledger_adapter"),
+    "ee": lambda: import_module("lawvm.estonia.acquisition.spec_ledger_bridge"),
+    "no": lambda: import_module("lawvm.norway.spec_ledger_adapter"),
+    "se": lambda: import_module("lawvm.sweden.spec_ledger_adapter"),
+    "eu": lambda: import_module("lawvm.eu.spec_ledger_adapter"),
+    "us": lambda: import_module("lawvm.us_federal.spec_ledger_adapter"),
+    "nz": lambda: import_module("lawvm.new_zealand.spec_ledger_adapter"),
 }
 
 
@@ -624,17 +624,15 @@ def get_ledger_adapter(jurisdiction: str) -> LedgerAdapter:
     rather than silently producing an empty ledger.
     """
     if jurisdiction not in _LEDGER_ADAPTERS:
-        module = _ADAPTER_MODULES.get(jurisdiction)
-        if module is not None:
-            import importlib
-
-            importlib.import_module(module)  # triggers self-registration
+        load_default = _DEFAULT_ADAPTER_LOADERS.get(jurisdiction)
+        if load_default is not None:
+            load_default()
     try:
         return _LEDGER_ADAPTERS[jurisdiction]
     except KeyError:
         raise NotImplementedError(
             f"spec-ledger adapter for -j {jurisdiction} not implemented; "
-            f"{sorted(_ADAPTER_MODULES)} are the dispatchable adapters (provide a "
+            f"{sorted(_DEFAULT_ADAPTER_LOADERS)} are the dispatchable adapters (provide a "
             "classify surface + diagnosis map + catalog and self-register via "
             "register_ledger_adapter)"
         ) from None
