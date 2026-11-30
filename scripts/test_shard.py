@@ -3149,6 +3149,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # mis-typed replay-bug can't ride an 11-family non-failing space to a green gate.
         "test_ctsf_gate_family_typing_canary.py",
         "test_ctsf_predecessor_audit.py",
+        "test_op_diff.py",
     ),
     "tools_runtime_io": (
         "test_corpus_store_path_validation.py",
@@ -4303,6 +4304,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("tools_ctsf_gate",): (
         "src/lawvm/tools/ctsf_gate.py",
         "src/lawvm/tools/ctsf_gate_corpus.py",
+        "src/lawvm/tools/op_diff.py",
     ),
     ("tools_audit_blame",): ("src/lawvm/tools/blame.py",),
     ("tools_audit_release",): (

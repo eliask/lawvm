@@ -13922,6 +13922,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="emit JSON",
     )
 
+    from lawvm.tools.op_diff import add_subcommands as add_op_diff_subcommands
+
+    op_diff_p = sub.add_parser(
+        "op-diff", help="compare amendment operations and residuals between compiler revisions"
+    )
+    add_op_diff_subcommands(op_diff_p)
+
     # --- ctsf-gate ---
     # CTSF Phase 3 (#186): the residual-set-diff gate, run in PARALLEL / REPORT
     # mode. Reports the CTSF typed-residual verdict of the frozen gate corpus vs the
@@ -18482,6 +18489,11 @@ def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         from lawvm.tools.bench_report import main as bench_report_main
 
         bench_report_main(args)
+
+    elif args.command == "op-diff":
+        from lawvm.tools.op_diff import run as run_op_diff
+
+        raise SystemExit(run_op_diff(args))
 
     elif args.command == "ctsf-gate":
         # CTSF Phase 3 (#186): parallel residual-set-diff gate, REPORT MODE. The
