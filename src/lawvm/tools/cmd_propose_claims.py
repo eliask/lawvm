@@ -1,22 +1,23 @@
 """lawvm propose-claims — LLM-aided claim proposal pipeline (v3 graph-native).
 
 Subcommands:
-  --from-frontier [--kind ...] [--limit N] [--backend mock|qwen]
-  --gap-discovery --he HE_ID [--kind ...] [--backend ...]
-  --he HE_ID --kind fi.v1.INLINE_STATUTE_RESOLUTION [--backend ...]
+  --from-frontier [--limit N] [--backend mock|qwen]
+  --gap-discovery --he HE_ID [--backend mock|qwen]
+  --he HE_ID [--backend mock|qwen]
+
+The proposal schema supports fi.v1.INLINE_STATUTE_RESOLUTION.
 
 Quota rules:
   - Default limit: 100 proposals per invocation. --max-claims-no-cap removes it.
   - Skip if (claim_kind, target) already has a reviewed+accepted assertion.
   - One active proposed assertion per (claim_kind, target, value) triple.
 
-Validation pipeline per proposal:
+Validation pipeline for a supported proposal:
   1. schema validation (parse_error is None)
   2. span_existence_validator
   3. per-ClaimKind entailment_validator
-  If all pass: submit_assertion + span_verified + entailment_verified attestations.
-  If any fail: submit_assertion + schema_validated(success=False) only
-               (rejected proposal stored for audit).
+  Each check records its result. The first failure ends validation and keeps
+  the proposal for audit.
 
 AGENTS.md §1.10: no broad try/except in non-test code.
 """
@@ -71,6 +72,7 @@ from lawvm.core.provenance_graph_storage import (
 from lawvm.core.regex_safety import compile_classifier_regex
 
 _DEFAULT_GRAPH_ROOT = "data/fi/v1/provenance_graph"
+_PROPOSABLE_CLAIM_KIND = "fi.v1.INLINE_STATUTE_RESOLUTION"
 
 _PLAIN_STATUTE_RE = compile_classifier_regex(
     r"\b(\d{1,4})/(\d{4})\b",
@@ -111,6 +113,13 @@ def register_fi_source_provider(corpus_root=None) -> None:
 def _get_store(graph_store_root: str | None) -> GraphStore:
     root = graph_store_root or _DEFAULT_GRAPH_ROOT
     return GraphStore(Path(root))
+
+
+def _requested_claim_kind(args: object) -> str:
+    kind = getattr(args, "kind", None)
+    if kind is not None and kind != _PROPOSABLE_CLAIM_KIND:
+        raise SystemExit(f"Unsupported proposal kind {kind!r}. Use {_PROPOSABLE_CLAIM_KIND}.")
+    return _PROPOSABLE_CLAIM_KIND
 
 
 def _cli_producer(model_id: str | None = None) -> Producer:
@@ -321,10 +330,7 @@ def _run_validators(
     from lawvm.core.manual_claims.primitive import ManualCompilationClaim
 
     spec = get_claim_kind_spec(proposed.claim_kind)
-    if spec is None:
-        return True, True, True, "no validator for kind"
-
-    if spec.span_validator:
+    if spec is not None and spec.span_validator is not None and spec.entailment_validator is not None:
         from lawvm.core.manual_claims.primitive import (
             ClaimLayer,
             ClaimScope,
@@ -401,12 +407,13 @@ def _run_validators(
         if not span_result.passed:
             return True, False, False, f"span: {span_result.reason}"
 
-        if spec.entailment_validator:
-            ent_result = spec.entailment_validator(compat_claim, source_bytes)
-            if not ent_result.passed:
-                return True, True, False, f"entailment: {ent_result.reason}"
+        ent_result = spec.entailment_validator(compat_claim, source_bytes)
+        if not ent_result.passed:
+            return True, True, False, f"entailment: {ent_result.reason}"
 
-    return True, True, True, "ok"
+        return True, True, True, "ok"
+
+    return False, False, False, f"validators unavailable for claim kind {proposed.claim_kind!r}"
 
 
 import lawvm.core.manual_claims.primitive as _prim_module
@@ -496,6 +503,9 @@ def _process_one_frontier(
     *,
     verbose: bool = False,
 ) -> str | None:
+    if claim_kind != _PROPOSABLE_CLAIM_KIND:
+        raise ValueError(f"Unsupported proposal kind {claim_kind!r}")
+
     schema = ClaimSchema(
         claim_kind=claim_kind,
         required_value_fields=("resolved_statute_id", "citation_form"),
@@ -529,8 +539,11 @@ def _process_one_frontier(
 
     proposed = backend.propose(frontier_row, schema, quoted_source)
 
-    if claim_kind == "fi.v1.INLINE_STATUTE_RESOLUTION":
-        proposed = _normalize_fi_statute_resolution(proposed, verbose=verbose)
+    if proposed.claim_kind != claim_kind:
+        if verbose:
+            print(f"  proposal kind {proposed.claim_kind!r} differs from {claim_kind!r}", file=sys.stderr)
+        return None
+    proposed = _normalize_fi_statute_resolution(proposed, verbose=verbose)
 
     assertion = _build_assertion_from_proposed(proposed, frontier_row, quoted_source, producer)
 
@@ -958,7 +971,7 @@ def cmd_propose_from_frontier(args: object) -> int:
         getattr(args, "graph_store_root", None)
         or getattr(args, "claim_store_root", None)
     )
-    kind: str = getattr(args, "kind", "fi.v1.INLINE_STATUTE_RESOLUTION") or "fi.v1.INLINE_STATUTE_RESOLUTION"
+    kind = _requested_claim_kind(args)
     limit: int = getattr(args, "limit", 100) or 100
     no_cap: bool = getattr(args, "max_claims_no_cap", False)
     backend_name: str = getattr(args, "backend", "mock") or "mock"
@@ -1026,7 +1039,7 @@ def cmd_propose_gap_discovery(args: object) -> int:
         getattr(args, "graph_store_root", None)
         or getattr(args, "claim_store_root", None)
     )
-    kind: str = getattr(args, "kind", "fi.v1.INLINE_STATUTE_RESOLUTION") or "fi.v1.INLINE_STATUTE_RESOLUTION"
+    kind = _requested_claim_kind(args)
     backend_name: str = getattr(args, "backend", "mock") or "mock"
 
     backend = _make_backend(backend_name)
@@ -1074,7 +1087,7 @@ def cmd_propose_gap_discovery(args: object) -> int:
 def cmd_propose_specific(args: object) -> int:
     he_arg = getattr(args, "he", None)
     he_id = he_arg if isinstance(he_arg, str) else ""
-    kind: str = getattr(args, "kind", "fi.v1.INLINE_STATUTE_RESOLUTION")
+    kind = _requested_claim_kind(args)
     graph_store_root: str | None = (
         getattr(args, "graph_store_root", None)
         or getattr(args, "claim_store_root", None)
