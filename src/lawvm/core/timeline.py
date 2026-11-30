@@ -281,6 +281,7 @@ from lawvm.core.timeline_identity import (
     timeline_identity_projection_error,
 )
 from lawvm.core.timeline_selection import (
+    VersionSelectionAmbiguityError,
     VersionSelectionResult,
     content_is_repeal_placeholder as _content_is_repeal_placeholder,
     eligible as _eligible,
@@ -2802,6 +2803,22 @@ def _write_admitted_timelines(
             address_cache[effective] = selected
         return selected
 
+    def _require_write_prestate(
+        selected: VersionSelectionResult | ProvisionVersion | None,
+    ) -> ProvisionVersion | None:
+        """Keep a selected history conflict distinct from a missing version."""
+        if isinstance(selected, VersionSelectionResult):
+            if selected.precedence_conflicts:
+                raise VersionSelectionAmbiguityError(selected.precedence_conflicts)
+            return selected.version
+        return selected
+
+    def _select_write_prestate(
+        timeline: ProvisionTimeline,
+        effective: str,
+    ) -> ProvisionVersion | None:
+        return _require_write_prestate(_select_active_cached(timeline, effective))
+
     def _owned_timeline_map() -> dict[LegalAddress, ProvisionTimeline]:
         return dict(map_workspace.iter_timeline_items())
 
@@ -2989,12 +3006,6 @@ def _write_admitted_timelines(
             scope_index=_exact_scope_index(),
         )
 
-    def _active_ancestor_contains_target(
-        target: LegalAddress,
-        effective: str,
-    ) -> bool:
-        return _active_target_version_from_ancestor(target, effective) is not None
-
     def _active_target_binding_from_ancestor(
         target: LegalAddress,
         effective: str,
@@ -3081,7 +3092,7 @@ def _write_admitted_timelines(
             if parent_timeline is None:
                 parent = parent_address.parent()
                 continue
-            parent_active = _select_active_cached(parent_timeline, effective).version
+            parent_active = _select_write_prestate(parent_timeline, effective)
             if parent_active is not None and parent_active.content is not None:
                 resolved = _resolve_relative_path(
                     parent_active.content,
@@ -3143,7 +3154,7 @@ def _write_admitted_timelines(
             source_timeline = _get_timeline(normalized_source)
             if source_timeline is None:
                 continue
-            source_active = _select_active_cached(source_timeline, effective).version
+            source_active = _select_write_prestate(source_timeline, effective)
             if source_active is None or source_active.content is None:
                 continue
             candidates.append(event)
@@ -3158,7 +3169,7 @@ def _write_admitted_timelines(
         target: LegalAddress,
         effective: str,
         source_statute: str,
-        wave_snapshots: dict[LegalAddress, ProvisionVersion | None],
+        wave_snapshots: Mapping[LegalAddress, VersionSelectionResult | ProvisionVersion | None],
     ) -> tuple[ProvisionVersion | None, tuple[str, ...]]:
         """Resolve an absent RENUMBER source through typed prior migrations.
 
@@ -3180,7 +3191,7 @@ def _write_admitted_timelines(
             if cursor in visited_addresses:
                 return None, ()
             visited_addresses.add(cursor)
-            snapshot = wave_snapshots.get(cursor)
+            snapshot = _require_write_prestate(wave_snapshots.get(cursor))
             if snapshot is not None and snapshot.content is not None:
                 return snapshot, tuple(witness_event_ids)
             candidates = tuple(
@@ -3236,7 +3247,18 @@ def _write_admitted_timelines(
         """
         tl = _get_timeline(target)
         if tl is not None:
-            prev_active = _select_active_cached(tl, effective).version
+            selection = _select_active_cached(tl, effective)
+            if selection.precedence_conflicts and all(
+                conflict.effective == effective
+                and conflict.variant_kind == "permanent"
+                and all(not candidate.expires for candidate in conflict.candidate_states)
+                for conflict in selection.precedence_conflicts
+            ):
+                # The exact slot's concurrent permanent claims all agree on
+                # expiry. Keep admitting co-claims for selection after the
+                # wave; folding order cannot choose which ones are considered.
+                return ""
+            prev_active = _require_write_prestate(selection)
             if prev_active is not None:
                 if prev_active.expires and prev_active.expires > _day_after_iso(effective):
                     background = select_background_version(
@@ -3254,7 +3276,7 @@ def _write_admitted_timelines(
         while current is not None:
             tl = _get_timeline(current)
             if tl is not None:
-                prev_active = _select_active_cached(tl, effective).version
+                prev_active = _select_write_prestate(tl, effective)
                 # Ancestor branch: a child written under a temporary ANCESTOR
                 # inherits the ancestor's sunset whenever the ancestor is in
                 # force ON the child's effective day — including the last
@@ -4247,8 +4269,25 @@ def _write_admitted_timelines(
     )
     renumber_wave_source_snapshots: dict[
         tuple[str, str, str],
-        dict[LegalAddress, ProvisionVersion | None],
+        dict[LegalAddress, VersionSelectionResult | ProvisionVersion | None],
     ] = {}
+
+    def _renumber_wave_snapshot(
+        source_statute: str,
+        effective: str,
+        enacted: str,
+    ) -> dict[LegalAddress, VersionSelectionResult | ProvisionVersion | None]:
+        key = (source_statute, effective, enacted)
+        snapshot = renumber_wave_source_snapshots.get(key)
+        if snapshot is None:
+            snapshot = {}
+            for address, timeline in map_workspace.iter_timeline_items():
+                if timeline.versions:
+                    selected = _select_active_cached(timeline, effective)
+                    snapshot[address] = selected if selected.precedence_conflicts else selected.version
+            renumber_wave_source_snapshots[key] = snapshot
+        return snapshot
+
     standalone_index = 0
     for planned_member in selected_iteration:
         selection_row = planned_member.selection_row
@@ -4606,21 +4645,9 @@ def _write_admitted_timelines(
                             emit_warnings=emit_warnings,
                         )
                         continue
-                    wave_key = (
-                        op.source.statute_id if op.source is not None else "",
-                        effective,
-                        enacted,
+                    source_snapshot = _renumber_wave_snapshot(
+                        source_id, effective, enacted,
                     )
-                    if wave_key not in renumber_wave_source_snapshots:
-                        renumber_wave_source_snapshots[wave_key] = {
-                            address: (
-                                _select_active_cached(timeline, effective).version
-                                if timeline.versions
-                                else None
-                            )
-                            for address, timeline in map_workspace.iter_timeline_items()
-                        }
-                    source_snapshot = renumber_wave_source_snapshots[wave_key]
                     normalized_steps = tuple(
                         (
                             _norm_addr(step.source),
@@ -4636,7 +4663,9 @@ def _write_admitted_timelines(
                     ] = []
                     blocked = False
                     for source_address, destination_address in normalized_steps:
-                        source_active = source_snapshot.get(source_address)
+                        source_active = _require_write_prestate(
+                            source_snapshot.get(source_address),
+                        )
                         if (
                             source_active is None
                             or source_active.content is None
@@ -4661,44 +4690,34 @@ def _write_admitted_timelines(
                             raise ValueError(
                                 "compile_timelines atomic range migration requires active source content"
                             )
-                        destination_active = source_snapshot.get(destination_address)
-                        current_destination_timeline = _get_timeline(destination_address)
-                        current_destination_active = (
-                            _select_active_cached(
-                                current_destination_timeline,
-                                effective,
-                            ).version
-                            if current_destination_timeline is not None
-                            and current_destination_timeline.versions
-                            else None
-                        )
-                        if (
-                            destination_address not in source_addresses
-                            and (
-                                (
-                                    destination_active is not None
-                                    and destination_active.content is not None
-                                )
-                                or (
-                                    current_destination_active is not None
-                                    and current_destination_active.content is not None
-                                )
+                        if destination_address not in source_addresses:
+                            destination_active = _require_write_prestate(
+                                source_snapshot.get(destination_address),
                             )
-                        ):
-                            _record_timeline_issue(
-                                issue_sink,
-                                kind="range_migration_destination_occupied",
-                                message=(
-                                    "compile_timelines: blocked atomic range migration "
-                                    f"because destination {destination_address} is "
-                                    "occupied outside the declared source set"
-                                ),
-                                address=destination_address,
-                                source_statute=source_id,
-                                emit_warnings=emit_warnings,
+                            current_destination = _get_timeline(destination_address)
+                            current_destination_active = (
+                                _select_write_prestate(current_destination, effective)
+                                if current_destination is not None
+                                else None
                             )
-                            blocked = True
-                            continue
+                            if any(
+                                version is not None and version.content is not None
+                                for version in (destination_active, current_destination_active)
+                            ):
+                                _record_timeline_issue(
+                                    issue_sink,
+                                    kind="range_migration_destination_occupied",
+                                    message=(
+                                        "compile_timelines: blocked atomic range migration "
+                                        f"because destination {destination_address} is "
+                                        "occupied outside the declared source set"
+                                    ),
+                                    address=destination_address,
+                                    source_statute=source_id,
+                                    emit_warnings=emit_warnings,
+                                )
+                                blocked = True
+                                continue
                         prepared.append(
                             (
                                 source_address,
@@ -4895,31 +4914,26 @@ def _write_admitted_timelines(
                         source_statute=op.source.statute_id if op.source else "",
                         emit_warnings=emit_warnings,
                     )
-                wave_key = (
-                    op.source.statute_id if op.source is not None else "",
-                    effective,
-                    enacted,
+                source_snapshot = _renumber_wave_snapshot(
+                    source_id, effective, enacted,
                 )
-                if wave_key not in renumber_wave_source_snapshots:
-                    renumber_wave_source_snapshots[wave_key] = {
-                        address: (_select_active_cached(timeline, effective).version if timeline.versions else None)
-                        for address, timeline in map_workspace.iter_timeline_items()
-                    }
-                source_active = renumber_wave_source_snapshots[wave_key].get(target)
+                _require_write_prestate(source_snapshot.get(destination))
+                current_destination = _get_timeline(destination)
+                if current_destination is not None:
+                    _select_write_prestate(current_destination, effective)
+                source_active = _require_write_prestate(source_snapshot.get(target))
                 if source_active is None or source_active.content is None:
                     historical_source, witness_event_ids = (
                         _migration_history_source_snapshot(
                             target,
                             effective,
                             source_id,
-                            renumber_wave_source_snapshots[wave_key],
+                            source_snapshot,
                         )
                     )
                     if historical_source is not None:
                         source_active = historical_source
-                        renumber_wave_source_snapshots[wave_key][target] = (
-                            historical_source
-                        )
+                        source_snapshot[target] = historical_source
                         _record_timeline_issue(
                             issue_sink,
                             kind="renumber_source_bound_from_migration_history",
@@ -4966,9 +4980,7 @@ def _write_admitted_timelines(
                 if source_bound_from_absent or source_shadowed_by_ancestor:
                     source_active = ancestor_active
                     if source_active is not None and source_active.content is not None:
-                        renumber_wave_source_snapshots[wave_key][target] = (
-                            source_active
-                        )
+                        source_snapshot[target] = source_active
                         issue_kind = (
                             "renumber_source_bound_from_active_ancestor"
                             if source_bound_from_absent
@@ -5334,6 +5346,29 @@ def _write_admitted_timelines(
                     blocked_paths=blocked_paths,
                 )
 
+        except VersionSelectionAmbiguityError as exc:
+            execution_record = skip_timeline_version_execution(
+                execution_record,
+                disposition=TimelineVersionExecutionDisposition.SKIPPED_PREWRITE,
+            )
+            for conflict in exc.conflicts:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="ambiguous_write_prestate",
+                    message=(
+                        f"compile_timelines: withheld {op.action.value} {op.op_id!r} "
+                        f"for {op.target} on {op_date}; {conflict.address} has "
+                        f"{conflict.candidate_count} competing versions effective "
+                        f"{conflict.effective} from {conflict.source_statutes()!r} "
+                        "with no precedence proof"
+                    ),
+                    address=op.target,
+                    source_statute=op.source.statute_id if op.source is not None else "",
+                    witness_event_ids=plan_operations[coordinate].selected_event_ids,
+                    witness_source_statutes=conflict.source_statutes(),
+                    witness_execution_dates=(op_date, conflict.effective),
+                    emit_warnings=emit_warnings,
+                )
         finally:
             if compact_prefixes and execution_record.disposition is TimelineVersionExecutionDisposition.EXECUTED:
                 delta = execution_record.deltas[0]
