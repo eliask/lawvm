@@ -1449,6 +1449,7 @@ def _ee_precompose_pending_amendment_text_patches(
                         later_xml,
                         f"ee/{later_ref.aktViide}",
                         target_title=earlier_title,
+                        target_source_xml=earlier_xml,
                         ref_effective=later_ref.joustumine,
                         adjudications_out=adjudications,
                     )
@@ -2192,6 +2193,7 @@ def replay_ee_to_pit(
                 f"ee/{ref.aktViide}",
                 target_title=base.title,
                 target_statute=base,
+                target_source_xml=base_xml,
                 ref_effective=ref.joustumine,
                 has_earlier_same_act_slice=any(
                     candidate.joustumine < ref.joustumine
@@ -2311,6 +2313,7 @@ def replay_ee_to_pit(
                     f"ee/{ref.aktViide}",
                     target_title=base.title,
                     target_statute=base,
+                    target_source_xml=base_xml,
                     ref_effective=ref.joustumine,
                     has_earlier_same_act_slice=any(
                         candidate.aktViide == ref.aktViide
