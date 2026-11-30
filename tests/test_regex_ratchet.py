@@ -276,6 +276,19 @@ class TestRawReSiteLines:
         )
         assert self._lines(text) == [4]
 
+    def test_class_body_can_read_the_global_before_its_binding(self) -> None:
+        text = (
+            "import re\n"
+            "class Example:\n"
+            "    p = re.compile('x')\n"
+            "    re = object()\n"
+            "    import re as internal\n"
+            "    q = internal.compile('y')\n"
+            "    def use(self, internal):\n"
+            "        return internal.compile('file')\n"
+        )
+        assert self._lines(text) == [3, 6]
+
     def test_global_lookup_uses_module_owner(self) -> None:
         text = (
             "import re\n"
@@ -293,6 +306,11 @@ class TestRawReSiteLines:
             "from re import *\n",
             "import importlib\nm = importlib.import_module('re')\n",
             "m = __import__('regex')\n",
+            "def expose():\n    global rf\n    import re as rf\n"
+            "def use():\n    return rf.match('x', 'x')\nexpose()\nuse()\n",
+            "import re\ndef expose():\n    global rf\n    alias = re\n    rf = alias\n",
+            "import re\ndef f():\n    rf = None\n"
+            "    def expose():\n        nonlocal rf\n        rf = re.search\n",
             "from importlib import import_module as acquire\nr = acquire('re')\nr.compile('a')\n",
             "import importlib as lib\nacquire = lib.import_module\nr = acquire(name='regex')\n",
             "from builtins import __import__ as acquire\nr = acquire('re')\n",

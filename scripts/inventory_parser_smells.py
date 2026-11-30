@@ -550,9 +550,12 @@ def _to_markdown(inventory: dict[str, Any]) -> str:
 # name); ``from <any module> import re [as r]``; ``X.re.search`` chains;
 # ``R = re`` and ``f = re.compile`` rebindings (each use of the new name). A
 # name shadowed by a function parameter or a local binding is not counted.
+# A class body can look up an enclosing name before its class-local binding
+# runs, so either candidate contributes to the count there.
 # These fail loud, because the counter cannot follow them: ``from re import *``,
 # ``__import__``/``importlib.import_module`` of ``re``/``regex``, and
-# ``getattr`` on the module. A pattern built by a ``regex_safety`` constructor
+# ``getattr`` on the module, and a global/nonlocal alias export from an inner
+# scope. A pattern built by a ``regex_safety`` constructor
 # is not raw use, and neither is a method call on an already-compiled pattern:
 # the compile that produced it is the counted site. ``re.escape``, flags and
 # the ``re.Pattern`` / ``re.Match`` types do not count.
@@ -639,7 +642,7 @@ def raw_re_site_lines(text: str, *, filename: str = "<text>") -> list[int]:
         nodes = list(_raw_scope_nodes(body))
         local: dict[str, set[str]] = {name: set() for name in parameters}
         assignments: list[tuple[str, ast.expr]] = []
-        external: set[str] = set()
+        external: dict[str, int] = {}
         globals_: set[str] = set()
         for node in nodes:
             if isinstance(node, ast.Import):
@@ -675,20 +678,32 @@ def raw_re_site_lines(text: str, *, filename: str = "<text>") -> list[int]:
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 local.setdefault(node.name, set())
             elif isinstance(node, (ast.Global, ast.Nonlocal)):
-                external.update(node.names)
+                external.update((name, node.lineno) for name in node.names)
                 if isinstance(node, ast.Global):
                     globals_.update(node.names)
             elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
                 local.setdefault(node.name, set())
             elif isinstance(node, ast.MatchMapping) and node.rest:
                 local.setdefault(node.rest, set())
+        def reject_export(name: str, roles: set[str]) -> None:
+            if roles and module is not None and name in external:
+                raise UncountableRawReUse(
+                    f"{filename}:{external[name]}: regex-related alias exported through {name!r}"
+                )
+
         for name in external:
             declared = outer if name not in globals_ or module is None else module
-            local.setdefault(name, set()).update(declared.get(name, ()))
+            bound = local.setdefault(name, set())
+            reject_export(name, bound)
+            bound.update(declared.get(name, ()))
 
         def kinds(expr: ast.AST) -> set[str]:
             if isinstance(expr, ast.Name):
-                return local.get(expr.id, outer.get(expr.id, set()))
+                inherited = outer.get(expr.id, set())
+                owned = local.get(expr.id, inherited)
+                if class_scope and expr.id not in external:
+                    return owned | inherited
+                return owned
             if not isinstance(expr, ast.Attribute):
                 return set()
             receiver = kinds(expr.value)
@@ -709,9 +724,11 @@ def raw_re_site_lines(text: str, *, filename: str = "<text>") -> list[int]:
             changed = False
             for name, value in assignments:
                 bound = local.setdefault(name, set(outer.get(name, ())))
-                inferred = kinds(value) - bound
-                if inferred:
-                    bound.update(inferred)
+                derived = kinds(value)
+                reject_export(name, derived)
+                new = derived - bound
+                if new:
+                    bound.update(new)
                     changed = True
 
         visible = outer | local
