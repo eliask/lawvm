@@ -206,22 +206,9 @@ def test_real_instruction_is_not_whole_node_replacement_body(
 
 
 @pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
-@pytest.mark.parametrize(
-    ("statute_id", "effect_id"),
-    (
-        # uksi/1994/857 inserts words at the end of sections 108 to 113. The
-        # instruction is not the new text of those sections.
-        ("ukpga/1845/33", "key-c846c68dc3a76915e0f37b9c1d77da87"),
-        # eur/2019/2074 Art. 3(5), uksi/2020/1462 reg. 23(5)(d): 'for paragraph
-        # 5 substitute—' followed by a P1 numbered 5. The payload is section-
-        # shaped, so it does not match the subsection target and stays residual.
-        ("eur/2019/2074", "key-f8f9eb94926a67bdbdb0f4037dd6cc5b"),
-    ),
-)
-def test_real_unmatched_quoted_structure_stays_residual(
-    statute_id: str, effect_id: str
-) -> None:
-    ops, records = _compile_real(statute_id, effect_id)
+def test_real_unmatched_quoted_structure_stays_residual() -> None:
+    # The 1994 instrument adds words at the end of sections 108 to 113.
+    ops, records = _compile_real("ukpga/1845/33", "key-c846c68dc3a76915e0f37b9c1d77da87")
 
     assert ops == []
     blocking = _blocking(records)

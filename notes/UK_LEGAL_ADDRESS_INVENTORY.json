@@ -1,6 +1,6 @@
 {
   "schema": "lawvm.uk_legal_address_inventory.v3",
-  "site_count": 605,
+  "site_count": 607,
   "sites": [
     {
       "classification": "projection_only",
@@ -196,6 +196,20 @@
       "review_reason": "typed identity-token projection preserves root and sparse ordinals",
       "root_shape": "serialized_root_field",
       "site_id": "332d18d38d6f866aec4b",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 30,
+      "function": "compile_effect_to_ir_ops",
+      "line": 787,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_compiler.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "67a3b4ac7222eb2267f7",
       "site_kind": "projection"
     },
     {
@@ -4089,6 +4103,20 @@
       "root_shape": "serialized_root_field",
       "site_id": "de1afdf28a4aa21f8f08",
       "site_kind": "projection"
+    },
+    {
+      "classification": "intentional_rootless_source_witness",
+      "column": 15,
+      "function": "read_retained_article_substitution",
+      "line": 307,
+      "ordinal_shape": "omitted",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/retained_article_substitution.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "rootless body/default address is explicit at this source seam",
+      "root_shape": "omitted",
+      "site_id": "8a9054fd5cab6d15d8b3",
+      "site_kind": "constructor"
     },
     {
       "classification": "projection_only",
