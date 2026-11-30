@@ -436,8 +436,9 @@ def check_finland_emission_projection(
                 refuse(
                     FiSparseProjectionReason.HISTORICAL_CITATION_CUSTODY,
                     "capture.historical_citation",
-                    f"The Finnish replay located the insertion by {source.target_version_statute_id} at {path}. "
-                    "The dated history cannot verify the citation and the insertion's earlier effective date from its source evidence.",
+                    f"Finnish replay resolved {path} using its local insertion record for {source.target_version_statute_id}. "
+                    "Checked dated history still needs source evidence that the replacement cites that insertion "
+                    "and that the insertion was effective earlier.",
                     member.rop.op.lo,
                 )
                 continue
