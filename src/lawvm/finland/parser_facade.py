@@ -170,7 +170,7 @@ def parse_tokens_production(
             tokens,
             jolloin_renumber_pairs=jolloin_renumber_pairs or None,
             source_expression_recorder=source_expression_recorder,
-            observed_groups=observed,
+            observe_groups=observed.extend if observed is not None else None,
         )
     except GrammarOutOfScope as decline:
         evidence = _grammar_decline_evidence(
