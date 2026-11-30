@@ -759,7 +759,9 @@ def test_dated_quoted_regulation_chapeau_requires_actual_published_work(
 
 
 @pytest.mark.parametrize(
-    "transfer", ["", "number", "before_content", "after_content", "preamble", "heading", "article_note"],
+    "transfer",
+    ["", "number", "before_content", "after_content", "preamble", "heading",
+     "article_note", "future_application", "late_reference", "extra_full_stop"],
 )
 @pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
 def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: str) -> None:
@@ -773,7 +775,7 @@ def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: 
         before = "määruses nr 28".encode()
         assert original.count(before) == 1
         original = original.replace(before, "määruses nr 38".encode())
-    elif transfer:
+    elif transfer and transfer != "late_reference":
         root = etree.fromstring(original)
         body = root.find("{*}sisu")
         assert body is not None
@@ -792,14 +794,22 @@ def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: 
             name = root.find("{*}aktinimi/{*}nimi")
             assert name is not None and len(name) == 1
             name.append(deepcopy(name[0]))
-        else:
+        elif transfer in {"article_note", "future_application"}:
             application = paragraphs[1].find("{*}sisuTekst/{*}tavatekst")
             assert application is not None and application.text and "Paragrahvi 1" in application.text
-            application.text = application.text.replace("Paragrahvi 1", "Paragrahvi 8")
+            application.text = (
+                application.text.replace("Paragrahvi 1", "Paragrahvi 8") if transfer == "article_note"
+                else application.text.replace("2024. aasta", "2026. aasta")
+            )
+        else:
+            html = paragraphs[0].find("{*}sisuTekst/{*}HTMLKonteiner")
+            assert html is not None and html.text and "muudatus:" in html.text
+            html.text = html.text.replace("muudatus:", "muudatus.")
         original = etree.tostring(root)
     operations = parse_ee_amendment_ops(
         original, "ee/102022024008", target_title=base.title,
         target_statute=base, target_source_xml=base_xml,
+        ref_effective="2024-02-06" if transfer == "late_reference" else "",
     )
     findings = []
     result = apply_ee_ops_conserved(base, operations, adjudications_out=findings)
@@ -812,6 +822,7 @@ def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: 
         assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in findings)
     else:
         assert [(op.action, op.target.path) for op in result.applied_ops] == [(StructuralAction.TEXT_PATCH, path)]
+        assert operations[0].source is not None and operations[0].source.effective == "2024-02-05"
 
 
 @pytest.mark.parametrize(
@@ -851,7 +862,11 @@ def _published_section_text(statute: IRStatute, section: str) -> tuple[str, ...]
     return (node.text, *(child.text for child in node.children))
 
 
-@pytest.mark.parametrize("transfer", ["", "duplicate_heading", "citation", "adjacent_condition", "preamble"])
+@pytest.mark.parametrize(
+    "transfer",
+    ["", "duplicate_heading", "citation", "adjacent_condition", "preamble",
+     "future_application", "impossible_application", "content_before_publication"],
+)
 @pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
 def test_dated_omnibus_regulation_requires_a_complete_printed_group(
     transfer: str, monkeypatch: pytest.MonkeyPatch,
@@ -882,6 +897,17 @@ def test_dated_omnibus_regulation_requires_a_complete_printed_group(
                 last = chosen.findall("{*}sisuTekst")[-1]
                 unowned = etree.SubElement(last, last.tag.replace("sisuTekst", "tavatekst"))
                 unowned.text = restriction.strip()
+            elif transfer in {"future_application", "impossible_application", "content_before_publication"}:
+                timing = paragraphs[-1].find("{*}sisuTekst/{*}tavatekst")
+                assert timing is not None and timing.text
+                if transfer == "future_application":
+                    timing.text = timing.text.replace("2018. aasta", "2027. aasta")
+                elif transfer == "impossible_application":
+                    timing.text = timing.text.replace("1. septembrist", "31. veebruarist")
+                else:
+                    effective = root.find("{*}metaandmed/{*}kehtivus/{*}kehtivuseAlgus")
+                    assert effective is not None
+                    effective.text = "2018-09-03+03:00"
             else:
                 preamble = body.find("{*}preambul/{*}tavatekst")
                 assert preamble is not None and preamble.text
@@ -898,11 +924,22 @@ def test_dated_omnibus_regulation_requires_a_complete_printed_group(
     if transfer:
         assert all(op.action is StructuralAction.META for op in result.compiled_ops)
         assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in result.adjudications)
+        if transfer in {"future_application", "impossible_application", "content_before_publication"}:
+            assert any(
+                op.payload is not None and op.payload.attrs["parser_action"] == "regulation_commencement"
+                for op in result.compiled_ops
+            )
     else:
         assert source_id in result.amendments_applied
+        operation, = result.compiled_ops
+        assert operation.source is not None and operation.source.effective == "2020-09-04"
 
 
-@pytest.mark.parametrize("transfer", ["", "both_citations", "extra_content", "foreign_tail", "preamble"])
+@pytest.mark.parametrize(
+    "transfer",
+    ["", "both_citations", "extra_content", "foreign_tail", "preamble", "late_commencement",
+     "impossible_commencement", "competing_reference", "broken_item_punctuation", "unclosed_item"],
+)
 @pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
 def test_dated_regulation_title_alias_keeps_its_issued_identity_and_scope(
     transfer: str, monkeypatch: pytest.MonkeyPatch,
@@ -931,6 +968,24 @@ def test_dated_regulation_title_alias_keeps_its_issued_identity_and_scope(
                 assert html is not None and html.text and "nr 41" in heading.text and "nr 41" in html.text
                 heading.text = heading.text.replace("nr 41", "nr 91")
                 html.text = html.text.replace("nr 41", "nr 91")
+            elif transfer in {"late_commencement", "impossible_commencement", "competing_reference"}:
+                note = body.findall("{*}paragrahv")[-1].find("{*}sisuTekst/{*}tavatekst")
+                assert note is not None and note.text
+                note.text = note.text.replace(
+                    "1. augustil 2025.",
+                    "31. veebruaril 2025." if transfer == "impossible_commencement" else "1. augustil 2027.",
+                )
+                if transfer == "competing_reference":
+                    effective = root.find("{*}metaandmed/{*}kehtivus/{*}kehtivuseAlgus")
+                    assert effective is not None
+                    effective.text = "2027-08-01"
+            elif transfer in {"broken_item_punctuation", "unclosed_item"}:
+                html = content.find("{*}HTMLKonteiner")
+                assert html is not None and html.text
+                html.text = (
+                    html.text.replace("sõnastatakse järgmiselt:", "sõnastatakse järgmiselt.")
+                    if transfer == "broken_item_punctuation" else html.text.removesuffix("</p>")
+                )
             else:
                 container = content if transfer == "extra_content" else body.find("{*}preambul")
                 assert container is not None
@@ -945,6 +1000,11 @@ def test_dated_regulation_title_alias_keeps_its_issued_identity_and_scope(
         result = replay_ee_to_pit(before, "2025-08-01", archive, oracle_id=after)
     if transfer:
         assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in result.adjudications)
+        if transfer in {"late_commencement", "impossible_commencement", "competing_reference"}:
+            assert any(
+                op.payload is not None and op.payload.attrs.get("parser_action") == "regulation_commencement"
+                for op in result.compiled_ops
+            )
     else:
         assert result.error is None
     assert result.replayed is not None and result.oracle is not None

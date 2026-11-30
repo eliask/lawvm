@@ -10,7 +10,7 @@ from bisect import bisect_left
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import lru_cache
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 from collections.abc import Callable, Iterable, Sequence
 import xml.etree.ElementTree as ET
 import html as html_lib
@@ -40,6 +40,7 @@ from lawvm.estonia.act_identity_registry import (
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
+    _EE_MONTH_FORMS,
     _EE_REGULATION_CITATION_DATE,
     _EE_WORDING_QUOTE_CLOSERS,
     _read_ee_repeal_subject,
@@ -93,8 +94,15 @@ _EE_SINGULAR_REGULATION_WORDING_RE = compile_classifier_regex(
     classifier_id="estonia.target_resolution.singular_regulation_wording",
     enable_prefilter=False,
 )
+_EE_CITED_ITEMS_SUBJECT_SURFACE = r"§ [0-9]{1,4} lõike [0-9]{1,4} punktid "
+_EE_CITED_ITEMS_SUBJECT_RE = compile_classifier_regex(
+    _EE_CITED_ITEMS_SUBJECT_SURFACE,
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.cited_items_subject",
+    enable_prefilter=False,
+)
 _EE_CITED_ITEMS_WORDING_RE = compile_classifier_regex(
-    r"§ [0-9]{1,4} lõike [0-9]{1,4} punktid (?P<labels>[0-9 ,ja–-]{1,120}) sõnastatakse järgmiselt: ",
+    _EE_CITED_ITEMS_SUBJECT_SURFACE + r"(?P<labels>[0-9 ,ja–-]{1,120}) sõnastatakse järgmiselt: ",
     re.IGNORECASE,
     classifier_id="estonia.target_resolution.cited_items_wording",
     enable_prefilter=False,
@@ -112,18 +120,21 @@ _EE_ENACTMENT_SECTION_RE = compile_classifier_regex(
     enable_prefilter=False,
 )
 _EE_REGULATION_APPLICATION_RE = compile_classifier_regex(
-    r"(?:Määrust|Paragrahvi (?P<section>[0-9]{1,4})) rakendatakse tagasiulatuvalt [0-9]{4}\. aasta (?:[12][0-9]|3[01]|[1-9])\. "
-    r"(?:jaanuarist|veebruarist|märtsist|aprillist|maist|juunist|juulist|augustist|"
-    r"septembrist|oktoobrist|novembrist|detsembrist)\.",
+    r"(?:Määrust|Paragrahvi (?P<section>[0-9]{1,4})) rakendatakse tagasiulatuvalt "
+    r"(?P<year>[0-9]{4})\. aasta (?P<day>[0-9]{1,2})\. (?P<month>[a-zõäöüšž]{4,12})\.",
     re.IGNORECASE,
     classifier_id="estonia.target_resolution.regulation_retroactive_application",
     enable_prefilter=False,
 )
 _EE_REGULATION_COMMENCEMENT_RE = compile_classifier_regex(
-    r"Määrus jõustub (?:[12][0-9]|3[01]|[1-9])\. (?:jaanuaril|veebruaril|märtsil|aprillil|mail|juunil|juulil|"
-    r"augustil|septembril|oktoobril|novembril|detsembril) [0-9]{4}\. a\.",
+    r"Määrus jõustub (?P<day>[0-9]{1,2})\. (?P<month>[a-zõäöüšž]{4,12}) (?P<year>[0-9]{4})\. a\.",
     re.IGNORECASE,
     classifier_id="estonia.target_resolution.regulation_commencement",
+    enable_prefilter=False,
+)
+_EE_PUBLISHED_CALENDAR_DAY_RE = compile_classifier_regex(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[+-](?:0[0-9]|1[0-4]):[0-5][0-9])?",
+    classifier_id="estonia.target_resolution.published_calendar_day",
     enable_prefilter=False,
 )
 _EE_PREAMBLE_OTHER_LAW_RE = compile_classifier_regex(
@@ -3415,6 +3426,8 @@ class EERegulationChapeau:
     refusal: str = ""
     section_label: str = ""
     wording_clauses: tuple[str, ...] = ()
+    effective: str = ""
+    refusal_action: Literal["named_regulation_chapeau", "regulation_commencement"] = "named_regulation_chapeau"
 
 
 def _ee_read_regulation_name(text: str, *, allow_unmarked_year: bool = False) -> _EECitedRegulation | None:
@@ -3468,11 +3481,12 @@ def _ee_normalized_work_title(text: str) -> str:
 
 def ee_check_published_regulation_chapeau(
     root: XmlElement, ns_str: str, target_title: str, target_source_xml: bytes | None,
+    *, ref_effective: str = "",
 ) -> EERegulationChapeau:
     """Check the named HTML chapeaux that need an exact printed work identity."""
     if not target_title:
         return EERegulationChapeau(target_title)
-    structured = _ee_split_regulation_chapeau(root, ns_str, target_title, target_source_xml)
+    structured = _ee_split_regulation_chapeau(root, ns_str, target_title, target_source_xml, ref_effective)
     if structured is not None:
         return structured
     title = _ee_published_title(root, ns_str)
@@ -3581,6 +3595,42 @@ class _EERegulationWordingSection:
     section: str
 
 
+@dataclass(frozen=True, slots=True)
+class _EERegulationTemporalClause:
+    day: date
+    retroactive_application: bool
+    section: str | None = None
+
+
+def _ee_read_regulation_temporal_clause(text: str) -> _EERegulationTemporalClause | None:
+    application = _EE_REGULATION_APPLICATION_RE.fullmatch(text)
+    value = application if application is not None else _EE_REGULATION_COMMENCEMENT_RE.fullmatch(text)
+    if value is None:
+        return None
+    for month, (_, elative) in enumerate(_EE_MONTH_FORMS, 1):
+        spelling = elative if application is not None else elative.removesuffix("st") + "l"
+        if value["month"].casefold() == spelling:
+            try:
+                day = date(int(value["year"]), month, int(value["day"]))
+            except ValueError:
+                return None
+            return _EERegulationTemporalClause(day, application is not None, application["section"] if application else None)
+    return None
+
+
+def _ee_published_regulation_day(metadata: XmlElement, path: str) -> date | None:
+    nodes = metadata.findall(path)
+    if len(nodes) != 1 or len(nodes[0]):
+        return None
+    value = (nodes[0].text or "").strip()
+    if _EE_PUBLISHED_CALENDAR_DAY_RE.fullmatch(value) is None:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
 def _ee_only_content_child(container: XmlElement) -> XmlElement | None:
     if len(container) != 1 or (container.text or "").strip() or container.attrib:
         return None
@@ -3631,14 +3681,16 @@ def _ee_read_regulation_wording_section(
 def _ee_has_split_regulation_wording(paragraph: XmlElement, ns_str: str) -> bool:
     """Select the wording family even if its surrounding source cannot qualify."""
     blocks = paragraph.findall(_ns(ns_str, "sisuTekst"))
+    heading = _ee_read_regulation_name(paragraph.findtext(_ns(ns_str, "paragrahvPealkiri"), ""))
     for container in blocks:
         for child in container:
             if child.tag == _ns(ns_str, "HTMLKonteiner"):
                 html = child.text or ""
-                first = _EE_CITED_REGULATION_PARAGRAPH_RE.match(html)
-                if first is not None:
-                    cited = _ee_read_regulation_name(plain_html_text(first["intro"]))
-                    if cited is not None and cited.case == "es" and "järgmine muudatus" in cited.remainder:
+                if "järgmine muudatus" in html.casefold():
+                    cited = _ee_read_regulation_name(plain_html_text(html))
+                    if (cited is not None and cited.case == "es") or (
+                        heading is not None and heading.case == "e" and heading.remainder == "muutmine"
+                    ):
                         return True
             if child.tag == _ns(ns_str, "tavatekst"):
                 cited = _ee_read_regulation_name(child.text or "")
@@ -3749,7 +3801,7 @@ def _ee_closed_cited_item_list(paragraphs: Sequence[etree._Element]) -> bool:
 
 
 def _ee_split_regulation_chapeau(
-    root: XmlElement, ns_str: str, target_title: str, target_source_xml: bytes | None,
+    root: XmlElement, ns_str: str, target_title: str, target_source_xml: bytes | None, ref_effective: str,
 ) -> EERegulationChapeau | None:
     title = _ee_published_title(root, ns_str)
     formal = _ee_read_regulation_name(title)
@@ -3764,7 +3816,7 @@ def _ee_split_regulation_chapeau(
             (heading := _ee_read_regulation_name(paragraph.findtext(heading_tag, ""), allow_unmarked_year=True))
             is not None and _registry_record_matches_all(record, heading.title, target_title)
             and any(
-                _EE_CITED_ITEMS_WORDING_RE.search(plain_html_text(block.text or ""))
+                _EE_CITED_ITEMS_SUBJECT_RE.search(plain_html_text(block.text or ""))
                 for block in paragraph.findall(f"{_ns(ns_str, 'sisuTekst')}/{_ns(ns_str, 'HTMLKonteiner')}")
             )
             for paragraph in paragraphs
@@ -3772,9 +3824,15 @@ def _ee_split_regulation_chapeau(
     )
     if not relabel and not any(_ee_has_split_regulation_wording(paragraph, ns_str) for paragraph in paragraphs):
         return None
-    def refuse(node: XmlElement) -> EERegulationChapeau:
+
+    def refuse(
+        node: XmlElement, *, temporal: bool = False,
+    ) -> EERegulationChapeau:
         witness = plain_html_text(" ".join(node.itertext()))
-        return EERegulationChapeau(target_title, witness or title or target_title)
+        return EERegulationChapeau(
+            target_title, witness or title or target_title,
+            refusal_action="regulation_commencement" if temporal else "named_regulation_chapeau",
+        )
 
     contents = root.findall(_ns(ns_str, "sisu"))
     if len(contents) != 1 or (not single and not title.endswith(" määruste muutmine")):
@@ -3795,6 +3853,15 @@ def _ee_split_regulation_chapeau(
         return refuse(body)
     if not _ee_neutral_enactment_basis(body[0], ns_str):
         return refuse(body[0])
+    metadata = root[0]
+    effective = _ee_published_regulation_day(
+        metadata, f"{_ns(ns_str, 'kehtivus')}/{_ns(ns_str, 'kehtivuseAlgus')}",
+    )
+    publication = _ee_published_regulation_day(
+        metadata, f"{_ns(ns_str, 'avaldamismarge')}/{_ns(ns_str, 'avaldamineKuupaev')}",
+    )
+    if effective is None or publication is None or effective < publication:
+        return refuse(metadata, temporal=True)
     groups: list[_EERegulationWordingSection] = []
     seen_sections: set[str] = set()
     prefix = [_ns(ns_str, name) for name in ("paragrahvNr", "kuvatavNr", "paragrahvPealkiri")]
@@ -3819,15 +3886,17 @@ def _ee_split_regulation_chapeau(
             application = _ee_only_content_child(paragraph[3]) if len(paragraph) == 4 else None
             if (application is None or application.tag != _ns(ns_str, "tavatekst")
                 or len(application) or paragraph is not paragraphs[-1]):
-                return refuse(paragraph)
-            note = _EE_REGULATION_APPLICATION_RE.fullmatch(" ".join((application.text or "").split()))
-            if note is None:
-                if not relabel or _EE_REGULATION_COMMENCEMENT_RE.fullmatch(
-                    " ".join((application.text or "").split()),
-                ) is None:
-                    return refuse(paragraph)
-            elif note["section"] is not None and note["section"] not in {group.section for group in groups}:
-                return refuse(paragraph)
+                return refuse(paragraph, temporal=True)
+            note = _ee_read_regulation_temporal_clause(" ".join((application.text or "").split()))
+            if note is None or (note.section is not None and note.section not in {group.section for group in groups}):
+                return refuse(paragraph, temporal=True)
+            # Retrospective application can attach to the operative version only
+            # after that version has commenced.
+            if (
+                (note.retroactive_application and note.day >= effective)
+                or (not note.retroactive_application and note.day != effective)
+            ):
+                return refuse(paragraph, temporal=True)
             continue
         heading = _ee_read_regulation_name(heading_text, allow_unmarked_year=relabel)
         if heading is None or heading.case != "e" or heading.remainder != "muutmine":
@@ -3856,7 +3925,11 @@ def _ee_split_regulation_chapeau(
         )
     ):
         return refuse(next(node for node in paragraphs if (node[0].text or "").strip() == group.section))
-    return EERegulationChapeau(target_title, section_label=group.section, wording_clauses=group.clauses)
+    if ref_effective and ref_effective != effective.isoformat():
+        return refuse(metadata, temporal=True)
+    return EERegulationChapeau(
+        target_title, section_label=group.section, wording_clauses=group.clauses, effective=effective.isoformat(),
+    )
 
 
 def _ee_closed_numbered_regulation_paragraphs(
