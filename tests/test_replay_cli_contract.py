@@ -12,6 +12,11 @@ from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import ConsistencyDivergence
+from lawvm.core.timeline_results import (
+    MaterializationCoverage,
+    MaterializationResult,
+    require_materialized_statute,
+)
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import cli, ee_replay, no_replay, uk_replay
 from lawvm.tools.replay_payloads import build_uk_replay_payload
@@ -935,6 +940,42 @@ def test_uk_cli_reports_archived_pit_refusal(
     assert "ukpga/1860/106 on 2004-11-28" in output.err
     assert "https://www.legislation.gov.uk/ukpga/1860/106/enacted/data.xml" in output.err
     assert "No recorded amendment operation establishes the absence of section:III." in output.err
+    assert "Traceback" not in output.err
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+def test_uk_cli_reports_required_territory_without_timeline_issues(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    def materialize_without_territory(
+        _timelines: object, as_of: str, *, base: IRStatute,
+    ) -> IRStatute:
+        result = MaterializationResult(
+            materialization_status="degraded_missing_scope",
+            statute=base,
+            required_dimensions=("territory",),
+            certificate=MaterializationCoverage(
+                as_of=as_of, query_type="governing", required_dimensions=("territory",),
+            ),
+        )
+        return require_materialized_statute(result, consumer="core.materialize_pit")
+
+    monkeypatch.setattr(uk_replay, "materialize_pit", materialize_without_territory)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["lawvm", "replay", "-j", "uk", "ukpga/1860/106", "--as-of", "2004-11-28", "--json"],
+    )
+
+    with pytest.raises(SystemExit) as failure:
+        cli.main()
+
+    output = capsys.readouterr()
+    assert failure.value.code == 1
+    assert output.out == ""
+    assert "LAWVM_MATERIALIZATION_SCOPE_REQUIRED" in output.err
+    assert "ukpga/1860/106 on 2004-11-28" in output.err
+    assert "PIT selection degraded by missing scope: territory" in output.err
+    assert "--territory" not in output.err
     assert "Traceback" not in output.err
 
 
