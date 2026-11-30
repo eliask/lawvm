@@ -687,8 +687,10 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
     [(reason, path, detail)] = historical_residuals
     assert reason == "historical_citation_custody_unresolved"
     assert path == "projection.capture.historical_citation"
-    assert "2017/590 at part:2/chapter:4/section:26a/subsection:1" in detail
-    assert "earlier effective date" in detail
+    assert "resolved part:2/chapter:4/section:26a/subsection:1" in detail
+    assert "local insertion record for 2017/590" in detail
+    assert "replacement cites that insertion" in detail
+    assert "insertion was effective earlier" in detail
     disagreement = refusal.value.finland_disagreement
     findings = disagreement.findings
     assert any(finding.path.endswith("complete_section_replace_audit_refinement.riders") for finding in findings)
