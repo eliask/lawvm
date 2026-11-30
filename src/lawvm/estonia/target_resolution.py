@@ -8,6 +8,7 @@ import copy
 import re
 from bisect import bisect_left
 from dataclasses import dataclass, replace
+from datetime import date
 from functools import lru_cache
 from typing import TYPE_CHECKING, cast
 from collections.abc import Callable, Iterable, Sequence
@@ -74,12 +75,40 @@ _EE_PAYLOAD_QUOTE_INTRO_RE = compile_classifier_regex(
 )
 
 _EE_REGULATION_CITATION_RE = compile_classifier_regex(
-    r"(?:Vabariigi Valitsuse|[a-zõäöüšž-]{1,48}ministri) "
-    + _EE_REGULATION_CITATION_DATE + r"a määruse nr [0-9]{1,6} ",
+    r"(?P<issuer>Vabariigi Valitsuse|[a-zõäöüšž-]{1,48}ministri) "
+    r"(?P<enactment>" + _EE_REGULATION_CITATION_DATE + r")a määrus(?P<case>es|e|t) nr (?P<number>[0-9]{1,6}) ",
     re.IGNORECASE,
     classifier_id="estonia.grafter.cross_act_repeal.regulation_citation",
     enable_prefilter=False,
 )
+_EE_CITED_REGULATION_PARAGRAPH_RE = compile_classifier_regex(
+    r"\s{0,200}<p>(?P<intro>[^<]{1,1800})</p>",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.cited_regulation_paragraph",
+    enable_prefilter=False,
+)
+_EE_SINGULAR_REGULATION_WORDING_RE = compile_classifier_regex(
+    r"\s{0,200}<p>(?P<intro>[^<]{1,1800})</p>\s{0,200}<p>(?P<clause>[^<]{1,3600})</p>\s{0,200}",
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.singular_regulation_wording",
+    enable_prefilter=False,
+)
+_EE_ENACTMENT_BASIS_RE = compile_classifier_regex(
+    r'Määrus kehtestatakse [„«"][^„«"“”»]{1,260}[”"»] § [0-9]{1,4}(?: lõike [0-9]{1,4}+)? alusel\.',
+    re.IGNORECASE,
+    classifier_id="estonia.target_resolution.regulation_enactment_basis",
+    enable_prefilter=False,
+)
+_EE_WORK_TITLE_QUOTES = str.maketrans({"„": '"', "“": '"', "”": '"', "«": '"', "»": '"'})
+_EE_REGULATION_MONTHS = (
+    "jaanuari", "veebruari", "märtsi", "aprilli", "mai", "juuni",
+    "juuli", "augusti", "septembri", "oktoobri", "novembri", "detsembri",
+)
+
+def ee_complete_genitive_regulation_citation(text: str) -> bool:
+    citation = _EE_REGULATION_CITATION_RE.fullmatch(text)
+    return citation is not None and citation["case"].casefold() == "e"
+
 
 _EE_DIRECT_TARGET_PREFIX_STRIP_RULE = "ee_direct_target_title_prefix_stripped_for_structural_repeal"
 _EE_PRINTED_JOURNALS = (
@@ -1423,6 +1452,7 @@ def new_format_collect_all_ops(
         find_child=find_child,
         is_omnibus_amendment=is_omnibus_amendment,
     )
+    published_title = _ee_published_title(root, ns_str) if target_title else ""
 
     for para in root.iter(_ns(ns_str, "paragrahv")):
         context = prepare_new_format_paragraph_context(
@@ -1450,6 +1480,8 @@ def new_format_collect_all_ops(
             para=para,
             ns_str=ns_str,
             embedded_target_sections=context.embedded_target_sections,
+            target_title=target_title,
+            published_title=published_title,
         )
         op_texts = filter_direct_target_clause_op_texts(
             op_texts=op_texts,
@@ -1668,6 +1700,8 @@ def new_format_collect_op_texts(
     ns_str: str,
     embedded_target_sections: Sequence[str],
     allow_plain_paragraph_items: bool = False,
+    target_title: str = "",
+    published_title: str = "",
 ) -> list[str]:
     """Assemble new-format amendment instruction texts before lowering."""
     sources = tuple(para.iter(_ns(ns_str, "sisuTekst")))
@@ -1769,6 +1803,23 @@ def new_format_collect_op_texts(
             for html in html_sections:
                 st_html.append(html)
                 html_blocks.append(html)
+                singular = _EE_SINGULAR_REGULATION_WORDING_RE.fullmatch(html)
+                if target_title and singular is not None:
+                    header = _ee_read_regulation_name(plain_html_text(singular["intro"]))
+                    heading = para.findtext(_ns(ns_str, "paragrahvPealkiri"), "")
+                    declared = _ee_read_regulation_name(published_title)
+                    clause = plain_html_text(singular["clause"])
+                    if (
+                        header is not None and header.case == "es"
+                        and header.remainder.casefold() == "tehakse järgmine muudatus:"
+                        and declared is not None and declared.case == "e" and declared.remainder == "muutmine"
+                        and " ".join(heading.split()) == published_title
+                        and header.instrument == declared.instrument and header.title == declared.title
+                        and ee_source_work_names_target(header.title, target_title)
+                        and _ee_scoped_wording_operand(clause)
+                    ):
+                        op_texts.append(_with_op_text_rule(clause, _EE_NEW_FORMAT_TARGET_ACT_HEADER_NOT_WRAPPER_RULE))
+                        continue
                 html_has_open_quote_section_header = _has_embedded_open_quote_payload_section_header(html)
                 html_has_embedded_target_header = bool(
                     embedded_target_sections
@@ -3336,26 +3387,201 @@ def old_format_collect_section_ops(
     return all_ops, global_seq
 
 
-def ee_published_single_work_title(root: XmlElement, ns_str: str) -> str:
-    """Read the original title of a formally named single-work amendment."""
-    titles = root.findall(f"{_ns(ns_str, 'aktinimi')}/{_ns(ns_str, 'nimi')}/{_ns(ns_str, 'pealkiri')}")
-    if len(titles) != 1:
-        return ""
-    title = " ".join("".join(str(part) for part in titles[0].itertext()).split())
-    if title.endswith("seaduse muutmise seadus"):
-        return title.removesuffix(" muutmise seadus")
-    if not title.endswith(" muutmine"):
-        return ""
-    heading = title.removesuffix(" muutmine")
+@dataclass(frozen=True, slots=True)
+class _EECitedRegulation:
+    instrument: str
+    title: str
+    case: str
+    remainder: str
+
+
+def _ee_read_regulation_name(text: str) -> _EECitedRegulation | None:
+    heading = " ".join(text.split())
     citation = _EE_REGULATION_CITATION_RE.match(heading)
     if citation is None or citation.end() == len(heading):
-        return ""
+        return None
     start = citation.end()
     opening = heading[start]
     closers = {"„": '“”"', "“": "”", "«": "»", '"': '"'}.get(opening)
-    if closers and _quoted_span_end(heading, start, opening, closers) == len(heading):
-        return heading[start + 1:-1].strip()
+    end = _quoted_span_end(heading, start, opening, closers) if closers else None
+    if end is None or end - start < 3 or (end < len(heading) and heading[end] != " "):
+        return None
+    return _EECitedRegulation(
+        instrument=f"{citation['issuer']} {citation['enactment']}a nr {citation['number']}".casefold(),
+        title=heading[start + 1:end - 1].strip(),
+        case=citation["case"].casefold(),
+        remainder=heading[end:].strip(),
+    )
+
+
+def _ee_published_title(root: XmlElement, ns_str: str) -> str:
+    titles = root.findall(f"{_ns(ns_str, 'aktinimi')}/{_ns(ns_str, 'nimi')}/{_ns(ns_str, 'pealkiri')}")
+    return " ".join("".join(titles[0].itertext()).split()) if len(titles) == 1 else ""
+
+
+def ee_published_single_work_title(root: XmlElement, ns_str: str) -> str:
+    """Read the original title of a formally named single-work amendment."""
+    title = _ee_published_title(root, ns_str)
+    if title.endswith("seaduse muutmise seadus"):
+        return title.removesuffix(" muutmise seadus")
+    citation = _ee_read_regulation_name(title)
+    if citation is not None and citation.case == "e" and citation.remainder == "muutmine":
+        return citation.title
     return ""
+
+
+def _ee_normalized_work_title(text: str) -> str:
+    return " ".join(text.translate(_EE_WORK_TITLE_QUOTES).casefold().split())
+
+
+def ee_check_published_regulation_chapeau(
+    root: XmlElement, ns_str: str, target_title: str, target_source_xml: bytes | None,
+) -> tuple[str, str]:
+    """Check the named HTML chapeaux that need an exact printed work identity."""
+    if not target_title:
+        return target_title, ""
+    title = _ee_published_title(root, ns_str)
+    declared = _ee_read_regulation_name(title)
+    if declared is None or declared.case != "e" or declared.remainder != "muutmine":
+        return target_title, ""
+    quotation_in_title = any(quote in declared.title for quote in '„“«"')
+    contents = root.findall(_ns(ns_str, "sisu"))
+    if len(contents) != 1:
+        return target_title, title if quotation_in_title else ""
+    body = contents[0]
+    direct_blocks = body.findall(f"{_ns(ns_str, 'sisuTekst')}/{_ns(ns_str, 'HTMLKonteiner')}")
+    section_blocks = body.findall(
+        f"{_ns(ns_str, 'paragrahv')}/{_ns(ns_str, 'sisuTekst')}/{_ns(ns_str, 'HTMLKonteiner')}",
+    )
+    checked_title = target_title
+    for block in (*direct_blocks, *section_blocks):
+        html = block.text or ""
+        first = _EE_CITED_REGULATION_PARAGRAPH_RE.match(html)
+        if first is None:
+            continue
+        intro = plain_html_text(first["intro"])
+        cited = _ee_read_regulation_name(intro)
+        singular = _EE_SINGULAR_REGULATION_WORDING_RE.fullmatch(html)
+        is_singular = (
+            singular is not None and intro.casefold().endswith(" tehakse järgmine muudatus:")
+            and _ee_scoped_wording_operand(plain_html_text(singular["clause"]))
+        )
+        nested = False
+        if (
+            quotation_in_title and block in direct_blocks and cited is not None and cited.case == "t"
+            and cited.remainder.casefold().endswith("muudetakse järgmiselt:")
+        ):
+            items = split_html_op_items(html, require_marked_start=True).items
+            nested = bool(items and _ee_scoped_wording_operand(old_format_strip_item_label(items[0])))
+        if not (is_singular or nested):
+            continue
+        if not (
+            cited is not None and cited.instrument == declared.instrument
+            and _ee_normalized_work_title(cited.title) == _ee_normalized_work_title(declared.title)
+            == _ee_normalized_work_title(target_title)
+        ):
+            return target_title, f"{title}\n{intro}"
+        if is_singular:
+            if (
+                cited.case != "es"
+                or target_source_xml is None or not _ee_target_publication_matches(target_source_xml, cited, "")
+            ):
+                return target_title, f"{title}\n{plain_html_text(html)}"
+        else:
+            journal, separator, tail = cited.remainder.removeprefix("(").partition(") ")
+            marked_content = body.findall(_ns(ns_str, "sisuTekst"))
+            preamble = body.find(_ns(ns_str, "preambul"))
+            if (
+                cited.case != "t" or not cited.remainder.startswith("(") or not separator
+                or tail.casefold() != "muudetakse järgmiselt:"
+                or not _is_printed_journal_citation(journal)
+                or len(marked_content) != 1 or list(marked_content[0]) != [block]
+                or [node.tag for node in body] != [_ns(ns_str, "preambul"), _ns(ns_str, "sisuTekst")]
+                or any((node.tail or "").strip() for node in (*body, block))
+                or (body.text or "").strip() or (marked_content[0].text or "").strip()
+                or preamble is None or len(preamble) != 1 or preamble[0].tag != _ns(ns_str, "tavatekst")
+                or len(preamble[0]) or (preamble.text or "").strip() or (preamble[0].tail or "").strip()
+                or _EE_ENACTMENT_BASIS_RE.fullmatch(" ".join((preamble[0].text or "").split())) is None
+                or not _ee_closed_numbered_regulation_paragraphs(html)
+                or target_source_xml is None
+                or not _ee_target_publication_matches(target_source_xml, cited, journal)
+            ):
+                return target_title, f"{title}\n{plain_html_text(html)}"
+        checked_title = cited.title
+    return checked_title, ""
+
+
+def _ee_closed_numbered_regulation_paragraphs(html: str) -> bool:
+    """Require the direct heading and every numbered item to occupy one own paragraph."""
+    try:
+        root = etree.fromstring(f"<body>{html}</body>".encode())
+    except etree.XMLSyntaxError:
+        return False
+    if len(root) < 2 or (root.text or "").strip():
+        return False
+    for ordinal, paragraph in enumerate(root):
+        if paragraph.tag != "p" or paragraph.attrib or (paragraph.tail or "").strip():
+            return False
+        if ordinal == 0:
+            if len(paragraph):
+                return False
+            continue
+        if (paragraph.text or "").strip() or len(paragraph) != 1:
+            return False
+        marker = paragraph[0]
+        clause = plain_html_text(marker.tail or "")
+        if (
+            marker.tag != "b" or marker.attrib or len(marker) or (marker.text or "").strip() != f"{ordinal})"
+            or not (_ee_scoped_wording_operand(clause) or _is_out_of_body_appendix_or_note_clause(clause))
+        ):
+            return False
+    return True
+
+
+def _ee_target_publication_matches(raw: bytes, cited: _EECitedRegulation, printed: str) -> bool:
+    try:
+        target = ET.fromstring(raw)
+    except ET.ParseError:
+        return False
+    titles = target.findall("{*}aktinimi/{*}nimi/{*}pealkiri")
+    if len(titles) != 1 or _ee_normalized_work_title("".join(titles[0].itertext())) != _ee_normalized_work_title(cited.title):
+        return False
+    metadata = target.findall("{*}metaandmed")
+    if len(metadata) != 1:
+        return False
+    meta = metadata[0]
+    if any(len(meta.findall(xpath)) != 1 for xpath in (
+        "{*}valjaandja", "{*}vastuvoetud/{*}aktikuupaev", "{*}vastuvoetud/{*}aktiNr",
+    )):
+        return False
+    issuer = meta.findtext("{*}valjaandja", "").strip().casefold()
+    if issuer == "vabariigi valitsus":
+        issuer = "vabariigi valitsuse"
+    elif issuer.endswith("minister"):
+        issuer = issuer.removesuffix("minister") + "ministri"
+    else:
+        return False
+    enactment = meta.findtext("{*}vastuvoetud/{*}aktikuupaev", "")[:10]
+    number = meta.findtext("{*}vastuvoetud/{*}aktiNr", "").strip()
+    try:
+        enacted = date.fromisoformat(enactment)
+    except ValueError:
+        return False
+    if cited.instrument != f"{issuer} {enacted.day}. {_EE_REGULATION_MONTHS[enacted.month - 1]} {enacted.year}. a nr {number}":
+        return False
+    if not printed:
+        return True
+    editions = meta.findall("{*}avaldamismarge")
+    if len(editions) != 1:
+        return False
+    edition = editions[0]
+    try:
+        published = date.fromisoformat(edition.findtext("{*}avaldamineKuupaev", "")[:10])
+    except ValueError:
+        return False
+    journal = edition.findtext("{*}RTosa", "").strip()
+    article = edition.findtext("{*}RTartikkel", "").strip()
+    return printed == f"{journal}, {published:%d.%m.%Y}, {article}"
 
 
 _EE_SINGLE_WORK_AMENDMENT_LIST_RE = compile_classifier_regex(
@@ -4048,7 +4274,7 @@ def _judgment_title_matches(target: str, citation: str) -> bool:
         if coordinated and ministry.isalpha():
             prefix = rest
         return (
-            _EE_REGULATION_CITATION_RE.fullmatch(prefix) is not None
+            ee_complete_genitive_regulation_citation(prefix)
             and quoted.endswith("”") and quoted[:-1] == title
         )
     subject_words, cited_words = title.split(), cited.split()

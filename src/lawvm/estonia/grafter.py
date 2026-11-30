@@ -138,9 +138,10 @@ from lawvm.estonia.exact_replace import (
     elaborate_ee_exact_section_replace,
 )
 from lawvm.estonia.target_resolution import (
-    _EE_REGULATION_CITATION_RE,
     collect_embedded_target_sections as _tr_collect_embedded_target_sections,
     direct_target_clause_matches_registry as _tr_direct_target_clause_matches_registry,
+    ee_check_published_regulation_chapeau,
+    ee_complete_genitive_regulation_citation,
     ee_html_work_fragments,
     ee_published_single_work_title,
     ee_single_work_fragment,
@@ -886,6 +887,7 @@ def parse_ee_amendment_ops(
     adjudications_out: list[CompileAdjudication] | None = None,
     *,
     target_statute: IRStatute | None = None,
+    target_source_xml: bytes | None = None,
 ) -> list[LegalOperation]:
     """Parse an amendment XML document → List[LegalOperation].
 
@@ -898,6 +900,9 @@ def parse_ee_amendment_ops(
     target_title: Optional title of the target (base) statute for old-format
                   disambiguation, e.g. "Kohtute seadus".  Without this, old-
                   format acts will produce ops for ALL base acts mentioned.
+    target_source_xml: The selected target's publisher XML. A chapeau that
+                       requires an exact printed regulation citation checks it
+                       against this source before lowering the body.
     """
     root = ET.fromstring(xml_bytes)
 
@@ -926,6 +931,16 @@ def parse_ee_amendment_ops(
                 break
         if not source_id:
             source_id = "ee/unknown"
+
+    target_title, chapeau_refusal = ee_check_published_regulation_chapeau(
+        root, root_ns, target_title, target_source_xml,
+    )
+    if chapeau_refusal:
+        return [_ee_parse_residual_op(
+            chapeau_refusal, OperationSource(statute_id=source_id, raw_text=chapeau_refusal), 1,
+            rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+            parser_action="named_regulation_chapeau", unconsumed=chapeau_refusal,
+        )]
 
     # Publish the raw amendment artifact so the final anchor pass
     # (estonia/peg.py::mint_ee_source_anchors, applied to the assembled op
@@ -1817,7 +1832,7 @@ def _ee_has_complete_repeal_citation(prefix: str, after_title: str) -> bool:
         return False
     citation = prefix[:-1]
     # lawvm-regex: owning_parser — consume the regulation citation ending at the opening title quote.
-    return not citation or _EE_REGULATION_CITATION_RE.fullmatch(citation) is not None
+    return not citation or ee_complete_genitive_regulation_citation(citation)
 
 
 def _ee_cross_act_repeal_targets(text: str) -> tuple[LegalAddress, ...]:
@@ -2640,12 +2655,16 @@ def _parse_muutmisseadus_plain_paragraph_item_ops(
         para: XmlElement,
         ns_str: str,
         embedded_target_sections: Sequence[str],
+        target_title: str = "",
+        published_title: str = "",
     ) -> list[str]:
         return _tr_new_format_collect_op_texts(
             para=para,
             ns_str=ns_str,
             embedded_target_sections=embedded_target_sections,
             allow_plain_paragraph_items=True,
+            target_title=target_title,
+            published_title=published_title,
         )
 
     all_ops, _ = _tr_new_format_collect_all_ops(
@@ -11144,7 +11163,11 @@ def apply_ee_ops(
                     op=op, detail={"action": action, "target": str(op.target), "source_family": _EE_PUBLISHED_REGULATION_ITEM},
                 )
                 continue
-        if action == "meta":
+        unparsed_without_address = (
+            action != "meta" and not op.target.path and op.target.special is None
+            and op.witness_rule_id == _EE_UNPARSED_OPERATION_CLAUSE_RULE
+        )
+        if action == "meta" or unparsed_without_address:
             detail: dict[str, str] = {"action": action, "target": str(op.target)}
             if op.payload is not None and op.payload.attrs:
                 source_family = op.payload.attrs.get("source_family")
@@ -11153,6 +11176,16 @@ def apply_ee_ops(
                 parser_action = op.payload.attrs.get("parser_action")
                 if parser_action:
                     detail["parser_action"] = str(parser_action)
+            if unparsed_without_address:
+                # Legacy lowerers retain the proposed verb even when they
+                # could not identify a target. The verb is diagnostic only.
+                detail["source_family"] = _EE_UNPARSED_OPERATION_CLAUSE_RULE
+                detail.setdefault("parser_action", action)
+                clause = op.raw_text or (op.source.raw_text if op.source else None)
+                if not clause and op.payload is not None:
+                    clause = op.payload.text
+                if clause:
+                    detail["snippet"] = clause[:400]
             if detail.get("source_family") == _EE_UNPARSED_OPERATION_CLAUSE_RULE:
                 # θ: (META, unparsed_operation) — table-sourced Reject (§2.3).
                 disposition = EE_TOTALIZATION_TABLE.lookup(

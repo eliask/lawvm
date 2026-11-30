@@ -8,8 +8,9 @@ from lxml import etree
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import resolve_required
-from lawvm.estonia.fetch import _DEFAULT_RT_DB, open_rt_archive
-from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
+from lawvm.estonia.fetch import _DEFAULT_RT_DB, fetch_rt_xml, open_rt_archive
+from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops, parse_ee_statute
+from lawvm.estonia.replay import replay_ee_to_pit
 from lawvm.estonia.peg import extract_ee_ops
 from lawvm.estonia.target_resolution import strip_direct_target_title_prefix
 
@@ -678,3 +679,108 @@ def test_unnumbered_regulation_replacement_keeps_its_phrase_anchor(suffix: str) 
         assert result.statute == base and not result.applied_ops
         assert operation.payload is not None and suffix in operation.payload.text
         assert any(finding.blocking for finding in findings)
+
+
+@pytest.mark.parametrize(
+    "transfer",
+    [
+        "",
+        "wrong_work_title",
+        "wrong_instrument_number",
+        "wrong_journal",
+        "extra_work",
+        "extra_tail",
+        "preamble_condition",
+    ],
+)
+@pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
+def test_dated_quoted_regulation_chapeau_requires_actual_published_work(
+    transfer: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.estonia import replay
+
+    amend_id = "127122011008"
+    with open_rt_archive(readonly=True) as archive:
+        original = fetch_rt_xml(amend_id, archive)
+        base = parse_ee_statute(fetch_rt_xml("109092011004", archive), "ee/109092011004")
+        if transfer:
+            root = etree.fromstring(original)
+            block = root.find("{*}sisu/{*}sisuTekst/{*}HTMLKonteiner")
+            assert block is not None and block.text
+            if transfer == "extra_work":
+                block.text += (
+                    "<p>Kultuuriministri 22. detsembri 2023. a määrust nr 28 "
+                    "„Tartu Kunstimuuseumi tegevuse lõpetamine” muudetakse järgmiselt:</p>"
+                    "<p><b>6)</b> paragrahvis 3 asendatakse arv „229 843 357” arvuga „1”;</p>"
+                )
+            elif transfer == "extra_tail":
+                block.text += " Ainult ministri nõusolekul."
+            elif transfer == "preamble_condition":
+                basis = root.find("{*}sisu/{*}preambul/{*}tavatekst")
+                assert basis is not None and basis.text
+                basis.text += " Muudatused jõustuvad ainult ministri nõusolekul."
+            else:
+                old, new = {
+                    "wrong_work_title": ("tasandusfondi", "teise fondi"),
+                    "wrong_instrument_number": ("määrust nr 33", "määrust nr 34"),
+                    "wrong_journal": ("09.09.2011", "08.09.2011"),
+                }[transfer]
+                assert old in block.text
+                block.text = block.text.replace(old, new, 1)
+            changed = etree.tostring(root)
+
+            def fetch(source: str, store=None) -> bytes:
+                return changed if source == amend_id else fetch_rt_xml(source, store)
+
+            monkeypatch.setattr(replay, "fetch_rt_xml", fetch)
+        result = replay_ee_to_pit("109092011004", "2011-12-30", archive, oracle_id="127122011011")
+    assert result.error is None
+    assert result.replayed is not None and result.oracle is not None
+    addresses = (
+        (("chapter", "1"), ("section", "3")),
+        *((("chapter", "3"), ("section", "18"), ("subsection", n)) for n in ("1", "2", "3")),
+    )
+    for path in addresses:
+        expected = resolve_required((base if transfer else result.oracle).body, path)
+        actual = resolve_required(result.replayed.body, path)
+        # The predecessor and this reader both join the currency word to the
+        # amount in one paragraph. Compare the authored amount independently.
+        assert re.sub(r"(?<=\d) (?=eurot\b)", "", actual.text) == re.sub(
+            r"(?<=\d) (?=eurot\b)", "", expected.text,
+        )
+        assert tuple(child.text for child in actual.children) == tuple(child.text for child in expected.children)
+    if transfer:
+        assert all(op.action is StructuralAction.META for op in result.compiled_ops)
+        assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in result.adjudications)
+    else:
+        assert [op.action for op in result.compiled_ops] == [StructuralAction.TEXT_PATCH] * 4 + [StructuralAction.META]
+        assert any(f.kind == "ee_replay_meta_non_body_skipped" and f.blocking for f in result.adjudications)
+
+
+@pytest.mark.parametrize("transfer", [False, True])
+@pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
+def test_one_printed_regulation_change_binds_its_complete_body_clause(transfer: bool) -> None:
+    with open_rt_archive(readonly=True) as archive:
+        original = fetch_rt_xml("102022024008", archive)
+        base_xml = fetch_rt_xml("109012024034", archive)
+        oracle = parse_ee_statute(fetch_rt_xml("102022024009", archive), "ee/102022024009")
+    base = parse_ee_statute(base_xml, "ee/109012024034")
+    if transfer:
+        before = "määruses nr 28".encode()
+        assert original.count(before) == 1
+        original = original.replace(before, "määruses nr 38".encode())
+    operations = parse_ee_amendment_ops(
+        original, "ee/102022024008", target_title=base.title,
+        target_statute=base, target_source_xml=base_xml,
+    )
+    findings = []
+    result = apply_ee_ops_conserved(base, operations, adjudications_out=findings)
+    path = (("section", "3"),)
+    expected = resolve_required((base if transfer else oracle).body, path)
+    actual = resolve_required(result.statute.body, path)
+    assert tuple(child.text for child in actual.children) == tuple(child.text for child in expected.children)
+    if transfer:
+        assert not result.applied_ops
+        assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in findings)
+    else:
+        assert [(op.action, op.target.path) for op in result.applied_ops] == [(StructuralAction.TEXT_PATCH, path)]
