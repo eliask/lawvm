@@ -1,5 +1,7 @@
 """Source-owned UK savings-qualified repeal admission regressions."""
 
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from lxml import etree as ET
@@ -18,6 +20,7 @@ from lawvm.uk_legislation.savings_repeal_lowering import (
     validate_source_owned_savings_repeal,
 )
 from lawvm.uk_legislation.source_context import evict_source_root_caches
+from lawvm.uk_legislation.xml_helpers import _text_content
 
 _UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 _DB_PATH = _UK_ARCHIVE
@@ -373,3 +376,58 @@ def test_real_2020_17_savings_qualified_nested_schedule_omissions_replay() -> No
             for node_id in node_ids
         }
         assert not remaining_ids.intersection(expected_removed_ids)
+
+
+@pytest.mark.parametrize("kind", ["chapter", "part", "division", "crossheading"])
+def test_a_cited_saving_can_preserve_a_group_despite_its_exact_address(kind: str) -> None:
+    # A citation carried as a URI is still an express saving, even if the
+    # source lacks a schedule reference or the feed uses another action label.
+    effect = replace(_effect(), effect_type="revoked", savings_references=[{"uri": "/id/uksi/2009/404/article/3"}])
+    op = LegalOperation(op_id="repeal", sequence=0, action=StructuralAction.REPEAL,
+                        target=LegalAddress(path=(("schedule", "3"), (kind, "2")), root="supplements"))
+    admission = validate_source_owned_savings_repeal(effect, [op], extracted_el=None, extracted_text=None)
+    assert admission.applicable and not admission.admitted
+    assert admission.reason_code == "container_repeal_requires_savings_scope"
+    assert str(op.target) in admission.reason
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK archive unavailable")
+@pytest.mark.parametrize("profile", ["", "uk_ingestion_v1"])
+def test_compiled_chapter_repeal_preserves_the_expressly_saved_pension_chapter(
+    monkeypatch: pytest.MonkeyPatch, profile: str,
+) -> None:
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
+    from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
+
+    monkeypatch.setenv("LAWVM_UK_STRICT_PROFILE", profile)
+    work = "ukpga/2003/1"
+    locator = f"https://www.legislation.gov.uk/{work}/enacted/data.xml"
+    with Farchive(_DB_PATH, readonly=True) as archive:
+        source = archive.get("https://www.legislation.gov.uk/ukpga/2004/12/enacted/data.xml")
+        assert source is not None
+        paragraph = ET.fromstring(source).find(".//*[@id='schedule-36-paragraph-43']")
+        assert paragraph is not None
+        saving = _text_content(paragraph)
+        assert "Chapter 9 of Part 9 of ITEPA 2003" in saving
+        assert "continues to have effect until such date as the Treasury may by order appoint" in saving
+        effect, = (
+            row for row in load_effects_for_statute_from_archive(work, archive)
+            if row.effect_id == "key-a680cbce1c87d2790d21ace769596b2b"
+        )
+        original = archive.get(locator)
+        assert original is not None
+        prior = load_enacted_base(work, original, archive, source_path=locator).base_ir
+        findings: list[dict[str, Any]] = []
+        ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            work, pit_date="2006-04-06", archive=archive,
+            preloaded_effects=[effect], lowering_rejections_out=findings,
+        )
+        result = replay_uk_ops_conserved(prior, ops, allow_oracle_alignment=False)
+    assert len(result.applied_ops) == 0
+    assert len(ops) == 0
+    assert result.statute is prior
+    refusal, = (row for row in findings if row.get("blocking"))
+    assert refusal["source_owned_admission_reason_code"] == "container_repeal_requires_savings_scope"
+    assert refusal["savings_references"] == effect.savings_references
+    assert refusal["strict_disposition"] == "block"
