@@ -98,9 +98,9 @@ DEFAULT_DIRECT_SHARD_MEMCAP = "8G"
 # short-lived allocation spikes.  This is an aggregate scheduling headroom,
 # not a per-shard memory limit.
 PARALLEL_SHARD_HEADROOM_BYTES = 1 * 1024**3
-# Packing-only stand-in when a shard has no p95 RSS yet.  Measured p95 on
-# 2026-09-11 is below 7 GiB for every shard; 8 GiB refuses to treat an
-# unmeasured shard as light.
+# Conservative budget for an unprofiled shard. The 2026-09-11 shard p95s
+# were below 7 GiB. Packing reserves 8 GiB when a measurement is missing.
+# A lower requested cap also defaults to pytest without xdist workers.
 MISSING_SHARD_RSS_BYTES = 8 * 1024**3
 _CGROUP_ROOT = Path("/sys/fs/cgroup")
 
