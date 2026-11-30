@@ -145,6 +145,7 @@ def test_archived_statutory_repeal_uses_the_provision_date_and_preserves_the_liv
     }
     assert all(op.source is not None and op.source.effective == "2012-01-01" for op in named_repeals)
     assert all("RT I 1993, 42, 615" in op.raw_text for op in named_repeals)
+    assert all("26¹" in op.raw_text for op in named_repeals)
     assert before.replayed is not None
     assert all(op.witness_rule_id != _DATED_RULE for op in before.compiled_ops)
     assert january.replayed is not None
@@ -176,15 +177,29 @@ def test_archived_statutory_repeal_uses_the_provision_date_and_preserves_the_liv
     [
         ("original publication", "statutory_repeal_publication_unproved"),
         ("same title without publication", "statutory_repeal_publication_unproved"),
+        ("citation absent from source", "statutory_repeal_publication_unproved"),
+        ("foreign target namespace", "statutory_repeal_publication_unproved"),
+        ("different secondary publication", "statutory_repeal_publication_unproved"),
+        ("future secondary publication", "statutory_repeal_publication_unproved"),
+        ("competing secondary publication", "statutory_repeal_publication_unproved"),
+        ("consent in citation", "statutory_repeal_publication_unproved"),
         ("earlier whole repeal", "statutory_repeal_temporal_frame_unread"),
+        ("same date for both repeals", "statutory_repeal_temporal_frame_unread"),
         ("whole repeal of another work", "statutory_repeal_temporal_frame_unread"),
+        ("ordinary decimal spacing", "statutory_repeal_source_frame_unproved"),
+        ("detached superscript", "statutory_repeal_source_frame_unproved"),
+        ("ordinary digit after superscript", "statutory_repeal_source_frame_unproved"),
         ("foreign superscript", "statutory_repeal_source_frame_unproved"),
+        ("foreign source namespace", None),
         ("conditional chapter", "statutory_repeal_source_frame_unproved"),
+        ("contradictory printed section number", "statutory_repeal_source_frame_unproved"),
+        ("contradictory printed subsection number", "statutory_repeal_source_frame_unproved"),
+        ("metadata with governing prose", "statutory_repeal_source_frame_unproved"),
         ("competing source section", "statutory_repeal_source_frame_ambiguous"),
     ],
 )
 def test_archived_dated_repeal_needs_its_exact_work_publication_and_separate_periods(
-    variant: str, expected_reason: str,
+    variant: str, expected_reason: str | None,
 ) -> None:
     from copy import deepcopy
 
@@ -210,17 +225,70 @@ def test_archived_dated_repeal_needs_its_exact_work_publication_and_separate_per
         first.text = first.text.replace("1993, 42, 615", "1993, 42, 616")
     elif variant == "same title without publication":
         target = None
+    elif variant == "citation absent from source":
+        first.text = first.text.replace(" (RT I 1993, 42, 615; 2009, 35, 232)", "")
+    elif variant == "foreign target namespace":
+        foreign_target = ET.fromstring(target)
+        for element in foreign_target.iter():
+            element.tag = "{urn:foreign}" + element.tag.rsplit("}", 1)[-1]
+        target = ET.tostring(foreign_target, encoding="utf-8")
+    elif variant == "different secondary publication":
+        first.text = first.text.replace("2009, 35, 232", "2009, 35, 999")
+    elif variant == "future secondary publication":
+        target = target.replace(b">2009-07-06</joustumine>", b">2011-07-06</joustumine>")
+        assert target != original
+    elif variant == "competing secondary publication":
+        target_root = ET.fromstring(target)
+        publication = next(
+            row for row in target_root.findall("{*}muutmismarge")
+            if row.findtext("{*}avaldamismarge/{*}aktViide") == "13196585"
+        )
+        competitor = deepcopy(publication)
+        date_node = competitor.find("{*}joustumine")
+        assert date_node is not None
+        date_node.text = "2011-07-06"
+        target_root.append(competitor)
+        target = ET.tostring(target_root, encoding="utf-8")
+    elif variant == "consent in citation":
+        first.text = first.text.replace("2009, 35, 232", "kui nõukogu annab nõusoleku")
     elif variant == "earlier whole repeal":
         whole.text = whole.text.replace("2012. aasta 1. juulist", "2011. aasta 1. juulist")
+    elif variant == "same date for both repeals":
+        whole.text = whole.text.replace("2012. aasta 1. juulist", "2012. aasta 1. jaanuarist")
     elif variant == "whole repeal of another work":
         whole.text = whole.text.replace("Valla- ja linnaeelarve seadus", "Riigieelarve seadus")
+    elif variant == "ordinary decimal spacing":
+        suffix = first[0]
+        first.text += f" {suffix.text}{suffix.tail}"
+        first.remove(suffix)
+    elif variant == "detached superscript":
+        suffix = first[0]
+        first.text += f" ¹{suffix.tail}"
+        first.remove(suffix)
+    elif variant == "ordinary digit after superscript":
+        first[0].tail = f"2{first[0].tail}"
     elif variant == "foreign superscript":
         first[0].tag = "{urn:other}sup"
+    elif variant == "foreign source namespace":
+        for element in source.iter():
+            element.tag = "{urn:foreign}" + element.tag.rsplit("}", 1)[-1]
     elif variant == "conditional chapter":
         heading = chapter.find("{*}peatykkPealkiri")
         assert heading is not None
         heading.text = "Kui nõukogu annab nõusoleku"
-    else:
+    elif variant == "contradictory printed section number":
+        heading = section.find("{*}kuvatavNr")
+        assert heading is not None
+        heading.text = "§ 68."
+    elif variant == "contradictory printed subsection number":
+        heading = section.find("{*}loige/{*}kuvatavNr")
+        assert heading is not None
+        heading.text = "(2)"
+    elif variant == "metadata with governing prose":
+        heading = section.find("{*}paragrahvNr")
+        assert heading is not None
+        heading.text = "66 Kui nõukogu annab nõusoleku"
+    elif variant == "competing source section":
         chapter.append(deepcopy(section))
 
     base = parse_ee_statute(original, "ee/103022011005")
@@ -232,10 +300,11 @@ def test_archived_dated_repeal_needs_its_exact_work_publication_and_separate_per
     )
     assert all(op.witness_rule_id != _DATED_RULE for op in ops)
     carried = [finding for finding in findings if finding.kind == _RULE_ID]
-    assert any(
-        finding.detail["reason"] == expected_reason and finding.detail["strict_disposition"] == "block"
-        for finding in carried
-    )
+    if expected_reason is not None:
+        assert any(
+            finding.detail["reason"] == expected_reason and finding.detail["strict_disposition"] == "block"
+            for finding in carried
+        )
     result = apply_ee_ops_conserved(base, ops)
     assert _sections_by_label(result.statute.body)["1"] == _sections_by_label(base.body)["1"]
     for op in result.filter_result.accepted_items:

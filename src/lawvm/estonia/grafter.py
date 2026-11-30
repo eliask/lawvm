@@ -43,7 +43,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import lru_cache
-from itertools import groupby
+from itertools import groupby, pairwise
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 from collections.abc import Iterator, Mapping, Sequence
@@ -112,6 +112,7 @@ from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.estonia.ordering import ee_ordering_profile
 from lawvm.estonia.peg import (
     _EE_DASH_CLASS,
+    _EE_SUPERSCRIPT_DIGIT_TRANSLATION,
     _expand_ee_numeric_list,
     _instruction_preamble,
     _normalize_num,
@@ -139,6 +140,7 @@ from lawvm.estonia.exact_replace import (
     elaborate_ee_exact_section_replace,
 )
 from lawvm.estonia.target_resolution import (
+    _is_printed_journal_citation,
     collect_embedded_target_sections as _tr_collect_embedded_target_sections,
     direct_target_clause_matches_registry as _tr_direct_target_clause_matches_registry,
     ee_check_published_regulation_chapeau,
@@ -147,7 +149,6 @@ from lawvm.estonia.target_resolution import (
     ee_published_single_work_title,
     ee_single_work_fragment,
     ee_source_work_names_target,
-    strip_direct_target_title_prefix,
     extract_intro_statute_fragment as _tr_extract_intro_statute_fragment,
     filter_direct_target_clause_op_texts as _tr_filter_direct_target_clause_op_texts,
     is_omnibus_amendment as _tr_is_omnibus_amendment,
@@ -1914,35 +1915,117 @@ def _ee_cross_act_repeal_paragraphs(
         yield from _ee_cross_act_repeal_paragraphs(child, amendment_section)
 
 
-def _ee_statute_original_publication(raw: bytes | None, target_title: str) -> str:
-    """Read the original citation of the selected statutory work."""
-    if raw is None:
-        return ""
+def _ee_statute_publication_history_matches(
+    raw: bytes | None, target_title: str, citation: str, source_enacted: str,
+) -> bool:
+    """Match the original imprint and each cited amendment to the selected work's prior history."""
+    if raw is None or not _is_printed_journal_citation(citation):
+        return False
     try:
         root = ET.fromstring(raw)
-    except ET.ParseError:
-        return ""
-    prefix = root.tag.rpartition("}")[0] + "}" if "}" in root.tag else ""
+        cutoff = date.fromisoformat(source_enacted)
+    except (ET.ParseError, ValueError):
+        return False
+    prefix = f"{{{NS_BASE}}}"
+    if root.tag != f"{prefix}oigusakt":
+        return False
     titles = root.findall(f"{prefix}aktinimi/{prefix}nimi/{prefix}pealkiri")
     metadata = root.findall(f"{prefix}metaandmed")
-    if len(titles) != 1 or len(metadata) != 1:
-        return ""
+    if len(titles) != 1 or len(titles[0]) or len(metadata) != 1:
+        return False
     title = " ".join("".join(titles[0].itertext()).split())
     meta = metadata[0]
     if title.casefold() != target_title.casefold() or meta.findtext(f"{prefix}dokumentLiik") != "seadus":
-        return ""
-    publications = meta.findall(f"{prefix}vastuvoetud/{prefix}avaldamismarge")
-    if len(publications) != 1:
-        return ""
-    publication = publications[0]
-    fields = [
-        [(node.text or "").strip() for node in publication.findall(f"{prefix}{name}")]
-        for name in ("RTosa", "RTaasta", "RTnr", "RTartikkel")
-    ]
-    if any(len(values) != 1 or not values[0] for values in fields):
-        return ""
-    series, year, number, article = (values[0] for values in fields)
-    return f"{series} {year}, {number}, {article}"
+        return False
+
+    def record_date(node: XmlElement, field: str) -> date | None:
+        dates = node.findall(f"{prefix}{field}")
+        if len(dates) != 1 or len(dates[0]) or dates[0].text is None:
+            return None
+        try:
+            return date.fromisoformat(dates[0].text)
+        except ValueError:
+            return None
+
+    def was_in_force(record: XmlElement) -> bool:
+        adoption = record_date(record, "aktikuupaev")
+        effective = record_date(record, "joustumine")
+        return adoption is not None and effective is not None and adoption <= effective < cutoff
+
+    def imprint(record: XmlElement) -> tuple[str, str] | None:
+        publications = record.findall(f"{prefix}avaldamismarge")
+        if len(publications) != 1:
+            return None
+        fields = []
+        for name in ("RTosa", "RTaasta", "RTnr", "RTartikkel"):
+            values = publications[0].findall(f"{prefix}{name}")
+            if len(values) != 1 or len(values[0]) or not values[0].text:
+                return None
+            fields.append(values[0].text.strip())
+        series, year, number, article = fields
+        return series, f"{year}, {number}, {article}"
+
+    enactments = meta.findall(f"{prefix}vastuvoetud")
+    if len(enactments) != 1 or not was_in_force(enactments[0]):
+        return False
+    original = imprint(enactments[0])
+    if original is None:
+        return False
+    series, location = original
+    first, *subsequent = citation.split("; ")
+    if first != f"{series} {location}":
+        return False
+    if not subsequent:
+        return True
+    history: dict[str, list[XmlElement]] = {publication: [] for publication in subsequent}
+    for note in root.findall(f"{prefix}muutmismarge"):
+        edition = imprint(note)
+        if edition is None:
+            continue
+        edition_series, edition_location = edition
+        full_location = f"{edition_series} {edition_location}"
+        if full_location in history:
+            history[full_location].append(note)
+        if edition_series == series and edition_location in history:
+            history[edition_location].append(note)
+    return all(len(matches) == 1 and was_in_force(matches[0]) for matches in history.values())
+
+
+def _ee_statutory_dated_repeal_witness(paragraph: XmlElement) -> tuple[str, bool]:
+    """Keep a publisher's superscript distinct from unmarked adjacent decimal tokens."""
+    to_superscript = str.maketrans({
+        digit: chr(point) for point, digit in _EE_SUPERSCRIPT_DIGIT_TRANSLATION.items()
+    })
+    parts = [paragraph.text or ""]
+    for child in paragraph:
+        digits = child.text or ""
+        if (
+            child.tag != _ns(NS_BASE, "sup") or len(child) or not digits.isascii()
+            or not digits.isdecimal() or not parts[-1][-1:].isdecimal()
+        ):
+            return " ".join(" ".join(paragraph.itertext()).split()), False
+        parts.extend((digits.translate(to_superscript), child.tail or ""))
+    return " ".join("".join(parts).split()), True
+
+
+def _ee_statutory_repeal_parser_operand(operand: str) -> str | None:
+    """Project a marked suffix into the existing list extractor's digit syntax."""
+    parts = []
+    marked = False
+    for index, char in enumerate(operand):
+        digit = _EE_SUPERSCRIPT_DIGIT_TRANSLATION.get(ord(char))
+        if digit is None:
+            if marked and char.isdecimal():
+                return None
+            parts.append(char)
+        else:
+            if not marked:
+                if index == 0 or not operand[index - 1].isdecimal():
+                    return None
+                parts.append(" ")
+            parts.append(digit)
+        marked = digit is not None
+    return "".join(parts)
 
 
 def _ee_staged_statutory_repeals(
@@ -1951,11 +2034,20 @@ def _ee_staged_statutory_repeals(
     target_source_xml: bytes | None,
 ) -> tuple[list[LegalOperation], list[_EECrossActTransitionalRepealClause]]:
     """Read an independently cited provision repeal before the same act's termination."""
-    prefix = root.tag.rpartition("}")[0] + "}" if "}" in root.tag else ""
+    prefix = f"{{{NS_BASE}}}"
+    title = " ".join(source.title.casefold().split())
+    if root.tag != f"{prefix}oigusakt" or not title.endswith("seadus"):
+        return [], []
+    genitive_title = title + "e"
     bodies = root.findall(f"{prefix}sisu")
-    if len(bodies) != 1 or root.findtext(f"{prefix}metaandmed/{prefix}dokumentLiik") != "seadus":
+    source_metadata = root.findall(f"{prefix}metaandmed")
+    if len(bodies) != 1 or len(source_metadata) != 1 or source_metadata[0].findtext(f"{prefix}dokumentLiik") != "seadus":
         return [], []
     body = bodies[0]
+    adoption_dates = source_metadata[0].findall(f"{prefix}vastuvoetud/{prefix}aktikuupaev")
+    source_enacted = (
+        adoption_dates[0].text or "" if len(adoption_dates) == 1 and not len(adoption_dates[0]) else ""
+    )
     sections = (
         (section, chapter)
         for chapter in body.findall(f"{prefix}peatykk")
@@ -1971,8 +2063,18 @@ def _ee_staged_statutory_repeals(
     def closed_children(node: XmlElement, *local_names: str) -> bool:
         return no_outer_prose(node) and [child.tag for child in node] == [f"{prefix}{name}" for name in local_names]
 
+    def printed_number_agrees(node: XmlElement, number_element: str, display: str) -> bool:
+        number = node.find(f"{prefix}{number_element}")
+        printed = node.find(f"{prefix}kuvatavNr")
+        return (
+            number is not None and printed is not None and not len(number) and not len(printed)
+            and number.text is not None and number.text.isascii() and number.text.isdecimal()
+            and printed.text == display.format(number.text)
+        )
+
     for section, chapter in sections:
-        if section.findtext(f"{prefix}paragrahvPealkiri") != "Seaduse kehtetuks tunnistamine":
+        section_heading = section.find(f"{prefix}paragrahvPealkiri")
+        if section_heading is None or section_heading.text != "Seaduse kehtetuks tunnistamine":
             continue
         subsections = section.findall(f"{prefix}loige")
         paragraphs = [
@@ -1982,53 +2084,64 @@ def _ee_staged_statutory_repeals(
         if len(paragraphs) != 2 or any(len(rows) != 1 for rows in paragraphs):
             continue
         first, last = (rows[0] for rows in paragraphs)
-        witness = " ".join(" ".join(first.itertext()).split())
+        witness, valid_markers = _ee_statutory_dated_repeal_witness(first)
         whole = " ".join((last.text or "").split())
-        operand, named = strip_direct_target_title_prefix(witness, source.title)
-        _, opening, cited = witness.partition(" (")
-        journal, closing, _ = cited.partition(") ")
-        if not named or not opening or not closing or " alates " not in operand:
+        citation, separator, directive = witness.partition(" §")
+        work, opening, printed_journal = citation.partition(" (")
+        if not separator or work.casefold() != genitive_title or " alates " not in directive:
             continue
+        operand = "§" + directive
         if not _normalize_ee_parse_text(operand).startswith("§–d "):
             continue
+        members, repeal, _ = operand.partition(" tunnistatakse kehtetuks ")
+        if not repeal:
+            continue
+        journal = printed_journal[:-1] if opening and printed_journal.endswith(")") else ""
+        # The grammar's normalized space-plus-digit form can represent a
+        # superscript reconstructed by older extractors. Here the marks are
+        # physically available, so bare adjacent numbers remain ambiguous.
+        member_tokens = _normalize_ee_parse_text(members).split()
+        unmarked_suffix = any(left[-1].isdigit() and right[0].isdecimal() for left, right in pairwise(member_tokens))
+        parser_operand = _ee_statutory_repeal_parser_operand(operand)
         section_label = section.findtext(f"{prefix}paragrahvNr", "")
         clause = _EECrossActTransitionalRepealClause(
             witness=witness, instruction=operand, reason="statutory_repeal_publication_unproved",
             amendment_section=section_label,
         )
+        chapter_heading = chapter.find(f"{prefix}peatykkPealkiri")
         if (
-            chapter.findtext(f"{prefix}peatykkPealkiri") != "RAKENDUSSÄTTED"
+            chapter_heading is None or chapter_heading.text != "RAKENDUSSÄTTED"
+            or len(chapter_heading) or len(section_heading)
+            or not closed_children(root, "metaandmed", "aktinimi", "sisu")
             or not closed_children(body, *("peatykk" for _ in body))
             or not closed_children(
                 chapter, "peatykkNr", "kuvatavNr", "peatykkPealkiri",
                 *("paragrahv" for _ in chapter.findall(f"{prefix}paragrahv")),
             )
+            or not printed_number_agrees(chapter, "peatykkNr", "{}. peatükk")
+            or not printed_number_agrees(section, "paragrahvNr", "§ {}.")
             or [row.findtext(f"{prefix}loigeNr") for row in subsections] != ["1", "2"]
             or not closed_children(section, "paragrahvNr", "kuvatavNr", "paragrahvPealkiri", "loige", "loige")
             or any(
                 not closed_children(row, "loigeNr", "kuvatavNr", "sisuTekst")
                 or not closed_children(row[-1], "tavatekst")
+                or not printed_number_agrees(row, "loigeNr", "({})")
                 for row in subsections
             )
-            or len(last)
-            or any(
-                child.tag != f"{prefix}sup" or len(child) or not (child.text or "").isascii()
-                or not (child.text or "").isdecimal()
-                for child in first
-            )
+            or len(last) or not valid_markers or unmarked_suffix or parser_operand is None
+            or len(_normalize_ee_parse_text(operand)) != len(operand)
         ):
             unlowered.append(replace(clause, reason="statutory_repeal_source_frame_unproved"))
             continue
-        original = _ee_statute_original_publication(target_source_xml, source.title)
-        if journal.partition("; ")[0] != original:
+        if not _ee_statute_publication_history_matches(target_source_xml, source.title, journal, source_enacted):
             unlowered.append(clause)
             continue
-        whole_prefix = f"{source.title.casefold()} tunnistatakse kehtetuks "
+        whole_prefix = f"{title} tunnistatakse kehtetuks "
         normalized_whole = whole.casefold().rstrip(".")
         whole_date = _extract_clause_local_effective_date(
             normalized_whole.removeprefix(whole_prefix), whole=True,
         ) if normalized_whole.startswith(whole_prefix) else ""
-        candidates = extract_ee_ops(operand, source, seq_start=len(ops) + 1)
+        candidates = extract_ee_ops(parser_operand, source, seq_start=len(ops) + 1)
         if not whole_date or not candidates or any(
             op.action is not StructuralAction.REPEAL or op.target.leaf_kind() != "section"
             or op.target.depth() != 1 or op.source is None
