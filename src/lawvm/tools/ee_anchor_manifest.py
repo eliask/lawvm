@@ -394,7 +394,7 @@ def score_anchor(
     ref: EEAnchorRef,
     *,
     archive: Any,
-    observe_replay: Callable[[EEAnchorRef, EEPitResult], None] | None = None,
+    observe_replay: Callable[[EEAnchorRef, EEPitResult, AnchorObservation], None] | None = None,
 ) -> AnchorObservation:
     """Score replay@as_of vs one EE terviktekst anchor.
 
@@ -476,10 +476,7 @@ def score_anchor(
     except EEAnchorProjectionError as exc:
         return _record_anchor_observation_failure(ref, exc)
 
-    if observe_replay is not None:
-        observe_replay(ref, r)
-
-    return AnchorObservation(
+    observation = AnchorObservation(
         version_tag=ref.akt_viide,
         amendment_id=ref.akt_viide,
         as_of=ref.as_of,
@@ -496,6 +493,9 @@ def score_anchor(
         # is a wording-level divergence, and the wording-level touch relation governs.
         structural_only_penalized_keys=frozenset(),
     )
+    if observe_replay is not None:
+        observe_replay(ref, r, observation)
+    return observation
 
 
 # ---------------------------------------------------------------------------
@@ -577,7 +577,7 @@ def _attribute_anchor_refs(
     refs: Iterable[EEAnchorRef],
     *,
     archive: Any,
-    observe_replay: Callable[[EEAnchorRef, EEPitResult], None] | None = None,
+    observe_replay: Callable[[EEAnchorRef, EEPitResult, AnchorObservation], None] | None = None,
 ) -> StatuteAttribution:
     scorable = [r for r in refs if r.scorable]
     base_id = scorable[0].akt_viide if scorable else ""

@@ -226,6 +226,51 @@ def test_checked_empty_amending_population_is_a_checked_anchor(
     }
 
 
+@requires_uk
+@pytest.mark.parametrize("hide_feed", [False, True])
+def test_uk_coverage_distinguishes_a_missing_feed_from_a_published_empty_feed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], hide_feed: bool,
+) -> None:
+    from farchive import Farchive
+
+    from lawvm.tools.cli import main
+
+    work = "ukpga/2020/1" if hide_feed else "uksi/2012/1206"
+    original_get = Farchive.get
+    hidden = set()
+
+    def get_feed(archive, locator, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        if f"/changes/affected/{work}/" in locator:
+            hidden.add(locator)
+            return None
+        return original_get(archive, locator, *args, **kwargs)
+
+    if hide_feed:
+        monkeypatch.setattr(Farchive, "get", get_feed)
+    for name in ("real", "ee", "uk", "eu", "nz", "no", "se", "us"):
+        monkeypatch.setattr(gate, f"{name}_anchor_corpus_available", lambda: False)
+    _only_lane(monkeypatch, "uk", (work,))
+    monkeypatch.setattr("sys.argv", ["lawvm", "ctsf-gate", "--json"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    report = json.loads(capsys.readouterr().out)
+    coverage = report["amendment_coverage"]["test_jurisdiction"]
+    assert report["unaccounted_amendments"] == []
+    if hide_feed:
+        assert len(hidden) == 5
+        assert exc.value.code == 1
+        assert coverage["status"] == "incomplete"
+        row, = coverage["anchors"]
+        assert row["anchor"] == work and row["status"] == "unavailable"
+        assert "payload bytes were missing" in row["reason"]
+    else:
+        assert exc.value.code == 0
+        assert coverage == {
+            "status": "checked",
+            "anchors": [{"anchor": work, "status": "checked", "amending_acts": []}],
+        }
+
+
 @pytest.mark.skipif(not (_DATA / "ee_riigiteataja.farchive").exists(), reason="EE archive absent")
 @pytest.mark.parametrize(
     ("sid", "original", "original_day", "consolidated", "as_of", "act", "has_oracle_body", "later"),
@@ -314,3 +359,84 @@ def test_estonian_coverage_is_bound_to_the_actual_scoring_attempt(
             (anchor, "unscorable"), (sid, "unavailable"),
         ]
         assert report["unaccounted_amendments"] == []
+
+
+@pytest.mark.skipif(not (_DATA / "ee_riigiteataja.farchive").exists(), reason="EE archive absent")
+@pytest.mark.parametrize(
+    "change", ["skip", "duplicate_score", "foreign_score", "unbound_score", "duplicate_attempt"],
+)
+def test_estonian_coverage_reconciles_every_declared_window(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str,
+) -> None:
+    from dataclasses import replace
+
+    from lawvm.core.ctsf_corpus_cache import clear_all_corpus_caches
+    from lawvm.tools import ee_anchor_manifest
+    from lawvm.tools.cli import main
+
+    sid, base = "1022254", "110052014034"
+    first, last = "102092014007", "125112014029"
+    first_day, last_day = "2014-09-05", "2014-11-28"
+    refs = [
+        ee_anchor_manifest.EEAnchorRef(sid, base, "2014-05-10", has_body=True),
+        ee_anchor_manifest.EEAnchorRef(sid, first, first_day, has_body=True),
+        ee_anchor_manifest.EEAnchorRef(sid, last, last_day, has_body=True),
+    ]
+    monkeypatch.setattr(ee_anchor_manifest, "_build_anchor_index", lambda archive: {sid: refs})
+    monkeypatch.setattr(gate, "REAL_ANCHOR_EE_CORPUS_SIDS", (sid,))
+    monkeypatch.setattr(gate, "load_ee_baseline", lambda path=None: {sid: {}})
+    for name in ("real", "ee", "uk", "eu", "nz", "no", "se", "us"):
+        monkeypatch.setattr(
+            gate, f"{name}_anchor_corpus_available", lambda name=name: name == "ee",
+        )
+
+    native = ee_anchor_manifest._attribute_anchor_refs
+
+    def alter_scores(grupi_id, declared, *, archive, observe_replay):  # noqa: ANN001, ANN202
+        if change == "skip":
+            return native(
+                grupi_id, [ref for ref in declared if ref.akt_viide != first],
+                archive=archive, observe_replay=observe_replay,
+            )
+
+        def capture(ref, attempt, score):  # noqa: ANN001, ANN202
+            observe_replay(ref, attempt, score)
+            if change == "duplicate_attempt" and ref.akt_viide == first:
+                observe_replay(ref, attempt, score)
+
+        attribution = native(grupi_id, declared, archive=archive, observe_replay=capture)
+        early, late = attribution.anchors
+        if change == "duplicate_score":
+            return replace(attribution, anchors=(early, early, late))
+        if change == "foreign_score":
+            return replace(attribution, anchors=(replace(early, version_tag="130092020007"), late))
+        if change == "unbound_score":
+            return replace(attribution, anchors=(replace(early, replay_text=late.replay_text), late))
+        return attribution
+
+    monkeypatch.setattr(ee_anchor_manifest, "_attribute_anchor_refs", alter_scores)
+    monkeypatch.setattr("sys.argv", ["lawvm", "ctsf-gate", "--json"])
+    clear_all_corpus_caches()
+    try:
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 1
+        report = json.loads(capsys.readouterr().out)
+    finally:
+        clear_all_corpus_caches()
+
+    coverage = report["amendment_coverage"]["estonia"]
+    assert coverage["status"] == "incomplete"
+    early, late, *extra = coverage["anchors"]
+    assert early["anchor"] == f"{base}@{first_day}@{first}"
+    assert early["status"] == "unavailable"
+    assert late == {
+        "anchor": f"{base}@{last_day}@{last}", "status": "checked",
+        "amending_acts": ["ee/102092014005", "ee/125112014022"],
+    }
+    if change == "foreign_score":
+        assert [(row["anchor"], row["status"]) for row in extra] == [
+            (f"{base}@{first_day}@130092020007", "unavailable"),
+        ]
+    else:
+        assert not extra

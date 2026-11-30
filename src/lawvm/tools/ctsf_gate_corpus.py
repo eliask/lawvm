@@ -6,6 +6,7 @@ Anchor-manifest glue for FI/EE/UK/EU/NZ/SE/NO/US corpora. Pure diff logic lives 
 
 import json
 import logging
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from farchive import Farchive
 
     from lawvm.estonia.replay import EEPitResult
-    from lawvm.tools.ee_anchor_manifest import EEAnchorRef
+    from lawvm.tools.ee_anchor_manifest import AnchorObservation, EEAnchorRef
     from lawvm.tools.op_diff import TargetDump
 
 _LOG = logging.getLogger(__name__)
@@ -869,6 +870,8 @@ class _EECorpusScore:
 
 
 def _checked_window(anchor: str, attempt: TargetDump) -> _CoverageWindow:
+    if attempt.population_issue:
+        return _CoverageWindow(anchor, status="unavailable", reason=attempt.population_issue)
     return _CoverageWindow(anchor, attempt.population, attempt.unaccounted())
 
 
@@ -899,34 +902,61 @@ def _score_ee_subject(
         ))
         return {}, coverage
 
-    checked: dict[tuple[str | None, str], _CoverageWindow] = {}
+    declared = {(ref.as_of, ref.akt_viide) for ref in scorable[1:]}
+    observed: dict[
+        tuple[str | None, str], list[tuple[AnchorObservation, _CoverageWindow]]
+    ] = defaultdict(list)
 
-    def observe(ref: EEAnchorRef, attempt: EEPitResult) -> None:
+    def observe(ref: EEAnchorRef, attempt: EEPitResult, score: AnchorObservation) -> None:
         anchor = f"{base}@{ref.as_of}@{ref.akt_viide}"
         key = (ref.as_of, ref.akt_viide)
         plan = attempt.pair_plan
         if (
-            attempt.error or plan is None or attempt.oracle is None
+            key not in declared or ref.grupi_id != sid
+            or attempt.error or plan is None or attempt.oracle is None
+            or (attempt.base_id, attempt.as_of, attempt.oracle_id) != (base, ref.as_of, ref.akt_viide)
             or (plan.base_id, plan.as_of, plan.oracle_id) != (base, ref.as_of, ref.akt_viide)
             or plan.grupi_id != sid or plan.oracle_grupi_id != sid
         ):
-            checked[key] = _CoverageWindow(
+            row = _CoverageWindow(
                 anchor, status="unavailable",
                 reason=attempt.error or "The replay could not bind the declared window.",
             )
-            return
-        # The returned plan may have dropped the same source reference as the compiler.
-        listed = _ee_listed_acts(base, ref.as_of, ref.akt_viide, archive)
-        checked[key] = _checked_window(anchor, _ee_attempt_dump(anchor, listed, attempt))
+        else:
+            # The returned plan may have dropped the same source reference as the compiler.
+            listed = _ee_listed_acts(base, ref.as_of, ref.akt_viide, archive)
+            row = _checked_window(anchor, _ee_attempt_dump(anchor, listed, attempt))
+        observed[key].append((score, row))
 
     attr = _attribute_anchor_refs(sid, scorable, archive=archive, observe_replay=observe)
+    scores: dict[tuple[str | None, str], list[AnchorObservation]] = defaultdict(list)
     for scored in attr.anchors:
-        row = checked.get((scored.as_of, scored.version_tag))
-        if row is None:
-            anchor = f"{attr.base_id}@{scored.as_of}@{scored.version_tag}"
-            reason = scored.status if scored.status != "OK" else "The replay could not bind the declared window."
-            row = _CoverageWindow(anchor, status="unavailable", reason=reason)
-        coverage.append(row)
+        scores[scored.as_of, scored.version_tag].append(scored)
+    for ref in scorable[1:]:
+        key = (ref.as_of, ref.akt_viide)
+        candidates = scores.get(key, [])
+        attempts = observed.get(key, [])
+        anchor = f"{base}@{ref.as_of}@{ref.akt_viide}"
+        if (attr.grupi_id, attr.base_id) != (sid, base):
+            reason = "The scorer returned a different archive group or base."
+        elif not candidates:
+            reason = "The scorer returned no result for the declared window."
+        elif len(candidates) != 1 or len(attempts) > 1:
+            reason = "The scorer returned more than one result or replay for the declared window."
+        elif candidates[0].status != "OK":
+            reason = candidates[0].status
+        elif len(attempts) == 1 and attempts[0][0] is candidates[0]:
+            coverage.append(attempts[0][1])
+            continue
+        else:
+            reason = "The score is missing its replay for the declared window."
+        coverage.append(_CoverageWindow(anchor, status="unavailable", reason=reason))
+    for as_of, oracle in dict.fromkeys((*scores, *observed)):
+        if (as_of, oracle) not in declared:
+            coverage.append(_CoverageWindow(
+                f"{base}@{as_of}@{oracle}", status="unavailable",
+                reason="The scorer returned a window outside the archive declaration.",
+            ))
 
     families: dict[str, int] = {}
     for obs in attr.observations:

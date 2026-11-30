@@ -137,6 +137,7 @@ class TargetDump:
     target: str
     population: tuple[str, ...]
     units: Mapping[str, UnitRecord]
+    population_issue: str = ""
 
     def unaccounted(self) -> tuple[str, ...]:
         """Population acts that contributed no op and no residual to the target."""
@@ -154,6 +155,8 @@ def build_target_dump(
     ops_by_act: Rows,
     residuals_by_act: Rows,
     observations_by_act: Rows | None = None,
+    *,
+    population_issue: str = "",
 ) -> TargetDump:
     observed = observations_by_act or {}
     pop = tuple(dict.fromkeys(population))
@@ -169,7 +172,7 @@ def build_target_dump(
         )
         for act in acts
     }
-    return TargetDump(target=target, population=pop, units=units)
+    return TargetDump(target=target, population=pop, units=units, population_issue=population_issue)
 
 
 # ---------------------------------------------------------------------------
@@ -663,8 +666,17 @@ def _uk_dump(target: str) -> TargetDump:
             sink_rows = observations_by_act if _uk_row_is_observation(row) else residuals_by_act
             sink_rows[act or UNATTRIBUTED_ACT].append({"sink": sink, **to_wire(row)})
     population = sorted({e.affecting_act_id for e in effects})
+    # Only the native loader's feed defects can make this source list
+    # unavailable. A downstream lowering refusal can still account for an act.
+    population_issues = dict.fromkeys(
+        str(row["reason"])
+        for row in feed_parse
+        if row.get("blocking") is True
+        or row.get("rule_id") == "uk_effect_feed_pages_absent_recorded"
+    )
     return build_target_dump(
-        target, population, ops_by_act, residuals_by_act, observations_by_act
+        target, population, ops_by_act, residuals_by_act, observations_by_act,
+        population_issue=" ".join(population_issues),
     )
 
 
