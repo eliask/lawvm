@@ -55,8 +55,9 @@ substitution is not a structural touch on the EE side either.
 import hashlib
 import json
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
 
@@ -71,6 +72,9 @@ from lawvm.tools.fi_anchor_manifest import (
     TouchObservation,
     attribute_divergences,
 )
+
+if TYPE_CHECKING:
+    from lawvm.estonia.replay import EEPitResult
 
 MANIFEST_SCHEMA = "lawvm.ee_anchor_manifest.v1"
 
@@ -390,6 +394,7 @@ def score_anchor(
     ref: EEAnchorRef,
     *,
     archive: Any,
+    observe_replay: Callable[[EEAnchorRef, EEPitResult], None] | None = None,
 ) -> AnchorObservation:
     """Score replay@as_of vs one EE terviktekst anchor.
 
@@ -470,6 +475,9 @@ def score_anchor(
         )
     except EEAnchorProjectionError as exc:
         return _record_anchor_observation_failure(ref, exc)
+
+    if observe_replay is not None:
+        observe_replay(ref, r)
 
     return AnchorObservation(
         version_tag=ref.akt_viide,
@@ -558,35 +566,38 @@ def attribute_statute(
         archive = open_rt_archive(_DEFAULT_DB, readonly=True)
         close_after = True
     try:
-        refs = enumerate_ee_anchors(grupi_id, archive=archive)
-        scorable = [r for r in refs if r.scorable]
-        if len(scorable) < 2:
-            return StatuteAttribution(
-                grupi_id=grupi_id,
-                base_id=scorable[0].akt_viide if scorable else "",
-                anchors=(),
-                observations=(),
-                status="ERROR:fewer-than-2-scorable-anchors",
-            )
-        base_id = scorable[0].akt_viide
-        anchors: list[AnchorObservation] = []
-        # The base anchor is replay's own source (replay from base to base is the
-        # identity), so it is not re-scored against itself; the chain of scored
-        # windows starts at the first NON-base anchor, exactly like FI where the
-        # earliest snapshot seeds the touch relation.
-        for ref in scorable[1:]:
-            anchors.append(score_anchor(grupi_id, base_id, ref, archive=archive))
-        observations = attribute_divergences(grupi_id, anchors)
-        return StatuteAttribution(
-            grupi_id=grupi_id,
-            base_id=base_id,
-            anchors=tuple(anchors),
-            observations=tuple(observations),
-        )
+        return _attribute_anchor_refs(grupi_id, enumerate_ee_anchors(grupi_id, archive=archive), archive=archive)
     finally:
         if close_after:
             archive.close()
 
+
+def _attribute_anchor_refs(
+    grupi_id: str,
+    refs: Iterable[EEAnchorRef],
+    *,
+    archive: Any,
+    observe_replay: Callable[[EEAnchorRef, EEPitResult], None] | None = None,
+) -> StatuteAttribution:
+    scorable = [r for r in refs if r.scorable]
+    base_id = scorable[0].akt_viide if scorable else ""
+    if len(scorable) < 2:
+        return StatuteAttribution(
+            grupi_id=grupi_id, base_id=base_id, anchors=(), observations=(),
+            status="ERROR:fewer-than-2-scorable-anchors",
+        )
+
+    # Replaying the earliest version against itself supplies no scoring window.
+    anchors = [
+        score_anchor(grupi_id, base_id, ref, archive=archive, observe_replay=observe_replay)
+        for ref in scorable[1:]
+    ]
+    return StatuteAttribution(
+        grupi_id=grupi_id,
+        base_id=base_id,
+        anchors=tuple(anchors),
+        observations=tuple(attribute_divergences(grupi_id, anchors)),
+    )
 
 # ---------------------------------------------------------------------------
 # AgreementResidual projection (reuse the shared taxonomy + FI verdict maps)

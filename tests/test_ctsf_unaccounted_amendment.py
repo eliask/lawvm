@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
+from lawvm.contracts import WireValue
 
 from lawvm.tools import ctsf_gate_corpus as gate
 from lawvm.tools import op_diff
@@ -173,3 +174,143 @@ def test_source_range_expansion_cannot_account_for_missing_operations(
 @requires_uk
 def test_unmodified_uk_anchor_passes() -> None:
     assert gate.unaccounted_amendments("united_kingdom", anchors=["ukpga/2020/1"]) == ()
+
+
+@requires_eu
+def test_json_distinguishes_checked_archive_from_unavailable_archive(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from lawvm.tools.cli import main
+
+    for name in ("real", "ee", "uk", "eu", "nz", "no", "se", "us"):
+        monkeypatch.setattr(gate, f"{name}_anchor_corpus_available", lambda: False)
+
+    def report(available: bool):
+        lane = gate._UnaccountedLane("eu", lambda: available, lambda: ("32008R0402",))
+        monkeypatch.setattr(gate, "_unaccounted_lanes", lambda: {"european_union": lane})
+        monkeypatch.setattr("sys.argv", ["lawvm", "ctsf-gate", "--json"])
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 0
+        return json.loads(capsys.readouterr().out)
+
+    checked = report(True)
+    absent = report(False)
+    assert checked["unaccounted_amendments"] == absent["unaccounted_amendments"] == []
+    assert checked["amendment_coverage"]["european_union"]["status"] == "checked"
+    [row] = checked["amendment_coverage"]["european_union"]["anchors"]
+    assert row["anchor"] == "32008R0402"
+    assert row["amending_acts"]
+    assert absent["amendment_coverage"]["european_union"] == {
+        "status": "archive_unavailable", "anchors": [],
+    }
+
+
+def test_checked_empty_amending_population_is_a_checked_anchor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def dump(target: str) -> op_diff.TargetDump:
+        return op_diff.build_target_dump(target, (), {}, {})
+
+    monkeypatch.setitem(
+        op_diff.ADAPTERS, "fake", op_diff.FrontendAdapter(population=lambda t: (), dump=dump),
+    )
+    _only_lane(monkeypatch, "fake", ("statute/9",))
+    report: dict[str, WireValue] = {}
+    assert gate._fold_unaccounted_into_rc(0, json_mode=True, json_report=report) == 0
+    assert report["amendment_coverage"] == {
+        "test_jurisdiction": {
+            "status": "checked",
+            "anchors": [{"anchor": "statute/9", "status": "checked", "amending_acts": []}],
+        },
+    }
+
+
+@pytest.mark.skipif(not (_DATA / "ee_riigiteataja.farchive").exists(), reason="EE archive absent")
+@pytest.mark.parametrize(
+    ("sid", "original", "original_day", "consolidated", "as_of", "act", "has_oracle_body", "later"),
+    [
+        ("1000509", "115032011010", "2011-03-18", "101092011004", "2011-09-04", "101092011002", True, None),
+        ("1000509", "115032011010", "2011-03-18", "101092011004", "2011-09-04", "101092011002", False, None),
+        ("1022254", "110052014034", "2014-05-10", "102092014007", "2014-09-05", "102092014005", True,
+         ("125112014029", "2014-11-28", "125112014022")),
+    ],
+)
+def test_estonian_coverage_is_bound_to_the_actual_scoring_attempt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    sid: str, original: str, original_day: str, consolidated: str, as_of: str,
+    act: str, has_oracle_body: bool, later: tuple[str, str, str] | None,
+) -> None:
+    from dataclasses import replace
+
+    from lawvm.core.ctsf_corpus_cache import clear_all_corpus_caches
+    from lawvm.estonia import replay
+    from lawvm.tools import ee_anchor_manifest
+    from lawvm.tools.cli import main
+
+    anchor = f"{original}@{as_of}@{consolidated}"
+    # Keep the published group and its original–consolidation comparisons independent of the returned plan.
+    refs = [
+        ee_anchor_manifest.EEAnchorRef(sid, original, original_day, has_body=True),
+        ee_anchor_manifest.EEAnchorRef(sid, consolidated, as_of, has_body=has_oracle_body),
+    ]
+    if later:
+        refs.append(ee_anchor_manifest.EEAnchorRef(sid, later[0], later[1], has_body=True))
+    monkeypatch.setattr(ee_anchor_manifest, "_build_anchor_index", lambda archive: {sid: refs})
+    monkeypatch.setattr(gate, "REAL_ANCHOR_EE_CORPUS_SIDS", (sid,))
+    monkeypatch.setattr(gate, "load_ee_baseline", lambda path=None: {sid: {}})
+    for name in ("real", "ee", "uk", "eu", "nz", "no", "se", "us"):
+        monkeypatch.setattr(
+            gate, f"{name}_anchor_corpus_available", lambda name=name: name == "ee",
+        )
+
+    attempts = []
+    native = replay.replay_ee_to_pit
+
+    def omit_amendment(base_id, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        result = native(base_id, *args, **kwargs)
+        attempts.append((base_id, result.as_of, result.oracle_id))
+        if result.oracle_id != consolidated:
+            return result
+        assert result.pair_plan is not None
+        result.pair_plan = replace(result.pair_plan, amendments_to_apply=(), oracle_refs=())
+        result.compiled_ops = ()
+        result.adjudications.clear()
+        result.apply_filter_result = None
+        return result
+
+    monkeypatch.setattr(replay, "replay_ee_to_pit", omit_amendment)
+    monkeypatch.setattr("sys.argv", ["lawvm", "ctsf-gate", "--json"])
+    clear_all_corpus_caches()
+    try:
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 1
+        report = json.loads(capsys.readouterr().out)
+    finally:
+        clear_all_corpus_caches()
+
+    coverage = report["amendment_coverage"]["estonia"]
+    if has_oracle_body:
+        expected_attempts = [(original, as_of, consolidated)]
+        expected_anchors = [{"anchor": anchor, "status": "missing_amendments", "amending_acts": [f"ee/{act}"]}]
+        if later:
+            later_oracle, later_day, later_act = later
+            expected_attempts.append((original, later_day, later_oracle))
+            expected_anchors.append({
+                "anchor": f"{original}@{later_day}@{later_oracle}", "status": "checked",
+                "amending_acts": [f"ee/{act}", f"ee/{later_act}"],
+            })
+        assert attempts == expected_attempts
+        assert coverage == {
+            "status": "missing_amendments",
+            "anchors": expected_anchors,
+        }
+        assert [row["amendment"] for row in report["unaccounted_amendments"]] == [f"ee/{act}"]
+    else:
+        assert attempts == []
+        assert coverage["status"] == "incomplete"
+        assert [(row["anchor"], row["status"]) for row in coverage["anchors"]] == [
+            (anchor, "unscorable"), (sid, "unavailable"),
+        ]
+        assert report["unaccounted_amendments"] == []

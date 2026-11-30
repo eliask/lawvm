@@ -9,7 +9,7 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from lawvm.contracts import WireValue
 from lawvm.core.ctsf_corpus_cache import detach_count_score, memoize_default_corpus
@@ -26,6 +26,13 @@ from lawvm.core.ctsf_gate import (
     residual_set_diff_gate,
 )
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
+
+if TYPE_CHECKING:
+    from farchive import Farchive
+
+    from lawvm.estonia.replay import EEPitResult
+    from lawvm.tools.ee_anchor_manifest import EEAnchorRef
+    from lawvm.tools.op_diff import TargetDump
 
 _LOG = logging.getLogger(__name__)
 
@@ -834,46 +841,120 @@ def ee_anchor_corpus_available() -> bool:
         return False
 
 
-@memoize_default_corpus(detach=detach_count_score)
-def score_ee_real_corpus(
-    sids: Iterable[str] | None = None,
-) -> dict[str, dict[str, int]]:
-    """Score the EE #183 touch-relation corpus into its typed-residual set.
+@dataclass(frozen=True, slots=True)
+class _CoverageWindow:
+    anchor: str
+    population: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+    status: Literal["checked", "unscorable", "unavailable"] = "checked"
+    reason: str = ""
 
-    For each grupi_id, run the ``ee_anchor_manifest`` attribution engine over its
-    published-terviktekst anchors and project each ``TouchObservation`` into its CTSF
-    residual family (the shared ``_VERDICT_TO_FAMILY``). Returns the same diffable
-    ``{sid: {family: count}}`` shape as :func:`score_real_corpus`, only non-zero
-    families retained, a clean-but-scored statute present with an empty family map.
-    Deterministic in sid order.
+    def to_wire(self) -> dict[str, WireValue]:
+        if self.status == "checked":
+            return {
+                "anchor": self.anchor,
+                "status": "missing_amendments" if self.missing else "checked",
+                "amending_acts": list(self.population),
+            }
+        return {"anchor": self.anchor, "status": self.status, "reason": self.reason}
 
-    Reads the RT Farchive (per-anchor EE replay). Deterministic given the frozen
-    corpus bytes; NOT the wall-clock-free path — same as the FI real corpus.
-    """
-    from lawvm.estonia.fetch import open_rt_archive
+
+@dataclass(frozen=True, slots=True)
+class _EECorpusScore:
+    residuals: dict[str, dict[str, int]]
+    coverage: tuple[_CoverageWindow, ...]
+
+    def detached(self) -> "_EECorpusScore":
+        return _EECorpusScore(detach_count_score(self.residuals), self.coverage)
+
+
+def _checked_window(anchor: str, attempt: TargetDump) -> _CoverageWindow:
+    return _CoverageWindow(anchor, attempt.population, attempt.unaccounted())
+
+
+def _score_ee_subject(
+    sid: str, refs: Iterable[EEAnchorRef], archive: Farchive,
+) -> tuple[dict[str, int], list[_CoverageWindow]]:
     from lawvm.tools.ee_anchor_manifest import (
         _VERDICT_TO_FAMILY as _EE_VERDICT_TO_FAMILY,
-        attribute_statute as ee_attribute_statute,
+        _attribute_anchor_refs,
     )
-    from lawvm.tools.ee_bench import _DEFAULT_DB
+    from lawvm.tools.op_diff import _ee_attempt_dump, _ee_listed_acts
+
+    refs = tuple(refs)
+    scorable = [ref for ref in refs if ref.scorable]
+    base = scorable[0].akt_viide if scorable else ""
+    coverage: list[_CoverageWindow] = []
+    for ref in refs:
+        if not ref.scorable:
+            reason = (
+                "The archived version has no statute body." if not ref.has_body
+                else "The archived version has no placeable effective date."
+            )
+            anchor = f"{base}@{ref.as_of}@{ref.akt_viide}" if base else f"{sid}/{ref.akt_viide}"
+            coverage.append(_CoverageWindow(anchor, status="unscorable", reason=reason))
+    if len(scorable) < 2:
+        coverage.append(_CoverageWindow(
+            sid, status="unavailable", reason="Fewer than two scorable archived versions.",
+        ))
+        return {}, coverage
+
+    checked: dict[tuple[str | None, str], _CoverageWindow] = {}
+
+    def observe(ref: EEAnchorRef, attempt: EEPitResult) -> None:
+        anchor = f"{base}@{ref.as_of}@{ref.akt_viide}"
+        key = (ref.as_of, ref.akt_viide)
+        plan = attempt.pair_plan
+        if (
+            attempt.error or plan is None or attempt.oracle is None
+            or (plan.base_id, plan.as_of, plan.oracle_id) != (base, ref.as_of, ref.akt_viide)
+            or plan.grupi_id != sid or plan.oracle_grupi_id != sid
+        ):
+            checked[key] = _CoverageWindow(
+                anchor, status="unavailable",
+                reason=attempt.error or "The replay could not bind the declared window.",
+            )
+            return
+        # The returned plan may have dropped the same source reference as the compiler.
+        listed = _ee_listed_acts(base, ref.as_of, ref.akt_viide, archive)
+        checked[key] = _checked_window(anchor, _ee_attempt_dump(anchor, listed, attempt))
+
+    attr = _attribute_anchor_refs(sid, scorable, archive=archive, observe_replay=observe)
+    for scored in attr.anchors:
+        row = checked.get((scored.as_of, scored.version_tag))
+        if row is None:
+            anchor = f"{attr.base_id}@{scored.as_of}@{scored.version_tag}"
+            reason = scored.status if scored.status != "OK" else "The replay could not bind the declared window."
+            row = _CoverageWindow(anchor, status="unavailable", reason=reason)
+        coverage.append(row)
+
+    families: dict[str, int] = {}
+    for obs in attr.observations:
+        family = _EE_VERDICT_TO_FAMILY[obs.verdict]
+        families[family] = families.get(family, 0) + 1
+    return dict(sorted(families.items())), coverage
+
+
+@memoize_default_corpus(detach=_EECorpusScore.detached)
+def _score_ee_corpus(sids: Iterable[str] | None = None) -> _EECorpusScore:
+    from lawvm.tools.ee_anchor_manifest import _build_anchor_index
+    from lawvm.tools.op_diff import _ee_archive
 
     corpus_sids = tuple(sids) if sids is not None else REAL_ANCHOR_EE_CORPUS_SIDS
-    # Open ONE archive handle for the whole corpus so the ee_anchor_manifest
-    # archive-wide index is built once (not re-scanned per statute) — a corpus sweep
-    # is then a single archive pass + per-statute replay.
-    archive = open_rt_archive(_DEFAULT_DB, readonly=True)
-    try:
-        out: dict[str, dict[str, int]] = {}
+    residuals: dict[str, dict[str, int]] = {}
+    coverage: list[_CoverageWindow] = []
+    with _ee_archive() as archive:
+        # Keep the declared anchors and scoring attempts under one archive handle.
+        index = _build_anchor_index(archive)
         for sid in corpus_sids:
-            attr = ee_attribute_statute(sid, archive=archive)
-            families: dict[str, int] = {}
-            for obs in attr.observations:
-                family = _EE_VERDICT_TO_FAMILY[obs.verdict]
-                families[family] = families.get(family, 0) + 1
-            out[sid] = {fam: n for fam, n in sorted(families.items()) if n}
-        return dict(sorted(out.items()))
-    finally:
-        archive.close()
+            residuals[sid], windows = _score_ee_subject(sid, index.get(sid, ()), archive)
+            coverage.extend(windows)
+    return _EECorpusScore(dict(sorted(residuals.items())), tuple(coverage))
+
+
+def score_ee_real_corpus(sids: Iterable[str] | None = None) -> dict[str, dict[str, int]]:
+    """Score the declared Riigi Teataja anchor corpus into typed residual counts."""
+    return _score_ee_corpus(sids).residuals
 
 
 def real_anchor_corpus_available() -> bool:
@@ -1675,30 +1756,6 @@ class UnaccountedAmendment:
         return f"{self.anchor}: {self.amendment}"
 
 
-def _ee_last_anchor_windows() -> tuple[str, ...]:
-    """One op_diff EE window per corpus statute: first to last scorable anchor.
-
-    The gate's EE attribution replays the first scorable anchor forward to each
-    later one; the last window applies every amendment of the chain.
-    """
-    from lawvm.estonia.fetch import open_rt_archive
-    from lawvm.tools.ee_anchor_manifest import enumerate_ee_anchors
-    from lawvm.tools.ee_bench import _DEFAULT_DB
-
-    archive = open_rt_archive(_DEFAULT_DB, readonly=True)
-    try:
-        windows = []
-        for sid in REAL_ANCHOR_EE_CORPUS_SIDS:
-            scorable = [r for r in enumerate_ee_anchors(sid, archive=archive) if r.scorable]
-            if len(scorable) < 2:
-                continue
-            last = scorable[-1]
-            windows.append(f"{scorable[0].akt_viide}@{last.as_of}@{last.akt_viide}")
-        return tuple(windows)
-    finally:
-        archive.close()
-
-
 def _eu_oracle_bases() -> tuple[str, ...]:
     from lawvm.tools.eu_anchor_manifest import REAL_ANCHOR_EU_ORACLE_BASES
 
@@ -1709,7 +1766,7 @@ def _eu_oracle_bases() -> tuple[str, ...]:
 class _UnaccountedLane:
     frontend: str
     available: Callable[[], bool]
-    anchors: Callable[[], tuple[str, ...]]
+    anchors: Callable[[], tuple[str, ...]] | None
 
 
 def _unaccounted_lanes() -> dict[str, _UnaccountedLane]:
@@ -1718,7 +1775,7 @@ def _unaccounted_lanes() -> dict[str, _UnaccountedLane]:
             "fi", real_anchor_corpus_available, lambda: REAL_ANCHOR_CORPUS_SIDS
         ),
         REAL_ANCHOR_EE_JURISDICTION: _UnaccountedLane(
-            "ee", ee_anchor_corpus_available, _ee_last_anchor_windows
+            "ee", ee_anchor_corpus_available, None
         ),
         REAL_ANCHOR_UK_JURISDICTION: _UnaccountedLane(
             "uk", uk_anchor_corpus_available, lambda: REAL_ANCHOR_UK_CORPUS_SIDS
@@ -1738,23 +1795,40 @@ def _unaccounted_lanes() -> dict[str, _UnaccountedLane]:
     }
 
 
-def unaccounted_amendments(
-    jurisdiction: str, anchors: Iterable[str] | None = None
-) -> tuple[UnaccountedAmendment, ...]:
-    """Listed amending acts that contributed no op and no typed residual to an anchor."""
+def _coverage_windows(
+    lane: _UnaccountedLane, anchors: Iterable[str] | None = None,
+) -> tuple[_CoverageWindow, ...]:
     from lawvm.tools.op_diff import ADAPTERS
 
-    lane = _unaccounted_lanes()[jurisdiction]
+    if anchors is None:
+        if lane.anchors is None:
+            return _score_ee_corpus().coverage
+        anchors = lane.anchors()
     adapter = ADAPTERS[lane.frontend]
-    found: list[UnaccountedAmendment] = []
-    for anchor in tuple(anchors) if anchors is not None else lane.anchors():
-        for act in adapter.dump(anchor).unaccounted():
-            found.append(UnaccountedAmendment(jurisdiction, anchor, act))
-    return tuple(found)
+    return tuple(_checked_window(anchor, adapter.dump(anchor)) for anchor in anchors)
+
+
+def _missing_amendments(
+    jurisdiction: str, windows: Iterable[_CoverageWindow],
+) -> tuple[UnaccountedAmendment, ...]:
+    return tuple(
+        UnaccountedAmendment(jurisdiction, window.anchor, act)
+        for window in windows
+        for act in window.missing
+    )
+
+
+def unaccounted_amendments(
+    jurisdiction: str, anchors: Iterable[str] | None = None,
+) -> tuple[UnaccountedAmendment, ...]:
+    """Listed amending acts that contributed no op and no typed residual to their checked anchor."""
+    return _missing_amendments(
+        jurisdiction, _coverage_windows(_unaccounted_lanes()[jurisdiction], anchors),
+    )
 
 
 def format_unaccounted_report(
-    jurisdiction: str, found: Iterable[UnaccountedAmendment]
+    jurisdiction: str, found: Iterable[UnaccountedAmendment],
 ) -> str:
     rows = tuple(found)
     lines = [
@@ -1771,26 +1845,46 @@ def format_unaccounted_report(
 
 
 def _fold_unaccounted_into_rc(
-    rc: int, *, json_mode: bool, json_report: dict[str, WireValue] | None = None
+    rc: int, *, json_mode: bool, json_report: dict[str, WireValue] | None = None,
 ) -> int:
-    """Run the check for every jurisdiction whose archive is present; FAIL on any."""
-    rows: list[WireValue] = []
+    """Expose the exact checked populations and any unavailable input."""
+    missing: list[WireValue] = []
+    coverage: dict[str, WireValue] = {}
     for jurisdiction, lane in _unaccounted_lanes().items():
         if not lane.available():
+            if json_report is not None:
+                coverage[jurisdiction] = {"status": "archive_unavailable", "anchors": []}
+            elif not json_mode:
+                print(f"\nCTSF amendment coverage — {jurisdiction}\n  Archive unavailable.")
             continue
-        found = unaccounted_amendments(jurisdiction)
+
+        windows = _coverage_windows(lane)
+        found = _missing_amendments(jurisdiction, windows)
+        unavailable = [window for window in windows if window.status == "unavailable"]
+        checked = sum(window.status == "checked" for window in windows)
         if found:
             _LOG.error(
-                "CTSF gate FAIL (%s, %s): %s amending act(s) with no op and no typed "
-                "residual: %s",
-                jurisdiction,
-                UNACCOUNTED_AMENDMENT_RULE_ID,
-                len(found),
+                "CTSF gate FAIL (%s, %s): %s amending act(s) with no op and no typed residual: %s",
+                jurisdiction, UNACCOUNTED_AMENDMENT_RULE_ID, len(found),
                 ", ".join(row.line() for row in found),
             )
+        if unavailable:
+            _LOG.error(
+                "CTSF gate incomplete (%s): %s",
+                jurisdiction,
+                "; ".join(f"{row.anchor}: {row.reason}" for row in unavailable),
+            )
+        if found or unavailable:
             rc = 1
+
         if json_report is not None:
-            rows.extend(
+            status = "incomplete" if unavailable else (
+                "missing_amendments" if found else ("checked" if checked else "no_scorable_anchors")
+            )
+            coverage[jurisdiction] = {
+                "status": status, "anchors": [window.to_wire() for window in windows],
+            }
+            missing.extend(
                 {
                     "rule_id": UNACCOUNTED_AMENDMENT_RULE_ID,
                     "jurisdiction": row.jurisdiction,
@@ -1800,9 +1894,22 @@ def _fold_unaccounted_into_rc(
                 for row in found
             )
         elif not json_mode:
-            print("\n" + format_unaccounted_report(jurisdiction, found))
+            if checked and not unavailable:
+                print("\n" + format_unaccounted_report(jurisdiction, found))
+            else:
+                print(f"\nCTSF amendment coverage — {jurisdiction}")
+                print("  Incomplete." if unavailable else "  No anchors were checked.")
+            if checked:
+                print(f"  Checked {checked} anchor(s).")
+            for window in windows:
+                if window.status != "checked":
+                    print(f"  {window.anchor}: {window.reason}")
+            if unavailable and found:
+                for row in found:
+                    print(f"  {row.line()}")
     if json_report is not None:
-        json_report["unaccounted_amendments"] = rows
+        json_report["amendment_coverage"] = coverage
+        json_report["unaccounted_amendments"] = missing
     return rc
 
 

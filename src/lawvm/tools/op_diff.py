@@ -65,6 +65,8 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 if TYPE_CHECKING:
     from farchive import Farchive
 
+    from lawvm.estonia.replay import EEPitResult
+
 UNIT_SEPARATOR = "|"
 UNATTRIBUTED_ACT = "<unattributed>"
 
@@ -835,6 +837,10 @@ def _ee_dump(target: str) -> TargetDump:
         result = replay_ee_to_pit(base, as_of=as_of, archive=archive, oracle_id=oracle)
     if result.pair_plan is None:
         raise RuntimeError(f"EE window {target} has no pair plan: {result.error}")
+    return _ee_attempt_dump(target, listed_acts, result)
+
+
+def _ee_attempt_dump(target: str, listed_acts: tuple[str, ...], result: EEPitResult) -> TargetDump:
     ops_by_act: dict[str, list[Any]] = defaultdict(list)
     for op in result.compiled_ops:
         act = op.source.statute_id if op.source is not None else UNATTRIBUTED_ACT
