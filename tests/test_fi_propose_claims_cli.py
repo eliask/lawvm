@@ -12,8 +12,12 @@ Mandatory acceptance criteria:
 import hashlib
 import importlib
 import json
+import sys
+from dataclasses import replace
 from datetime import UTC, datetime, timezone
 from pathlib import Path
+
+import pytest
 
 importlib.import_module("lawvm.finland.claim_kinds")
 
@@ -394,3 +398,97 @@ def test_gap_discovery_finds_missed_citations(tmp_path: Path):
     expected_keys = {g.expected_target_key for g in gaps}
     assert any("1234/2020" in k for k in expected_keys), "Expected gap for 1234/2020"
     assert any("5678/2021" in k for k in expected_keys), "Expected gap for 5678/2021"
+
+
+@pytest.mark.parametrize("kind", ["fi.example.UNREGISTERED", "fi.v1.ORACLE_OVERRIDE"])
+@pytest.mark.parametrize(
+    "mode",
+    [("--he", "711/2022"), ("--gap-discovery", "--he", "711/2022"), ("--from-frontier",)],
+)
+def test_propose_claims_command_rejects_unsupported_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, mode: tuple[str, ...],
+) -> None:
+    from lawvm.runtime_frame_reserve import cli_main
+
+    graph_root = tmp_path / "provenance_graph"
+    monkeypatch.setattr(
+        sys, "argv",
+        ["lawvm", "propose-claims", *mode, "--kind", kind, "--graph-store-root", str(graph_root)],
+    )
+    with pytest.raises(SystemExit, match=f"Unsupported proposal kind {kind!r}"):
+        cli_main()
+    assert not graph_root.exists()
+
+
+@pytest.fixture
+def citation_frontier_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from farchive import Farchive
+
+    archive_path = tmp_path / "finlex.farchive"
+    with Farchive(archive_path) as archive:
+        archive.store(
+            "finlex://sd-cons/2022/711/fin@20220711/main.xml",
+            b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            b'<act name="statute"><meta><identification><FRBRWork>'
+            b'<FRBRthis value="/akn/fi/act/statute-consolidated/2022/711/fin@20220711/!main"/>'
+            b'</FRBRWork><FRBRManifestation><FRBRdate date="2022-07-11" name="dateConsolidated"/>'
+            b'</FRBRManifestation></identification></meta>'
+            b'<body><section eId="sec_1"><num>1</num>'
+            b'<content><p>Katso lain 1234/2020 3 pykala.</p></content>'
+            b'</section></body></act></akomaNtoso>',
+        )
+    (tmp_path / "fi_inline_citations.jsonl").write_text(json.dumps({
+        "source_doc_id": "2022/711",
+        "source_provision_ref": "section:1",
+        "raw_text": "lain 1234/2020",
+    }) + "\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(archive_path))
+    monkeypatch.setenv("LAWVM_TRANSPARENT_CACHE_ONLY", "1")
+    monkeypatch.setattr("lawvm.corpus_store._MIN_POPULATED_ARCHIVE_BYTES", archive_path.stat().st_size)
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "propose-claims", "--from-frontier", "--data-dir", str(tmp_path),
+        "--graph-store-root", str(tmp_path / "provenance_graph"),
+    ])
+
+
+@pytest.mark.usefixtures("citation_frontier_command")
+def test_propose_claims_command_verifies_supported_citation(tmp_path: Path) -> None:
+    from lawvm.runtime_frame_reserve import cli_main
+
+    cli_main()
+
+    objects = _load_all_objects(tmp_path)
+    assertion, = [obj for obj in objects if "kind" in obj]
+    assert assertion["kind"] == "fi.v1.INLINE_STATUTE_RESOLUTION"
+    assert assertion["value"]["resolved_statute_id"] == "1234/2020"
+    validations = {
+        obj["attestation_kind"]: obj["payload"]
+        for obj in objects if "attestation_kind" in obj
+    }
+    assert validations["schema_validated"]["success"] is True
+    assert validations["span_verified"]["passed"] is True
+    assert validations["entailment_verified"]["passed"] is True
+
+
+@pytest.mark.usefixtures("citation_frontier_command")
+def test_propose_claims_discards_reply_with_different_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from lawvm.runtime_frame_reserve import cli_main
+
+    propose = MockProposalBackend.propose
+
+    def propose_wrong_kind(self, frontier_row, schema, quoted_source):
+        return replace(
+            propose(self, frontier_row, schema, quoted_source),
+            claim_kind="fi.example.UNREGISTERED",
+        )
+
+    monkeypatch.setattr(MockProposalBackend, "propose", propose_wrong_kind)
+    cli_main()
+
+    assert "proposal kind 'fi.example.UNREGISTERED' differs from" in capsys.readouterr().err
+    assert _load_all_objects(tmp_path) == []
