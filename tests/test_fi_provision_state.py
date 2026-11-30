@@ -5641,7 +5641,7 @@ def test_hashed_and_emitted_projection_are_the_same_snapshot() -> None:
 
 
 def _source_custody_setup(monkeypatch, tmp_path):
-    """Synthetic replay setup; actual compiler, source archive and API consumers."""
+    """Synthetic replay input with a real source archive and provision reader."""
     from dataclasses import replace
     import importlib
     import os
