@@ -63,10 +63,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_unlabeled_loige_continuation_attached_to_previous_subsection": "An unlabeled trailing lõige continuation is the tail of the preceding subsection, not a new subsection.",
 
     # --- Flat / sectionless singleton regulation scope --------------------------------
-    "ee_flat_sectionless_singleton_item_insert": "A 'täiendatakse punktiga N' clause with no named section inserts the item under the sole section's first subsection (living spec §55).",
-    "ee_inline_directive_punkt_supplement": "An amendment whose directive(s) live in <sisuTekst> (no <paragrahv> wrapper) and whose preambul target-fragment extraction failed is recovered via a synthetic <paragrahv> wrapper delegated to the muutmiseadus parser (living spec §55 family closure 2026-06-27).",
-    "ee_flat_sectionless_singleton_item_repeal": "A sectionless item repeal in a singleton regulation removes the item under the only section's first subsection.",
-    "ee_flat_sectionless_singleton_subsection_scope": "A sectionless subsection/item clause in a one-section regulation recovers the omitted singleton section/subsection path (living spec §55).",
     "ee_singleton_empty_section_label_to_1": "A regulation's sole top-level paragrahv with an empty label is the same unit later consolidated as § 1 (living spec §54).",
 
     # --- Payload / quote-marker extraction --------------------------------------------
@@ -112,7 +108,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_structural_textosa_heading_relabel": "A structural 'tekstiosa'/heading relabel renames the container heading without mutating its child provisions.",
 
     # --- Text replace: anchors, synonyms, scope ---------------------------------------
-    "ee_text_replace_after_anchor_clause": "A 'muudetakse ja pärast sõna … asendatakse' clause is a text replace on the target, with the anchor only locating the phrase (living spec §73).",
     "ee_peale_sona_insert_after_synonym": "'peale sõna' is a synonym of 'pärast sõna': a bounded insert-after text rewrite on the explicit target, not a structural item insert (living spec §70).",
     "ee_insert_after_terminal_punctuation_boundary": "An insert-after at a terminal-punctuation boundary inserts before the terminator rather than after the item ends.",
     "ee_insert_item_terminal_normalized_by_position": "An inserted item's terminal punctuation is normalized by its list position (e.g. ';' mid-list, '.' last).",
@@ -206,6 +201,9 @@ _EE_RULE_SPECS: dict[str, str] = {
 
     # --- Old-format wrapper / carried scope -------------------------------------------
     "ee_old_format_carried_section_scope": "An old-format clause inherits section scope from the surrounding amendment context when not restated.",
+    "ee_old_format_explicit_section_block": "A Paragrahvis N block heading supplies the section of its numbered relative instructions until the next block boundary.",
+    "ee_new_format_html_file_payload_unread": "An embedded publisher file interrupts the quoted payload. Withhold that instruction and admit subsequent numbered siblings only after the enclosing quote has closed.",
+    "ee_old_format_commencement_group_unresolved": "Withhold operations governed by an old-format commencement exception whose dates or restrictions cannot be fully bound to their subjects.",
     "ee_old_format_wrapper_scope_inherited": "An admitted old-format wrapper section's inner clause inherits whole-regulation scope from the wrapper header (living spec §58).",
     "ee_old_format_container_heading_target_blocks_section_carry": "An old-format container-heading target blocks section-scope carry into the following clause.",
 
@@ -235,6 +233,11 @@ _EE_RULE_SPECS: dict[str, str] = {
 
     # --- Unparsed / unsupported coverage debt -----------------------------------------
     "ee_instruction_exception_unread": "An instruction whose unquoted words carry an exception (välja arvatud, v.a, erandina, peale) is not lowered unless it is a statute-wide text replacement with a fully read exclusion set; no excepted provision is taken as the target.",
+    "ee_target_section_missing": "A relative child instruction without a governing section is withheld rather than assigned to section 1.",
+    "ee_published_regulation_item": "A complete regulation citation and its original unnumbered list identify the addressed item.",
+    "ee_relative_block_operand_unresolved": "A section heading supplies the parent of a relative instruction. An unresolved operand cannot change the containing section.",
+    "ee_target_section_outside_preamble": "A section citation outside the instruction preamble cannot authorize a target.",
+    "ee_target_subitem_scope_unread": "An instruction citing a subitem is withheld when its complete subitem address cannot be carried through lowering.",
     "ee_unparsed_operation_clause": "An unclassifiable source instruction is preserved as a META coverage-debt carrier, not silently dropped (living spec §79).",
     "ee_old_format_unparsed_meta_rejected": "An old-format clause that cannot be parsed into a body op is rejected as meta with a recorded reason.",
     "ee_plaintext_numbered_clause_split": "A flat plaintext body splits into its numbered clauses, each recognized as a separate operative instruction (living spec §71.1).",
@@ -295,7 +298,8 @@ _EE_RULE_SPECS: dict[str, str] = {
 
     # --- Constitutional-review parse rejections ---------------------------------------
     "ee_parse_constitutional_review_rejected": "A constitutional-review instruction failing its parse preconditions is rejected with a recorded reason.",
-    "ee_parse_constitutional_review_missing_invalidation_trigger": "A constitutional-review clause lacking an invalidation trigger is rejected, not treated as a repeal.",
+    "ee_constitutional_judgment_provision_invalidated": "An unconditional dispositive sentence of the court identifies the statute and provision it invalidates.",
+    "ee_regulation_repeal_without_provision_target": "A numbered amending clause that repeals a named regulation cannot supply its own number as a provision target.",
     "ee_parse_constitutional_review_missing_target_title": "A constitutional-review clause lacking a target title is rejected.",
     "ee_parse_constitutional_review_registry_mismatch": "A constitutional-review clause whose target fails registry identity is rejected.",
     "ee_parse_constitutional_review_target_sentence_unmatched": "A constitutional-review clause whose target sentence does not match the live text is rejected.",
@@ -304,7 +308,6 @@ _EE_RULE_SPECS: dict[str, str] = {
     # --- Preambul single-target parse rejections --------------------------------------
     "ee_parse_preambul_single_target_rejected": "A preambul single-target recovery failing its preconditions is rejected with a recorded reason.",
     "ee_parse_preambul_single_target_empty_intro": "A preambul single-target recovery is rejected when its intro is empty.",
-    "ee_parse_preambul_single_target_registry_mismatch": "A preambul single-target recovery is rejected on registry-identity mismatch.",
     "ee_parse_preambul_single_target_title_mismatch": "A preambul single-target recovery is rejected on target-title mismatch.",
 
     # --- Other parse rejections / meta --------------------------------------------------
