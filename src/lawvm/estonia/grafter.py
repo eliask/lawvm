@@ -3665,7 +3665,8 @@ _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE = compile_classifier_regex(
     enable_prefilter=False,
 )
 _EE_ACT_COMMENCEMENT_CUE_RE = compile_classifier_regex(
-    r"\b(?:Käesolev (?:seadus|määrus)|Määrus) jõustub\b",
+    r"(?:\bKäesolev (?:seadus|määrus)|"
+    r"(?:\A|[.!?] )(?:\([0-9]{1,3}+\) )?[„«\"]?Määrus) jõustub\b",
     re.IGNORECASE,
     classifier_id="estonia.grafter.act_commencement_cue",
     enable_prefilter=False,
