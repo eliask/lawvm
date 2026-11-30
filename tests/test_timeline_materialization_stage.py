@@ -286,6 +286,51 @@ def test_unordered_replacement_does_not_consume_new_exact_child_slot() -> None:
         ]
 
 
+def test_replacement_retains_lifetime_of_prior_unindexed_child() -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    section = LegalAddress(path=(("section", "1"),))
+    target = LegalAddress(path=(*section.path, ("subsection", "1")))
+    day, sunset = "2021-02-01", "2021-03-01"
+    parent = _writer_operation(
+        "earlier-parent", section, statute="2020/3", effective="2021-01-07",
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Earlier child"),
+        )),
+    )
+    temporary = _writer_operation(
+        "temporary-insert", target, statute="2021/1", effective=day,
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Temporary overlay"),
+    )
+    replacement = _writer_operation(
+        "replace-child", target, statute="2021/10", effective=day,
+        action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Durable replacement"),
+    )
+    events = (
+        *(_writer_commencement(base, op) for op in (parent, temporary, replacement)),
+        _writer_expiry(base, temporary, sunset),
+    )
+    for order in permutations((temporary, replacement)):
+        compiled = compile_timelines_ex(base, [parent, *order], temporal_events=events)
+        assert not compiled.issues
+        assert {version.content.text: version.expires for version in compiled.timelines[target].versions
+                if version.content is not None} == {"Temporary overlay": sunset, "Durable replacement": ""}
+        for date, wording in (
+            ("2021-01-31", "Earlier child"),
+            (day, "Temporary overlay"),
+            (sunset, "Durable replacement"),
+            ("2021-03-05", "Durable replacement"),
+        ):
+            result = materialize_compiled_pit_ex(compiled, date, base=base)
+            body = require_materialized_statute(result, consumer="test").body
+            sections = {node.label: node for node in body.children}
+            assert irnode_to_text(sections["1"]) == wording
+            assert irnode_to_text(sections["2"]) == "Toinen pykala."
+
+
 @pytest.mark.parametrize("insert_label", ["26 a.", "26 a"])
 def test_unordered_replacement_cannot_borrow_inserted_printed_or_normalized_key(insert_label: str) -> None:
     base = _small_statute()
