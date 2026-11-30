@@ -3251,12 +3251,13 @@ def _write_admitted_timelines(
         )
 
     def _needs_pre_wave_binding_for_replacement(
-        target: LegalAddress,
+        bound_target: LegalAddress,
+        normalized_authored_target: LegalAddress,
         effective: str,
         writer: TimelinePlanOperationRef,
     ) -> bool:
         """Detect an exact slot created this wave without an ordered insertion."""
-        live = _get_timeline(target)
+        live = _get_timeline(bound_target)
         if live is None:
             return False
         insertions = tuple(
@@ -3264,8 +3265,8 @@ def _write_admitted_timelines(
             if version.effective == effective and version.content is not None
             and (origin := operation_write_origin_or_none(version.replay_origin)) is not None
             and origin.action is StructuralAction.INSERT
-            and origin.landed_target == target
-            and _norm_addr(origin.original_target) == target
+            and origin.landed_target == bound_target
+            and _norm_addr(origin.original_target) == normalized_authored_target
         )
         return bool(insertions) and not any(
             _is_earlier_same_source_write(version, writer) for version in insertions
@@ -4418,9 +4419,11 @@ def _write_admitted_timelines(
             bind_replacement_before_wave = (
                 op.action is StructuralAction.REPLACE
                 and planned_member.dependency.disposition != "admitted"
-                and target is not None and target == normalized_target
+                and target is not None
                 and target not in prior_wave
-                and _needs_pre_wave_binding_for_replacement(target, op_date, planned_member.info.reference)
+                and _needs_pre_wave_binding_for_replacement(
+                    target, normalized_target, op_date, planned_member.info.reference,
+                )
             )
             if bind_replacement_before_wave:
                 # Another operation's exact INSERT can create the live key but

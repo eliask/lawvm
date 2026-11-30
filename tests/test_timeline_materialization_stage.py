@@ -104,6 +104,7 @@ from lawvm.core.timeline_materialization import (
     collect_tombstones,
     project_materialization_selection_states,
 )
+from lawvm.finland.helpers import fi_label_norm
 from lawvm.tools.certificate_bundle import (
     STAGE_TIMELINE_MATERIALIZATION,
     BundleSelfCheckError,
@@ -283,6 +284,30 @@ def test_unordered_replacement_does_not_consume_new_exact_child_slot() -> None:
         assert [(node.label, node.text) for node in body.children[0].children] == [
             ("1", "Eka momentti."), ("2", "Inserted child"),
         ]
+
+
+@pytest.mark.parametrize("insert_label", ["26 a.", "26 a"])
+def test_unordered_replacement_cannot_borrow_inserted_printed_or_normalized_key(insert_label: str) -> None:
+    base = _small_statute()
+    day = "2021-02-01"
+    insert = _writer_operation(
+        "insert", LegalAddress(path=(("section", insert_label),)),
+        statute="2021/1", effective=day, action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label=insert_label, text="Inserted wording"),
+    )
+    printed = LegalAddress(path=(("section", "26 a."),))
+    replacement = _writer_operation(
+        "replace", printed, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="26 a.", text="Replacement wording"),
+    )
+    events = (_writer_commencement(base, insert), _writer_commencement(base, replacement))
+    for order in permutations((insert, replacement)):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events, label_norm=fi_label_norm)
+        (issue,) = compiled.issues
+        assert issue.address == printed and issue.rule_id == "timeline.missing_replace_target" and issue.blocking
+        result = materialize_compiled_pit_ex(compiled, day, base=base, label_norm=fi_label_norm)
+        body = require_materialized_statute(result, consumer="test").body
+        assert [(node.label, node.text) for node in body.children][-1] == (insert_label, "Inserted wording")
 
 
 @pytest.mark.parametrize("order", [(0, 1, 2, 3, 4), (3, 4, 0, 1, 2), (0, 3, 1, 4, 2)])
