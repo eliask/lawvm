@@ -22,6 +22,7 @@ The real-corpus dossier tests are skipped when ``data/finlex.farchive`` is absen
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace as dc_replace
+from itertools import permutations
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,9 +42,11 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     CommittedContributionWriteOrigin,
     ScopePredicate,
+    TargetVersionDependency,
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
+from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
@@ -57,12 +60,16 @@ from lawvm.core.timeline_lineage import (
     lineage_segments,
     rekey_timelines_with_migration_events,
 )
-from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
+from lawvm.core.timeline_occurrence import (
+    TimelineSnapshotOwnership,
+    TimelineVersionExecutionDisposition,
+)
 from lawvm.core.timeline import (
     build_timeline_absence_admission_context,
     compile_timelines,
     compile_timelines_ex,
     current_address_from_migration_events,
+    materialize_compiled_pit_ex,
     materialize_pit,
     materialize_pit_ex,
     materialize_pit_staged,
@@ -147,6 +154,373 @@ def _small_statute() -> IRStatute:
         ),
     )
     return IRStatute(statute_id="test/1", title="Testilaki", body=body)
+
+
+def _writer_operation(
+    name: str,
+    address: LegalAddress,
+    *,
+    statute: str,
+    effective: str,
+    action: StructuralAction,
+    payload: IRNode | None = None,
+    destination: LegalAddress | None = None,
+    range_migration: RangeMigrationSpec | None = None,
+) -> LegalOperation:
+    return LegalOperation(
+        op_id=name,
+        sequence=1,
+        action=action,
+        target=address,
+        source=OperationSource(statute_id=statute, enacted=effective, effective=effective),
+        group_id=name,
+        payload=payload,
+        destination=destination,
+        range_migration=range_migration,
+    )
+
+
+def _writer_commencement(base: IRStatute, operation: LegalOperation) -> TemporalEvent:
+    assert operation.source is not None
+    return TemporalEvent(
+        event_id=f"commence-{operation.op_id}",
+        group_id=operation.group_id,
+        kind="commence",
+        effective=operation.source.effective,
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+
+
+def _writer_expiry(base: IRStatute, operation: LegalOperation, day: str) -> TemporalEvent:
+    return TemporalEvent(
+        event_id=f"expire-{operation.op_id}",
+        group_id=operation.group_id,
+        kind="expire",
+        expires=day,
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2, 3, 4), (3, 4, 0, 1, 2), (0, 3, 1, 4, 2)])
+def test_same_day_mixed_claims_conserve_all_versions_over_durable_text(order: tuple[int, ...]) -> None:
+    base = _small_statute()
+    section = LegalAddress(path=(("section", "1"),))
+    claims = tuple(
+        _writer_operation(
+            f"claim-{index}", section, statute=f"2021/{index}", effective="2021-02-01",
+            action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text=f"Claim {index}"),
+        )
+        for index in range(1, 6)
+    )
+    compiled = compile_timelines_ex(
+        base, [claims[index] for index in order], temporal_events=(
+            *(_writer_commencement(base, claim) for claim in claims),
+            _writer_expiry(base, claims[3], "2021-02-13"),
+            _writer_expiry(base, claims[4], "2021-02-19"),
+        ),
+    )
+    assert compiled.issues == ()
+    assert sorted(
+        (v.source.statute_id, v.expires) for v in compiled.timelines[section].versions
+        if v.source is not None
+    ) == [("2021/1", ""), ("2021/2", ""), ("2021/3", ""), ("2021/4", "2021-02-13"), ("2021/5", "2021-02-19")]
+    selected = materialize_compiled_pit_ex(compiled, "2021-02-15", base=base)
+    assert [n.text for n in require_materialized_statute(selected, consumer="test").body.children] == [
+        "Claim 5", "Toinen pykala.",
+    ]
+    after_expiry = materialize_compiled_pit_ex(compiled, "2021-02-19", base=base)
+    assert after_expiry.ambiguous_addresses == (section,)
+    assert [n.text for n in after_expiry.statute.body.children] == ["Toinen pykala."]
+
+
+@pytest.mark.parametrize("order", tuple(permutations(range(3))))
+def test_independent_same_day_writes_inherit_only_pre_wave_expiry(order: tuple[int, ...]) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    section = LegalAddress(path=(("section", "1"),))
+    first = _writer_operation(
+        "prior-temporary-insert", section, statute="2021/1", effective="2021-01-05",
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="January wording"),
+    )
+    claims = tuple(
+        _writer_operation(
+            f"claim-{index}", section, statute=f"2021/{index}", effective="2021-02-01",
+            action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text=f"Claim {index}"),
+        )
+        for index in (2, 3, 4)
+    )
+    later = dc_replace(
+        claims[2], op_id="later-write", group_id="later-write",
+        source=OperationSource(statute_id="2021/5", effective="2021-02-10", enacted="2021-02-10"),
+    )
+    compiled = compile_timelines_ex(
+        base, [first, *(claims[index] for index in order), later], temporal_events=(
+            *(_writer_commencement(base, op) for op in (first, *claims, later)),
+            _writer_expiry(base, first, "2021-03-01"),
+            _writer_expiry(base, claims[0], "2021-02-15"),
+            _writer_expiry(base, claims[1], "2021-02-18"),
+            _writer_expiry(base, later, "2021-04-01"),
+        ),
+    )
+    issue, = compiled.issues
+    assert issue.rule_id == "timeline.ambiguous_write_prestate" and issue.blocking
+    assert issue.address == section and issue.source_statute == "2021/5"
+    assert sorted(
+        (v.source.statute_id, v.expires) for v in compiled.timelines[section].versions
+        if v.source is not None
+    ) == [("2021/1", "2021-03-01"), ("2021/2", "2021-02-15"), ("2021/3", "2021-02-18"), ("2021/4", "2021-03-01")]
+    later_read = materialize_compiled_pit_ex(compiled, "2021-02-10", base=base)
+    assert later_read.ambiguous_addresses == (section,)
+    for day, expected in (
+        ("2021-01-31", {"1": "January wording", "2": "Toinen pykala."}),
+        ("2021-02-18", {"1": "Claim 4", "2": "Toinen pykala."}),
+        ("2021-03-01", {"2": "Toinen pykala."}),
+    ):
+        result = materialize_compiled_pit_ex(compiled, day, base=base)
+        assert {n.label: n.text for n in result.statute.body.children} == expected
+        assert materialization_result_to_stage_account(result, compilation_issues=compiled.issues).coverage.violation == 1
+
+
+@pytest.mark.parametrize("predecessor", ["same source", "cited source"])
+def test_same_day_expiry_inheritance_preserves_proved_predecessor(predecessor: str) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    section = LegalAddress(path=(("section", "1"),))
+    first = _writer_operation(
+        "prior-insert", section, statute="2021/1", effective="2021-01-05",
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="January wording"),
+    )
+    replace_on_february = _writer_operation(
+        "start-february", section, statute="2021/2", effective="2021-02-01",
+        action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Opening February wording"),
+    )
+    rewrite = dc_replace(
+        replace_on_february, op_id="rewrite-february", group_id="rewrite-february", sequence=2,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Revised February wording"),
+    )
+    operations = [first, rewrite, replace_on_february]
+    extra_events = []
+    if predecessor == "same source":
+        competing = dc_replace(
+            replace_on_february, op_id="independent", group_id="independent",
+            source=OperationSource(statute_id="2021/4", effective="2021-02-01", enacted="2021-02-01"),
+        )
+        operations.insert(1, competing)
+        extra_events.append(_writer_expiry(base, competing, "2021-04-01"))
+    else:
+        rewrite = dc_replace(
+            rewrite,
+            source=OperationSource(statute_id="2021/3", effective="2021-02-01", enacted="2021-02-02"),
+            target_version_dependency=TargetVersionDependency(
+                source_statute_id="2021/2", target=section,
+                rule_id="test.cited_target_version", source_span=(1, 3),
+            ),
+        )
+        operations[1] = rewrite
+    compiled = compile_timelines_ex(
+        base, operations, temporal_events=(
+            *(_writer_commencement(base, op) for op in operations), *extra_events,
+            _writer_expiry(base, first, "2021-05-01"),
+            _writer_expiry(base, replace_on_february, "2021-03-01"),
+        ),
+    )
+    assert not any(issue.blocking for issue in compiled.issues)
+    version, = (
+        v for v in compiled.timelines[section].versions
+        if v.replay_origin is not None and type(v.replay_origin) is ProvisionWriteOrigin
+        and v.replay_origin.op_id == rewrite.op_id
+    )
+    assert version.expires == "2021-03-01"
+    read = materialize_compiled_pit_ex(compiled, "2021-04-02", base=base)
+    assert {n.label: n.text for n in require_materialized_statute(read, consumer="test").body.children} == {
+        "1": "January wording", "2": "Toinen pykala.",
+    }
+
+
+@pytest.mark.parametrize("later_action", [StructuralAction.REPLACE, StructuralAction.REPEAL])
+@pytest.mark.parametrize("claim_order", [(1, 2, 3), (3, 1, 2)])
+def test_later_write_preserves_the_complete_ambiguous_prior_wave(
+    later_action: StructuralAction, claim_order: tuple[int, ...],
+) -> None:
+    base = _small_statute()
+    section = LegalAddress(path=(("section", "1"),))
+    sibling = LegalAddress(path=(("section", "2"),))
+    prior = "2021-02-01"
+    later = "2021-02-15"
+    claims = [
+        _writer_operation(
+            f"claim-{index}", section, statute=f"2021/{index}", effective=prior,
+            action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text=f"Prior claim {index}"),
+        )
+        for index in claim_order
+    ]
+    disputed = _writer_operation(
+        "later-on-contended-section", section, statute="2021/4", effective=later,
+        action=later_action,
+        payload=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="Later wording")
+            if later_action is StructuralAction.REPLACE else None
+        ),
+    )
+    independent = _writer_operation(
+        "later-on-independent-section", sibling, statute="2021/5", effective=later,
+        action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="Independent later wording"),
+    )
+    operations = [*claims, disputed, independent]
+    compiled = compile_timelines_ex(
+        base, operations, temporal_events=tuple(_writer_commencement(base, op) for op in operations),
+    )
+
+    assert len(compiled.issues) == 1
+    (issue,) = compiled.issues
+    assert issue.rule_id == "timeline.ambiguous_write_prestate"
+    assert issue.blocking and issue.address == section and issue.source_statute == "2021/4"
+    assert issue.witness_source_statutes == ("2021/1", "2021/2", "2021/3")
+    assert issue.witness_execution_dates == (prior, later)
+    index = compiled.version_index_account
+    assert index is not None
+    execution = next(
+        candidate for candidate in index.execution_account.operation_executions
+        if candidate.occurrence_ref.occurrence_coordinate == len(claims)
+    )
+    assert execution.disposition is TimelineVersionExecutionDisposition.SKIPPED_PREWRITE
+    assert execution.fold_issues == (issue,)
+    assert execution.deltas == ()
+
+    initial = materialize_compiled_pit_ex(compiled, "2021-01-31", base=base)
+    assert require_materialized_statute(initial, consumer="test").body == base.body
+    for when in (prior, later):
+        result = materialize_compiled_pit_ex(compiled, when, base=base)
+        assert result.ambiguous_addresses == (section,)
+        with pytest.raises(MaterializationUnavailableError):
+            require_materialized_statute(result, consumer="test")
+        assert [(node.label, node.text) for node in result.statute.body.children] == [
+            ("2", "Independent later wording" if when == later else "Toinen pykala."),
+        ]
+        assert result.tombstones == ()
+    assert materialization_result_to_stage_account(
+        result, compilation_issues=compiled.issues,
+    ).coverage.violation == 2
+
+    unique = [claims[0], disputed, independent]
+    admitted = compile_timelines_ex(
+        base, unique, temporal_events=tuple(_writer_commencement(base, op) for op in unique),
+    )
+    assert admitted.issues == ()
+    result = materialize_compiled_pit_ex(admitted, later, base=base)
+    statute = require_materialized_statute(result, consumer="test")
+    assert [(node.label, node.text) for node in statute.body.children] == (
+        [("1", "Later wording"), ("2", "Independent later wording")]
+        if later_action is StructuralAction.REPLACE
+        else [("2", "Independent later wording")]
+    )
+
+
+@pytest.mark.parametrize("range_write", [False, True])
+def test_ambiguous_exact_destination_prevents_all_renumber_writes(range_write: bool) -> None:
+    base = _small_statute()
+    source = LegalAddress(path=(("section", "1"),))
+    occupied = LegalAddress(path=(("section", "2"),))
+    free = LegalAddress(path=(("section", "3"),))
+    other_source = LegalAddress(path=(("section", "4"),))
+    base = dc_replace(base, body=dc_replace(
+        base.body,
+        children=(*base.body.children, IRNode(kind=IRNodeKind.SECTION, label="4", text="Four")),
+    ))
+    claims = [
+        _writer_operation(
+            f"claim-{index}", occupied, statute=f"2021/{index}", effective="2021-02-01",
+            action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="2", text=f"Prior claim {index}"),
+        )
+        for index in (1, 2)
+    ]
+    steps = (
+        RangeMigrationStep(source=source, destination=free),
+        RangeMigrationStep(source=other_source, destination=occupied),
+    ) if range_write else (RangeMigrationStep(source=source, destination=occupied),)
+    effective = "2021-02-15"
+    migration_events = tuple(
+        MigrationEvent(
+            event_id=f"move-{index}", kind="renumber", source_statute="2021/3",
+            effective=effective, from_address=step.source, to_address=step.destination,
+        )
+        for index, step in enumerate(steps)
+    )
+    move = _writer_operation(
+        "move-into-contended-section", source, statute="2021/3", effective=effective,
+        action=StructuralAction.RENUMBER, destination=steps[0].destination,
+        range_migration=RangeMigrationSpec(steps=steps) if range_write else None,
+    )
+    operations = [*claims, move]
+    compiled = compile_timelines_ex(
+        base, operations, migration_events=migration_events,
+        temporal_events=tuple(_writer_commencement(base, op) for op in operations),
+    )
+    assert len(compiled.issues) == 1
+    (issue,) = compiled.issues
+    assert issue.rule_id == "timeline.ambiguous_write_prestate" and issue.blocking
+    assert issue.address == source and "section:2 has 2 competing versions" in issue.message
+    assert [v.source for v in compiled.timelines[source].versions] == [None]
+    assert [v.source for v in compiled.timelines[other_source].versions] == [None]
+    assert free not in compiled.timelines
+    result = materialize_compiled_pit_ex(
+        compiled, effective, base=base, migration_events=migration_events,
+    )
+    assert occupied in result.ambiguous_addresses
+    with pytest.raises(MaterializationUnavailableError):
+        require_materialized_statute(result, consumer="test")
+    assert result.tombstones == ()
+
+
+def test_ambiguous_ancestor_cannot_fall_back_to_an_older_outer_payload() -> None:
+    base = _small_statute()
+    part = LegalAddress(path=(("part", "5"),))
+    chapter = LegalAddress(path=(*part.path, ("chapter", "4")))
+    section = LegalAddress(path=(*chapter.path, ("section", "8")))
+    base_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER, label="4",
+        children=(IRNode(kind=IRNodeKind.SECTION, label="8", text="Earlier embedded text"),),
+    )
+    inserted = _writer_operation(
+        "insert-part", part, statute="2021/1", effective="2021-01-15",
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.PART, label="5", children=(base_chapter,)),
+    )
+    chapters = [
+        _writer_operation(
+            f"replace-chapter-{index}", chapter, statute=f"2021/{index}", effective="2021-02-01",
+            action=StructuralAction.REPLACE,
+            payload=dc_replace(
+                base_chapter, children=(IRNode(kind=IRNodeKind.SECTION, label=str(index)),),
+            ),
+        )
+        for index in (2, 3)
+    ]
+    change = _writer_operation(
+        "replace-former-child", section, statute="2021/4", effective="2021-02-15",
+        action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="8", text="Later embedded text"),
+    )
+    operations = [inserted, *chapters, change]
+    compiled = compile_timelines_ex(
+        base, operations, temporal_events=tuple(_writer_commencement(base, op) for op in operations),
+    )
+    (issue,) = compiled.issues
+    assert issue.rule_id == "timeline.ambiguous_write_prestate" and issue.blocking
+    assert issue.address == section and "part:5/chapter:4 has 2 competing versions" in issue.message
+    assert section not in compiled.timelines
+    result = materialize_compiled_pit_ex(compiled, "2021-02-15", base=base)
+    assert result.ambiguous_addresses == (chapter,)
+    assert "Later embedded text" not in irnode_to_text(result.statute.body)
+    assert "Toinen pykala." in irnode_to_text(result.statute.body)
 
 
 def _anchored_absence_subject() -> tuple[
