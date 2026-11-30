@@ -3239,7 +3239,11 @@ def bundle_482(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     root = tmp_path_factory.mktemp("matstage")
     out = root / "482_2024"
-    build_certificate_bundle("482/2024", out, graph_store_root=root / "provenance_graph")
+    # This original has section-owned numbers outside its subsections.
+    # The subsection graph correctly refuses that loss.
+    build_certificate_bundle(
+        "482/2024", out, granularity="section", graph_store_root=root / "provenance_graph",
+    )
     return out
 
 
@@ -3253,7 +3257,7 @@ def test_live_materialization_stage_feeds_the_dossier(bundle_482: Path) -> None:
     assert STAGE_TIMELINE_MATERIALIZATION in stages
     mat = next(r for r in rows if r["stage"] == STAGE_TIMELINE_MATERIALIZATION)
     cov = mat["coverage_row"]
-    assert cov["unit"] == "addresses" and cov["total"] > 0
+    assert cov["unit"] == "selected_state_locus" and cov["total"] > 0
     assert cov["is_partition"] is True
     # The green corpus materializes cleanly -> no unowned-signal violation.
     assert cov["violation"] == 0
