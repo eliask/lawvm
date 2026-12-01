@@ -1727,16 +1727,28 @@ def test_influence_projection_keeps_unaccounted_parser_residual() -> None:
     from lawvm.finland.checked_transition_history_ingress import (
         _eligibility_source_negative_unit_specs,
     )
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+        SourceExpressionResidualKind,
+    )
 
     inputs = _synthetic_partition_inputs(_OUTSIDE_WITH_UNRESOLVED_AMENDMENT)
     account = inputs.eligibility_result.account  # type: ignore[union-attr]
     denominator = inputs.parse_result.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    (unresolved,) = (
+        unit for unit in denominator.residuals
+        if unit.kind is SourceExpressionResidualKind.NO_EXPRESSION
+    )
     specs = _eligibility_source_negative_unit_specs(
         account,
         denominator=denominator,
     )
-    assert specs
-    assert any("parser_residual" in spec.reason_code for spec in specs)
+    assert any(
+        spec.source_unit_root == unresolved.root
+        and spec.reason_code == "eligibility_unavailable:parser_residual"
+        for spec in specs
+    )
 
 
 def test_outside_forward_predicate_accepts_accounted_expression_overflow() -> None:
