@@ -502,6 +502,61 @@ def test_move_cannot_supply_a_replacement_with_a_borrowed_insert_preimage(enteri
         )
 
 
+@pytest.mark.parametrize("with_landed_move", [False, True])
+def test_closed_enclosure_requires_a_checked_attachment_for_a_migration_target(with_landed_move: bool) -> None:
+    base = _small_statute()
+    parent = LegalAddress(path=(("section", "1"),))
+    origin = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    destination = LegalAddress(path=(*parent.path, ("subsection", "8")))
+    movement_day = "2021-01-20" if with_landed_move else "2021-02-01"
+    close = dc_replace(
+        _writer_operation(
+            "own-section", parent, statute="2021/1", effective="2021-01-10", action=StructuralAction.REPLACE,
+            payload=base.body.children[0],
+        ),
+        snapshot_ownership="complete_subtree",
+    )
+    move = _writer_operation(
+        "move", origin, statute="2021/2", effective=movement_day, action=StructuralAction.RENUMBER,
+        destination=destination,
+    )
+    rewrite = dc_replace(
+        _writer_operation(
+            "replace-moved", destination, statute="2021/2", effective="2021-02-01", action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SUBSECTION, label="8", text="Unanchored replacement"),
+        ),
+        sequence=2,
+    )
+    operations = (close, move, rewrite) if with_landed_move else (close, rewrite)
+    migrations = (MigrationEvent(
+        event_id="move-1-8", kind="renumber", source_statute="2021/2", effective=movement_day,
+        from_address=origin, to_address=destination,
+    ),)
+    compiled = compile_timelines_ex(
+        base, list(operations),
+        temporal_events=tuple(_writer_commencement(base, op) for op in operations),
+        migration_events=migrations,
+    )
+    issue, = compiled.issues
+    assert (issue.address, issue.rule_id, issue.source_statute, issue.blocking) == (
+        destination, "timeline.missing_replace_target", "2021/2", True,
+    )
+    if with_landed_move:
+        version, = compiled.timelines[destination].versions
+        assert version.effective == movement_day
+        assert version.content is not None and version.content.text == "Eka momentti."
+    else:
+        assert destination not in compiled.timelines
+    read = materialize_compiled_pit_ex(compiled, "2021-02-01", base=base, migration_events=migrations)
+    assert all(
+        child.label != "8"
+        for section in read.statute.body.children
+        if section.label == "1"
+        for child in section.children
+    )
+    assert any(node.label == "2" and node.text == "Toinen pykala." for node in read.statute.body.children)
+
+
 def test_replacement_retains_lifetime_of_prior_unindexed_child() -> None:
     base = _small_statute()
     base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))

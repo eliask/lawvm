@@ -125,13 +125,6 @@
     {
       "path": "src/lawvm/core/timeline.py",
       "enclosing": "_write_admitted_timelines",
-      "subject_key": "lawvm.core.ir:ProvisionVersion",
-      "structural_fingerprint": "ef24856ba67fd074",
-      "multiplicity": 1
-    },
-    {
-      "path": "src/lawvm/core/timeline.py",
-      "enclosing": "_write_admitted_timelines",
       "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
       "structural_fingerprint": "265654c67f64001d",
       "multiplicity": 1
@@ -148,20 +141,6 @@
       "enclosing": "_write_admitted_timelines",
       "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
       "structural_fingerprint": "bdb4265acb51dba5",
-      "multiplicity": 1
-    },
-    {
-      "path": "src/lawvm/core/timeline.py",
-      "enclosing": "_write_admitted_timelines",
-      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
-      "structural_fingerprint": "c9a33ff4898e8e37",
-      "multiplicity": 1
-    },
-    {
-      "path": "src/lawvm/core/timeline.py",
-      "enclosing": "_write_admitted_timelines._active_target_binding_from_ancestor",
-      "subject_key": "lawvm.core.ir:ProvisionVersion",
-      "structural_fingerprint": "4dca674b62970054",
       "multiplicity": 1
     },
     {

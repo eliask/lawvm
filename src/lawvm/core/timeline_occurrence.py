@@ -14304,8 +14304,11 @@ def check_original_append_only_timeline_prestates(
     def selected_original_version(address: LegalAddress, effective: str) -> ProvisionVersion | None:
         # The admitted operations are permanent and have distinct dates.
         # Earlier checked contributions may have a specified end.
+        versions = reconstructed.get(address)
+        if versions is None:
+            return None
         return next((
-            version for version in reversed(reconstructed.get(address, ()))
+            version for version in reversed(versions)
             if not version.expires or effective < version.expires
         ), None)
 

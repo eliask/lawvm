@@ -132,6 +132,7 @@ from lawvm.core.timeline_occurrence import (
     StandaloneEventWriteBatch,
     TemporalEventVersionProducer,
     TimelineHistoryEventOccurrencePopulation,
+    TimelineNamedTargetBinding,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineVersionDescendantPolicy,
@@ -409,6 +410,22 @@ class _ReplacementInput:
     version: ProvisionVersion
     content: IRNode | None
     through_transparent_carrier: bool = False
+
+
+def _project_renumber_preimage(version: ProvisionVersion, content: IRNode) -> ProvisionVersion:
+    return ProvisionVersion(
+        effective=version.effective,
+        enacted=version.enacted,
+        expires=version.expires,
+        variant_kind=version.variant_kind,
+        content=content,
+        source=version.source,
+        operation_sequence=version.operation_sequence,
+        applicability=version.applicability,
+        content_hash=irnode_content_hash(content),
+        replay_origin=version.replay_origin,
+        snapshot_ownership=version.snapshot_ownership,
+    )
 
 
 class _TargetPrestateMissingScope(ValueError):
@@ -3134,6 +3151,28 @@ def _write_admitted_timelines(
             candidates.append((event, source_active))
         if len(candidates) != 1:
             return None
+        enclosing_address = normalized_target.parent()
+        if enclosing_address is not None:
+            enclosure = _select_replacement_input(enclosing_address, effective, read_prestate)
+            if enclosure is None:
+                # A declared move can introduce an unrepresented path. An
+                # indexed but inactive enclosure cannot supply that path.
+                address: LegalAddress | None = enclosing_address
+                while address is not None:
+                    incoming = read_prestate(address)
+                    if incoming is not None and _require_write_prestate(incoming) is None:
+                        return None
+                    address = address.parent()
+            # The materializer accepts an unmatched child of a closed
+            # snapshot only with checked arrival placement from its own cut.
+            elif enclosure.content is None or (
+                classify_timeline_snapshot_ownership(enclosure.version)
+                is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+                and _resolve_relative_path(
+                    enclosure.content, normalized_target, parent_depth=len(enclosing_address.path),
+                ) is None
+            ):
+                return None
         return require_unique_element(
             candidates,
             subject="timeline.unique_migration_into_target",
@@ -3332,19 +3371,11 @@ def _write_admitted_timelines(
                 version, selected.version,
             )
             # A selected complete snapshot also owns the attachment point.
-            # Anchor later exact rows in this snapshot or in a landed migration.
+            # The exact row must connect to an anchor in this selection.
             unanchored = complete and resolved is None and selected is not None and (
                 content is None
                 or _resolve_relative_path(content, selected.owner, parent_depth=depth) is None
             )
-            if unanchored and selected is not None:
-                origin = operation_write_origin_or_none(selected.version.replay_origin)
-                if (
-                    origin is not None and origin.action is StructuralAction.RENUMBER
-                    and origin.declared_destination is not None
-                    and selected.owner.has_prefix(origin.declared_destination)
-                ):
-                    unanchored = False
             if (
                 (resolved is not None or closes_surface)
                 and (selected is None or newer or is_tombstone or unanchored)
@@ -4428,6 +4459,19 @@ def _write_admitted_timelines(
 
     plan_operations = {row.reference.occurrence_index: row for row in prewrite_plan.operations()}
     plan_events = {row.occurrence_coordinate: row for row in prewrite_plan.events}
+
+    def _operation_prewrite_record(
+        coordinate: int,
+        binding: TimelineNamedTargetBinding | None = None,
+    ) -> TimelineVersionExecution:
+        return TimelineVersionExecution(
+            occurrence_ref=_input_operation_ref(coordinate),
+            plan_occurrence=plan_operations[coordinate],
+            named_binding=binding,
+            prestate=capture_prestate(coordinate, binding.bound_target) if binding is not None else None,
+            disposition=TimelineVersionExecutionDisposition.SKIPPED_PREWRITE,
+        )
+
     version_executions: list[TimelineVersionExecution] = []
     selected_iteration = tuple(
         prewrite_plan.operation_members[reference.occurrence_index]
@@ -4480,12 +4524,7 @@ def _write_admitted_timelines(
             prior_wave = map_workspace.read_timelines()
             wave_date = op_date
         coordinate = _ops_occurrence_index_for(selection_row)
-        execution_record = TimelineVersionExecution(
-            occurrence_ref=_input_operation_ref(coordinate),
-            plan_occurrence=plan_operations[coordinate],
-            named_binding=None, prestate=None,
-            disposition=TimelineVersionExecutionDisposition.SKIPPED_PREWRITE,
-        )
+        execution_record: TimelineVersionExecution = _operation_prewrite_record(coordinate)
         execution_issue_start = len(issue_sink)
         try:
             if op.target.special is not None and not is_statute_title_address(op.target):
@@ -4515,10 +4554,7 @@ def _write_admitted_timelines(
                 op.action in {StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE}
                 or is_text_patch_replace(op)
             )
-            execution_record = dc_replace(
-                execution_record, named_binding=named_binding,
-                prestate=capture_prestate(coordinate, target),
-            )
+            execution_record = _operation_prewrite_record(coordinate, named_binding)
             if (
                 target is not None
                 and target != named_target
@@ -4748,10 +4784,7 @@ def _write_admitted_timelines(
                     if established_binding.bound_target is not None:
                         named_binding = established_binding
                         target = named_binding.bound_target
-                        execution_record = dc_replace(
-                            execution_record, named_binding=named_binding,
-                            prestate=capture_prestate(coordinate, target),
-                        )
+                        execution_record = _operation_prewrite_record(coordinate, named_binding)
                 selected_input = _select_replacement_input(
                     target if target is not None else named_target, effective, read_incoming,
                 )
@@ -5184,11 +5217,7 @@ def _write_admitted_timelines(
                 elif move_input.owner == target:
                     source_active = move_input.version
                 else:
-                    source_active = dc_replace(
-                        move_input.version,
-                        content=move_input.content,
-                        content_hash=irnode_content_hash(move_input.content),
-                    )
+                    source_active = _project_renumber_preimage(move_input.version, move_input.content)
                     source_snapshot[target] = source_active
                     _record_timeline_issue(
                         issue_sink,
@@ -5276,12 +5305,7 @@ def _write_admitted_timelines(
                             source_active.content,
                             target,
                         )
-                        source_version: ProvisionVersion = source_active
-                        bound_snapshot = dc_replace(
-                            source_version,
-                            content=bound_content,
-                            content_hash=irnode_content_hash(bound_content),
-                        )
+                        bound_snapshot = _project_renumber_preimage(source_active, bound_content)
                         _install_timeline_version(
                             target,
                             bound_snapshot,
