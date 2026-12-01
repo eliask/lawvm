@@ -1,13 +1,25 @@
-> **Status (2026-06-22):** Current-with-noted-drift. Kind: Normative (the frozen observable contract of `surface_parse.parse(...)`). One stale consumer ref: line 95 "peg3.py (facade)" no longer exists — the canonical parser/facade is `johtolause/surface_parse.py` (consumed via `api.py`); update the consumer list. Everything else verified against `surface_model.py`/`scan.py`.
+> **Status (2026-12-01):** Historical contract, still the observed output contract. Kind: compatibility appendix — normative for the output shape and witness ids, descriptive for the retired entry point.
+>
+> The parser this document froze, `johtolause/surface_parse.py`, was deleted in `a2c778a62` (2026-11-29, "Parse Finnish amendment clauses through the grammar and retain declined wording"). `parser_facade.parse_tokens_production` now runs the grammar only: a clause it cannot parse becomes a typed `GrammarDeclineEvidence` decline on `ProductionParseResult.decline`, never a legacy fallback. The entry-point, `parse()`-time default and consumer sections below are therefore the record of the retired parser.
+>
+> The output contract they surround is live. `johtolause/grammar/` reproduces these node shapes and witness rule ids through its compatibility emitter, and `grammar/__init__.py`, `grammar/diff.py` and `rule_registry.py` still cite this document as that contract.
 
 # FI Johtolause Surface Parser — Compatibility Contract (v0)
 
-Status: normative. The exact observable contract of `surface_parse.parse(...)`, frozen so a rewrite
-can be validated against it by tests + the characterization golden, not by prose. Any new parser
-implementation MUST reproduce this contract; deviations are classified deltas (see
-`parse-characterize`), never silent.
+Status: compatibility appendix; body unchanged from the 2026-06-22 revision. The exact observable
+output contract of the retired `surface_parse.parse(...)`, frozen so a rewrite can be validated
+against it by tests + the characterization golden, not by prose. Any parser implementation MUST
+reproduce the output sections; deviations are classified deltas (see `parse-characterize`), never
+silent.
 
-## Entry point
+## Entry point — HISTORICAL (retired 2026-11-29)
+
+> Historical: `surface_parse.parse` no longer exists. The live token-level entry point is
+> `parser_facade.parse_tokens_production(tokens, *, jolloin_renumber_pairs=None, source_text=None, ...)`,
+> which calls `johtolause/grammar/parser.py::parse` and returns `ProductionParseResult`
+> (`clause`, `decline`, `parser_lane`). The two inputs described below are unchanged in kind: the
+> filtered token stream, and the `jolloin` renumber pairs (`JolloinRenumberPair`,
+> `johtolause/jolloin_pair.py`). The signature block below is the retired one.
 
 ```python
 def parse(
@@ -25,14 +37,17 @@ def parse(
   {`M` (momentti, needs section context), section/chapter/part kinds}. First-class discourse INPUT,
   not an emitter patch — must be part of discourse-state initialization in the rewrite.
 
-## Output: `SurfaceClauseModel` (surface_model.py:616)
+## Output: `SurfaceClause` (surface_model.py:776)
+
+> The class is `SurfaceClause`; `api.py:648` keeps the name `SurfaceClauseModel` as an import alias
+> for the pre-enrichment clause. The six fields below are still exact, in this order.
 
 Fields, in this order:
 - `verb_groups: tuple[SurfaceVerbGroup, ...]`
-- `meta_clauses: tuple[SurfaceMetaClause, ...]` = `()` from `parse()` itself (meta clauses are
-  injected later in the api enrichment phase, not by `parse`).
-- `text_amend_clauses: tuple[SurfaceTextAmend, ...]` = `()` from `parse()`.
-- `target_version_bindings: tuple[SurfaceTargetVersionBinding, ...]` = `()` from `parse()`.
+- `meta_clauses: tuple[SurfaceMetaClause, ...]` = `()` from the surface parse (the grammar returns it
+  empty as well; meta clauses are injected later in the api enrichment phase, `api.py:749`).
+- `text_amend_clauses: tuple[SurfaceTextAmend, ...]` = `()` from the surface parse.
+- `target_version_bindings: tuple[SurfaceTargetVersionBinding, ...]` = `()` from the surface parse.
 - `source_text: str` = `" ".join(t.text for t in tokens if t.text)` — reconstructed from the
   FILTERED tokens (so sentinel-hidden spans are absent), single-space-joined. EXACT.
 - `consumed_count: int` = `s.pos` at end of the verb-group loop = index one past the last token the
@@ -93,6 +108,9 @@ The contract is observed not only at `SurfaceClauseModel` but through
 `resolve_surface_clause → lower_to_clause_ast → _derive_parsed_ops_from_ast`. The diff harness
 compares canonical surface model AND derived parsed ops AND witness rule_ids.
 
-## Consumers of `parse()` (must keep working)
-api.py (main), coverage_audit.py, clause_surface.py, peg3.py (facade), scan.py (imports
-`_skip_prov_span` — a leakage to resolve: share the provenance-span boundary logic).
+## Consumers of `parse()` — HISTORICAL
+
+That consumer list no longer holds: `coverage_audit.py` and `peg3.py` are gone, and the
+provenance-span helper moved to `johtolause/provenance_span.py`, so `scan.py` no longer imports it
+from a parser. Nothing imports `surface_parse`; the grammar is reached through `parser_facade` and
+`johtolause/api.py`.

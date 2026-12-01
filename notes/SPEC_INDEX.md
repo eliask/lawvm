@@ -204,7 +204,7 @@ the architecture, keep it explanatory.
   change control
 - [SEMANTIC_RELEASE_HYGIENE.md](SEMANTIC_RELEASE_HYGIENE.md) — normative integration/release contract for durable domain vocabulary, current prose, notes promotion, canonical cutover closure, truthful commit narrative, bounded semantic review, and the hard boundary between deterministic gates and reviewer judgment
 - [UNIFIED_BENCH_CONTRACT.md](UNIFIED_BENCH_CONTRACT.md) — normative (cited by AGENTS.md §4)
-- [FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md](FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md) — normative (cited by AGENTS.md §4)
+- [FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md](FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md) — compatibility appendix: the frozen output contract of the retired `johtolause/surface_parse.py` (deleted 2026-11-29), which `johtolause/grammar/` still reproduces
 
 ## Finland Reference Frontend
 

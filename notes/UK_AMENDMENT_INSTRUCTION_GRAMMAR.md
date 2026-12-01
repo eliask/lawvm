@@ -1,9 +1,21 @@
-> **Status (2026-06-30):** New / provisional. Kind: Spec-extraction (names the
-> kind-3 hidden grammar in `src/lawvm/uk_legislation/nlp_parser.py`) plus a §2.5
-> retirement plan for the regex transducer it specifies. Faithful extraction with
-> file:line citations — not aspirational. Where the code's behavior is ambiguous
-> this doc says so rather than inventing a rule. References: AGENTS.md
-> §2.4/§2.5; `notes/REGEX_TO_GRAMMAR_MIGRATION.md` ("SPEC-FIRST ordering");
+> **Status (2026-12-01):** Spec extraction plus an unmigrated plan. Kind: implementation spec for the
+> regex transducer in `src/lawvm/uk_legislation/nlp_parser.py` (§2-§5 describe today's recognizer),
+> with a §2.5 retirement plan (§6) that has not started.
+>
+> **Implemented:** the typed output contract of §3. `uk_legislation/text_selectors.py` carries
+> `UKTextSelector`, `UKTextRewriteFragment` and the legacy-dict round-trip, and
+> `parse_fragment_substitution_typed` is the real parse with `parse_fragment_substitution` as its dict
+> serialization. The §3 line anchors were re-checked on 2026-12-01.
+>
+> **Not implemented:** any grammar or shadow recognizer for the five families. Broad recognition still
+> runs through the regex banks in `nlp_parser.py`, which remain the sole replay authority; §3 is the
+> *output* contract a rewrite must hit, not evidence that recognition has moved. §6.1's
+> `SHADOW (to build)` is still accurate.
+>
+> Inline `nlp_parser.py:<line>` citations elsewhere in this document were accurate at the 2026-06-30
+> draft and have drifted since; symbol names are the stable reference.
+>
+> References: AGENTS.md §2.4/§2.5; `notes/REGEX_TO_GRAMMAR_MIGRATION.md` ("SPEC-FIRST ordering");
 > `notes/DEFERRED_ROADMAP.md` B3; templated on `notes/FINLAND_CLAUSE_AST_SPEC.md`
 > and `notes/FI_JOHTOLAUSE_GRAMMAR_RETIREMENT_PLAN.md`.
 
@@ -397,7 +409,7 @@ text patches.
 `src/lawvm/uk_legislation/text_selectors.py` already carries the typed output
 that a grammar rewrite targets. Two typed objects:
 
-- **`UKTextSelector`** (`text_selectors.py:214-234`) — a tagged union of selector
+- **`UKTextSelector`** (`text_selectors.py:224-245`) — a tagged union of selector
   dataclasses: which *region* of a provision an instruction names. Members:
   `LiteralSelector`, `RangeFromToSelector`, `RangeToEndSelector`,
   `AfterAnchorToEndSelector`, `AfterAnchorBeforeFinalWordSelector`,
@@ -405,9 +417,10 @@ that a grammar rewrite targets. Two typed objects:
   `EndSelector`, `BeforeChildSelector`, `AfterChildSelector`,
   `DefinitionAnchorSelector`, `FromChildEndSelector`, `ExceptPhraseSelector`,
   `ExceptChildSelector`, `ExceptSourceSiblingOccurrenceSelector`,
-  `ReferentQualifiedSelector`, `NegativeLeftContextExceptChildrenSelector`, and
-  the not-yet-migrated catch-all `RawSelector` (`text_selectors.py:50-211`).
-- **`UKTextRewriteFragment`** (`text_selectors.py:242-260`) — the typed rewrite:
+  `ReferentQualifiedSelector`, `NegativeLeftContextExceptChildrenSelector`,
+  `ScheduleEntryChildParagraphSelector`, and the not-yet-migrated catch-all
+  `RawSelector` (`text_selectors.py:209`). 19 typed selectors plus `RawSelector`.
+- **`UKTextRewriteFragment`** (`text_selectors.py:254`) — the typed rewrite:
   `selector: UKTextSelector`, `replacement`, `rule_id` (kept as *provenance* —
   how the fragment was recognized), `occurrence`, `end_occurrence`, and the
   source-child / target-suffix / tail-connector carriers.
@@ -440,23 +453,23 @@ checker, not a downstream regex, enforces its structure
 
 The typed surface is **total** and **round-trips** to the legacy dict:
 
-- `selector_to_legacy_original` (`text_selectors.py:268-327`) emits the exact
+- `selector_to_legacy_original` (`text_selectors.py:279`) emits the exact
   sentinel strings the parser builds, so a migrated production is byte-identical.
-- `selector_from_legacy_original` (`text_selectors.py:330-420`) is its inverse:
+- `selector_from_legacy_original` (`text_selectors.py:346`) is its inverse:
   `selector_to_legacy_original(selector_from_legacy_original(s)) == s` for all
   `s`. An unrecognized `TEXT_*` sentinel becomes a `RawSelector` (remaining
-  migration debt; `text_selectors.py:198-211`); anything not starting with
+  migration debt; `text_selectors.py:209`); anything not starting with
   `TEXT_` becomes a `LiteralSelector`.
 - `fragment_to_legacy_dict` / `fragment_from_legacy_dict`
-  (`text_selectors.py:445-496`) round-trip the whole fragment; **absent optional
+  (`text_selectors.py:466` / `:497`) round-trip the whole fragment; **absent optional
   keys stay absent** (the serializer omits empty fields), so the dict the parser
   produces and the dict reconstructed from the typed fragment are byte-identical.
 
-Hence `parse_fragment_substitution(t)` (dict view, `nlp_parser.py:956`) is
+Hence `parse_fragment_substitution(t)` (dict view, `nlp_parser.py:1229`) is
 defined as the serialization of `parse_fragment_substitution_typed(t)` (typed
-view, `nlp_parser.py:966`): the cached parse *is* the tuple of typed fragments,
-and the dict API is its serialization, not the other way round
-(`nlp_parser.py:5333-5336`, 977-980).
+view, `nlp_parser.py:1239`): the cached parse (`_parse_fragment_substitution_cached`,
+`nlp_parser.py:5784`) *is* the tuple of typed fragments, and the dict API is its
+serialization, not the other way round.
 
 ### 3.3 Occurrence scope (the `occurrence` field)
 

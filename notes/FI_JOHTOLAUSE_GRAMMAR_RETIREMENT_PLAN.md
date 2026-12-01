@@ -1,12 +1,13 @@
-> **Status (2026-06-27):** New / provisional. Kind: Normative (closing the §2.5 retirement-plan gap for the sanctioned johtolause grammar shadow lane). References: AGENTS.md §2.5; `notes/REGEX_TO_GRAMMAR_MIGRATION.md` §76 ranked-target-2; `notes/FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md`; `notes/CONFORMANCE_CORPUS.md`.
+> **Status (2026-12-01):** EXECUTED / historical. Kind: retirement record (the §2.5 plan it discharged). The retirement landed in `a2c778a62` (2026-11-29, "Parse Finnish amendment clauses through the grammar and retain declined wording"): `johtolause/surface_parse.py`, `parser_facade._surface_parse`, the `SURFACE_PARSE` lane, the `legacy_reference_fallback` / `old_parser_forced` arms, the curated shadow gate and the `LAWVM_FI_NEW_PARSER` switch are gone. The plan below is kept as the record of why the retirement was allowed; the promotion criteria and target dates are the pre-retirement plan, not current state. References: AGENTS.md §2.5; `notes/REGEX_TO_GRAMMAR_MIGRATION.md`; `notes/FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md`; `notes/CONFORMANCE_CORPUS.md`.
 
 # Finland Johtolause Grammar — Retirement Plan for `johtolause/surface_parse.py`
 
-Status: normative. Per AGENTS.md §2.5, a sanctioned shadow/audit migration lane
-is allowed only when it carries **all three** discipline properties:
+Status: historical record, executed 2026-11-29 (Outcome below). The §2.5
+properties here are what the sanctioned lane had to hold while it existed; they
+are not a description of the current parser, which has no shadow lane at all.
 
 1. **No replay authority** — the shadow lane is observation-only until
-   promoted. Held: `src/lawvm/finland/parser_facade.py:ParserLane.GRAMMAR_SHADOW`
+   promoted. Held then: `src/lawvm/finland/parser_facade.py:ParserLane.GRAMMAR_SHADOW`
    routes the grammar parser only through the diff/curated-gate path; the
    production path (`parse_tokens_production`) consumes the grammar primary's
    typed `SurfaceClause` and only **falls back to `surface_parse.parse`** on
@@ -14,7 +15,7 @@ is allowed only when it carries **all three** discipline properties:
    `parser_lane="old_parser_forced"` when the env override forces it). The
    grammar never silently authors replay; an OutOfScope decline carries no
    semantic payload of its own.
-2. **Explicit parity criteria** — held: `parser_facade.run_curated_shadow_gate`
+2. **Explicit parity criteria** — held then: `parser_facade.run_curated_shadow_gate`
    partitions the CONFORMANCE_CORPUS `CURATED_CASES` set into buckets
    `{zero_delta, declined, witness_span_normalized, delta, skipped}`;
    `tests/test_fi_parser_facade.py:test_curated_shadow_gate_no_structural_delta`
@@ -39,23 +40,38 @@ The shadow lane in `parser_facade.py::ParserFacade(lane=GRAMMAR_SHADOW)` exists
 to prove parity of the grammar against the incumbent; promotion is gated by
 the curated shadow gate and downstream tests, not by accumulator pressure.
 
-## Production status today
+## Production status when this plan was written (superseded)
 
-`grammar_primary_enabled()` defaults to ON (`LAWVM_FI_NEW_PARSER=1`). The
-production path is grammar-primary with `surface_parse.parse` as the
-`legacy_reference_fallback`:
+Historical: this section described the interim grammar-primary-with-fallback
+state. It is the record of what the plan was retiring.
 
-* `grammar_owned` — the grammar parser produced the typed `SurfaceClause`.
-* `legacy_reference_fallback` — the grammar parser raised `OutOfScope`; the
-  incumbent `surface_parse.parse` produced the typed `SurfaceClause` instead.
-  The decline reason is carried on `ProductionParseResult.grammar_decline_reason`.
-* `old_parser_forced` — `LAWVM_FI_NEW_PARSER=0` forced the incumbent; used only
-  in localized diagnostic/A-B workflows.
+## Outcome (2026-11-29, `a2c778a62`)
 
-So the incumbent is **already demoted to the OutOfScope-fallback role**. The
-retirement step is the deletion of the fallback path itself, conditioned on
-the OutOfScope decline rate reaching and holding zero (or close to zero with
-the residual class enumerated).
+The fallback is gone. What the code does now:
+
+* `parser_facade.parse_tokens_production(tokens, *, jolloin_renumber_pairs=None,
+  source_text=None, ...)` calls `johtolause/grammar/parser.py::parse` and returns
+  `ProductionParseResult(clause, decline)`.
+* `ParserLaneId` is `Literal["grammar_owned", "grammar_declined"]`, and
+  `parser_lane` is derived from `decline is None`. There is no
+  `legacy_reference_fallback` arm, no `old_parser_forced` arm, no
+  `ParserLane.SURFACE_PARSE`, no `parser_facade._surface_parse`, no
+  `grammar_primary_enabled()` and no `LAWVM_FI_NEW_PARSER` switch.
+* A decline carries a typed `GrammarDeclineEvidence`: reason, optional token
+  index/category/text, a bounded `source_span` or `annotation_source_span`, and
+  the `provisional_groups` recognized before the decline. It is evidence, never
+  authority; the caller accounts the clause as a residual.
+* `tests/test_fi_parser_facade.py` pins both lanes: a grammar-owned clause has no
+  decline, and a declined clause yields an empty clause (`verb_groups == ()`,
+  `consumed_count == 0`) plus the source witness.
+* The curated shadow gate (`run_curated_shadow_gate` and its
+  `witness_span_normalized` bucket) went with the lane, so promotion criterion 1
+  below has no subject left. Criterion 2's decline-rate floor is no longer
+  measured; declines are accounted per expression through
+  `source_expression_denominator.SourceExpressionParserLane`
+  (`GRAMMAR_OWNED | GRAMMAR_DECLINED`).
+* `notes/FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md` is now the compatibility
+  appendix that step 4 below asked for.
 
 ## Promotion criterion (delete the fallback)
 
@@ -99,6 +115,11 @@ OutOfScope decline rate does not reach the floor, the retirement is deferred
 to v0.3, and the deferred state is recorded here. The retirement is **not**
 tied to a calendar date — it is tied to the corpus-measured decline rate.
 
+Actual: retired 2026-11-29 in `a2c778a62`, inside the v0.1 line (`pyproject.toml`
+version `0.1.0`), before the provisional window. The retirement did not go
+through the gated route above: the module and its fallback arms were removed in
+one change, with declines kept as typed evidence.
+
 ## Conditions under which `surface_parse.py` is deleted
 
 When the promotion criterion holds, the retirement step is:
@@ -129,6 +150,12 @@ When the promotion criterion holds, the retirement step is:
    a grammar-parity fixture. The `CONFORMANCE_CORPUS`'s `lawvm.finland.
    johtolause.test_peg_curated` legacy name (already reconciled to
    `curated_cases.py`) is reviewed for any remaining incumbent-only rites.
+
+Status of these steps: 1-4 were carried out by `a2c778a62` (module, entry
+arguments and fallback arms are gone; the contract is the appendix). Step 5 was
+not done: `notes/REGEX_TO_GRAMMAR_MIGRATION.md` still names
+`johtolause/surface_parse.py` as its `normalize.py` fold target (ranked targets 2
+and 8). Step 6's fixture sweep is not audited here.
 
 ## Anti-patterns that block retirement
 
