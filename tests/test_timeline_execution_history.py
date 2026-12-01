@@ -15,6 +15,7 @@ import pytest
 
 from lawvm.core import timeline
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline, ProvisionWriteOrigin
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
     TimelinePrestatePrefix,
@@ -418,6 +419,7 @@ def _core_prefix_witness(
     label_norm: Any = None,
     standalone_event: bool = False,
     base_kind: str = "section",
+    first_repeals: bool = False,
 ) -> _CorePrefixWitness:
     from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
     from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -456,14 +458,19 @@ def _core_prefix_witness(
             effective=date,
         )
         group = f"prefix-{coordinate}"
+        repeal = first_repeals and coordinate == 0
         operations.append(
             LegalOperation(
                 op_id=f"prefix-op-{coordinate}",
                 sequence=coordinate + 1,
-                action=StructuralAction.INSERT if insert else StructuralAction.REPLACE,
+                action=(
+                    StructuralAction.REPEAL if repeal
+                    else StructuralAction.INSERT if insert
+                    else StructuralAction.REPLACE
+                ),
                 target=address,
                 payload=None
-                if missing_second_payload and coordinate == 1
+                if repeal or (missing_second_payload and coordinate == 1)
                 else IRNode(
                     kind=IRNodeKind(base_kind),
                     label="1",
@@ -661,7 +668,7 @@ def test_prefix_checker_does_not_call_order_binding_execution_or_query_producers
 
 @pytest.mark.parametrize(
     "variant",
-    ("missing_target_and_payload", "facet", "normalized_target", "root_alias", "late_base", "tied_base_late_enactment"),
+    ("missing_target_and_payload", "facet", "normalized_target", "root_alias", "tied_base_late_enactment"),
 )
 def test_honest_unsupported_original_family_keeps_its_actual_serving_outcome(variant: str) -> None:
     from lawvm.core.semantic_types import FacetKind
@@ -684,7 +691,7 @@ def test_honest_unsupported_original_family_keeps_its_actual_serving_outcome(var
             target=LegalAddress(path=(("section", "01"),)), label_norm=lambda label: label.lstrip("0") or "0"
         )
     else:
-        options["base_date"] = "2025-01-01" if variant == "late_base" else "2024-01-01"
+        options["base_date"] = "2024-01-01"
         options["base_enacted_date"] = "2030-01-01"
     witness = _core_prefix_witness(**options)
     assert _check_core_prefix(witness) is None
@@ -704,6 +711,42 @@ def test_honest_unsupported_original_family_keeps_its_actual_serving_outcome(var
             row.disposition is TimelineVersionExecutionDisposition.EXECUTED for row in history.operation_executions
         )
         assert all(type(row.prestate) is ProvisionTimeline for row in history.operation_executions)
+
+
+def test_original_prefix_remains_checkable_after_an_exact_slot_is_repealed() -> None:
+    witness = _core_prefix_witness(first_repeals=True, reverse_events=True)
+    assert _check_core_prefix(witness) == ()
+    assert witness.compiled.version_index_account is not None
+    history = witness.compiled.version_index_account.execution_account
+    first, second = history.operation_executions
+    assert first.disposition is TimelineVersionExecutionDisposition.EXECUTED
+    assert second.disposition is TimelineVersionExecutionDisposition.SKIPPED_PREWRITE
+    assert type(second.prestate) is TimelinePrestatePrefix
+    assert second.prestate.version_count == 2
+    assert [issue.rule_id for issue in second.fold_issues] == ["timeline.missing_replace_target"]
+    wrong_prefix = replace(second.prestate, version_count=1)
+    assert _check_core_prefix(witness, replace(
+        history, operation_executions=(first, replace(second, prestate=wrong_prefix)),
+    )) == ("immediate_prestate",)
+
+
+def test_replace_before_actual_base_commencement_has_no_eligible_input() -> None:
+    witness = _core_prefix_witness(base_date="2025-01-01", base_enacted_date="2030-01-01")
+    assert _check_core_prefix(witness) is None
+    assert witness.compiled.version_index_account is not None
+    first, second = witness.compiled.version_index_account.execution_account.operation_executions
+    assert first.disposition is TimelineVersionExecutionDisposition.SKIPPED_PREWRITE
+    assert [issue.rule_id for issue in first.fold_issues] == ["timeline.missing_replace_target"]
+    assert second.disposition is TimelineVersionExecutionDisposition.EXECUTED
+    address = LegalAddress(path=(("section", "1"),))
+    assert timeline.select_active_version_ex(
+        witness.compiled.timelines[address], "2024-01-01",
+    ).selection_status == "absent"
+    for day, expected in (
+        ("2024-01-01", ("base",)), ("2025-01-01", ("base",)), ("2027-01-01", ("value-1",)),
+    ):
+        selected = timeline.materialize_compiled_pit_ex(witness.compiled, day, base=witness.base)
+        assert tuple(irnode_to_text(node) for node in selected.statute.body.children) == expected
 
 
 @pytest.mark.parametrize("size", (8, 16, 32, 64))

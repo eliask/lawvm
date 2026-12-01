@@ -286,6 +286,365 @@ def test_unordered_replacement_does_not_consume_new_exact_child_slot() -> None:
         ]
 
 
+@pytest.mark.parametrize("scope_owner", ["operation", "event", "unknown", "multiple"])
+def test_scoped_replacement_uses_the_same_territory_for_text_and_lifetime(scope_owner: str) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    target = LegalAddress(path=(("section", "1"),))
+    england_scope = ScopePredicate(dimension="territory", includes=frozenset({"England"}))
+    scotland_scope = ScopePredicate(dimension="territory", includes=frozenset({"Scotland"}))
+    england = dc_replace(_writer_operation(
+        "england", target, statute="2021/1", effective="2021-01-03", action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="England permanent"),
+    ), applicability=(england_scope,))
+    temporary = dc_replace(_writer_operation(
+        "scotland", target, statute="2021/2", effective="2021-01-12", action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Scotland temporary"),
+    ), applicability=(scotland_scope,))
+    day, sunset = "2021-02-01", "2021-03-01"
+    update = _writer_operation(
+        "scotland-update", target, statute="2021/3", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Scotland revised"),
+    )
+    if scope_owner == "operation":
+        update = dc_replace(update, applicability=(scotland_scope,))
+    if scope_owner == "multiple":
+        update = dc_replace(update, applicability=(scotland_scope, england_scope))
+    events = (*(_writer_commencement(base, op) for op in (england, temporary, update)), _writer_expiry(base, temporary, sunset))
+    if scope_owner == "event":
+        events = (*events, TemporalEvent(
+            event_id="scoped-update", kind="set_applicability", effective=day, group_id=update.group_id,
+            scope=TemporalScope(target_statute=base.statute_id, predicates=(scotland_scope,)),
+        ))
+    compiled = compile_timelines_ex(base, [england, temporary, update], temporal_events=events)
+    scoped = scope_owner in {"operation", "event"}
+    if scoped:
+        assert not compiled.issues
+        assert compiled.timelines[target].versions[-1].expires == sunset
+    else:
+        issue, = compiled.issues
+        assert issue.kind == "ambiguous_missing_scope" and issue.address == target and issue.blocking
+        assert len(compiled.timelines[target].versions) == 2
+    for region, date, first in (
+        ("England", day, "England permanent"),
+        ("Scotland", day, "Scotland revised" if scoped else "Scotland temporary"),
+        ("Scotland", sunset, None),
+    ):
+        selected = materialize_compiled_pit_ex(compiled, date, base=base, territory=region)
+        statute = require_materialized_statute(selected, consumer="test")
+        expected = {"2": "Toinen pykala."} if first is None else {"1": first, "2": "Toinen pykala."}
+        assert {node.label: node.text for node in statute.body.children} == expected
+
+
+@pytest.mark.parametrize("territory", ["England", "Scotland"])
+def test_scoped_replacement_requires_its_cited_producer_in_that_territory(territory: str) -> None:
+    base = _small_statute()
+    target = LegalAddress(path=(("section", "1"),))
+    day = "2021-02-01"
+    producer = dc_replace(_writer_operation(
+        "cited", target, statute="2021/1", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Cited original"),
+    ), applicability=(ScopePredicate(dimension="territory", includes=frozenset({"England"})),))
+    op = _writer_operation(
+        "rewrite-cited", target, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Citing replacement"),
+    )
+    assert op.source is not None
+    op = dc_replace(
+        op, source=dc_replace(op.source, enacted="2021-02-02"),
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({territory})),),
+        target_version_dependency=TargetVersionDependency(
+            source_statute_id="2021/1", target=target, rule_id="test.cited_target_version", source_span=(1, 3),
+        ),
+    )
+    events = (_writer_commencement(base, producer), _writer_commencement(base, op))
+    for order in permutations((producer, op)):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events)
+        issue, = compiled.issues
+        matching = territory == "England"
+        assert issue.kind == (
+            "same_moment_target_version_dependency_applied" if matching
+            else "same_moment_target_version_dependency_producer_unproved"
+        )
+        assert issue.blocking is not matching
+        result = materialize_compiled_pit_ex(compiled, day, base=base, territory=territory)
+        statute = require_materialized_statute(result, consumer="test")
+        assert [(node.label, node.text) for node in statute.body.children] == [
+            ("1", "Citing replacement" if matching else "Ensimmainen pykala."), ("2", "Toinen pykala."),
+        ]
+
+
+@pytest.mark.parametrize("ended_by", ["expiry", "repeal"])
+@pytest.mark.parametrize("sibling_day", ["", "2021-02-01", "2021-02-02"])
+def test_terminated_slot_cannot_supply_a_replacement_with_or_without_a_disjoint_write(
+    ended_by: str, sibling_day: str,
+) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    day = "2021-02-01"
+    address = LegalAddress(path=(("section", "1"),))
+    sibling = LegalAddress(path=(("section", "2"),))
+    original = _writer_operation(
+        "create", address, statute="2021/1", effective="2021-01-03", action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Original wording"),
+    )
+    earlier = [original]
+    extra_events = []
+    if ended_by == "expiry":
+        extra_events.append(_writer_expiry(base, original, day))
+    else:
+        earlier.append(_writer_operation(
+            "repeal", address, statute="2021/2", effective="2021-01-31", action=StructuralAction.REPEAL,
+        ))
+    replacement = _writer_operation(
+        "replace-vacancy", address, statute="2021/3", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Proposed revival"),
+    )
+    later = [replacement]
+    if sibling_day:
+        later.append(_writer_operation(
+            "replace-sibling", sibling, statute="2021/4", effective=sibling_day, action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="Changed sibling"),
+        ))
+    events = (*(_writer_commencement(base, op) for op in (*earlier, *later)), *extra_events)
+    for order in permutations(later):
+        compiled = compile_timelines_ex(base, [*earlier, *order], temporal_events=events)
+        issue, = compiled.issues
+        assert (issue.rule_id, issue.address, issue.source_statute, issue.blocking) == (
+            "timeline.missing_replace_target", address, "2021/3", True,
+        )
+        assert len(compiled.timelines[address].versions) == len(earlier)
+        for date, expected in (
+            ("2021-01-30", {"1": "Original wording", "2": "Toinen pykala."}),
+            (day, {"2": "Changed sibling" if sibling_day == day else "Toinen pykala."}),
+            ("2021-02-02", {"2": "Changed sibling" if sibling_day else "Toinen pykala."}),
+        ):
+            result = materialize_compiled_pit_ex(compiled, date, base=base)
+            body = require_materialized_statute(result, consumer="test").body
+            assert {node.label: node.text for node in body.children} == expected
+            assert materialization_result_to_stage_account(
+                result, compilation_issues=compiled.issues,
+            ).coverage.violation == 1
+
+
+@pytest.mark.parametrize("ownership", [
+    TimelineSnapshotOwnership.COMPLETE_SUBTREE,
+    TimelineSnapshotOwnership.SPARSE_OVERLAY,
+    TimelineSnapshotOwnership.NODE_ONLY,
+])
+def test_temporary_parent_supplies_only_selected_child_occupancy(ownership: TimelineSnapshotOwnership) -> None:
+    base = _small_statute()
+    parent = LegalAddress(path=(("section", "1"),))
+    child = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    replacement = _writer_operation(
+        "temp-section", parent, statute="2021/1", effective="2021-01-10", action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Temporary sibling"),
+        )),
+    )
+    replacement = dc_replace(replacement, snapshot_ownership=ownership.value)
+    rewrite = _writer_operation(
+        "rewrite-first", child, statute="2021/2", effective="2021-02-01", action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Revised first"),
+    )
+    sunset = "2021-03-01"
+    events = (
+        _writer_commencement(base, replacement), _writer_commencement(base, rewrite),
+        _writer_expiry(base, replacement, sunset),
+    )
+    sparse = ownership is TimelineSnapshotOwnership.SPARSE_OVERLAY
+    for order in permutations((replacement, rewrite)):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events)
+        assert [issue.rule_id for issue in compiled.issues] == (
+            [] if sparse else ["timeline.missing_replace_target"]
+        )
+        for date, expected in (
+            ("2021-01-31", "Eka momentti." if sparse else None),
+            ("2021-02-01", "Revised first" if sparse else None),
+            (sunset, "Revised first" if sparse else "Eka momentti."),
+        ):
+            result = materialize_compiled_pit_ex(compiled, date, base=base)
+            body = require_materialized_statute(result, consumer="test").body
+            section = next(node for node in body.children if node.label == "1")
+            first = next((node for node in section.children if node.label == "1"), None)
+            assert (first.text if first is not None else None) == expected
+            assert any(node.label == "2" and node.text == "Toinen pykala." for node in body.children)
+
+
+def test_ended_enclosure_cannot_be_kept_open_by_a_childs_longer_term() -> None:
+    base = _small_statute()
+    original, sibling = base.body.children
+    base = dc_replace(base, body=dc_replace(base.body, children=(sibling,)))
+    parent = LegalAddress(path=(("section", "1"),))
+    child = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    create = _writer_operation("create", parent, statute="2021/1", effective="2021-01-05",
+                               action=StructuralAction.INSERT, payload=original)
+    child_term = _writer_operation(
+        "child-term", child, statute="2021/2", effective="2021-01-19", action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Longer child term"),
+    )
+    rewrite = _writer_operation(
+        "later-rewrite", child, statute="2021/3", effective="2021-02-01", action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Unbound rewrite"),
+    )
+    operations = (create, child_term, rewrite)
+    events = (
+        *(_writer_commencement(base, op) for op in operations),
+        _writer_expiry(base, create, "2021-01-29"),
+        _writer_expiry(base, child_term, "2021-03-01"),
+    )
+    compiled = compile_timelines_ex(base, list(reversed(operations)), temporal_events=events)
+    issue, = compiled.issues
+    assert (issue.address, issue.rule_id, issue.source_statute, issue.blocking) == (
+        child, "timeline.missing_replace_target", "2021/3", True,
+    )
+    assert [version.expires for version in compiled.timelines[child].versions] == ["2021-03-01"]
+    for day, expected in (("2021-01-28", {"1", "2"}), ("2021-02-01", {"2"})):
+        result = materialize_compiled_pit_ex(compiled, day, base=base)
+        body = require_materialized_statute(result, consumer="test").body
+        assert {node.label for node in body.children} == expected
+
+
+@pytest.mark.parametrize("seed_child", [False, True])
+def test_intermediate_replacement_cannot_lend_an_unordered_enclosing_insert(seed_child: bool) -> None:
+    base = _small_statute()
+    original, sibling = base.body.children
+    base = dc_replace(base, body=dc_replace(base.body, children=(sibling,)))
+    day = "2021-02-01"
+    parent = LegalAddress(path=(("section", "1"),))
+    child = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    insert = _writer_operation("create", parent, statute="2021/1", effective=day,
+                               action=StructuralAction.INSERT, payload=original)
+    intermediate = _writer_operation(
+        "intermediate", child, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Unbound intermediate"),
+    )
+    rewrite = dc_replace(
+        intermediate, op_id="final", group_id="final", sequence=2,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Unbound final"),
+    )
+    commencement = _writer_commencement(base, insert)
+    if seed_child:
+        commencement = dc_replace(commencement, scope=dc_replace(commencement.scope, exact_addresses=(parent,)))
+    events = (commencement, _writer_commencement(base, intermediate), _writer_commencement(base, rewrite))
+    for order in permutations((insert, intermediate, rewrite)):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events)
+        assert [(issue.address, issue.rule_id, issue.blocking) for issue in compiled.issues] == [
+            (child, "timeline.missing_replace_target", True),
+            (child, "timeline.missing_replace_target", True),
+        ]
+        result = materialize_compiled_pit_ex(compiled, day, base=base)
+        body = require_materialized_statute(result, consumer="test").body
+        assert {node.label: irnode_to_text(node) for node in body.children} == {
+            "1": irnode_to_text(original), "2": "Toinen pykala.",
+        }
+
+
+@pytest.mark.parametrize("entering", ["unrelated same day", "earlier effective", "ordered same act"])
+def test_move_cannot_supply_a_replacement_with_a_borrowed_insert_preimage(entering: str) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    day = "2021-02-01"
+    source = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "8"),))
+    amendment = "2021/10"
+    insert = _writer_operation(
+        "create", source,
+        statute=amendment if entering == "ordered same act" else "2021/1",
+        effective="2021-01-15" if entering == "earlier effective" else day,
+        action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Inserted wording"),
+    )
+    move = dc_replace(
+        _writer_operation("move", source, statute=amendment, effective=day,
+                          action=StructuralAction.RENUMBER, destination=destination),
+        sequence=2,
+    )
+    rewrite = dc_replace(
+        _writer_operation(
+            "rewrite", destination, statute=amendment, effective=day, action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="8", text="Revised wording"),
+        ),
+        sequence=3,
+    )
+    allowed = entering != "unrelated same day"
+    operations = (insert, move, rewrite)
+    events = tuple(_writer_commencement(base, op) for op in operations)
+    migrations = (MigrationEvent(
+        event_id="move-1-to-8", kind="renumber", source_statute=amendment,
+        effective=day, from_address=source, to_address=destination,
+    ),) if allowed else ()
+    for order in (operations, tuple(reversed(operations))):
+        compiled = compile_timelines_ex(
+            base, list(order), temporal_events=events, migration_events=migrations,
+        )
+        assert [issue.rule_id for issue in compiled.issues] == (
+            [] if allowed else ["timeline.missing_renumber_source", "timeline.missing_replace_target"]
+        )
+        assert (destination in compiled.timelines) == allowed
+        read = materialize_compiled_pit_ex(compiled, day, base=base, migration_events=migrations)
+        body = require_materialized_statute(read, consumer="test").body
+        assert {node.label: node.text for node in body.children} == (
+            {"2": "Toinen pykala.", "8": "Revised wording"}
+            if allowed else {"1": "Inserted wording", "2": "Toinen pykala."}
+        )
+
+
+@pytest.mark.parametrize("with_landed_move", [False, True])
+def test_closed_enclosure_requires_a_checked_attachment_for_a_migration_target(with_landed_move: bool) -> None:
+    base = _small_statute()
+    parent = LegalAddress(path=(("section", "1"),))
+    origin = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    destination = LegalAddress(path=(*parent.path, ("subsection", "8")))
+    movement_day = "2021-01-20" if with_landed_move else "2021-02-01"
+    close = dc_replace(
+        _writer_operation(
+            "own-section", parent, statute="2021/1", effective="2021-01-10", action=StructuralAction.REPLACE,
+            payload=base.body.children[0],
+        ),
+        snapshot_ownership="complete_subtree",
+    )
+    move = _writer_operation(
+        "move", origin, statute="2021/2", effective=movement_day, action=StructuralAction.RENUMBER,
+        destination=destination,
+    )
+    rewrite = dc_replace(
+        _writer_operation(
+            "replace-moved", destination, statute="2021/2", effective="2021-02-01", action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SUBSECTION, label="8", text="Unanchored replacement"),
+        ),
+        sequence=2,
+    )
+    operations = (close, move, rewrite) if with_landed_move else (close, rewrite)
+    migrations = (MigrationEvent(
+        event_id="move-1-8", kind="renumber", source_statute="2021/2", effective=movement_day,
+        from_address=origin, to_address=destination,
+    ),)
+    compiled = compile_timelines_ex(
+        base, list(operations),
+        temporal_events=tuple(_writer_commencement(base, op) for op in operations),
+        migration_events=migrations,
+    )
+    issue, = compiled.issues
+    assert (issue.address, issue.rule_id, issue.source_statute, issue.blocking) == (
+        destination, "timeline.missing_replace_target", "2021/2", True,
+    )
+    if with_landed_move:
+        version, = compiled.timelines[destination].versions
+        assert version.effective == movement_day
+        assert version.content is not None and version.content.text == "Eka momentti."
+    else:
+        assert destination not in compiled.timelines
+    read = materialize_compiled_pit_ex(compiled, "2021-02-01", base=base, migration_events=migrations)
+    assert all(
+        child.label != "8"
+        for section in read.statute.body.children
+        if section.label == "1"
+        for child in section.children
+    )
+    assert any(node.label == "2" and node.text == "Toinen pykala." for node in read.statute.body.children)
+
+
 def test_replacement_retains_lifetime_of_prior_unindexed_child() -> None:
     base = _small_statute()
     base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))

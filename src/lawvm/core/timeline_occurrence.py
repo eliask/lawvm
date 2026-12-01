@@ -14301,12 +14301,42 @@ def check_original_append_only_timeline_prestates(
             )
         return type(left_origin) is type(right_origin)
 
+    def selected_original_version(address: LegalAddress, effective: str) -> ProvisionVersion | None:
+        # The admitted operations are permanent and have distinct dates.
+        # Earlier checked contributions may have a specified end.
+        versions = reconstructed.get(address)
+        if versions is None:
+            return None
+        return next((
+            version for version in reversed(versions)
+            if not version.expires or effective < version.expires
+        ), None)
+
+    def has_original_replace_input(address: LegalAddress, effective: str) -> bool:
+        selected = selected_original_version(address, effective)
+        if selected is None or selected.content is None:
+            return False
+        parent = address.parent()
+        while parent is not None:
+            enclosure = selected_original_version(parent, effective)
+            if enclosure is not None:
+                if enclosure.content is None or content_is_repeal_placeholder(enclosure.content):
+                    return False
+                if enclosure.snapshot_ownership == TimelineSnapshotOwnership.COMPLETE_SUBTREE and not any(
+                    local.path[1:] == address.path[len(parent.path):]
+                    for local, _node in _iter_nodes_with_address(enclosure.content)
+                ):
+                    return False
+            parent = parent.parent()
+        return True
+
     for coordinate in expected_order:
         if coordinate not in outcomes:
             continue
         outcome = outcomes[coordinate]
         operation = operations[coordinate]
-        admit_contributions_through(event_by_key[operation_keys[coordinate]][1].effective)
+        effective = event_by_key[operation_keys[coordinate]][1].effective
+        admit_contributions_through(effective)
         address = operation.target
         before = reconstructed.get(address)
         observed = outcome.prestate
@@ -14347,8 +14377,18 @@ def check_original_append_only_timeline_prestates(
             errors.append("original_target_binding")
         if outcome.plan_occurrence != expected_plan_operations[coordinate]:
             errors.append("consumed_operation_witness")
-        if before is None and operation.action not in {StructuralAction.INSERT, StructuralAction.REPEAL}:
-            if outcome.disposition is not TimelineVersionExecutionDisposition.SKIPPED_PREWRITE or coordinate in primary:
+        if operation.action in {StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE} and not has_original_replace_input(
+            address, effective,
+        ):
+            if (
+                outcome.disposition is not TimelineVersionExecutionDisposition.SKIPPED_PREWRITE
+                or coordinate in primary
+                or not any(
+                    issue.kind == "missing_replace_target" and issue.address == address
+                    and issue.source_statute == operation_keys[coordinate][0] and issue.blocking
+                    for issue in outcome.fold_issues
+                )
+            ):
                 errors.append("actual_unbound_outcome")
             continue
         if (
@@ -14387,6 +14427,12 @@ def check_original_append_only_timeline_prestates(
         expected_content = None if operation.action is StructuralAction.REPEAL else operation.payload
         if row.initial_version.content != expected_content:
             errors.append("original_primary_content")
+        expected_ownership = name_timeline_snapshot_ownership(
+            content=expected_content,
+            named_ownership=operation.snapshot_ownership,
+        )
+        if row.initial_version.snapshot_ownership != expected_ownership.value:
+            errors.append("original_primary_snapshot_ownership")
         original_event = event_by_key[operation_keys[coordinate]][1]
         if (
             row.initial_version.effective != original_event.effective
