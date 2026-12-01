@@ -116,6 +116,7 @@ from lawvm.core.timeline_occurrence import (
     STANDALONE_EVENT_PLANNING_POLICY_ID,
     BaseVersionProducer,
     OperationVersionProducer,
+    StandaloneEventAppendVersion,
     StandaloneEventOperationlessWriterSubject,
     StandaloneEventContradicted,
     StandaloneEventPlanApplicationContradicted,
@@ -126,6 +127,7 @@ from lawvm.core.timeline_occurrence import (
     StandaloneEventPlanningInputPopulation,
     StandaloneEventPlanningOutcome,
     StandaloneEventPlanningRequest,
+    StandaloneEventReplaceVersion,
     StandaloneEventSelectedOperationWriterSubject,
     StandaloneEventUnavailable,
     StandaloneEventWithheld,
@@ -2400,6 +2402,7 @@ def _write_admitted_timelines(
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
     applied_event_outcomes: dict[int, StandaloneEventPlanApplied] = {}
+    applied_scope_ends: dict[LegalAddress, str] = {}
     temporal_event_authority_bindings: tuple[
         StandaloneEventAuthoritySelection, ...
     ] = ()
@@ -2596,6 +2599,13 @@ def _write_admitted_timelines(
             )
         applied_event_outcomes[event_coordinate] = application
         canonical_outcome = application.planning_outcome
+        if type(canonical_outcome) is StandaloneEventWriteBatch:
+            for write in canonical_outcome.writes:
+                # Track only boundaries established by an applied scope write.
+                if event.kind in {"expire", "suspend"} and type(write) is StandaloneEventReplaceVersion:
+                    applied_scope_ends[write.address] = write.successor_version.expires
+                elif event.kind in {"commence", "revive"} and type(write) is StandaloneEventAppendVersion:
+                    applied_scope_ends.pop(write.address, None)
         if issue_sink is not None:
             issue_sink.extend(canonical_outcome.diagnostics)
 
@@ -3310,6 +3320,23 @@ def _write_admitted_timelines(
             return _select_active_cached(history, effective)
         return select_active_version_ex(history, effective, territory=territory)
 
+    def _applied_scope_end_at(
+        address: LegalAddress,
+        read_prestate: Callable[[LegalAddress], VersionSelectionResult | ProvisionVersion | None],
+    ) -> str:
+        end = applied_scope_ends.get(address)
+        if end is not None:
+            return end
+        normalized_end = applied_scope_ends.get(_norm_addr(address), "")
+        return normalized_end if normalized_end and read_prestate(address) is None else ""
+
+    def _follows_applied_scope_end(
+        version: ProvisionVersion, end: str, *, landed_in_compilation: bool,
+    ) -> bool:
+        # A current operation that is eligible in the incoming view landed
+        # after the standalone events also on this date.
+        return version.effective > end or (version.effective == end and landed_in_compilation)
+
     def _select_replacement_input(
         target: LegalAddress,
         effective: str,
@@ -3318,8 +3345,16 @@ def _write_admitted_timelines(
         """Select the target from its eligible history and enclosing snapshots."""
         selected: _ReplacementInput | None = None
         inactive_enclosure: LegalAddress | None = None
+        inactive_enclosure_end = ""
+        scope_end = ""
+        if applied_scope_ends:
+            scope: LegalAddress | None = target
+            while scope is not None:
+                scope_end = max(scope_end, _applied_scope_end_at(scope, read_prestate))
+                scope = scope.parent()
         address: LegalAddress | None = target
         while address is not None:
+            version_address = address
             selection = read_prestate(address)
             if selection is None:
                 # The compiler seeds source labels through the same declared
@@ -3327,6 +3362,7 @@ def _write_admitted_timelines(
                 normalized = _norm_addr(address)
                 if normalized != address:
                     selection = read_prestate(normalized)
+                    version_address = normalized
             if isinstance(selection, VersionSelectionResult) and selection.required_dimensions:
                 raise _TargetPrestateMissingScope(address, selection.required_dimensions)
             version = _require_write_prestate(selection)
@@ -3345,10 +3381,32 @@ def _write_admitted_timelines(
                     # address alive. An actual higher snapshot may still
                     # supply the enclosure after a temporary version ended.
                     inactive_enclosure = inactive_enclosure or address
+                    if scope_end:
+                        inactive_enclosure_end = max(
+                            inactive_enclosure_end, _applied_scope_end_at(address, read_prestate),
+                        )
                 address = address.parent()
                 continue
+            origin = operation_write_origin_or_none(version.replay_origin)
+            producer = map_workspace.scope_payload_operation_producer(version_address, version) if scope_end else None
+            operation = ops[producer.input_occurrence_ref.occurrence_coordinate] if producer is not None else None
+            authored_subtree = operation is not None and (
+                operation.action is StructuralAction.INSERT or (
+                    operation.action is StructuralAction.REPLACE
+                    and operation.snapshot_ownership == TimelineSnapshotOwnership.COMPLETE_SUBTREE
+                )
+            )
+            landed_in_compilation = producer is not None or (
+                origin is not None and origin.compile_context_root() == compile_context_root
+            )
             if address == target:
-                origin = operation_write_origin_or_none(version.replay_origin)
+                if scope_end and (
+                    not _follows_applied_scope_end(version, scope_end, landed_in_compilation=landed_in_compilation)
+                    or (origin is not None and not origin.compile_context_root() and not authored_subtree)
+                ):
+                    # A carried child requires its own landed authored source.
+                    address = address.parent()
+                    continue
                 ended = origin is not None and origin.action is StructuralAction.REPEAL
                 selected = _ReplacementInput(
                     owner=address, version=version, content=None if ended else version.content,
@@ -3360,12 +3418,27 @@ def _write_admitted_timelines(
             complete = ownership is TimelineSnapshotOwnership.COMPLETE_SUBTREE
             content = version.content
             depth = len(address.path)
-            if inactive_enclosure is not None and content is not None and not is_tombstone:
+            # A new heading or local wording can carry an unchanged child in
+            # its snapshot. Only an authored subtree can open an ended child.
+            authored_subtree = authored_subtree or (complete and type(version.replay_origin) is CommittedContributionWriteOrigin)
+            if (
+                inactive_enclosure is not None and content is not None and not is_tombstone
+                and (not inactive_enclosure_end or (
+                    authored_subtree and _follows_applied_scope_end(
+                        version, inactive_enclosure_end, landed_in_compilation=landed_in_compilation,
+                    )
+                ))
+            ):
                 if _resolve_relative_path(content, inactive_enclosure, parent_depth=depth) is not None:
                     inactive_enclosure = None
+                    inactive_enclosure_end = ""
             resolved = (
                 _resolve_relative_path(content, target, parent_depth=depth)
-                if content is not None and not is_tombstone else None
+                if content is not None and not is_tombstone and (
+                    not scope_end or (authored_subtree and _follows_applied_scope_end(
+                        version, scope_end, landed_in_compilation=landed_in_compilation,
+                    ))
+                ) else None
             )
             if resolved is not None and resolved[0].attrs.get(_SPARSE_PRESERVED_TAIL_ATTR) == "1":
                 resolved = None

@@ -43,11 +43,13 @@ from lawvm.core.ir import (
     CommittedContributionWriteOrigin,
     ScopePredicate,
     TargetVersionDependency,
+    TextPatchSpec,
+    TextSelector,
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
-from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline_addresses import _address_prefix_matches
@@ -199,6 +201,16 @@ def _writer_expiry(base: IRStatute, operation: LegalOperation, day: str) -> Temp
         kind="expire",
         expires=day,
         scope=TemporalScope(target_statute=base.statute_id),
+    )
+
+
+def _writer_scope_end(base: IRStatute, address: LegalAddress, day: str) -> TemporalEvent:
+    return TemporalEvent(
+        event_id="expire-exact-scope",
+        kind="expire",
+        expires=day,
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
+        source=OperationSource(statute_id="2021/1", expires=day),
     )
 
 
@@ -425,6 +437,187 @@ def test_terminated_slot_cannot_supply_a_replacement_with_or_without_a_disjoint_
             assert materialization_result_to_stage_account(
                 result, compilation_issues=compiled.issues,
             ).coverage.violation == 1
+
+
+@pytest.mark.parametrize("day", ["2021-01-30", "2021-02-01"])
+@pytest.mark.parametrize("replace_descendant", [False, True])
+def test_standalone_scope_end_blocks_absent_child_and_its_descendants(
+    day: str, replace_descendant: bool,
+) -> None:
+    base = _small_statute()
+    section, sibling = base.body.children
+    child_address = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    paragraph = IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="Eka kohta.")
+    child = dc_replace(section.children[0], children=(paragraph,))
+    section = dc_replace(section, children=(child,))
+    base = dc_replace(base, body=dc_replace(base.body, children=(section, sibling)))
+    target = LegalAddress(path=(*child_address.path, ("paragraph", "1"))) if replace_descendant else child_address
+    replacement = _writer_operation(
+        "replace-after-end", target, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=dc_replace(paragraph if replace_descendant else child, text="Unauthorized wording"),
+    )
+    compiled = compile_timelines_ex(base, [replacement], temporal_events=(
+        _writer_scope_end(base, child_address, "2021-01-30"), _writer_commencement(base, replacement),
+    ))
+    issue, = compiled.issues
+    assert (issue.rule_id, issue.address, issue.source_statute, issue.blocking) == (
+        "timeline.missing_replace_target", target, "2021/2", True,
+    )
+    assert len(compiled.timelines[target].versions) == 1
+    before = require_materialized_statute(
+        materialize_compiled_pit_ex(compiled, "2021-01-29", base=base), consumer="test",
+    )
+    assert "Eka kohta." in irnode_to_text(before.body)
+    result = materialize_compiled_pit_ex(compiled, day, base=base)
+    # The existing expiry projection cannot certify the retained template.
+    # An unauthorized replacement must not turn it into a clean result.
+    with pytest.raises(MaterializationUnavailableError) as refusal:
+        require_materialized_statute(result, consumer="test")
+    assert any(issue.kind == "temporary_expiry_presence_account_invalid" for issue in refusal.value.issues)
+    assert "Unauthorized wording" not in irnode_to_text(result.statute.body)
+    assert any(node.label == "2" and node.text == "Toinen pykala." for node in result.statute.body.children)
+
+
+@pytest.mark.parametrize("predecessor", ["temporary", "carry", "node_only", "complete", "insert", "same_day_complete"])
+def test_replacement_after_scope_end_requires_an_authored_reopening(predecessor: str) -> None:
+    base = _small_statute()
+    original = base.body.children[0]
+    parent = LegalAddress(path=(("section", "1"),))
+    target = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    end = "2021-01-30"
+    day = end if predecessor == "same_day_complete" else "2021-02-01"
+    authored_child = dc_replace(original.children[0], text="Authored child")
+    replacement = dc_replace(_writer_operation(
+        "replace-child", target, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=dc_replace(authored_child, text="Revised child"),
+    ), sequence=2)
+    if predecessor == "temporary":
+        earlier = _writer_operation(
+            "temporary-child", target, statute="2020/1", effective="2021-01-10", action=StructuralAction.REPLACE,
+            payload=dc_replace(authored_child, text="Temporary child"),
+        )
+        terminator = _writer_expiry(base, earlier, end)
+    else:
+        terminator = _writer_scope_end(base, target, end)
+        carries = predecessor in {"carry", "node_only"}
+        inserting = predecessor == "insert"
+        earlier = _writer_operation(
+            "earlier-write", target if inserting else parent, statute="2021/2" if day == end else "2021/3",
+            effective=end if day == end else "2021-01-31",
+            action=StructuralAction.INSERT if inserting else StructuralAction.REPLACE,
+            payload=authored_child if inserting else dc_replace(
+                original, text="Revised section", children=original.children if carries else (authored_child,),
+            ),
+        )
+        if predecessor == "carry":
+            earlier = dc_replace(earlier, action=StructuralAction.TEXT_PATCH, text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE, selector=TextSelector(match_text=original.text),
+                replacement="Revised section",
+            ))
+        elif not inserting:
+            earlier = dc_replace(earlier, snapshot_ownership="node_only" if carries else "complete_subtree")
+    events = (terminator, _writer_commencement(base, earlier), _writer_commencement(base, replacement))
+    for order in permutations((earlier, replacement)):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events)
+        result = materialize_compiled_pit_ex(compiled, day, base=base)
+        if predecessor in {"carry", "node_only"}:
+            issue, = compiled.issues
+            assert (issue.rule_id, issue.address, issue.source_statute, issue.blocking) == (
+                "timeline.missing_replace_target", target, "2021/2", True,
+            )
+            assert "Revised child" not in irnode_to_text(result.statute.body)
+            assert "Revised section" in irnode_to_text(result.statute.body)
+        else:
+            assert not compiled.issues
+            statute = require_materialized_statute(result, consumer="test")
+            assert "Revised child" in irnode_to_text(statute.body)
+        assert any(node.label == "2" and node.text == "Toinen pykala." for node in result.statute.body.children)
+
+
+@pytest.mark.parametrize("later_action", [StructuralAction.TEXT_PATCH, StructuralAction.HEADING_REPLACE])
+@pytest.mark.parametrize("replace_descendant", [False, True])
+def test_post_end_authored_descendant_remains_usable_after_a_local_parent_write(
+    later_action: StructuralAction, replace_descendant: bool,
+) -> None:
+    base = _small_statute()
+    section, sibling = base.body.children
+    point = IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="Original point")
+    child = dc_replace(section.children[0], children=(point,))
+    section = dc_replace(section, children=(child,))
+    base = dc_replace(base, body=dc_replace(base.body, children=(section, sibling)))
+    parent = LegalAddress(path=(("section", "1"),))
+    child_address = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    target = LegalAddress(path=(*child_address.path, ("paragraph", "1"))) if replace_descendant else child_address
+    authored_point = dc_replace(point, text="Restored point")
+    authored_child = dc_replace(child, text="Restored child", children=(authored_point,))
+    authored_section = dc_replace(section, children=(authored_child,))
+    reopen = dc_replace(_writer_operation(
+        "restore-subtree", parent, statute="2021/2", effective="2021-02-05", action=StructuralAction.REPLACE,
+        payload=authored_section,
+    ), snapshot_ownership="complete_subtree")
+    local = _writer_operation(
+        "patch-parent", parent, statute="2021/3", effective="2021-02-10", action=later_action,
+        payload=dc_replace(authored_section, text="Patched parent"),
+    )
+    if later_action is StructuralAction.TEXT_PATCH:
+        local = dc_replace(local, text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE, selector=TextSelector(match_text=section.text), replacement="Patched parent",
+        ))
+    final = _writer_operation(
+        "rewrite-restored", target, statute="2021/4", effective="2021-03-01", action=StructuralAction.REPLACE,
+        payload=dc_replace(authored_point if replace_descendant else authored_child, text="Revised member"),
+    )
+    operations = (reopen, local, final)
+    events = (_writer_scope_end(base, child_address, "2021-01-30"), *(
+        _writer_commencement(base, op) for op in operations
+    ))
+    for order in permutations(operations):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events)
+        assert not compiled.issues
+        for date, wording in (
+            ("2021-02-10", "Restored point" if replace_descendant else "Restored child"),
+            ("2021-03-01", "Revised member"),
+        ):
+            read = materialize_compiled_pit_ex(compiled, date, base=base)
+            body = require_materialized_statute(read, consumer="test").body
+            assert irnode_to_text(body.children[0]).startswith("Patched parent")
+            assert wording in irnode_to_text(body.children[0])
+            assert irnode_to_text(body.children[1]) == "Toinen pykala."
+
+
+@pytest.mark.parametrize("start", ["revive", "same_day_revive", "same_day_commence", "parent_only"])
+def test_standalone_start_reopens_only_the_scope_it_actually_restores(start: str) -> None:
+    base = _small_statute()
+    parent = LegalAddress(path=(("section", "1"),))
+    child = LegalAddress(path=(*parent.path, ("subsection", "1")))
+    end = "2021-01-30"
+    day = "2021-02-01"
+    start_event = TemporalEvent(
+        event_id="restore-section", kind="commence" if start == "same_day_commence" else "revive",
+        effective=end if start.startswith("same_day") else "2021-01-31",
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(parent,)),
+        source=OperationSource(statute_id="2021/3"),
+    )
+    end_event = _writer_scope_end(base, parent, end)
+    ends = (end_event,)
+    if start == "parent_only":
+        ends = (*ends, dc_replace(_writer_scope_end(base, child, end), event_id="end-own-child"))
+    replacement = _writer_operation(
+        "replace-after-revival", child, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Revised child"),
+    )
+    compiled = compile_timelines_ex(base, [replacement], temporal_events=(
+        *ends, start_event, _writer_commencement(base, replacement),
+    ))
+    result = materialize_compiled_pit_ex(compiled, day, base=base)
+    if start in {"revive", "same_day_revive"}:
+        assert not compiled.issues
+        statute = require_materialized_statute(result, consumer="test")
+        assert "Revised child" in irnode_to_text(statute.body)
+    else:
+        assert any(issue.kind == "missing_replace_target" and issue.address == child for issue in compiled.issues)
+        assert "Revised child" not in irnode_to_text(result.statute.body)
+    assert any(node.label == "2" and node.text == "Toinen pykala." for node in result.statute.body.children)
 
 
 @pytest.mark.parametrize("ownership", [
