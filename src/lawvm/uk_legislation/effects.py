@@ -1,17 +1,20 @@
 """UK legislation effect-feed records and acquisition helpers."""
 
 import re
-from hashlib import sha256
-from lawvm.core.regex_safety import compile_classifier_regex
-from lxml import etree as ET
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, parse_qsl, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
+from lxml import etree as ET
+
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.substrate.hashes import is_sha256_identifier
@@ -296,6 +299,234 @@ class UKEffectFeedCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class UKEffectFeedPageObservation:
+    locator: str
+    sha256: str
+    observed_from: datetime
+    observed_until: datetime | None
+
+    def __post_init__(self) -> None:
+        if type(self.locator) is not str or not self.locator.strip():
+            raise ValueError("effect feed observation requires a locator")
+        if type(self.sha256) is not str or not is_sha256_identifier(self.sha256):
+            raise ValueError("effect feed observation requires a lowercase SHA-256")
+        if type(self.observed_from) is not datetime or self.observed_from.tzinfo is None:
+            raise TypeError("effect feed observation start must be an aware datetime")
+        if self.observed_from.utcoffset() is None:
+            raise ValueError("effect feed observation start must have a UTC offset")
+        if self.observed_until is not None and (
+            type(self.observed_until) is not datetime or self.observed_until.tzinfo is None
+        ):
+            raise TypeError("effect feed observation end must be an aware datetime")
+        if self.observed_until is not None:
+            if self.observed_until.utcoffset() is None:
+                raise ValueError("effect feed observation end must have a UTC offset")
+            if self.observed_until.astimezone(UTC) <= self.observed_from.astimezone(UTC):
+                raise ValueError("effect feed observation interval must be increasing")
+
+
+_EFFECT_FEED_PAGE_NUMBER_FIELDS = frozenset(
+    {"observed_pages", "missing_pages", "duplicate_pages", "missing_payload_pages"}
+)
+
+
+def _validate_effect_feed_page_set_tuples(owner: str, carrier: Any, *field_names: str) -> None:
+    """Require each named page-set tuple field to be sorted, unique and homogeneous."""
+    for field_name in field_names:
+        values = getattr(carrier, field_name)
+        if type(values) is not tuple:
+            raise TypeError(f"{owner} {field_name} must be a tuple")
+        if field_name in _EFFECT_FEED_PAGE_NUMBER_FIELDS:
+            if any(type(value) is not int or value < 1 for value in values):
+                raise ValueError(f"{owner} {field_name} must contain positive pages")
+            if values != tuple(sorted({value for value in values if type(value) is int})):
+                raise ValueError(f"{owner} {field_name} must be sorted and unique")
+        elif any(type(value) is not str or not value.strip() for value in values):
+            raise ValueError(f"{owner} {field_name} must contain text")
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectFeedCutoffPageSet:
+    """The page set a cutoff diagnostic certifies, as evidence and not replay input.
+
+    These are the facts a generation certificate established about the pages
+    active at one UTC instant, with the capture left out: page one's
+    declarations, the page numbers that were missing, duplicated, invalid or
+    conflicting, and the exact revisions the facts were issued over.  A page set
+    chosen by observation time is not one publisher generation, so no attribute
+    here is a :class:`UKEffectFeedCapture`; a reader that wants effect rows from
+    these bytes states its own exact capture over ``pages``.
+    """
+
+    statute_id: str
+    page_one_locator: str | None
+    declared_page_count: int | None
+    declared_result_count: int | None
+    pages: tuple[UKEffectFeedPageRevision, ...]
+    page_one_payload_valid: bool
+    missing_pages: tuple[int, ...] = ()
+    duplicate_pages: tuple[int, ...] = ()
+    invalid_locators: tuple[str, ...] = ()
+    missing_payload_pages: tuple[int, ...] = ()
+    invalid_payload_locators: tuple[str, ...] = ()
+    conflicting_page_count_locators: tuple[str, ...] = ()
+    capture_errors: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("effect feed cutoff page set requires statute_id")
+        if self.page_one_locator is not None and (
+            type(self.page_one_locator) is not str or not self.page_one_locator.strip()
+        ):
+            raise ValueError("effect feed cutoff page set page-one locator must be text")
+        for field_name in ("declared_page_count", "declared_result_count"):
+            value = getattr(self, field_name)
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError(
+                    f"effect feed cutoff page set {field_name} must be non-negative"
+                )
+        if type(self.pages) is not tuple or any(
+            type(page) is not UKEffectFeedPageRevision for page in self.pages
+        ):
+            raise TypeError("effect feed cutoff page set requires typed page revisions")
+        if type(self.page_one_payload_valid) is not bool:
+            raise TypeError("effect feed cutoff page set payload flag must be bool")
+        _validate_effect_feed_page_set_tuples(
+            "effect feed cutoff page set",
+            self,
+            "missing_pages",
+            "duplicate_pages",
+            "invalid_locators",
+            "missing_payload_pages",
+            "invalid_payload_locators",
+            "conflicting_page_count_locators",
+            "capture_errors",
+        )
+        if not self.pages and (self.declared_result_count is not None or self.capture_errors):
+            raise ValueError(
+                "effect feed cutoff page set requires pinned revisions for capture evidence"
+            )
+
+    @property
+    def complete(self) -> bool:
+        """Return whether every declared page has one valid pinned payload."""
+        return bool(
+            self.page_one_payload_valid
+            and self.declared_page_count is not None
+            and self.pages
+            and not self.missing_pages
+            and not self.duplicate_pages
+            and not self.invalid_locators
+            and not self.missing_payload_pages
+            and not self.invalid_payload_locators
+            and not self.conflicting_page_count_locators
+            and not self.capture_errors
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectFeedCutoffDiagnostic:
+    """The archived page set a statute's effect feed had at one UTC instant.
+
+    This is an observation about the archive, not a dated answer.  The active
+    pages are chosen by their observation spans, and ``certificate`` proves the
+    page set is internally consistent; it binds no publisher generation and
+    holds no :class:`UKEffectFeedCapture` at any depth, because a page set
+    chosen by observation time is not one generation.
+    ``load_effects_for_statute_from_archive`` therefore refuses this carrier,
+    and a caller that wants effect rows from archived bytes states its own
+    exact :class:`UKEffectFeedCapture` pins.
+    """
+
+    statute_id: str
+    cutoff: datetime
+    observations: tuple[UKEffectFeedPageObservation, ...]
+    certificate: UKEffectFeedCutoffPageSet
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("effect feed cutoff diagnostic requires a statute id")
+        if type(self.cutoff) is not datetime or self.cutoff.tzinfo is None:
+            raise TypeError("effect feed diagnostic cutoff must be an aware datetime")
+        if self.cutoff.utcoffset() is None:
+            raise ValueError("effect feed diagnostic cutoff must have a UTC offset")
+        if type(self.observations) is not tuple or any(
+            type(item) is not UKEffectFeedPageObservation for item in self.observations
+        ):
+            raise TypeError("effect feed diagnostic requires typed page observations")
+        cutoff = self.cutoff.astimezone(UTC)
+        for item in self.observations:
+            if cutoff < item.observed_from or (
+                item.observed_until is not None and cutoff >= item.observed_until
+            ):
+                raise ValueError(f"effect feed observation does not contain the cutoff: {item.locator}")
+        if type(self.certificate) is not UKEffectFeedCutoffPageSet:
+            raise TypeError("effect feed diagnostic requires its cutoff page set")
+        if not self.certificate.complete:
+            raise ValueError("effect feed diagnostic requires a complete page set")
+        if tuple((item.locator, item.sha256) for item in self.observations) != tuple(
+            (page.locator, page.sha256) for page in self.certificate.pages
+        ):
+            raise ValueError("effect feed observations must match the certified page revisions")
+
+    def readout(self) -> str:
+        """Render this diagnostic for a reader inspecting one archive cutoff.
+
+        The text lists the selected page pins and the page set's declared
+        counts, and states what that page set does not establish.  Effect rows
+        are deliberately absent: pages selected by observation time are not one
+        publisher generation, so nothing here is dated replay input.
+        """
+        certificate = self.certificate
+        lines = [
+            (
+                f"effect feed cutoff diagnostic: {self.statute_id} at "
+                f"{self.cutoff.astimezone(UTC).isoformat()}"
+            ),
+            (
+                f"page set: {len(self.observations)} observed, "
+                f"declared totalPages {certificate.declared_page_count}, "
+                f"declared totalResults {certificate.declared_result_count}"
+            ),
+            (
+                "certificate: complete over this observation-active page set; it carries "
+                "no publisher generation identifier and is not a dated answer"
+            ),
+        ]
+        for item in self.observations:
+            observed_until = (
+                item.observed_until.astimezone(UTC).isoformat()
+                if item.observed_until is not None else "open"
+            )
+            lines.append(
+                f"page {_effect_feed_page_number(item.locator)}: {item.locator} "
+                f"sha256 {item.sha256} "
+                f"observed [{item.observed_from.astimezone(UTC).isoformat()}, {observed_until})"
+            )
+        lines.append(
+            "effect rows: none; read pinned bytes through an explicit UKEffectFeedCapture"
+        )
+        return "\n".join(lines)
+
+
+class UKEffectFeedCutoffDiagnosticError(ValueError):
+    """The archived page set at a cutoff cannot be described without substitution."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        certificate: UKEffectFeedCutoffPageSet | None = None,
+    ) -> None:
+        self.certificate = certificate
+        super().__init__(message)
+
+
+class UKEffectFeedCaptureRequiredError(TypeError):
+    """The ordinary effect loader takes exact page captures, never a cutoff diagnostic."""
+
+
+@dataclass(frozen=True, slots=True)
 class UKEffectFeedGenerationCertificate:
     """Evidence about whether archived effect pages form one generation.
 
@@ -342,7 +573,9 @@ class UKEffectFeedGenerationCertificate:
             type(self.declared_result_count) is not int or self.declared_result_count < 0
         ):
             raise ValueError("effect generation certificate result count must be non-negative")
-        for field_name in (
+        _validate_effect_feed_page_set_tuples(
+            "effect generation certificate",
+            self,
             "observed_pages",
             "missing_pages",
             "duplicate_pages",
@@ -351,30 +584,7 @@ class UKEffectFeedGenerationCertificate:
             "invalid_payload_locators",
             "conflicting_page_count_locators",
             "capture_errors",
-        ):
-            values = getattr(self, field_name)
-            if type(values) is not tuple:
-                raise TypeError(
-                    f"effect generation certificate {field_name} must be a tuple"
-                )
-            if field_name in {
-                "observed_pages",
-                "missing_pages",
-                "duplicate_pages",
-                "missing_payload_pages",
-            }:
-                if any(type(value) is not int or value < 1 for value in values):
-                    raise ValueError(
-                        f"effect generation certificate {field_name} must contain positive pages"
-                    )
-                if values != tuple(sorted({value for value in values if type(value) is int})):
-                    raise ValueError(
-                        f"effect generation certificate {field_name} must be sorted and unique"
-                    )
-            elif any(type(value) is not str or not value.strip() for value in values):
-                raise ValueError(
-                    f"effect generation certificate {field_name} must contain text"
-                )
+        )
         if self.capture is None and (self.declared_result_count is not None or self.capture_errors):
             raise ValueError("effect generation certificate requires a capture for capture evidence")
         if self.capture is not None and not self.capture_errors and (
@@ -1359,6 +1569,37 @@ def _certify_effect_feed_generation(
     )
 
 
+def _effect_feed_cutoff_page_set(
+    generation: UKEffectFeedGenerationCertificate,
+) -> UKEffectFeedCutoffPageSet:
+    """Restate a generation certificate as cutoff page-set evidence.
+
+    The certificate's capture is the ordinary loader's replay carrier.  A
+    reader inspecting one archive cutoff gets the page-set facts and the pinned
+    revisions instead, so the selection hands over no capture at any depth.
+    """
+    capture = generation.capture
+    if capture is None:
+        raise ValueError(
+            "a cutoff page set requires a generation certificate over exact page revisions"
+        )
+    return UKEffectFeedCutoffPageSet(
+        statute_id=generation.statute_id,
+        page_one_locator=generation.page_one_locator,
+        declared_page_count=generation.declared_page_count,
+        declared_result_count=generation.declared_result_count,
+        pages=capture.pages,
+        page_one_payload_valid=generation.page_one_payload_valid,
+        missing_pages=generation.missing_pages,
+        duplicate_pages=generation.duplicate_pages,
+        invalid_locators=generation.invalid_locators,
+        missing_payload_pages=generation.missing_payload_pages,
+        invalid_payload_locators=generation.invalid_payload_locators,
+        conflicting_page_count_locators=generation.conflicting_page_count_locators,
+        capture_errors=generation.capture_errors,
+    )
+
+
 def _filter_stale_effect_feed_rows(
     statute_id: str,
     rows: list[tuple[str, bytes | None]],
@@ -1588,6 +1829,90 @@ def parse_effects_from_bytes(
     )
 
 
+def select_effect_feed_for_cutoff(
+    statute_id: str,
+    archive: Farchive,
+    *,
+    cutoff: datetime,
+) -> UKEffectFeedCutoffDiagnostic:
+    """Select and certify the archived effect-feed page set at one UTC instant.
+
+    The result is a diagnostic about the archive.  Its pages are chosen by
+    observation time and its certificate is page-set evidence over exactly
+    those pages, which is not a publisher generation, so
+    ``load_effects_for_statute_from_archive`` refuses the diagnostic and no
+    ordinary dated effect record is derived from this selection.  The capture
+    the pages are certified through stays inside this function; neither the
+    diagnostic nor its certificate holds one.
+    """
+    if type(cutoff) is not datetime or cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise TypeError("effect feed cutoff must be an aware datetime")
+    cutoff = cutoff.astimezone(UTC)
+    epoch = datetime(1970, 1, 1, tzinfo=UTC)
+    # Span endpoints are integer Unix milliseconds. Floor, including before the epoch.
+    cutoff_ms = (cutoff - epoch) // timedelta(milliseconds=1)
+    pattern = f"%/changes/affected/{statute_id}/%"
+    active_spans = archive._conn.execute(
+        "SELECT locator, digest, observed_from, observed_until FROM locator_span "
+        "WHERE locator LIKE ? AND observed_from <= ? "
+        "AND (observed_until IS NULL OR ? < observed_until) ORDER BY locator",
+        (pattern, cutoff_ms, cutoff_ms),
+    ).fetchall()
+    payloads: dict[str, bytes] = {}
+    observations: list[UKEffectFeedPageObservation] = []
+    for locator, spans in groupby(active_spans, key=lambda row: row[0]):
+        if _effect_feed_page_number(locator) is None:
+            raise UKEffectFeedCutoffDiagnosticError(
+                f"invalid effect feed page locator at cutoff: {locator}"
+            )
+        _, digest, observed_from, observed_until = next(spans)
+        if next(spans, None) is not None:
+            raise UKEffectFeedCutoffDiagnosticError(
+                f"ambiguous overlapping effect feed observations at cutoff: {locator}"
+            )
+        payload = archive.read(digest)
+        if type(payload) is not bytes:
+            raise UKEffectFeedCutoffDiagnosticError(
+                f"effect feed page payload is missing or not bytes at cutoff: {locator}"
+            )
+        if sha256(payload).hexdigest() != digest:
+            raise UKEffectFeedCutoffDiagnosticError(
+                f"effect feed page payload digest conflicts at cutoff: {locator}"
+            )
+        payloads[locator] = payload
+        observations.append(
+            UKEffectFeedPageObservation(
+                locator=locator,
+                sha256=digest,
+                observed_from=epoch + timedelta(milliseconds=observed_from),
+                observed_until=(
+                    epoch + timedelta(milliseconds=observed_until)
+                    if observed_until is not None else None
+                ),
+            )
+        )
+    observations.sort(key=lambda item: (_effect_feed_page_number(item.locator) or 0, item.locator))
+    capture = UKEffectFeedCapture(tuple(
+        UKEffectFeedPageRevision(item.locator, item.sha256) for item in observations
+    ))
+    feed_rows: list[tuple[str, bytes | None]] = [
+        (page.locator, payloads[page.locator]) for page in capture.pages
+    ]
+    certificate = _certify_effect_feed_generation(statute_id, feed_rows, capture=capture)
+    page_set = _effect_feed_cutoff_page_set(certificate)
+    if not page_set.complete:
+        raise UKEffectFeedCutoffDiagnosticError(
+            "effect feed pages at the requested cutoff are incomplete or conflicting",
+            certificate=page_set,
+        )
+    return UKEffectFeedCutoffDiagnostic(
+        statute_id=statute_id,
+        cutoff=cutoff,
+        observations=tuple(observations),
+        certificate=page_set,
+    )
+
+
 def load_effects_for_statute_from_archive(
     statute_id: str,
     archive: Any,
@@ -1599,7 +1924,12 @@ def load_effects_for_statute_from_archive(
     """Load effects for a statute from a Farchive.
 
     A declared capture reads only its pinned locator revisions. An incomplete
-    capture withholds all effects even when other archive revisions exist.
+    capture withholds all effects even when other archive revisions exist.  The
+    capture must be an exact :class:`UKEffectFeedCapture`: a cutoff diagnostic
+    (:func:`select_effect_feed_for_cutoff`) is refused here, because its page
+    set is selected by observation time rather than proven to be one publisher
+    generation, and handing it to the ordinary parser would publish dated effect
+    records from it.
 
     When ``account_out`` is supplied, append the immutable source-feed account
     for the same filtered page generation.  This is an additive evidence sink:
@@ -1608,6 +1938,12 @@ def load_effects_for_statute_from_archive(
     partial/ambiguous source remains visible instead of collapsing into an
     ordinary empty effect list.
     """
+    if capture is not None and type(capture) is not UKEffectFeedCapture:
+        raise UKEffectFeedCaptureRequiredError(
+            "ordinary effect loading takes an exact UKEffectFeedCapture, not "
+            f"{type(capture).__name__}: an archive-cutoff diagnostic selects pages by "
+            "observation time and is not dated replay input"
+        )
     if capture is None:
         pattern = f"%/changes/affected/{statute_id}/%"
         rows = archive._conn.execute(

@@ -1,7 +1,8 @@
 import csv
 import json
 import sys
-from datetime import datetime, timezone
+from dataclasses import fields, is_dataclass, replace
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -17,8 +18,12 @@ from lawvm.uk_legislation.effects import (
     UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID,
     UK_EFFECT_FEED_GENERATION_PAGE_COUNT_MISSING_RULE_ID,
     UKEffectFeedCapture,
+    UKEffectFeedCaptureRequiredError,
+    UKEffectFeedCutoffDiagnostic,
+    UKEffectFeedCutoffDiagnosticError,
     UKEffectFeedPageRevision,
     load_effects_for_statute_from_archive,
+    select_effect_feed_for_cutoff,
 )
 
 _REPRESENTATIVE = Path(__file__).resolve().parents[1] / (
@@ -725,6 +730,314 @@ def test_selected_capture_parses_pages_in_numbered_order(tmp_path: Path) -> None
         effects = load_effects_for_statute_from_archive(_SID, archive, capture=capture)
 
     assert [effect.effect_id for effect in effects] == ["one", "two", "three"]
+
+
+def _explicit_capture(diagnostic: UKEffectFeedCutoffDiagnostic) -> UKEffectFeedCapture:
+    """State a diagnostic's observed page bytes as an exact capture.
+
+    The selector never hands its result to the ordinary loader. A caller that
+    wants effect rows from archived bytes names those bytes here, exactly as a
+    manifest capture does, and owns the claim that these pins are the ones it
+    reads. The selector's observation stays a diagnostic either way.
+    """
+    return UKEffectFeedCapture(tuple(
+        UKEffectFeedPageRevision(item.locator, item.sha256)
+        for item in diagnostic.observations
+    ))
+
+
+def _ordinary_captures(value: Any) -> list[UKEffectFeedCapture]:
+    """Collect every UKEffectFeedCapture a value exposes through its declared fields."""
+    found: list[UKEffectFeedCapture] = []
+    seen: set[int] = set()
+
+    def walk(item: Any) -> None:
+        if id(item) in seen:
+            return
+        seen.add(id(item))
+        if isinstance(item, UKEffectFeedCapture):
+            found.append(item)
+        elif is_dataclass(item) and not isinstance(item, type):
+            for declared in fields(item):
+                walk(getattr(item, declared.name))
+        elif type(item) is tuple:
+            for element in item:
+                walk(element)
+        elif type(item) is dict:
+            for element in item.values():
+                walk(element)
+
+    walk(value)
+    return found
+
+
+class _UntouchedArchive:
+    """An archive stand-in that fails the test on any use of it."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"ordinary loading touched the archive attribute {name!r}")
+
+
+def test_effect_feed_cutoff_immediately_before_unix_epoch(tmp_path: Path) -> None:
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    cutoff = epoch - timedelta(microseconds=1)
+    with Farchive(tmp_path / "epoch-cutoff.farchive") as archive:
+        previous = archive.store(
+            _FIRST, _feed(1, 1, 1, "previous"), observed_at=epoch - timedelta(milliseconds=1),
+        )
+        successor = archive.store(_FIRST, _feed(1, 1, 1, "successor"), observed_at=epoch)
+
+        historical = select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+        assert historical.observations[0].sha256 == previous
+        assert historical.observations[0].observed_until == epoch
+        effects = load_effects_for_statute_from_archive(
+            _SID, archive, capture=_explicit_capture(historical),
+        )
+        assert [effect.effect_id for effect in effects] == ["previous"]
+
+        at_epoch = select_effect_feed_for_cutoff(_SID, archive, cutoff=epoch)
+        assert at_epoch.observations[0].sha256 == successor
+        assert at_epoch.observations[0].observed_from == epoch
+
+
+def test_effect_feed_selection_carrier_enforces_half_open_interval(tmp_path: Path) -> None:
+    start = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    end = start + timedelta(seconds=1)
+    with Farchive(tmp_path / "selection-interval.farchive") as archive:
+        archive.store(_FIRST, _feed(1, 1, 1, "first"), observed_at=start)
+        archive.store(_FIRST, _feed(1, 1, 1, "next"), observed_at=end)
+        diagnostic = select_effect_feed_for_cutoff(_SID, archive, cutoff=start)
+
+    assert diagnostic.observations[0].observed_from == start
+    assert diagnostic.observations[0].observed_until == end
+    replace(diagnostic, cutoff=end - timedelta(microseconds=1))
+    with pytest.raises(ValueError, match="observation does not contain the cutoff"):
+        replace(diagnostic, cutoff=end)
+    with pytest.raises(ValueError, match="observation does not contain the cutoff"):
+        replace(diagnostic, cutoff=start - timedelta(microseconds=1))
+
+
+def test_effect_feed_only_validates_locators_active_at_cutoff(tmp_path: Path) -> None:
+    cutoff = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    future = cutoff + timedelta(seconds=3)
+    malformed = _FIRST + "&page=not-a-page"
+    with Farchive(tmp_path / "future-page.farchive") as archive:
+        archive.store(_FIRST, _feed(1, 1, 1, "historical"), observed_at=cutoff)
+        before = select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+
+        archive.store(malformed, _feed(1, 1, 1, "invalid"), observed_at=future)
+        after = select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+        assert after == before
+        effects = load_effects_for_statute_from_archive(
+            _SID, archive, capture=_explicit_capture(after),
+        )
+        assert [effect.effect_id for effect in effects] == ["historical"]
+
+        with pytest.raises(UKEffectFeedCutoffDiagnosticError, match="invalid effect feed page locator") as failure:
+            select_effect_feed_for_cutoff(_SID, archive, cutoff=future)
+        assert malformed in str(failure.value)
+
+
+def test_effect_feed_cutoff_refuses_overlapping_spans(tmp_path: Path) -> None:
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    cutoff = epoch + timedelta(seconds=1)
+    with Farchive(tmp_path / "overlap.farchive") as archive:
+        old = archive.store(_FIRST, _feed(1, 1, 1, "old"), observed_at=epoch)
+        new = archive.store(_FIRST, _feed(1, 1, 1, "new"), observed_at=cutoff)
+        # Corrupt the scratch index so both spans cover the cutoff.
+        archive._conn.execute(
+            "UPDATE locator_span SET observed_until = ? WHERE locator = ? AND digest = ?",
+            (2000, _FIRST, old),
+        )
+        with pytest.raises(UKEffectFeedCutoffDiagnosticError, match="ambiguous overlapping"):
+            select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+
+        diagnostic = select_effect_feed_for_cutoff(_SID, archive, cutoff=epoch + timedelta(seconds=2))
+        assert diagnostic.observations[0].sha256 == new
+
+
+def test_effect_feed_cutoff_refuses_active_page_alias(tmp_path: Path) -> None:
+    cutoff = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    with Farchive(tmp_path / "alias.farchive") as archive:
+        body = _feed(1, 1, 1, "aliased")
+        archive.store(_FIRST, body, observed_at=cutoff)
+        archive.store(_FIRST + "&page=1", body, observed_at=cutoff)
+        with pytest.raises(UKEffectFeedCutoffDiagnosticError) as failure:
+            select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+
+    assert failure.value.certificate is not None
+    assert failure.value.certificate.duplicate_pages == (1,)
+
+
+@pytest.mark.parametrize(
+    ("bad_payload", "diagnostic"),
+    [(None, "payload is missing"), (b"not the selected bytes", "payload digest conflicts")],
+)
+def test_effect_feed_cutoff_refuses_unreadable_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_payload: bytes | None, diagnostic: str,
+) -> None:
+    cutoff = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    with Farchive(tmp_path / "unreadable-pin.farchive") as archive:
+        historical = archive.store(_FIRST, _feed(1, 1, 1, "historical"), observed_at=cutoff)
+        archive.store(_FIRST, _feed(1, 1, 1, "latest"), observed_at=cutoff + timedelta(seconds=1))
+        read = Farchive.read
+
+        def read_with_bad_pin(self: Farchive, digest: str) -> bytes | None:
+            return bad_payload if digest == historical else read(self, digest)
+
+        monkeypatch.setattr(Farchive, "read", read_with_bad_pin)
+        with pytest.raises(UKEffectFeedCutoffDiagnosticError, match=diagnostic):
+            select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+
+
+def test_same_count_revision_after_cutoff_is_not_substituted(tmp_path: Path) -> None:
+    cutoff = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    observed_at_cutoff = datetime(2026, 5, 31, 23, 59, 59, tzinfo=timezone.utc)
+    observed_after_cutoff = datetime(2026, 6, 1, 0, 0, 1, tzinfo=timezone.utc)
+    second = _FIRST + "&page=2"
+    with Farchive(tmp_path / "same-count.farchive") as archive:
+        original = _feed(1, 2, 2, "original", next_query=second)
+        later = _feed(1, 2, 2, "later", next_query=second)
+        original_digest = archive.store(_FIRST, original, observed_at=observed_at_cutoff)
+        archive.store(second, _feed(2, 2, 2, "second"), observed_at=observed_at_cutoff)
+        later_digest = archive.store(_FIRST, later, observed_at=observed_after_cutoff)
+
+        diagnostic = select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+        assert diagnostic.certificate.complete
+        assert diagnostic.observations[0].sha256 == original_digest
+        assert diagnostic.observations[0].sha256 != later_digest
+        selected_effects = load_effects_for_statute_from_archive(
+            _SID, archive, capture=_explicit_capture(diagnostic),
+        )
+        assert [record.effect_id for record in selected_effects] == ["original", "second"]
+
+
+def test_effect_feed_cutoff_diagnostic_stays_inspectable_and_is_not_replay_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cutoff = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    diagnostic: UKEffectFeedCutoffDiagnostic
+    with Farchive(tmp_path / "mixed-generation.farchive") as archive:
+        # Page one and page two are read from two different publisher readings of
+        # the same feed.  Both declare two pages and two results, and page one
+        # links page two, so the page-set certificate is complete and cannot tell
+        # the two generations apart.  That is the witness: a complete head is not
+        # a generation.
+        page_one = archive.store(
+            _FIRST,
+            _feed(1, 2, 2, "generation-a-page-1", next_query=_SECOND),
+            observed_at=cutoff,
+        )
+        page_two = archive.store(
+            _SECOND, _feed(2, 2, 2, "generation-b-page-2"), observed_at=cutoff,
+        )
+
+        diagnostic = select_effect_feed_for_cutoff(_SID, archive, cutoff=cutoff)
+
+        assert diagnostic.certificate.complete
+        assert diagnostic.certificate.declared_page_count == 2
+        # No ordinary capture is reachable from the selection at any depth: the
+        # certificate carries the pinned revisions as evidence, not a capture.
+        assert not hasattr(diagnostic, "capture")
+        assert not hasattr(diagnostic.certificate, "capture")
+        assert _ordinary_captures(diagnostic) == []
+        assert _ordinary_captures(diagnostic.certificate) == []
+        assert [(item.locator, item.sha256) for item in diagnostic.observations] == [
+            (_FIRST, page_one),
+            (_SECOND, page_two),
+        ]
+        assert [
+            (page.locator, page.sha256) for page in diagnostic.certificate.pages
+        ] == [(_FIRST, page_one), (_SECOND, page_two)]
+        # The same pins become an ordinary capture only when a caller states it.
+        explicit = _explicit_capture(diagnostic)
+        assert _ordinary_captures(explicit) == [explicit]
+
+        readout = diagnostic.readout()
+        assert readout.count("sha256") == 2
+        for locator, digest in ((_FIRST, page_one), (_SECOND, page_two)):
+            assert locator in readout
+            assert digest in readout
+        assert cutoff.isoformat() in readout
+        # A diagnostic reports archived pages, never parsed effect rows.
+        assert "generation-a-page-1" not in readout
+        assert "generation-b-page-2" not in readout
+
+        rejections: list[dict[str, object]] = []
+        accounts: list[Any] = []
+        page_reads: list[str] = []
+        read_digest = Farchive.read
+
+        def read_counted(self: Farchive, digest: str) -> bytes | None:
+            page_reads.append(digest)
+            return read_digest(self, digest)
+
+        monkeypatch.setattr(Farchive, "read", read_counted)
+        # The selector's own output is offered where an exact capture is
+        # required; the ordinary loader refuses it before reading any page.
+        with pytest.raises(UKEffectFeedCaptureRequiredError):
+            load_effects_for_statute_from_archive(
+                _SID,
+                archive,
+                # ty: ignore[invalid-argument-type]
+                capture=diagnostic,
+                parse_rejections_out=rejections,
+                account_out=accounts,
+            )
+        assert page_reads == []
+        assert rejections == []
+        assert accounts == []
+
+    # The refusal is the loader's first act: it happens before the archive is
+    # used at all, so no page can be read and no account head can be emitted.
+    with pytest.raises(UKEffectFeedCaptureRequiredError):
+        load_effects_for_statute_from_archive(
+            _SID,
+            _UntouchedArchive(),
+            # ty: ignore[invalid-argument-type]
+            capture=diagnostic,
+            parse_rejections_out=[],
+            account_out=[],
+        )
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+def test_effect_feed_selection_uses_certified_revisions_at_utc_cutoff() -> None:
+    statute_id = "ukpga/2023/55"
+    cutoff = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    with Farchive(_UK_ARCHIVE, readonly=True) as archive:
+        diagnostic = select_effect_feed_for_cutoff(statute_id, archive, cutoff=cutoff)
+        assert diagnostic.cutoff == cutoff
+        assert diagnostic.statute_id == statute_id
+        assert len(diagnostic.observations) == 24
+        assert diagnostic.certificate.complete
+        assert diagnostic.certificate.declared_page_count == 24
+        assert all(
+            item.observed_from <= cutoff
+            and (item.observed_until is None or cutoff < item.observed_until)
+            for item in diagnostic.observations
+        )
+        pins = [
+            {"url": item.locator, "sha256": item.sha256} for item in diagnostic.observations
+        ]
+        # Commitment over all locator/digest pairs, in page order.
+        pin_bytes = json.dumps(pins, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        assert sha256(pin_bytes).hexdigest() == (
+            "616368022ad441f29d669c3fd576271d62770d8079683e21210273153728df62"
+        )
+
+        # The pinned bytes still parse to the published row count under an
+        # explicit capture.  That is a parse control over the 24 named pages,
+        # not a dated answer derived from the selection.
+        rejections: list[dict[str, object]] = []
+        effects = load_effects_for_statute_from_archive(
+            statute_id,
+            archive,
+            capture=_explicit_capture(diagnostic),
+            parse_rejections_out=rejections,
+        )
+        assert len(effects) == 1174
+        assert rejections == []
 
 
 @pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
