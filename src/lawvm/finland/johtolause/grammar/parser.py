@@ -4849,7 +4849,7 @@ def _check_literal_renumber_clause(
         ):
             raise GrammarDecline(reason, token_index=end)
         previous_start, end = start, stop
-    if end < len(tokens) and tokens[end].cat == "COMMA":
+    if end + 1 < len(tokens) and tokens[end].cat == "COMMA":
         end += 1
     if end < len(tokens) and not (
         end + 1 == len(tokens) and tokens[end].cat in {"END", "END_SENTINEL_SPAN"}

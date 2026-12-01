@@ -605,6 +605,7 @@ def test_explicit_numero_renumber_preserves_owned_section_continuation(
 @pytest.mark.parametrize(
     "tail",
     [
+        ",",
         " 62 §:ksi",
         ", jolla muutetaan lain nimeke",
         ", jollei viranomainen toisin päätä",
