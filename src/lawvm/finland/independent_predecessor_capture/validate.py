@@ -175,10 +175,19 @@ def validate_independent_predecessor_capture(
     and refuse product drift under consistent bookkeeping.
     """
 
-    violations: list[CaptureValidationViolation] = []
-
+    # An unsupported schema names no owned carrier semantics, so the typed
+    # fields are not read under it: stop before the review record or the
+    # retained archive is opened and report the schema fact alone.
     if capture.schema != SCHEMA_ID:
-        _fail(violations, "schema_mismatch", "schema", capture.schema)
+        return (
+            CaptureValidationViolation(
+                code="schema_mismatch",
+                path="schema",
+                detail=capture.schema,
+            ),
+        )
+
+    violations: list[CaptureValidationViolation] = []
     if capture.capture_profile != CAPTURE_PROFILE_ID:
         _fail(
             violations,

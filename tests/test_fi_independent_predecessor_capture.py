@@ -18,6 +18,8 @@ import pytest
 
 from lawvm.core.ir import IRNode, IRNodeKind
 from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.finland.independent_predecessor_capture import io as capture_io
+from lawvm.finland.independent_predecessor_capture import validate as capture_validation
 from lawvm.finland.independent_predecessor_capture import (
     CAPTURE_PROFILE_ID,
     CAPTURE_WORK_IDS,
@@ -199,6 +201,44 @@ def test_banked_controls_retained_under_same_profile() -> None:
             assert any("1997_29" in note for note in notes)
         if work_id == "2002/1248":
             assert len(capture.old_base_product.base_observations) >= 3
+
+
+@pytest.mark.parametrize("entry_point", ("wire", "typed"))
+def test_capture_refuses_resealed_unknown_schema_before_custody_io(
+    entry_point: str,
+    tmp_path: Path,
+) -> None:
+    original = read_banked_capture(PRIMARY_WORK_ID, validate=False)
+    schema = "fi.independent_predecessor_capture.internal.v99"
+    changed = replace(original, schema=schema)
+    resealed = replace(changed, artifact_digest=compute_artifact_digest(changed))
+
+    unexpected_io = AssertionError("unsupported schema reached custody I/O")
+    with (
+        patch.object(
+            capture_validation, "bind_precommit_record_digest", side_effect=unexpected_io
+        ),
+        patch.object(
+            capture_validation, "verify_retained_byte_custody", side_effect=unexpected_io
+        ),
+    ):
+        if entry_point == "wire":
+            path = capture_io.write_capture(
+                resealed, tmp_path / "unknown-schema.json", validate=False
+            )
+            with patch.object(
+                capture_io,
+                "assert_valid_capture",
+                side_effect=AssertionError("unsupported schema decoded into a capture"),
+            ):
+                with pytest.raises(ValueError, match="schema_mismatch") as refusal:
+                    read_capture(path)
+            assert schema in str(refusal.value)
+        else:
+            violations = validate_independent_predecessor_capture(resealed)
+            assert [(v.code, v.path, v.detail) for v in violations] == [
+                ("schema_mismatch", "schema", schema),
+            ]
 
 
 def test_swap_raw_products_between_natives_breaks_linkage() -> None:

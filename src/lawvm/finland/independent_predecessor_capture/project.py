@@ -565,6 +565,12 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
 
     data = dict(payload)
     _reject_unknown_keys(data, _ENVELOPE_KEYS, "envelope")
+    # The schema decides which carrier semantics the rest of this projection
+    # carries. An unsupported schema is refused here, before any custody field
+    # is interpreted, so no later reader has to re-derive meaning from it.
+    schema = _require_str(data.get("schema"), "schema")
+    if schema != SCHEMA_ID:
+        raise ValueError(f"schema_mismatch: unsupported capture schema {schema!r}")
     manifest_raw = _require_mapping(data["frozen_input_manifest"], "frozen_input_manifest")
     _reject_unknown_keys(manifest_raw, _MANIFEST_KEYS, "frozen_input_manifest")
     basis_raw = _require_mapping(data["source_basis"], "source_basis")
@@ -817,7 +823,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
     )
 
     capture = IndependentPredecessorCapture(
-        schema=_require_str(data["schema"], "schema"),
+        schema=schema,
         capture_profile=_require_str(data["capture_profile"], "capture_profile"),
         capture_profile_version=_require_str(
             data["capture_profile_version"], "capture_profile_version"
