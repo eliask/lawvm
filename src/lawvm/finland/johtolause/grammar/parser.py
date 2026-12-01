@@ -1615,6 +1615,9 @@ def _skip_anaphoric_heading_residue(scan: _Scan) -> bool:
     return False
 
 
+_CURRENT_SECTION_RENUMBER_RULE = "fi.current_section_renumber_tail"
+
+
 def _try_current_section_renumber_tail(
     scan: _Scan,
     verb: SourceVerb | None,
@@ -1669,7 +1672,7 @@ def _try_current_section_renumber_tail(
         return None
 
     witness = SurfaceWitness(
-        rule_id="fi.current_section_renumber_tail",
+        rule_id=_CURRENT_SECTION_RENUMBER_RULE,
         source_span=(start, scan.pos),
     )
     nodes: list[SurfaceNode] = []
@@ -1691,6 +1694,38 @@ def _try_current_section_renumber_tail(
             )
         )
     return nodes
+
+
+def _check_move_section_destination_markers(
+    scan: _Scan, group_start: int, nodes: Sequence[SurfaceNode]
+) -> None:
+    """Keep translative section markers in the destination role.
+
+    Check through the next verb even when the target parser stopped early.
+    Otherwise a skipped destination leaves a source-only renumber in the group.
+    """
+    owned_destinations = {
+        witness.source_span[1] - 1
+        for node in nodes
+        if isinstance(node, SurfaceRenumberTail)
+        and (witness := node.witness) is not None
+        and witness.rule_id == _CURRENT_SECTION_RENUMBER_RULE
+        and witness.source_span is not None
+    }
+    tokens = scan.cur.tokens
+    for index in range(group_start + 1, len(tokens)):
+        token = tokens[index]
+        if token.cat == "VERB":
+            break
+        if (
+            token.cat == "PYKALA"
+            and token.text.casefold() == "§:ksi"
+            and index not in owned_destinations
+        ):
+            raise GrammarDecline(
+                "section move has an unbound destination §:ksi",
+                token_index=index,
+            )
 
 
 def _normalize_intrabatch_explicit_part_scope(
@@ -3074,6 +3109,8 @@ def _parse_verb_group(
         # left it (the post-sentinel un-modelled-target position ``parse()`` resumes
         # the verb-seeking skip from), exactly as before.
         scan.goto(empty_pos)
+        if verb is SourceVerb.SIIRTAA:
+            _check_move_section_destination_markers(scan, verb_group_start, ())
         if source_expression_recorder is not None:
             source_expression_recorder.record_no_expression(
                 "verb group produced no recognized target expression",
@@ -3937,6 +3974,9 @@ def _parse_verb_group(
             source_expression_recorder=source_expression_recorder,
             action=verb,
         )
+
+    if verb is SourceVerb.SIIRTAA:
+        _check_move_section_destination_markers(scan, verb_group_start, nodes)
 
     # Intra-list part-switch retarget (old sp:4095/4119): when an explicit PART
     # target switches the part mid-list, later bare chapter/section descendants

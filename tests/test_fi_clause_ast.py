@@ -571,6 +571,54 @@ def test_numero_renumber_incomplete_destination_declines_before_lowering(text):
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "siirretään II osan 7 luvun 73 § 61 §:ksi",
+        "siirretään 73 §, 61 a §:ksi",
+        "siirretään 73 § ja 8 luvun 61 §:ksi",
+        "siirretään 73 § II osan 8 luvun 61 §:ksi",
+        "siirretään 73 § uudeksi 61 §:ksi",
+        "siirretään 73 §, nykyinen 63 §:ksi uudeksi 69 §:ksi",
+        "muutetaan 12 §:ää sekä siirretään 73 § ja 61 §: ksi",
+    ],
+)
+def test_standalone_move_cannot_use_destination_section_as_source(text: str) -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parsed = parse_clause(text)
+    assert clause_ast_to_legal_ops(parsed.clause_ast) == []
+    decline = parsed.grammar_decline_evidence
+    assert decline is not None
+    assert decline.reason == "section move has an unbound destination §:ksi"
+    assert decline.parser_text == text
+    marker = "§: ksi" if "§: ksi" in text else "§:ksi"
+    start = text.index(marker)
+    assert decline.source_span == (start, start + len(marker))
+
+
+def test_standalone_move_retains_owned_section_relabels_after_heading_placement() -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parsed = parse_clause(
+        "siirretään 8 luvun otsikko uuden 67 §:n edelle sekä "
+        "nykyinen 63 § uudeksi 69 §:ksi ja nykyinen 64 § uudeksi 70 §:ksi seuraavasti:"
+    )
+    assert parsed.grammar_decline_evidence is None
+    assert [
+        (str(op.target), str(op.destination))
+        for op in clause_ast_to_legal_ops(parsed.clause_ast)
+        if op.action is StructuralAction.RENUMBER and op.parse_witness is not None
+        and op.parse_witness.rule_id == "fi.current_section_renumber_tail"
+    ] == [
+        ("chapter:8/section:63", "section:69"),
+        ("chapter:8/section:64", "section:70"),
+    ]
+
+
+@pytest.mark.parametrize(
     ("text", "source", "replacement"),
     [
         ("muutetaan 73 §:n numero 61 §:ksi ja 62 §:ää", "section:73", "section:62"),
