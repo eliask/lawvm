@@ -286,6 +286,94 @@ def test_unordered_replacement_does_not_consume_new_exact_child_slot() -> None:
         ]
 
 
+@pytest.mark.parametrize("scope_owner", ["operation", "event", "unknown", "multiple"])
+def test_scoped_replacement_uses_the_same_territory_for_text_and_lifetime(scope_owner: str) -> None:
+    base = _small_statute()
+    base = dc_replace(base, body=dc_replace(base.body, children=base.body.children[1:]))
+    target = LegalAddress(path=(("section", "1"),))
+    england_scope = ScopePredicate(dimension="territory", includes=frozenset({"England"}))
+    scotland_scope = ScopePredicate(dimension="territory", includes=frozenset({"Scotland"}))
+    england = dc_replace(_writer_operation(
+        "england", target, statute="2021/1", effective="2021-01-03", action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="England permanent"),
+    ), applicability=(england_scope,))
+    temporary = dc_replace(_writer_operation(
+        "scotland", target, statute="2021/2", effective="2021-01-12", action=StructuralAction.INSERT,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Scotland temporary"),
+    ), applicability=(scotland_scope,))
+    day, sunset = "2021-02-01", "2021-03-01"
+    update = _writer_operation(
+        "scotland-update", target, statute="2021/3", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Scotland revised"),
+    )
+    if scope_owner == "operation":
+        update = dc_replace(update, applicability=(scotland_scope,))
+    if scope_owner == "multiple":
+        update = dc_replace(update, applicability=(scotland_scope, england_scope))
+    events = (*(_writer_commencement(base, op) for op in (england, temporary, update)), _writer_expiry(base, temporary, sunset))
+    if scope_owner == "event":
+        events = (*events, TemporalEvent(
+            event_id="scoped-update", kind="set_applicability", effective=day, group_id=update.group_id,
+            scope=TemporalScope(target_statute=base.statute_id, predicates=(scotland_scope,)),
+        ))
+    compiled = compile_timelines_ex(base, [england, temporary, update], temporal_events=events)
+    scoped = scope_owner in {"operation", "event"}
+    if scoped:
+        assert not compiled.issues
+        assert compiled.timelines[target].versions[-1].expires == sunset
+    else:
+        issue, = compiled.issues
+        assert issue.kind == "ambiguous_missing_scope" and issue.address == target and issue.blocking
+        assert len(compiled.timelines[target].versions) == 2
+    for region, date, first in (
+        ("England", day, "England permanent"),
+        ("Scotland", day, "Scotland revised" if scoped else "Scotland temporary"),
+        ("Scotland", sunset, None),
+    ):
+        selected = materialize_compiled_pit_ex(compiled, date, base=base, territory=region)
+        statute = require_materialized_statute(selected, consumer="test")
+        expected = {"2": "Toinen pykala."} if first is None else {"1": first, "2": "Toinen pykala."}
+        assert {node.label: node.text for node in statute.body.children} == expected
+
+
+@pytest.mark.parametrize("territory", ["England", "Scotland"])
+def test_scoped_replacement_requires_its_cited_producer_in_that_territory(territory: str) -> None:
+    base = _small_statute()
+    target = LegalAddress(path=(("section", "1"),))
+    day = "2021-02-01"
+    producer = dc_replace(_writer_operation(
+        "cited", target, statute="2021/1", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Cited original"),
+    ), applicability=(ScopePredicate(dimension="territory", includes=frozenset({"England"})),))
+    op = _writer_operation(
+        "rewrite-cited", target, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="Citing replacement"),
+    )
+    assert op.source is not None
+    op = dc_replace(
+        op, source=dc_replace(op.source, enacted="2021-02-02"),
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({territory})),),
+        target_version_dependency=TargetVersionDependency(
+            source_statute_id="2021/1", target=target, rule_id="test.cited_target_version", source_span=(1, 3),
+        ),
+    )
+    events = (_writer_commencement(base, producer), _writer_commencement(base, op))
+    for order in permutations((producer, op)):
+        compiled = compile_timelines_ex(base, list(order), temporal_events=events)
+        issue, = compiled.issues
+        matching = territory == "England"
+        assert issue.kind == (
+            "same_moment_target_version_dependency_applied" if matching
+            else "same_moment_target_version_dependency_producer_unproved"
+        )
+        assert issue.blocking is not matching
+        result = materialize_compiled_pit_ex(compiled, day, base=base, territory=territory)
+        statute = require_materialized_statute(result, consumer="test")
+        assert [(node.label, node.text) for node in statute.body.children] == [
+            ("1", "Citing replacement" if matching else "Ensimmainen pykala."), ("2", "Toinen pykala."),
+        ]
+
+
 @pytest.mark.parametrize("ended_by", ["expiry", "repeal"])
 @pytest.mark.parametrize("sibling_day", ["", "2021-02-01", "2021-02-02"])
 def test_terminated_slot_cannot_supply_a_replacement_with_or_without_a_disjoint_write(

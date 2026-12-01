@@ -287,6 +287,7 @@ from lawvm.core.timeline_identity import (
 from lawvm.core.timeline_selection import (
     VersionSelectionAmbiguityError,
     VersionSelectionResult,
+    applicability_matches,
     content_is_repeal_placeholder as _content_is_repeal_placeholder,
     eligible as _eligible,
     resolve_latest_candidates_ex as _resolve_latest_candidates_ex,
@@ -3116,7 +3117,7 @@ def _write_admitted_timelines(
     def _same_wave_migration_destination_event(
         op: LegalOperation,
         effective: str,
-        read_prestate: Callable[[LegalAddress], VersionSelectionResult | ProvisionVersion | None],
+        incoming: Callable[[LegalAddress], ProvisionTimeline | None],
     ) -> tuple[MigrationEvent, _ReplacementInput] | None:
         """Prove an absent REPLACE target through an exact one-to-one migration.
 
@@ -3130,6 +3131,12 @@ def _write_admitted_timelines(
         source_statute = op.source.statute_id if op.source is not None else ""
         if not source_statute or not effective:
             return None
+
+        def read_prestate(address: LegalAddress) -> VersionSelectionResult | None:
+            # The migration changes address continuity without a territory
+            # selector. A regional replacement cannot establish that move.
+            return _select_wave_history(incoming(address), effective)
+
         normalized_target = _norm_addr(op.target)
         candidates: list[tuple[MigrationEvent, _ReplacementInput]] = []
         for event in migration_events:
@@ -3159,8 +3166,8 @@ def _write_admitted_timelines(
                 # indexed but inactive enclosure cannot supply that path.
                 address: LegalAddress | None = enclosing_address
                 while address is not None:
-                    incoming = read_prestate(address)
-                    if incoming is not None and _require_write_prestate(incoming) is None:
+                    selection = read_prestate(address)
+                    if selection is not None and _require_write_prestate(selection) is None:
                         return None
                     address = address.parent()
             # The materializer accepts an unmatched child of a closed
@@ -3294,12 +3301,14 @@ def _write_admitted_timelines(
     def _select_wave_history(
         history: ProvisionTimeline | None,
         effective: str,
+        *,
+        territory: str | None = None,
     ) -> VersionSelectionResult | None:
         if history is None:
             return None
-        if history is _get_timeline(history.address):
+        if territory is None and history is _get_timeline(history.address):
             return _select_active_cached(history, effective)
-        return select_active_version_ex(history, effective)
+        return select_active_version_ex(history, effective, territory=territory)
 
     def _select_replacement_input(
         target: LegalAddress,
@@ -3393,6 +3402,8 @@ def _write_admitted_timelines(
         target: LegalAddress,
         effective: str,
         incoming: Callable[[LegalAddress], ProvisionTimeline | None],
+        *,
+        territory: str | None,
     ) -> str:
         version = selected.version
         if not version.expires:
@@ -3407,7 +3418,9 @@ def _write_admitted_timelines(
             history = incoming(address)
             if history is None:
                 return None
-            return select_background_version(history, effective) or VersionSelectionResult(selection_status="absent")
+            return select_background_version(history, effective, territory=territory) or VersionSelectionResult(
+                selection_status="absent",
+            )
 
         background = _select_replacement_input(target, effective, read_durable)
         if background is not None and background.content is not None and not _content_is_repeal_placeholder(
@@ -4554,6 +4567,14 @@ def _write_admitted_timelines(
                 op.action in {StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE}
                 or is_text_patch_replace(op)
             )
+            territories = {
+                value for predicate in planned_member.info.applicability
+                if predicate.dimension == "territory" for value in predicate.includes
+            }
+            territory = (
+                require_unique_element(tuple(territories), subject="timeline.replacement_territory")
+                if selects_replacement_input and len(territories) == 1 else None
+            )
             execution_record = _operation_prewrite_record(coordinate, named_binding)
             if (
                 target is not None
@@ -4712,6 +4733,7 @@ def _write_admitted_timelines(
                     if selects_replacement_input and (
                         cited_predecessor.content is None
                         or (cited_predecessor.expires and cited_predecessor.expires <= effective)
+                        or (territory is not None and not applicability_matches(cited_predecessor, territory=territory))
                         or not subject.has_prefix(producer_address)
                         or _resolve_relative_path(
                             cited_predecessor.content, subject,
@@ -4769,8 +4791,10 @@ def _write_admitted_timelines(
                     return None
                 return _ordered_wave_history(live, prior.get(address), writer, cited)
 
-            def read_incoming(address: LegalAddress, *, day: str = effective) -> VersionSelectionResult | None:
-                return _select_wave_history(incoming(address), day)
+            def read_incoming(
+                address: LegalAddress, *, day: str = effective, region: str | None = territory,
+            ) -> VersionSelectionResult | None:
+                return _select_wave_history(incoming(address), day, territory=region)
 
             selected_input = None
             if selects_replacement_input:
@@ -4812,7 +4836,7 @@ def _write_admitted_timelines(
             lifetime_target = target
             if (
                 target is None and op.action is StructuralAction.REPLACE
-                and (arriving := _same_wave_migration_destination_event(op, effective, read_incoming)) is not None
+                and (arriving := _same_wave_migration_destination_event(op, effective, incoming)) is not None
             ):
                 migration_event, selected_input = arriving
                 lifetime_target = _norm_addr(migration_event.from_address)
@@ -5493,7 +5517,7 @@ def _write_admitted_timelines(
             )
             if selects_replacement_input:
                 inherited_expires = (
-                    _replacement_input_expiry(selected_input, lifetime_target, effective, incoming)
+                    _replacement_input_expiry(selected_input, lifetime_target, effective, incoming, territory=territory)
                     if selected_input is not None and lifetime_target is not None and not declared_expires else ""
                 )
             else:
