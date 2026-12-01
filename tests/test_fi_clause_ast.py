@@ -570,6 +570,76 @@ def test_numero_renumber_incomplete_destination_declines_before_lowering(text):
     assert parsed.grammar_decline_evidence.source_span is not None
 
 
+@pytest.mark.parametrize(
+    ("text", "source", "replacement"),
+    [
+        ("muutetaan 73 §:n numero 61 §:ksi ja 62 §:ää", "section:73", "section:62"),
+        ("muutetaan 73 §:n numero 61 §:ksi, sekä 62 §:ää", "section:73", "section:62"),
+        (
+            "muutetaan 73 §:n numero 61 §:ksi ja mainitun pykälän 1 momentti, seuraavasti:",
+            "section:73",
+            "section:73/subsection:1",
+        ),
+        (
+            "muutetaan II osan 6 luvun 3 §:n numero 61 §:ksi ja mainittu pykälä",
+            "part:II/chapter:6/section:3",
+            "part:II/chapter:6/section:3",
+        ),
+    ],
+)
+def test_explicit_numero_renumber_preserves_owned_section_continuation(
+    text: str, source: str, replacement: str,
+) -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    move, replace = clause_ast_to_legal_ops(parse_clause(text).clause_ast)
+    assert move.action == StructuralAction.RENUMBER
+    assert str(move.target) == source
+    assert move.destination == LegalAddress(path=(("section", "61"),))
+    assert replace.action == StructuralAction.REPLACE
+    assert str(replace.target) == replacement
+    assert replace.destination is None
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        " 62 §:ksi",
+        ", jolla muutetaan lain nimeke",
+        ", jollei viranomainen toisin päätä",
+        " sillä edellytyksellä, että hyväksytään",
+        " ja 62 §:ää kun lupa myönnetään",
+        " seuraavasti: jos viranomainen suostuu",
+        " väliaikaisesti",
+    ],
+)
+def test_explicit_numero_renumber_withholds_unowned_continuation(tail: str) -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    text = "muutetaan 73 §:n numero 61 §:ksi" + tail
+    parsed = parse_clause(text)
+    assert clause_ast_to_legal_ops(parsed.clause_ast) == []
+    assert parsed.grammar_decline_evidence is not None
+    assert parsed.grammar_decline_evidence.reason == (
+        "explicit section renumber has an unowned clause continuation"
+    )
+    assert parsed.grammar_decline_evidence.parser_text == text
+
+
+def test_numero_renumber_requires_explicit_join_to_backreference() -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parsed = parse_clause("muutetaan 73 §:n numero 61 §:ksi mainitun pykälän 1 momentti")
+    assert clause_ast_to_legal_ops(parsed.clause_ast) == []
+    assert parsed.grammar_decline_evidence is not None
+    assert parsed.grammar_decline_evidence.reason == (
+        "section renumber backreference must be explicitly joined"
+    )
+
+
 def test_numero_renumber_declines_conflicting_governing_verb() -> None:
     from lawvm.core.clause_ast import clause_ast_to_legal_ops
     from lawvm.finland.johtolause.api import parse_clause

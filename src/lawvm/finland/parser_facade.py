@@ -169,6 +169,8 @@ def parse_tokens_production(
             jolloin_renumber_pairs=jolloin_renumber_pairs or None,
             source_expression_recorder=source_expression_recorder,
             observe_groups=observed.extend if observed is not None else None,
+            source_text=source_text,
+            annotation_source_span_at=annotation_source_span_at,
         )
     except GrammarDecline as decline:
         evidence = _grammar_decline_evidence(
