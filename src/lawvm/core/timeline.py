@@ -95,6 +95,8 @@ from lawvm.core.timeline_materialization import (
     MaterializationSelectionState as _MaterializationSelectionState,
     MigrationPrewaveOccupancy,
     SPARSE_PRESERVED_TAIL_ATTR as _SPARSE_PRESERVED_TAIL_ATTR,
+    _descendant_is_at_or_before_ancestor,
+    _stale_descendant_rank_is_dominated,
     apply_overlays as _apply_overlays_impl,
     admit_replay_bound_absences as _admit_replay_bound_absences,
     collect_tombstones as _collect_tombstones,
@@ -139,6 +141,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineFrozenOutputProduct,
     TimelineMapWorkspaceFinishBundle,
     TimelineSnapshotOwnership,
+    classify_timeline_snapshot_ownership,
     TimelineVersionIndexAccount,
     TimelineVersionDelta,
     selected_timeline_snapshot_ownership,
@@ -399,12 +402,20 @@ class TimelineCheckedHistoryOutputBindingRefusal(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _ActiveAncestorTargetBinding:
-    """Typed proof that one target came from an active ancestor snapshot."""
+class _ReplacementInput:
+    """The selected snapshot and its exact operand, if that snapshot has one."""
 
+    owner: LegalAddress
     version: ProvisionVersion
-    traversed_transparent_carrier: bool
+    content: IRNode | None
+    through_transparent_carrier: bool = False
 
+
+class _TargetPrestateMissingScope(ValueError):
+    def __init__(self, address: LegalAddress, dimensions: tuple[str, ...]) -> None:
+        self.address = address
+        self.dimensions = dimensions
+        super().__init__(f"{address} requires {dimensions!r}")
 
 
 def _day_after_iso(iso_date: str) -> str:
@@ -2846,7 +2857,7 @@ def _write_admitted_timelines(
             schedule_root_alias=_schedule_root_alias_target(_norm_addr(named)),
         )
 
-    def _base_target_exists(target: LegalAddress) -> bool:
+    def _base_ordinal_target(target: LegalAddress) -> IRNode | None:
         """Prove an ordinal-bearing target names one node in the base forest.
 
         Base seeding intentionally keeps the legacy label-only address index;
@@ -2857,7 +2868,7 @@ def _write_admitted_timelines(
         """
 
         if not target.path or not target.ordinals:
-            return False
+            return None
         if target.root is None:
             root = base.body
         elif target.root == STATUTE_SUPPLEMENTS_ROOT_LABEL:
@@ -2867,15 +2878,12 @@ def _write_admitted_timelines(
                 children=base.supplements,
             )
         else:
-            return False
+            return None
         normalized_target = _norm_addr(target)
-        return (
-            resolve_with_ordinals(
-                root,
-                normalized_target.path,
-                dict(normalized_target.ordinals),
-            )
-            is not None
+        return resolve_with_ordinals(
+            root,
+            normalized_target.path,
+            dict(normalized_target.ordinals),
         )
 
     def _seed_payload_descendants(
@@ -3015,132 +3023,84 @@ def _write_admitted_timelines(
             scope_index=_exact_scope_index(),
         )
 
-    def _active_target_binding_from_ancestor(
+    def _labels_match(lhs: str, rhs: str) -> bool:
+        if label_norm is None:
+            return lhs == rhs
+        return label_norm(lhs) == label_norm(rhs)
+
+    def _resolve_relative_path(
+        content: IRNode,
         target: LegalAddress,
-        effective: str,
         *,
-        prior_wave: Mapping[LegalAddress, ProvisionTimeline] | None = None,
-    ) -> _ActiveAncestorTargetBinding | None:
-        """Resolve one exact descendant from the nearest active ancestor snapshot."""
-
-        def _labels_match(lhs: str, rhs: str) -> bool:
-            if label_norm is None:
-                return lhs == rhs
-            return label_norm(lhs) == label_norm(rhs)
-
-        def _resolve_relative_path(
-            content: IRNode,
-            relative_path: tuple[tuple[str, str], ...],
+        parent_depth: int,
+    ) -> tuple[IRNode, bool] | None:
+        def _matching_children(
+            node: IRNode,
+            kind_name: str,
+            label: str,
             *,
-            parent_depth: int,
-        ) -> tuple[IRNode, bool] | None:
-            def _matching_children(
-                node: IRNode,
-                kind_name: str,
-                label: str,
-                *,
-                through_transparent: bool = False,
-            ) -> list[tuple[IRNode, bool]]:
-                """Resolve a path step through anonymous presentation carriers.
+            through_transparent: bool = False,
+        ) -> list[tuple[IRNode, bool]]:
+            """Resolve a path step through anonymous presentation carriers.
 
-                Anonymous ``crossheading``/``p1group`` nodes are not legal
-                address components.  They may therefore be traversed only as
-                transparent carriers; labelled wrong-kind children never
-                become candidates.  The boolean witness is retained so the
-                caller can emit the named recovery observation when this seam
-                is what made the target resolvable.
-                """
+            Anonymous ``crossheading``/``p1group`` nodes are not legal
+            address components.  They may therefore be traversed only as
+            transparent carriers; labelled wrong-kind children never
+            become candidates.  The boolean witness is retained so the
+            caller can emit the named recovery observation when this seam
+            is what made the target resolvable.
+            """
 
-                matches: list[tuple[IRNode, bool]] = []
-                for candidate in node.children:
-                    if candidate.label is None:
-                        if candidate.kind.value == kind_name and not label:
-                            matches.append((candidate, through_transparent))
-                        else:
-                            matches.extend(
-                                _matching_children(
-                                    candidate,
-                                    kind_name,
-                                    label,
-                                    through_transparent=True,
-                                )
-                            )
-                    elif (
-                        candidate.kind.value == kind_name
-                        and _labels_match(candidate.label, label)
-                    ):
+            matches: list[tuple[IRNode, bool]] = []
+            for candidate in node.children:
+                if candidate.label is None:
+                    if candidate.kind.value == kind_name and not label:
                         matches.append((candidate, through_transparent))
-                return matches
+                    else:
+                        matches.extend(
+                            _matching_children(
+                                candidate,
+                                kind_name,
+                                label,
+                                through_transparent=True,
+                            )
+                        )
+                elif (
+                    candidate.kind.value == kind_name
+                    and _labels_match(candidate.label, label)
+                ):
+                    matches.append((candidate, through_transparent))
+            return matches
 
-            node = content
-            traversed_transparent = False
-            for relative_index, (kind_name, label) in enumerate(relative_path):
-                matches = tuple(_matching_children(node, kind_name, label))
-                ordinal = target.ordinal_at(
-                    parent_depth + relative_index
-                )
-                if ordinal is not None:
-                    if ordinal > len(matches):
-                        return None
-                    node, crossed_carrier = matches[ordinal - 1]
-                    traversed_transparent = (
-                        traversed_transparent or crossed_carrier
-                    )
-                    continue
-                if len(matches) != 1:
+        node = content
+        traversed_transparent = False
+        for relative_index, (kind_name, label) in enumerate(target.path[parent_depth:]):
+            matches = tuple(_matching_children(node, kind_name, label))
+            ordinal = target.ordinal_at(
+                parent_depth + relative_index
+            )
+            if ordinal is not None:
+                if ordinal > len(matches):
                     return None
-                node, crossed_carrier = require_unique_element(
-                    matches,
-                    subject="timeline.active_ancestor_child_match",
+                node, crossed_carrier = matches[ordinal - 1]
+                traversed_transparent = (
+                    traversed_transparent or crossed_carrier
                 )
-                traversed_transparent = traversed_transparent or crossed_carrier
-            return node, traversed_transparent
-
-        parent = target.parent()
-        while parent is not None:
-            parent_address = parent
-            parent_timeline = (
-                _get_timeline(parent_address) if prior_wave is None
-                else prior_wave.get(parent_address)
-            )
-            if parent_timeline is None:
-                parent = parent_address.parent()
                 continue
-            parent_active = (
-                _select_write_prestate(parent_timeline, effective) if prior_wave is None
-                else _require_write_prestate(select_active_version_ex(parent_timeline, effective))
+            if len(matches) != 1:
+                return None
+            node, crossed_carrier = require_unique_element(
+                matches,
+                subject="timeline.active_ancestor_child_match",
             )
-            if parent_active is not None and parent_active.content is not None:
-                resolved = _resolve_relative_path(
-                    parent_active.content,
-                    target.path[len(parent_address.path) :],
-                    parent_depth=len(parent_address.path),
-                )
-                if resolved is not None:
-                    resolved_node, traversed_transparent = resolved
-                    active_version: ProvisionVersion = parent_active
-                    return _ActiveAncestorTargetBinding(
-                        version=dc_replace(
-                            active_version,
-                            content=resolved_node,
-                            content_hash=irnode_content_hash(resolved_node),
-                        ),
-                        traversed_transparent_carrier=traversed_transparent,
-                    )
-            parent = parent.parent()
-        return None
-
-    def _active_target_version_from_ancestor(
-        target: LegalAddress,
-        effective: str,
-    ) -> ProvisionVersion | None:
-        binding = _active_target_binding_from_ancestor(target, effective)
-        return binding.version if binding is not None else None
+            traversed_transparent = traversed_transparent or crossed_carrier
+        return node, traversed_transparent
 
     def _same_wave_migration_destination_event(
         op: LegalOperation,
         effective: str,
-    ) -> MigrationEvent | None:
+        read_prestate: Callable[[LegalAddress], VersionSelectionResult | ProvisionVersion | None],
+    ) -> tuple[MigrationEvent, _ReplacementInput] | None:
         """Prove an absent REPLACE target through an exact one-to-one migration.
 
         This is deliberately narrower than general prefix migration projection:
@@ -3154,7 +3114,7 @@ def _write_admitted_timelines(
         if not source_statute or not effective:
             return None
         normalized_target = _norm_addr(op.target)
-        candidates: list[MigrationEvent] = []
+        candidates: list[tuple[MigrationEvent, _ReplacementInput]] = []
         for event in migration_events:
             if event.kind not in {"renumber", "move"}:
                 continue
@@ -3168,13 +3128,10 @@ def _write_admitted_timelines(
             normalized_source = _norm_addr(event.from_address)
             if normalized_source == normalized_target:
                 continue
-            source_timeline = _get_timeline(normalized_source)
-            if source_timeline is None:
-                continue
-            source_active = _select_write_prestate(source_timeline, effective)
+            source_active = _select_replacement_input(normalized_source, effective, read_prestate)
             if source_active is None or source_active.content is None:
                 continue
-            candidates.append(event)
+            candidates.append((event, source_active))
         if len(candidates) != 1:
             return None
         return require_unique_element(
@@ -3250,48 +3207,183 @@ def _write_admitted_timelines(
             and version.operation_sequence < writer.sequence
         )
 
-    def _needs_pre_wave_binding_for_replacement(
-        bound_target: LegalAddress,
-        normalized_authored_target: LegalAddress,
-        effective: str,
-        writer: TimelinePlanOperationRef,
-    ) -> bool:
-        """Detect an exact slot created this wave without an ordered insertion."""
-        live = _get_timeline(bound_target)
-        if live is None:
-            return False
-        insertions = tuple(
-            version for version in live.versions
-            if version.effective == effective and version.content is not None
-            and (origin := operation_write_origin_or_none(version.replay_origin)) is not None
-            and origin.action is StructuralAction.INSERT
-            and origin.landed_target == bound_target
-            and _norm_addr(origin.original_target) == normalized_authored_target
-        )
-        return bool(insertions) and not any(
-            _is_earlier_same_source_write(version, writer) for version in insertions
-        )
-
-    def _exact_expiry_prestate(
+    def _ordered_wave_history(
         live: ProvisionTimeline,
-        prior: ProvisionTimeline,
+        prior: ProvisionTimeline | None,
         writer: TimelinePlanOperationRef,
-    ) -> ProvisionTimeline:
+        cited: ProvisionVersion | None = None,
+    ) -> ProvisionTimeline | None:
         if live is prior:
             return prior
-        # The workspace only appends operation outputs within this date.
-        # The plan orders strictly earlier sequences from this source, but
-        # merely visiting another source first does not order its effects.
-        landed = live.versions[len(prior.versions):]
+        # Operation writes append to each physical history. Only the pre-wave
+        # prefix and the locally ordered or explicitly cited suffix can supply
+        # the legal preimage for this writer.
+        original = prior.versions if prior is not None else ()
+        landed = live.versions[len(original):]
         predecessors = tuple(
             version for version in landed
             if _is_earlier_same_source_write(version, writer)
+            or (cited is not None and _is_cited_predecessor(live.address, version, cited))
         )
         if not predecessors:
             return prior
         if len(predecessors) == len(landed):
             return live
-        return ProvisionTimeline(address=live.address, versions=(*prior.versions, *predecessors))
+        return ProvisionTimeline(address=live.address, versions=(*original, *predecessors))
+
+    def _is_cited_predecessor(
+        address: LegalAddress, version: ProvisionVersion, cited: ProvisionVersion,
+    ) -> bool:
+        if version is cited:
+            return True
+        origin = operation_write_origin_or_none(cited.replay_origin)
+        if (
+            origin is None or not origin.op_id
+            or version.replay_origin != origin._retarget_for_compilation(address)
+            or version.operation_sequence != cited.operation_sequence
+            or version.source != cited.source
+            or not address.has_prefix(origin.landed_target)
+            or cited.content is None or version.content is None
+        ):
+            return False
+        # A seed is eligible only when it is this very node of the actual
+        # cited payload. Its retargeted provenance does not authorize an
+        # unrelated co-effective row in the same cited region.
+        operand = _resolve_relative_path(cited.content, address, parent_depth=len(origin.landed_target.path))
+        return operand is not None and operand[0] is version.content
+
+    def _select_wave_history(
+        history: ProvisionTimeline | None,
+        effective: str,
+    ) -> VersionSelectionResult | None:
+        if history is None:
+            return None
+        if history is _get_timeline(history.address):
+            return _select_active_cached(history, effective)
+        return select_active_version_ex(history, effective)
+
+    def _select_replacement_input(
+        target: LegalAddress,
+        effective: str,
+        read_prestate: Callable[[LegalAddress], VersionSelectionResult | ProvisionVersion | None],
+    ) -> _ReplacementInput | None:
+        """Select the target from its eligible history and enclosing snapshots."""
+        selected: _ReplacementInput | None = None
+        inactive_enclosure: LegalAddress | None = None
+        address: LegalAddress | None = target
+        while address is not None:
+            selection = read_prestate(address)
+            if selection is None:
+                # The compiler seeds source labels through the same declared
+                # normalizer used for exact binding. Keep root and ordinals.
+                normalized = _norm_addr(address)
+                if normalized != address:
+                    selection = read_prestate(normalized)
+            if isinstance(selection, VersionSelectionResult) and selection.required_dimensions:
+                raise _TargetPrestateMissingScope(address, selection.required_dimensions)
+            version = _require_write_prestate(selection)
+            if selection is None and effective_base <= effective:
+                # The base indexes ordinary labels and omits ordinal-bearing
+                # keys. A proved occurrence of that actual base still has to
+                # survive the same enclosing history as any indexed child.
+                base_node = _base_ordinal_target(address)
+                if base_node is not None:
+                    version = ProvisionVersion(
+                        effective=effective_base, enacted=enacted_base, content=base_node,
+                    )
+            if version is None:
+                if address != target and selection is not None:
+                    # A physical child timeline cannot keep its enclosing
+                    # address alive. An actual higher snapshot may still
+                    # supply the enclosure after a temporary version ended.
+                    inactive_enclosure = inactive_enclosure or address
+                address = address.parent()
+                continue
+            if address == target:
+                origin = operation_write_origin_or_none(version.replay_origin)
+                ended = origin is not None and origin.action is StructuralAction.REPEAL
+                selected = _ReplacementInput(
+                    owner=address, version=version, content=None if ended else version.content,
+                )
+                address = address.parent()
+                continue
+            ownership = classify_timeline_snapshot_ownership(version)
+            is_tombstone = ownership is TimelineSnapshotOwnership.TOMBSTONE
+            complete = ownership is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+            content = version.content
+            depth = len(address.path)
+            if inactive_enclosure is not None and content is not None and not is_tombstone:
+                if _resolve_relative_path(content, inactive_enclosure, parent_depth=depth) is not None:
+                    inactive_enclosure = None
+            resolved = (
+                _resolve_relative_path(content, target, parent_depth=depth)
+                if content is not None and not is_tombstone else None
+            )
+            if resolved is not None and resolved[0].attrs.get(_SPARSE_PRESERVED_TAIL_ATTR) == "1":
+                resolved = None
+            closes_surface = complete or is_tombstone
+            if (
+                version.variant_kind == "temporary"
+                and ownership is not TimelineSnapshotOwnership.SPARSE_OVERLAY
+                and (selected is None or selected.version.variant_kind == "permanent")
+            ):
+                closes_surface = True
+            newer = selected is not None and _stale_descendant_rank_is_dominated(
+                version, selected.version,
+            )
+            # A selected complete snapshot also owns the attachment point.
+            # Anchor later exact rows in this snapshot or in a landed migration.
+            unanchored = complete and resolved is None and selected is not None and (
+                content is None
+                or _resolve_relative_path(content, selected.owner, parent_depth=depth) is None
+            )
+            if unanchored and selected is not None:
+                origin = operation_write_origin_or_none(selected.version.replay_origin)
+                if (
+                    origin is not None and origin.action is StructuralAction.RENUMBER
+                    and origin.declared_destination is not None
+                    and selected.owner.has_prefix(origin.declared_destination)
+                ):
+                    unanchored = False
+            if (
+                (resolved is not None or closes_surface)
+                and (selected is None or newer or is_tombstone or unanchored)
+            ):
+                selected = _ReplacementInput(
+                    owner=address, version=version,
+                    content=resolved[0] if resolved is not None else None,
+                    through_transparent_carrier=resolved[1] if resolved is not None else False,
+                )
+            address = address.parent()
+        return selected if inactive_enclosure is None else None
+
+    def _replacement_input_expiry(
+        selected: _ReplacementInput,
+        target: LegalAddress,
+        effective: str,
+        incoming: Callable[[LegalAddress], ProvisionTimeline | None],
+    ) -> str:
+        version = selected.version
+        if not version.expires:
+            return ""
+        # A carrier-owned child remains within the enclosing interval on its
+        # last day. An exact write may supersede its own exact slot at that
+        # boundary. Neither inherits a sunset over a live durable background.
+        if selected.owner == target and version.expires <= _day_after_iso(effective):
+            return ""
+
+        def read_durable(address: LegalAddress) -> VersionSelectionResult | ProvisionVersion | None:
+            history = incoming(address)
+            if history is None:
+                return None
+            return select_background_version(history, effective) or VersionSelectionResult(selection_status="absent")
+
+        background = _select_replacement_input(target, effective, read_durable)
+        if background is not None and background.content is not None and not _content_is_repeal_placeholder(
+            background.content,
+        ):
+            return ""
+        return version.expires
 
     def _active_temporary_expiry_for_target_or_ancestor(
         target: LegalAddress,
@@ -3299,7 +3391,6 @@ def _write_admitted_timelines(
         *,
         writer: TimelinePlanOperationRef,
         prior: ProvisionTimeline | None,
-        prior_ancestor_binding: _ActiveAncestorTargetBinding | None,
         uses_proved_dependency: bool,
         declared_expires: str,
     ) -> str:
@@ -3321,20 +3412,17 @@ def _write_admitted_timelines(
         replaces the 1458/2019 fee schedule that is valid through that same
         day; inheriting there would kill the new schedule one day later.
         """
-        if prior_ancestor_binding is not None:
-            # The replacement was bound to this earlier descendant. The live
-            # exact key belongs to an unordered insertion in the current wave.
-            expires = prior_ancestor_binding.version.expires
-            return expires if expires > effective else ""
         live = _get_timeline(target)
         if live is not None:
             # A checked citation already proves its within-day producer.
             # Otherwise, for established slots, only use the prior wave and
             # that writer's own earlier sequences to decide inherited expiry.
             tl = (
-                _exact_expiry_prestate(live, prior, writer)
+                _ordered_wave_history(live, prior, writer)
                 if prior is not None and not uses_proved_dependency else live
             )
+            if tl is None:
+                raise RuntimeError("an established exact prestate lost its history")
             selection = (
                 _select_active_cached(live, effective) if tl is live
                 else select_active_version_ex(tl, effective)
@@ -4354,15 +4442,16 @@ def _write_admitted_timelines(
         source_statute: str,
         effective: str,
         enacted: str,
+        read_incoming: Callable[[LegalAddress], VersionSelectionResult | None],
     ) -> dict[LegalAddress, VersionSelectionResult | ProvisionVersion | None]:
         key = (source_statute, effective, enacted)
         snapshot = renumber_wave_source_snapshots.get(key)
         if snapshot is None:
             snapshot = {}
-            for address, timeline in map_workspace.iter_timeline_items():
-                if timeline.versions:
-                    selected = _select_active_cached(timeline, effective)
-                    snapshot[address] = selected if selected.precedence_conflicts else selected.version
+            for address, _timeline in map_workspace.iter_timeline_items():
+                selected = read_incoming(address)
+                if selected is not None:
+                    snapshot[address] = selected
             renumber_wave_source_snapshots[key] = snapshot
         return snapshot
 
@@ -4422,23 +4511,10 @@ def _write_admitted_timelines(
                 schedule_root_alias=schedule_alias,
             )
             target = named_binding.bound_target
-            bind_replacement_before_wave = (
-                op.action is StructuralAction.REPLACE
-                and planned_member.dependency.disposition != "admitted"
-                and target is not None
-                and target not in prior_wave
-                and _needs_pre_wave_binding_for_replacement(
-                    target, normalized_target, op_date, planned_member.info.reference,
-                )
+            selects_replacement_input = (
+                op.action in {StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE}
+                or is_text_patch_replace(op)
             )
-            if bind_replacement_before_wave:
-                # Another operation's exact INSERT can create the live key but
-                # does not by itself establish this REPLACE's input version.
-                named_binding = bind_timeline_named_source_target(
-                    named_target, owned_addresses=prior_wave, normalize=_norm_addr,
-                    schedule_root_alias=schedule_alias,
-                )
-                target = named_binding.bound_target
             execution_record = dc_replace(
                 execution_record, named_binding=named_binding,
                 prestate=capture_prestate(coordinate, target),
@@ -4558,6 +4634,7 @@ def _write_admitted_timelines(
                     target = normalized_target
             dependency = op.target_version_dependency
             producer_commitment = planned_member.producer_commitment
+            cited_predecessor: ProvisionVersion | None = None
             independent_new_insert_dependency = planned_member.dependency.disposition == "independent_new_insert"
             if dependency is not None and not independent_new_insert_dependency:
                 dependency_target = _norm_addr(dependency.target)
@@ -4593,6 +4670,19 @@ def _write_admitted_timelines(
                     len(matching_versions) == 1
                     and len(same_effective_versions) == 1
                 )
+                if exact_same_moment_producer_proved:
+                    cited_predecessor = matching_versions[0]
+                    subject = _norm_addr(target if target is not None else named_target)
+                    if selects_replacement_input and (
+                        cited_predecessor.content is None
+                        or (cited_predecessor.expires and cited_predecessor.expires <= effective)
+                        or not subject.has_prefix(producer_address)
+                        or _resolve_relative_path(
+                            cited_predecessor.content, subject,
+                            parent_depth=len(producer_address.path),
+                        ) is None
+                    ):
+                        exact_same_moment_producer_proved = False
                 if (
                     not exact_same_moment_producer_proved
                 ):
@@ -4604,9 +4694,9 @@ def _write_admitted_timelines(
                         message=(
                             "compile_timelines: withheld target-version-dependent op "
                             f"{op.op_id!r}; exact producer version at "
-                            f"{producer_address} within {dependency_target} on "
-                            f"{effective} does not uniquely match cited producer "
-                            f"{dependency.source_statute_id!r}; expected same-moment "
+                        f"{producer_address} within {dependency_target} on "
+                        f"{effective} must uniquely supply {op.target} from "
+                        f"cited source {dependency.source_statute_id!r}; expected same-moment "
                             "sequence="
                             f"{producer_commitment.operation_sequence if producer_commitment is not None else None!r}, "
                             f"same-effective versions={len(same_effective_versions)}"
@@ -4631,67 +4721,88 @@ def _write_admitted_timelines(
                     emit_warnings=emit_warnings,
                 )
 
-            prior_ancestor_binding = None
-            if target is None and (
-                op.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
-                or is_text_patch_replace(op)
-            ):
-                if _base_target_exists(op.target):
-                    # The base forest proves the exact sparse ordinal slot; retain
-                    # that identity as a timeline key instead of collapsing it to
-                    # the legacy label-only address.
-                    target = _norm_addr(op.target)
-                ancestor_binding = _active_target_binding_from_ancestor(
-                    op.target,
-                    effective,
-                    prior_wave=prior_wave if bind_replacement_before_wave else None,
-                )
-                if ancestor_binding is not None:
-                    target = op.target
-                    if bind_replacement_before_wave:
-                        prior_ancestor_binding = ancestor_binding
-                    if ancestor_binding.traversed_transparent_carrier:
-                        _record_timeline_issue(
-                            issue_sink,
-                            kind="target_bound_from_active_ancestor",
-                            message=(
-                                "compile_timelines: bound an absent exact target "
-                                f"{op.target} through an active ancestor snapshot "
-                                "across anonymous presentation carriers under rule "
-                                f"{TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID!r}"
-                            ),
-                            address=op.target,
-                            source_statute=op.source.statute_id if op.source else "",
-                            emit_warnings=emit_warnings,
-                        )
-                elif op.action is StructuralAction.REPLACE:
-                    migration_event = _same_wave_migration_destination_event(
-                        op,
-                        effective,
+            def incoming(
+                address: LegalAddress,
+                *,
+                prior: Mapping[LegalAddress, ProvisionTimeline] = prior_wave,
+                writer: TimelinePlanOperationRef = planned_member.info.reference,
+                cited: ProvisionVersion | None = cited_predecessor,
+            ) -> ProvisionTimeline | None:
+                live = _get_timeline(address)
+                if live is None:
+                    return None
+                return _ordered_wave_history(live, prior.get(address), writer, cited)
+
+            def read_incoming(address: LegalAddress, *, day: str = effective) -> VersionSelectionResult | None:
+                return _select_wave_history(incoming(address), day)
+
+            selected_input = None
+            if selects_replacement_input:
+                if target is not None and incoming(target) is None:
+                    # Preserve the existing exact/normalized binding order
+                    # when the live map contains an unordered presentation key.
+                    established_binding = bind_timeline_named_source_target(
+                        named_target, owned_addresses=prior_wave, normalize=_norm_addr,
+                        schedule_root_alias=schedule_alias,
                     )
-                    if migration_event is not None:
-                        target = _norm_addr(op.target)
-                        _record_timeline_issue(
-                            issue_sink,
-                            kind="same_wave_migration_destination_bound",
-                            message=(
-                                "compile_timelines: bound absent exact REPLACE target "
-                                f"{target} to same-wave migration destination using "
-                                f"event_id={migration_event.event_id!r} from "
-                                f"{_norm_addr(migration_event.from_address)}"
-                            ),
-                            address=target,
-                            source_statute=(
-                                op.source.statute_id if op.source is not None else ""
-                            ),
-                            emit_warnings=emit_warnings,
+                    if established_binding.bound_target is not None:
+                        named_binding = established_binding
+                        target = named_binding.bound_target
+                        execution_record = dc_replace(
+                            execution_record, named_binding=named_binding,
+                            prestate=capture_prestate(coordinate, target),
                         )
+                selected_input = _select_replacement_input(
+                    target if target is not None else named_target, effective, read_incoming,
+                )
+                if selected_input is not None and selected_input.content is not None:
+                    if target is None:
+                        target = _norm_addr(named_target) if named_target.ordinals else named_target
+                else:
+                    selected_input = None
+                    target = None
+
+            if selected_input is not None and selected_input.through_transparent_carrier:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="target_bound_from_active_ancestor",
+                    message=(
+                        "compile_timelines: bound an exact target "
+                        f"{op.target} through an active ancestor snapshot "
+                        "across anonymous presentation carriers under rule "
+                        f"{TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID!r}"
+                    ),
+                    address=op.target,
+                    source_statute=source_id,
+                    emit_warnings=emit_warnings,
+                )
+            lifetime_target = target
+            if (
+                target is None and op.action is StructuralAction.REPLACE
+                and (arriving := _same_wave_migration_destination_event(op, effective, read_incoming)) is not None
+            ):
+                migration_event, selected_input = arriving
+                lifetime_target = _norm_addr(migration_event.from_address)
+                target = named_binding.bound_target or normalized_target
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_wave_migration_destination_bound",
+                    message=(
+                        "compile_timelines: bound absent exact REPLACE target "
+                        f"{target} to same-wave migration destination using "
+                        f"event_id={migration_event.event_id!r} from {lifetime_target}"
+                    ),
+                    address=target,
+                    source_statute=source_id,
+                    emit_warnings=emit_warnings,
+                )
 
             if (
                 target is None
                 and op.action is StructuralAction.RENUMBER
-                and _active_target_version_from_ancestor(op.target, effective)
+                and (move_input := _select_replacement_input(op.target, effective, read_incoming))
                 is not None
+                and move_input.content is not None
             ):
                 target = _norm_addr(op.target)
 
@@ -4752,7 +4863,7 @@ def _write_admitted_timelines(
                         )
                         continue
                     source_snapshot = _renumber_wave_snapshot(
-                        source_id, effective, enacted,
+                        source_id, effective, enacted, read_incoming,
                     )
                     normalized_steps = tuple(
                         (
@@ -5021,7 +5132,7 @@ def _write_admitted_timelines(
                         emit_warnings=emit_warnings,
                     )
                 source_snapshot = _renumber_wave_snapshot(
-                    source_id, effective, enacted,
+                    source_id, effective, enacted, read_incoming,
                 )
                 _require_write_prestate(source_snapshot.get(destination), before_effective=effective)
                 current_destination = _get_timeline(destination)
@@ -5064,53 +5175,35 @@ def _write_admitted_timelines(
                                 if event.event_id in witness_event_ids
                             ),
                         )
-                ancestor_active = _active_target_version_from_ancestor(
-                    target,
-                    effective,
-                )
                 source_bound_from_absent = (
                     source_active is None or source_active.content is None
                 )
-                source_shadowed_by_ancestor = (
-                    not source_bound_from_absent
-                    and ancestor_active is not None
-                    and ancestor_active.content is not None
-                    and source_active is not None
-                    and (
-                        ancestor_active.effective,
-                        ancestor_active.operation_sequence,
+                move_input = _select_replacement_input(target, effective, source_snapshot.get)
+                if move_input is None or move_input.content is None:
+                    source_active = None
+                elif move_input.owner == target:
+                    source_active = move_input.version
+                else:
+                    source_active = dc_replace(
+                        move_input.version,
+                        content=move_input.content,
+                        content_hash=irnode_content_hash(move_input.content),
                     )
-                    > (
-                        source_active.effective,
-                        source_active.operation_sequence,
-                    )
-                )
-                if source_bound_from_absent or source_shadowed_by_ancestor:
-                    source_active = ancestor_active
-                    if source_active is not None and source_active.content is not None:
-                        source_snapshot[target] = source_active
-                        issue_kind = (
-                            "renumber_source_bound_from_active_ancestor"
-                            if source_bound_from_absent
+                    source_snapshot[target] = source_active
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind=(
+                            "renumber_source_bound_from_active_ancestor" if source_bound_from_absent
                             else "renumber_source_shadowed_by_active_ancestor"
-                        )
-                        _record_timeline_issue(
-                            issue_sink,
-                            kind=issue_kind,
-                            message=(
-                                "compile_timelines: bound "
-                                f"{'absent exact' if source_bound_from_absent else 'older exact'} "
-                                f"RENUMBER source {target} to one uniquely resolved "
-                                "descendant of its nearest active ancestor snapshot"
-                            ),
-                            address=target,
-                            source_statute=(
-                                op.source.statute_id
-                                if op.source is not None
-                                else ""
-                            ),
-                            emit_warnings=emit_warnings,
-                        )
+                        ),
+                        message=(
+                            f"compile_timelines: bound RENUMBER source {target} to "
+                            f"one uniquely resolved descendant of {move_input.owner}"
+                        ),
+                        address=target,
+                        source_statute=source_id,
+                        emit_warnings=emit_warnings,
+                    )
                 if source_active is None or source_active.content is None:
                     _src_id = op.source.statute_id if op.source else "?"
                     _record_timeline_issue(
@@ -5374,15 +5467,20 @@ def _write_admitted_timelines(
                 temporal_overrides.expires
                 if temporal_overrides.matched and op.action is not StructuralAction.REPEAL else ""
             )
-            inherited_expires = _active_temporary_expiry_for_target_or_ancestor(
-                target,
-                effective,
-                writer=planned_member.info.reference,
-                prior=prior_wave.get(target),
-                prior_ancestor_binding=prior_ancestor_binding,
-                uses_proved_dependency=planned_member.dependency.disposition == "admitted",
-                declared_expires=declared_expires,
-            )
+            if selects_replacement_input:
+                inherited_expires = (
+                    _replacement_input_expiry(selected_input, lifetime_target, effective, incoming)
+                    if selected_input is not None and lifetime_target is not None and not declared_expires else ""
+                )
+            else:
+                inherited_expires = _active_temporary_expiry_for_target_or_ancestor(
+                    target,
+                    effective,
+                    writer=planned_member.info.reference,
+                    prior=prior_wave.get(target),
+                    uses_proved_dependency=planned_member.dependency.disposition == "admitted",
+                    declared_expires=declared_expires,
+                )
             execution = execute_timeline_version(
                 execution_record,
                 op,
@@ -5461,6 +5559,19 @@ def _write_admitted_timelines(
                     blocked_paths=blocked_paths,
                 )
 
+        except _TargetPrestateMissingScope as exc:
+            _record_timeline_issue(
+                issue_sink,
+                kind="ambiguous_missing_scope",
+                message=(
+                    f"compile_timelines: withheld {op.action.value} {op.op_id!r} "
+                    f"for {op.target} on {op_date}; the selected prestate at "
+                    f"{exc.address} differs by {exc.dimensions!r}"
+                ),
+                address=op.target,
+                source_statute=op.source.statute_id if op.source is not None else "",
+                emit_warnings=emit_warnings,
+            )
         except VersionSelectionAmbiguityError as exc:
             execution_record = skip_timeline_version_execution(
                 execution_record,
@@ -9319,10 +9430,7 @@ def _materialize_pit_ex_captured(
             if not parent_v or not child_v:
                 continue
             if parent_v.content is None:
-                if (child_v.effective, child_v.enacted) <= (
-                    parent_v.effective,
-                    parent_v.enacted,
-                ):
+                if _descendant_is_at_or_before_ancestor(parent_v, child_v):
                     _mark_superseded(addr, "parent_snapshot_masks_descendant")
                     break
                 continue
@@ -9452,10 +9560,7 @@ def _materialize_pit_ex_captured(
                 if ancestor_version is None:
                     ancestor_addr = ancestor_addr.parent()
                     continue
-                if (ver.effective, ver.enacted) <= (
-                    ancestor_version.effective,
-                    ancestor_version.enacted,
-                ):
+                if _descendant_is_at_or_before_ancestor(ancestor_version, ver):
                     masked.add(addr)
                     break
                 ancestor_addr = ancestor_addr.parent()

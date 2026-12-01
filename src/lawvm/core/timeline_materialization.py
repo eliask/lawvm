@@ -1186,6 +1186,16 @@ def _stale_descendant_rank_is_dominated(
     )
 
 
+def _descendant_is_at_or_before_ancestor(
+    ancestor: ProvisionVersion,
+    descendant: ProvisionVersion,
+) -> bool:
+    """Compare the cutoff used by a repeal or active temporary enclosure."""
+    return (descendant.effective, descendant.enacted) <= (
+        ancestor.effective, ancestor.enacted,
+    )
+
+
 def _suppress_descendants_under_ancestor_tombstone(
     active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
@@ -1210,7 +1220,6 @@ def _suppress_descendants_under_ancestor_tombstone(
         descendant_version = filtered_versions.get(address)
         if descendant_version is None:
             continue
-        descendant_rank = (descendant_version.effective, descendant_version.enacted)
         for depth in range(len(address.path) - 1, 0, -1):
             ancestor = legal_address_prefix(address, depth)
             if ancestor not in tombstone_addresses:
@@ -1218,8 +1227,7 @@ def _suppress_descendants_under_ancestor_tombstone(
             ancestor_version = filtered_versions.get(ancestor)
             if ancestor_version is None:
                 continue
-            ancestor_rank = (ancestor_version.effective, ancestor_version.enacted)
-            if descendant_rank <= ancestor_rank:
+            if _descendant_is_at_or_before_ancestor(ancestor_version, descendant_version):
                 filtered_active.pop(address, None)
                 filtered_versions.pop(address, None)
                 break
