@@ -82,6 +82,7 @@ from lawvm.timeline_integrity import (
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
+    from lawvm.finland.fixed_term_expiry import FixedTermExtraction
 
 
 SCHEMA = "lawvm.provision_state.v1"
@@ -348,6 +349,55 @@ def build_provision_state_response(
     spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
     _checked_base_overrides: tuple[_CheckedBaseOverride, ...] = (),
 ) -> dict[str, Any]:
+    """Project the dated result from the supplied timelines."""
+    return _build_provision_state_response(
+        timelines=timelines,
+        migration_events=migration_events,
+        statute_id=statute_id,
+        jurisdiction=jurisdiction,
+        provision=provision,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        include_ir=include_ir,
+        title=title,
+        base=base,
+        timeline_breaks=timeline_breaks,
+        temporal_schedule_deltas=temporal_schedule_deltas,
+        findings=findings,
+        source_xml_provider=source_xml_provider,
+        committed_source_locator_provider=committed_source_locator_provider,
+        admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
+        spec_version=spec_version,
+        _checked_base_overrides=_checked_base_overrides,
+    )
+
+
+def _build_provision_state_response(
+    *,
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    migration_events: tuple[MigrationEvent, ...] = (),
+    statute_id: str,
+    jurisdiction: str,
+    provision: str,
+    as_of: str,
+    query_type: str = "governing",
+    territory: str | None = None,
+    include_ir: bool = False,
+    title: str = "",
+    base: IRStatute | None = None,
+    timeline_breaks: tuple[TimelineBreak, ...] = (),
+    temporal_schedule_deltas: tuple[TemporalScheduleDelta, ...] = (),
+    findings: tuple[Finding, ...] = (),
+    source_xml_provider: Callable[[str], bytes | None] | None = None,
+    committed_source_locator_provider: CommittedSourceLocatorProvider | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
+    checked_original_fixed_term_expiry: "FixedTermExtraction | None" = None,
+    spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
+    _checked_base_overrides: tuple[_CheckedBaseOverride, ...] = (),
+) -> dict[str, Any]:
     """Return a stable provision-state response for one PIT address query."""
 
     include_identity = spec_version == DRAFT_SPEC_VERSION
@@ -428,6 +478,7 @@ def build_provision_state_response(
         selection_breaks = _legacy_base_override_breaks(
             _checked_base_overrides, timelines, resolution, None,
             statute_id=statute_id, as_of=as_of, query_type=query_type_literal, territory=territory,
+            checked_original_fixed_term_expiry=checked_original_fixed_term_expiry,
         )
         if selection_breaks:
             relevant_breaks = sorted_breaks(
@@ -546,12 +597,14 @@ def build_provision_state_response(
             selection=selection,
             as_of=as_of,
             query_type=query_type,
+            checked_original_fixed_term_expiry=checked_original_fixed_term_expiry,
         )
     )
     if overlay is None:
         selection_breaks = _legacy_base_override_breaks(
             _checked_base_overrides, timelines, resolution, selection,
             statute_id=statute_id, as_of=as_of, query_type=query_type_literal, territory=territory,
+            checked_original_fixed_term_expiry=checked_original_fixed_term_expiry,
         )
         if selection_breaks:
             relevant_breaks = sorted_breaks(
@@ -966,6 +1019,7 @@ def _legacy_base_override_breaks(
     as_of: str,
     query_type: Literal["governing", "in_force"],
     territory: str | None,
+    checked_original_fixed_term_expiry: "FixedTermExtraction | None" = None,
 ) -> tuple[TimelineBreak, ...]:
     """Withhold only the requested value or absence that the checked pair contradicts."""
     if not overrides or resolution.resolution_status not in {"resolved", "address_not_found"}:
@@ -1001,6 +1055,7 @@ def _legacy_base_override_breaks(
         if selection is None and _fixed_term_overlay(
             timelines=timelines, statute_id=statute_id, jurisdiction="fi",
             selection=root_selection, as_of=as_of, query_type=query_type,
+            checked_original_fixed_term_expiry=checked_original_fixed_term_expiry,
         ) is not None:
             continue
         breaks.append(TimelineBreak(
@@ -1097,6 +1152,7 @@ def _fixed_term_overlay(
     selection: VersionSelectionResult,
     as_of: str,
     query_type: str,
+    checked_original_fixed_term_expiry: "FixedTermExtraction | None" = None,
 ) -> FixedTermSeamOverlay | None:
     """Compute the statute-level fixed-term outcome for this query, or None.
 
@@ -1159,11 +1215,13 @@ def _fixed_term_overlay(
     from lawvm.finland.fixed_term_expiry import (
         FIXED_TERM_EXPIRY_AMBIGUOUS,
         build_validity_account,
+        combine_fixed_term_extractions,
         extract_fixed_term_bounds,
     )
 
-    extraction = extract_fixed_term_bounds(
-        statute_id=statute_id, timelines=timelines
+    extraction = combine_fixed_term_extractions(
+        extract_fixed_term_bounds(statute_id=statute_id, timelines=timelines),
+        checked_original_fixed_term_expiry,
     )
     account = build_validity_account(
         extraction,

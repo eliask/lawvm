@@ -8,11 +8,11 @@ in the tests that assert the expired/blocked behaviour.
 """
 from dataclasses import replace
 import datetime as dt
-from typing import Any, Literal, cast
+from typing import Any, Iterable, Literal, cast
 
 import pytest
 
-from lawvm.corpus_store import resolve_farchive_path
+from lawvm.corpus_store import get_corpus_store, resolve_farchive_path
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
@@ -1487,6 +1487,72 @@ def _corpus_state(as_of: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         as_of=as_of,
         query_type="in_force",
     )
+
+
+@_corpus_skip
+def test_unclosed_2024_482_fpcp_does_not_feed_validity_consumer() -> None:
+    """Unclosed source ownership cannot produce an original-law bound."""
+    from lxml import etree
+
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        compute_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.request import (
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    from lawvm.finland.fixed_term_expiry import (
+        checked_original_fixed_term_expiry_from_fpcp,
+    )
+    from tests.test_fi_heading_optional_plain_section import _request
+
+    store = get_corpus_store(readonly=True)
+    try:
+        archived = store.read_source("2024/482")
+    finally:
+        store.close()
+    assert archived is not None
+    root = etree.fromstring(archived)
+    (section,) = cast(
+        list[etree._Element],
+        root.xpath("//*[local-name()='section' and @eId='sec_7']"),
+    )
+    source_paragraphs = cast(
+        list[etree._Element], section.xpath(".//*[local-name()='p']")
+    )
+    (original_clause,) = [
+        paragraph
+        for paragraph in source_paragraphs
+        if "Tämä laki tulee voimaan"
+        in "".join(cast(Iterable[str], paragraph.itertext()))
+    ]
+    parent = original_clause.getparent()
+    assert parent is not None
+    namespace = etree.QName(parent).namespace
+    conflict = etree.Element(f"{{{namespace}}}p" if namespace else "p")
+    conflict.text = "Tämä laki on voimassa 31 päivään elokuuta 2025."
+    parent.insert(parent.index(original_clause) + 1, conflict)
+    mutated = etree.tostring(root, encoding="utf-8", xml_declaration=True)
+
+    request = _request(
+        "2024/482",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+        payload_override=mutated,
+    )
+    composition = compute_finland_body_fragment_composition(request)
+    assert composition.fpcp is not None
+    assert composition.check_violations == ()
+    assert composition.fpcp.check_violations == ()
+    assert composition.source_owned_closure.closed is False
+    checked = checked_original_fixed_term_expiry_from_fpcp(
+        statute_id="2024/482",
+        request=request,
+        fpcp=composition.fpcp,
+        source_owned_closure=composition.source_owned_closure,
+        checked_origin=None,
+        planned_origin=None,
+        crosswalk=None,
+    )
+    assert checked is None
 
 
 @_corpus_skip

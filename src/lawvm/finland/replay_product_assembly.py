@@ -110,6 +110,7 @@ _FI_MATERIALIZED_PROVISIONS_WRAPPER_PROJECTION_RULE = (
 _FI_PLANNED_GENESIS_BRANCH_ID = "actual"
 
 if TYPE_CHECKING:
+    from lawvm.finland.fixed_term_expiry import FixedTermExtraction
     from lawvm.finland.original_enactment_source_completeness.absence import (
         CapturedOriginalPopulation,
     )
@@ -622,6 +623,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     ),
                 )
             ) from exc
+        checked_original_expiry: "FixedTermExtraction | None" = None
         if private_history:
             if planned_genesis_origin is not None:
                 if base_seed_crosswalk is None:
@@ -639,6 +641,12 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 evaluation = replace(
                     evaluation,
                     genesis_base_seed_projection_receipt=receipt,
+                )
+                # The source evaluation already prepared this existing
+                # extraction from the same origin and crosswalk. Runtime sees
+                # it only after this attempt's base-seed receipt succeeded.
+                checked_original_expiry = (
+                    evaluation.checked_original_fixed_term_expiry
                 )
                 if private_products is not None:
                     private_products = replace(
@@ -830,6 +838,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     debug_log=request.debug_log,
                 )
             )
+            served_products._checked_original_fixed_term_expiry = checked_original_expiry
             return served_products
     refuse_protected_transparent_family_assembly(evaluation)
     parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []

@@ -262,7 +262,25 @@ def test_bound_cli_does_not_profile_other_registered_use(
 
 
 @pytest.mark.usefixtures("frozen_finlex")
+def test_checked_original_expiry_is_used_for_another_archived_statute() -> None:
+    runtime = compile_provision_state_runtime(statute_id="217/2021")
+    for query_type in ("governing", "in_force"):
+        last_day = runtime.resolve(
+            provision="section:3", as_of="2021-04-30", query_type=query_type,
+        )
+        after = runtime.resolve(
+            provision="section:3", as_of="2021-05-01", query_type=query_type,
+        )
+        assert last_day["provision_status"] == "selected"
+        assert after["provision_status"] == "expired"
+        assert after["valid_until"] == "2021-04-30"
+        assert after["expiry"]["source_provision"] == "section:3"
+        assert after["expiry"]["source_text"] == "Asetus on voimassa 30 päivään huhtikuuta 2021."
+
+
+@pytest.mark.usefixtures("frozen_finlex")
 def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAWVM_ENABLE_FIXED_TERM_STATUTE_BOUNDS", "1")
     actual_replay = replay_entrypoint.replay_xml
     replays: list[ReplayResult] = []
 
@@ -275,6 +293,16 @@ def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch:
     runtime = compile_provision_state_runtime(statute_id="2021/186")
     (result,) = replays
     from lawvm.core.ir_helpers import irnode_to_text
+
+    expiry = result.products._checked_original_fixed_term_expiry
+    assert expiry is not None
+    assert len(expiry.bounds) == 1
+    source_expiry = expiry.bounds[0]
+    assert source_expiry.effective == "2021-03-11"
+    assert source_expiry.valid_until == "2021-04-30"
+    assert source_expiry.expires_on == "2021-05-01"
+    assert str(source_expiry.source_provision) == "section:4"
+    assert source_expiry.source_version_id == "2021/186"
 
     assert "lukuun ottamatta Ahvenanmaan maakuntaa" in irnode_to_text(result.ir)
     for query_type in ("governing", "in_force"):
@@ -292,6 +320,36 @@ def test_same_instant_checked_replacement_withholds_legacy_original(monkeypatch:
     sibling = runtime.resolve(provision="section:1", as_of="2021-04-30")
     assert sibling["provision_status"] == "selected" and sibling["text"]["available"]
     assert "timeline_broken_at" not in sibling
+    expired = runtime.resolve(
+        provision="section:1", as_of="2021-05-01", query_type="in_force"
+    )
+    assert expired["provision_status"] == "expired"
+    assert expired["valid_until"] == "2021-04-30"
+    assert expired["expires"] == "2021-05-01"
+    copied = replace(runtime, title="Copy of the checked reader")
+    assert copied.resolve(provision="section:1", as_of="2021-05-01")["provision_status"] == "expired"
+
+    forged_expiry = replace(expiry, bounds=(replace(
+        source_expiry, valid_until="2021-04-15", expires_on="2021-04-16",
+    ),))
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        replace(runtime, checked_original_fixed_term_expiry=forged_expiry)
+    with pytest.raises(TypeError, match="must retain its checked original expiry"):
+        replace(runtime, _original_expiry=forged_expiry)
+    from lawvm.provision_state_response import build_provision_state_response
+
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        build_provision_state_response(
+            timelines=runtime.timelines, base=runtime.base,
+            statute_id=runtime.statute_id, jurisdiction="fi",
+            provision="section:1", as_of="2021-04-30",
+            checked_original_fixed_term_expiry=forged_expiry,  # ty: ignore[unknown-argument]
+        )
+    with pytest.raises(ValueError, match="different replay base"):
+        replace(runtime, base=replace(runtime.base)).resolve(
+            provision="section:1", as_of="2021-04-30",
+        )
+
     changed = runtime.resolve(provision="section:2/subsection:1", as_of="2021-04-30")
     assert changed["provision_status"] == "timeline_unverified"
     missing = runtime.resolve(provision="section:2/subsection:999", as_of="2021-04-30")
