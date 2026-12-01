@@ -70,6 +70,9 @@ from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     verify_finland_compiled_exact_section_replace,
 )
+from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+    construct_selected_compiler_source_process_handoff,
+)
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.effective_date_authority import qualify_fixed_entry_into_force_authority
 from lawvm.finland.labels import normalize_raw_label
@@ -79,6 +82,7 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks, FinlandCheckedCompiledExactSectionReplace
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest, FinlandSourceFormulaOccurrenceResult
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.substrate.roots import leaf_hash
 from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
     FinlandActualEnactedFixedDatePlanVerificationAgreement,
@@ -343,10 +347,14 @@ def _farchive_available() -> bool:
 def _public_population(
     *, amendment_id: str, parent_id: str, request: FinlandSourceFormulaOccurrenceRequest,
 ) -> tuple[FinlandAmendmentMemberEffectPopulation, tuple[FiSourceWitnessProjection, ...]]:
-    """Run the public route and return its result, population, and witnesses."""
+    """Read the selected archive source and capture the process's member evidence."""
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
     corpus = get_corpus()
+    handoff = construct_selected_compiler_source_process_handoff(
+        corpus, amendment_id=amendment_id, parent_id=parent_id,
+    )
+    assert handoff is not None
     parent_xml = corpus.read_source(parent_id)
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _label_postprocessor)
@@ -362,6 +370,8 @@ def _public_population(
             replay_mode="legal_pit",
             corpus=corpus,
             source_formula_occurrence_request=request,
+            compiler_source_handoff=handoff,
+            strict_profile=default_finland_strict_profile(),
         ),
         ProcessAmendmentSinks(
             member_effect_populations_out=populations,
