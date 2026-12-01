@@ -9,7 +9,10 @@ is a new red.
 
 Regeneration adds newly observed reds and keeps every previous entry whose
 node id disappeared or is now skipped.  Those retained ids are reported and
-are not counted as improvements.
+are not counted as improvements.  A banked id has disappeared only when the
+completed selection observed it passing; an id the selection never collected,
+or one the run left without a complete node-id account, is reported separately
+and never as a disappearance.
 
 The committed file starts empty.  Fill it from a real junit or log run:
 
@@ -108,6 +111,8 @@ class BaselineReport:
     new_reds: tuple[ObservedFailure, ...]
     signature_changed: tuple[tuple[BaselineRed, ObservedFailure], ...]
     disappeared: tuple[BaselineRed, ...]
+    not_observed: tuple[BaselineRed, ...]
+    unjudged: tuple[BaselineRed, ...]
     newly_skipped: tuple[BaselineRed, ...]
     disappearance_assessed: bool
 
@@ -391,6 +396,10 @@ def classify(
     population and that account is fully attributed.  A crash must not make
     unrun ledger ids look like they passed.  A skip named in the log or junit
     is reported even when the rest of the population is incomplete.
+
+    A banked id has disappeared only when the completed selection observed it
+    passing.  An id the selection never collected is reported as not observed,
+    and an id the incomplete account cannot judge is reported as unjudged.
     """
 
     failed_by_id: dict[str, ObservedFailure] = {}
@@ -420,20 +429,34 @@ def classify(
             signature_changed.append((banked, failure))
         new_reds.append(failure)
     disappeared: list[BaselineRed] = []
+    not_observed: list[BaselineRed] = []
+    unjudged: list[BaselineRed] = []
     newly_skipped: list[BaselineRed] = []
+    observed_passing = {
+        node_id
+        for observation in observations
+        for node_id in observation.observed_ids
+        if node_id not in failed_by_id and node_id not in skipped_ids
+    }
     for entry in ledger:
         if entry.node_id in failed_by_id:
             continue
         if entry.node_id in skipped_ids:
             newly_skipped.append(entry)
             continue
-        if population_known:
+        if entry.node_id in observed_passing:
             disappeared.append(entry)
+        elif population_known:
+            not_observed.append(entry)
+        else:
+            unjudged.append(entry)
     return BaselineReport(
         inherited=tuple(inherited),
         new_reds=tuple(new_reds),
         signature_changed=tuple(signature_changed),
         disappeared=tuple(disappeared),
+        not_observed=tuple(not_observed),
+        unjudged=tuple(unjudged),
         newly_skipped=tuple(newly_skipped),
         disappearance_assessed=population_known,
     )
@@ -559,12 +582,21 @@ def format_summary(
     if report.disappearance_assessed:
         lines.append(
             "disappeared ledger ids (retained, not an improvement): "
-            f"{len(report.disappeared)}"
+            f"{len(report.disappeared)} (observed passing in the selected population)"
         )
         for entry in report.disappeared:
             lines.append(f"  {entry.node_id}")
+        lines.append(
+            "banked ids outside the selected test population (retained, not an improvement): "
+            f"{len(report.not_observed)}"
+        )
+        for entry in report.not_observed:
+            lines.append(f"  {entry.node_id}")
     else:
-        lines.append("disappearance not assessed: shard account incomplete")
+        lines.append(
+            "disappearance not assessed: shard account incomplete; "
+            f"unjudged ledger ids: {len(report.unjudged)}"
+        )
     lines.append(
         "newly skipped ledger ids (retained, not an improvement): "
         f"{len(report.newly_skipped)}"
@@ -589,10 +621,16 @@ def format_regenerate_report(report: BaselineReport, *, added: int) -> str:
         f"signature changes left banked={len(report.signature_changed)}",
         (
             "disappeared ledger ids (retained, not an improvement): "
-            f"{len(report.disappeared)}"
+            f"{len(report.disappeared)} (observed passing in the selected population)"
+        ),
+        (
+            "banked ids outside the selected test population (retained, not an improvement): "
+            f"{len(report.not_observed)}"
         ),
     ]
     for entry in report.disappeared:
+        lines.append(f"  {entry.node_id}")
+    for entry in report.not_observed:
         lines.append(f"  {entry.node_id}")
     lines.append(
         "newly skipped ledger ids (retained, not an improvement): "
@@ -601,7 +639,10 @@ def format_regenerate_report(report: BaselineReport, *, added: int) -> str:
     for entry in report.newly_skipped:
         lines.append(f"  {entry.node_id}")
     if not report.disappearance_assessed:
-        lines.append("disappearance not assessed: shard account incomplete")
+        lines.append(
+            "disappearance not assessed: shard account incomplete; "
+            f"unjudged ledger ids: {len(report.unjudged)}"
+        )
     return "\n".join(lines) + "\n"
 
 

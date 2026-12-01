@@ -3298,6 +3298,7 @@ def test_parallel_shard_batch_classifies_baseline_reds_from_fake_shards(
             [
                 _junit_case("test_keep.py", "test_inherited", failure="AssertionError: banked red"),
                 _junit_case("test_keep.py", "test_skip", skipped="later"),
+                _junit_case("test_keep.py", "test_gone"),
                 _junit_case("test_keep.py", "test_ok"),
             ]
         ),
@@ -3499,6 +3500,174 @@ def test_unattributed_shard_error_is_not_a_disappeared_baseline_red(
     assert "disappearance not assessed" in captured
     assert "tests/test_keep.py::test_gone" not in captured
     assert "unattributed shard error: sweden_fetch" in captured
+
+
+def _run_baseline_selection(
+    module: Any,
+    work: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    banked: tuple[str, ...],
+    suites: dict[str, str],
+    produce_junit: bool = True,
+) -> tuple[int, str]:
+    """Run the shard batch over fake shards whose junit bodies are ``suites``."""
+
+    work.mkdir(parents=True, exist_ok=True)
+    junit_dir = work / "junit"
+    junit_dir.mkdir()
+    baseline = work / "baseline.json"
+    baseline.write_text(
+        module.ci_baseline_reds.dump_baseline(
+            tuple(
+                module.ci_baseline_reds.BaselineRed(node_id, "AssertionError: banked red")
+                for node_id in banked
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 0
+
+        def communicate(self) -> tuple[str, None]:
+            shard = self.command[-1]
+            if produce_junit:
+                (junit_dir / f"{shard}.xml").write_text(suites[shard], encoding="utf-8")
+            return (f"shard-log:{shard}\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    monkeypatch.setattr(module.subprocess, "Popen", lambda command, **_: _FakeProcess(command))
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    monkeypatch.setenv("LAWVM_CI_JUNIT_DIR", str(junit_dir))
+    history_path = work / "history.jsonl"
+    _write_shard_history(module, history_path, [(shard, 1.0, 100) for shard in suites])
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+    exit_code = module.run_shard_batch(list(suites), max_parallel=1, baseline_path=str(baseline))
+    return exit_code, capsys.readouterr().out
+
+
+def test_banked_id_outside_the_completed_selection_is_not_disappeared(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A selection that never collected the banked node says nothing about it."""
+
+    module = _load_test_shard_module()
+    banked = "tests/test_fi_apply.py::test_not_selected"
+    exit_code, text = _run_baseline_selection(
+        module,
+        tmp_path,
+        monkeypatch,
+        capsys,
+        banked=(banked,),
+        suites={
+            "finland_parse_payload": _junit_suite([_junit_case("test_ci_shards.py", "test_unrelated")])
+        },
+    )
+
+    assert exit_code == 0
+    assert "disappeared ledger ids (retained, not an improvement): 0" in text
+    assert (
+        "banked ids outside the selected test population (retained, not an improvement): 1"
+        in text
+    )
+    disappeared_section, _, outside_section = text.partition(
+        "banked ids outside the selected test population"
+    )
+    assert banked in outside_section
+    assert banked not in disappeared_section
+
+
+def test_banked_id_observed_passing_is_reported_disappeared(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Only a banked node the completed selection ran and passed has disappeared."""
+
+    module = _load_test_shard_module()
+    banked = "tests/test_fi_apply.py::test_banked"
+    exit_code, text = _run_baseline_selection(
+        module,
+        tmp_path,
+        monkeypatch,
+        capsys,
+        banked=(banked,),
+        suites={
+            "finland_parse_payload": _junit_suite(
+                [
+                    _junit_case("test_fi_apply.py", "test_banked"),
+                    _junit_case("test_ci_shards.py", "test_unrelated"),
+                ]
+            )
+        },
+    )
+
+    assert exit_code == 0
+    assert (
+        "disappeared ledger ids (retained, not an improvement): 1 "
+        "(observed passing in the selected population)" in text
+    )
+    assert (
+        "banked ids outside the selected test population (retained, not an improvement): 0"
+        in text
+    )
+    assert banked in text.partition("banked ids outside the selected test population")[0]
+
+
+def test_skipped_or_unaccounted_bank_ids_are_not_disappeared(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A named skip is newly skipped, and missing node-id evidence is unjudged."""
+
+    module = _load_test_shard_module()
+    skipped = "tests/test_fi_apply.py::test_skipped"
+    exit_code, text = _run_baseline_selection(
+        module,
+        tmp_path,
+        monkeypatch,
+        capsys,
+        banked=(skipped,),
+        suites={
+            "finland_parse_payload": _junit_suite(
+                [_junit_case("test_fi_apply.py", "test_skipped", skipped="needs archive")]
+            )
+        },
+    )
+
+    assert exit_code == 0
+    assert "disappeared ledger ids (retained, not an improvement): 0" in text
+    assert "newly skipped ledger ids (retained, not an improvement): 1" in text
+    assert skipped in text.partition("newly skipped ledger ids")[2]
+
+    unaccounted = "tests/test_fi_apply.py::test_unaccounted"
+    exit_code, text = _run_baseline_selection(
+        module,
+        tmp_path / "incomplete",
+        monkeypatch,
+        capsys,
+        banked=(unaccounted,),
+        suites={
+            "finland_parse_payload": _junit_suite([_junit_case("test_ci_shards.py", "test_unrelated")])
+        },
+        produce_junit=False,
+    )
+
+    assert exit_code == 0
+    assert "disappearance not assessed: shard account incomplete; unjudged ledger ids: 1" in text
+    assert "disappeared ledger ids" not in text
+    assert unaccounted not in text
 
 
 def test_ci_sharded_keeps_static_stages_and_later_shards() -> None:
