@@ -509,12 +509,157 @@ def test_numero_renumber_destination_end_to_end():
     assert lo.destination == LegalAddress(path=(("section", "3"),))
 
 
-def test_numero_renumber_multi_section_destination():
-    """muutetaan 5 ja 6 §:n numero 7 ja 8:ksi → both ops get destination."""
+@pytest.mark.parametrize(
+    ("text", "scope", "destination", "end_token"),
+    [
+        ("muutetaan 73 §:n numero 61 §:ksi", (), ("61", ""), 6),
+        ("muutetaan 7 luvun 73 §:n numero 61 §:ksi", (("chapter", "7"),), ("61", ""), 8),
+        (
+            "muutetaan II osan 7 luvun 73 §:n numero 61 a §:ksi",
+            (("part", "II"), ("chapter", "7")),
+            ("61", "a"),
+            11,
+        ),
+    ],
+)
+def test_numero_renumber_carries_translative_section_marker(text, scope, destination, end_token):
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+
+    parsed = parse_clause(text)
+    (operation,) = clause_ast_to_legal_ops(parsed.clause_ast)
+    assert operation.action == StructuralAction.RENUMBER
+    assert operation.target == LegalAddress(path=(*scope, ("section", "73")))
+    assert operation.destination == LegalAddress(path=(("section", "".join(destination)),))
+    assert operation.payload is None
+    assert operation.parse_witness is not None
+    assert operation.parse_witness.rule_id == "fi.section_renumber"
+    assert operation.parse_witness.source_span == (1, end_token)
+    denominator = parsed.source_expression_denominator
+    assert isinstance(denominator, SourceExpressionDenominatorAccount)
+    (expression,) = denominator.expressions
+    (observed_destination,) = expression.draft.renumber_targets
+    assert (observed_destination.number, observed_destination.suffix) == destination
+    assert expression.draft.span == operation.parse_witness.source_span
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "muutetaan 73 §:n numero",
+        "muutetaan 73 §:n numero 61 §",
+        "muutetaan 73 §:n numero 61:ksi §:ksi",
+        "muutetaan 5 ja 6 §:n numero 7 §:ksi",
+        "muutetaan 5 § ja II osan 7 luvun 73 §:n numero 61 §",
+    ],
+)
+def test_numero_renumber_incomplete_destination_declines_before_lowering(text):
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parsed = parse_clause(text)
+    assert clause_ast_to_legal_ops(parsed.clause_ast) == []
+    assert parsed.grammar_decline_evidence is not None
+    assert parsed.grammar_decline_evidence.reason == (
+        "section renumber requires one explicit destination per source"
+    )
+    assert parsed.grammar_decline_evidence.parser_text == text
+    assert parsed.grammar_decline_evidence.source_span is not None
+
+
+@pytest.mark.parametrize(
+    ("text", "source", "replacement"),
+    [
+        ("muutetaan 73 §:n numero 61 §:ksi ja 62 §:ää", "section:73", "section:62"),
+        ("muutetaan 73 §:n numero 61 §:ksi, sekä 62 §:ää", "section:73", "section:62"),
+        (
+            "muutetaan 73 §:n numero 61 §:ksi ja mainitun pykälän 1 momentti, seuraavasti:",
+            "section:73",
+            "section:73/subsection:1",
+        ),
+        (
+            "muutetaan II osan 6 luvun 3 §:n numero 61 §:ksi ja mainittu pykälä",
+            "part:II/chapter:6/section:3",
+            "part:II/chapter:6/section:3",
+        ),
+    ],
+)
+def test_explicit_numero_renumber_preserves_owned_section_continuation(
+    text: str, source: str, replacement: str,
+) -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    move, replace = clause_ast_to_legal_ops(parse_clause(text).clause_ast)
+    assert move.action == StructuralAction.RENUMBER
+    assert str(move.target) == source
+    assert move.destination == LegalAddress(path=(("section", "61"),))
+    assert replace.action == StructuralAction.REPLACE
+    assert str(replace.target) == replacement
+    assert replace.destination is None
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        ",",
+        " 62 §:ksi",
+        ", jolla muutetaan lain nimeke",
+        ", jollei viranomainen toisin päätä",
+        " sillä edellytyksellä, että hyväksytään",
+        " ja 62 §:ää kun lupa myönnetään",
+        " seuraavasti: jos viranomainen suostuu",
+        " väliaikaisesti",
+    ],
+)
+def test_explicit_numero_renumber_withholds_unowned_continuation(tail: str) -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    text = "muutetaan 73 §:n numero 61 §:ksi" + tail
+    parsed = parse_clause(text)
+    assert clause_ast_to_legal_ops(parsed.clause_ast) == []
+    assert parsed.grammar_decline_evidence is not None
+    assert parsed.grammar_decline_evidence.reason == (
+        "explicit section renumber has an unowned clause continuation"
+    )
+    assert parsed.grammar_decline_evidence.parser_text == text
+
+
+def test_numero_renumber_requires_explicit_join_to_backreference() -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parsed = parse_clause("muutetaan 73 §:n numero 61 §:ksi mainitun pykälän 1 momentti")
+    assert clause_ast_to_legal_ops(parsed.clause_ast) == []
+    assert parsed.grammar_decline_evidence is not None
+    assert parsed.grammar_decline_evidence.reason == (
+        "section renumber backreference must be explicitly joined"
+    )
+
+
+def test_numero_renumber_declines_conflicting_governing_verb() -> None:
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parsed = parse_clause("kumotaan 73 §:n numero 61 §:ksi")
+    assert clause_ast_to_legal_ops(parsed.clause_ast) == []
+    assert parsed.grammar_decline_evidence is not None
+    assert parsed.grammar_decline_evidence.reason == (
+        "section number replacement requires the change verb"
+    )
+
+
+@pytest.mark.parametrize("targets", ["7 ja 8:ksi", "7 §:ksi ja 8 §:ksi"])
+def test_numero_renumber_multi_section_destination(targets: str) -> None:
+    """Both spellings keep the one-to-one pairing of renumber targets."""
     from lawvm.finland.johtolause.api import parse_clause
     from lawvm.core.clause_ast import clause_ast_to_legal_ops
 
-    ops = clause_ast_to_legal_ops(parse_clause("muutetaan 5 ja 6 §:n numero 7 ja 8:ksi").clause_ast)
+    ops = clause_ast_to_legal_ops(parse_clause(f"muutetaan 5 ja 6 §:n numero {targets}").clause_ast)
     assert len(ops) == 2
     assert ops[0].destination == LegalAddress(path=(("section", "7"),))
     assert ops[1].destination == LegalAddress(path=(("section", "8"),))

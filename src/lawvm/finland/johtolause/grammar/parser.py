@@ -36,6 +36,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Literal
 
+from lawvm.finland.johtolause.grammar import GrammarDecline, OutOfScope
 from lawvm.finland.johtolause.grammar.backrefs import (
     emit_backref_nodes,
     emit_chapter_backref_nodes,
@@ -199,19 +200,6 @@ def _single_parsed_verb_group(
         verb_groups=groups,
         context=context,
     )
-
-
-class OutOfScope(Exception):
-    """Raised when a clause is not a pure structural-target clause.
-
-    The driver handles only the wired structural-target families; it raises this
-    (rather than silently mis-parsing) for any other shape, and production
-    accounts the clause as a ``grammar_decline`` residual.
-    """
-
-    def __init__(self, reason: str, *, token_index: int | None) -> None:
-        super().__init__(reason)
-        self.token_index = token_index
 
 
 def _surface_node_span(nodes: Sequence[SurfaceNode]) -> tuple[int, int] | None:
@@ -4820,12 +4808,82 @@ def _is_plain_whole_insertion(nodes: Sequence[SurfaceNode]) -> bool:
     )
 
 
+def _check_literal_renumber_clause(
+    scan: _Scan,
+    marker: int,
+    groups: list[SurfaceVerbGroup],
+    *,
+    source_text: str | None,
+    annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None,
+) -> None:
+    """Check that the admitted change group accounts for the complete formula."""
+    tokens = scan.cur.tokens
+    reason = "explicit section renumber has an unowned clause continuation"
+
+    if source_text is None or len(groups) != 1 or tokens[0].verb_code is not SourceVerb.MUUTTAA:
+        raise GrammarDecline(reason, token_index=marker)
+    spans: set[tuple[int, int]] = set()
+    marker_is_owned = False
+    for node in groups[0].nodes:
+        for target in node.targets if isinstance(node, SurfaceScopeBlock) else (node,):
+            witness = target.witness
+            if (
+                witness is None
+                or witness.source_span is None
+                or witness.rule_id not in {"fi.section_ref", "fi.section_renumber"}
+            ):
+                raise GrammarDecline(reason, token_index=marker)
+            start, end = witness.source_span
+            spans.add((start, end))
+            if witness.rule_id == "fi.section_renumber" and start <= marker < end:
+                marker_is_owned = True
+    if not marker_is_owned:
+        raise GrammarDecline(reason, token_index=marker)
+    end = 1
+    previous_start = None
+    for start, stop in sorted(spans):
+        if start != previous_start and not (
+            (previous_start is None and start == end)
+            or (start == end + 1 and tokens[end].cat in {"COMMA", "CONJ", "SEKA"})
+            or (start == end + 2 and tokens[end].cat == "COMMA" and tokens[end + 1].cat == "CONJ")
+        ):
+            raise GrammarDecline(reason, token_index=end)
+        previous_start, end = start, stop
+    if end + 1 < len(tokens) and tokens[end].cat == "COMMA":
+        end += 1
+    if end < len(tokens) and not (
+        end + 1 == len(tokens) and tokens[end].cat in {"END", "END_SENTINEL_SPAN"}
+    ):
+        raise GrammarDecline(reason, token_index=end)
+
+    # A sentinel may hide more than the printed terminator. Literal tokens
+    # must also leave no source gap that normalization could have discarded.
+    previous = 0
+    for index, token in enumerate(tokens):
+        if token.cat == "END_SENTINEL_SPAN":
+            span = annotation_source_span_at(index) if annotation_source_span_at else None
+            if span is None:
+                raise GrammarDecline(reason, token_index=index)
+            start, stop = span
+            if source_text[start:stop].strip().casefold() not in {"seuraavasti", "seuraavasti:"}:
+                raise GrammarDecline(reason, token_index=index)
+        else:
+            start, stop = token.char_start, token.char_end
+        if not (previous <= start < stop <= len(source_text)) or source_text[previous:start].strip():
+            raise GrammarDecline(reason, token_index=index)
+        previous = stop
+    if source_text[previous:].strip():
+        raise GrammarDecline(reason, token_index=len(tokens) - 1)
+
+
 def parse(
     tokens: list[Token],
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     *,
     source_expression_recorder: "SourceExpressionParseObserver | None" = None,
     observe_groups: Callable[[tuple[SurfaceVerbGroup, ...]], None] | None = None,
+    source_text: str | None = None,
+    annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None = None,
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 
@@ -4835,7 +4893,7 @@ def parse(
     for any clause outside the wired families. The diagnostic caller may
     observe groups the driver completed before it declined.
     """
-    source_text = " ".join(t.text for t in tokens if t.text)
+    projected_text = " ".join(t.text for t in tokens if t.text)
 
     # jolloin renumber accumulators — only when pairs were supplied (mirrors the
     # old parser's ``[] if … is not None else None`` init). Threaded into every
@@ -4856,7 +4914,7 @@ def parse(
         _Scan(Cursor(tokens))
     )
 
-    scan = _Scan(Cursor(tokens))
+    scan = _Scan(Cursor(tokens), amendment_clause=True)
 
     # Skip leading non-verb tokens (the old parser does the same).
     while not scan.cur.at_end and ((t := scan.peek()) is None or t.cat != "VERB"):
@@ -5010,11 +5068,20 @@ def parse(
         tail_cat = tail.cat if tail is not None else "END"
         raise OutOfScope(f"unconsumed tail at token {scan.pos} ({tail_cat})", token_index=scan.pos)
 
+    if scan.literal_renumber_marker is not None:
+        _check_literal_renumber_clause(
+            scan,
+            scan.literal_renumber_marker,
+            verb_groups,
+            source_text=source_text,
+            annotation_source_span_at=annotation_source_span_at,
+        )
+
     return SurfaceClause(
         verb_groups=tuple(verb_groups),
         meta_clauses=(),
         text_amend_clauses=(),
         target_version_bindings=(),
-        source_text=source_text,
+        source_text=projected_text,
         consumed_count=scan.pos,
     )

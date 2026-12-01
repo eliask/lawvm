@@ -36,7 +36,8 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from lawvm.core.semantic_types import FacetKind
-from lawvm.core.recognizer import Scanner, Span
+from lawvm.core.recognizer import Cursor, Scanner, Span
+from lawvm.finland.johtolause.grammar import GrammarDecline
 from lawvm.finland.johtolause.lexicon import cat, cat_case
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.sentinels import SKIP_CATS as _SENTINEL_CATS
@@ -51,6 +52,7 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
 )
 from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
+from lawvm.finland.source_verb import SourceVerb
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.source_expression_denominator import (
@@ -206,7 +208,13 @@ def _expand_range(start: NumSuffix, end: NumSuffix) -> list[NumSuffix]:
     return [start]
 
 
-_Scan = Scanner[Token]
+class _Scan(Scanner[Token]):
+    __slots__ = ("amendment_clause", "literal_renumber_marker")
+
+    def __init__(self, cursor: Cursor[Token], *, amendment_clause: bool = False) -> None:
+        super().__init__(cursor)
+        self.amendment_clause = amendment_clause
+        self.literal_renumber_marker: int | None = None
 
 
 # Combinator-built atomic token matchers (used by the scanner's leaf reads).
@@ -500,15 +508,38 @@ def recognize_section_ref(scan: _Scan) -> ParsedSection | None:
 
     last_sep_is_conj = _scan_last_sep_is_conj(scan.cur.tokens, pyk_pos)
 
-    # ── Renumber arm: "§:n numero N:ksi" ───────────────────────────────────
+    # Renumber the named section: "§:n numero N:ksi" or "§:n numero N §:ksi".
     if (t := scan.peek()) and t.cat == "NUMERO":
         scan.advance()
-        renumber_targets = _renumber_target_list(scan) or []
+        destination_start = scan.pos
+        literal_marker_supported = scan.amendment_clause and pyk_is_gen
+        renumber_targets = _renumber_target_list(scan, section_marker=literal_marker_supported) or []
+        next_token = scan.peek()
+        if scan.amendment_clause and (
+            len(renumber_targets) != len(nums)
+            or (next_token is not None and next_token.cat == "PYKALA")
+        ):
+            raise GrammarDecline(
+                "section renumber requires one explicit destination per source",
+                token_index=start,
+            )
         base_span_end = scan.pos
         # An optional ``(ja|,) mainitun pykälän …`` anaphoric back-reference
         # tail: the old ``_section_ref`` consumes it inline and re-emits the same
         # renumber sources a second time with a ``renumber_backref_clause`` note.
         renumber_backref_subs = _parse_renumber_backref_continuation(scan) or []
+        for index in range(destination_start, base_span_end):
+            if scan.cur.tokens[index].cat == "PYKALA":
+                if renumber_backref_subs and scan.cur.tokens[base_span_end].cat not in (
+                    "COMMA", "CONJ", "SEKA",
+                ):
+                    raise GrammarDecline(
+                        "section renumber backreference must be explicitly joined",
+                        token_index=base_span_end,
+                    )
+                if scan.literal_renumber_marker is None:
+                    scan.literal_renumber_marker = index
+                break
         return ParsedSection(
             form=SectionForm.RENUMBER,
             span=Span(start, scan.pos),
@@ -601,21 +632,28 @@ def _scan_last_sep_is_conj(tokens, pyk_pos: int) -> bool:
     return False
 
 
-def _renumber_number_with_suffix(scan: _Scan) -> tuple[NumSuffix, bool] | None:
-    """Renumber target number + optional suffix, tracking translative closure."""
+def _renumber_number_with_suffix(
+    scan: _Scan, *, section_marker: bool
+) -> tuple[NumSuffix, bool] | None:
+    """Read a number whose translative may be borne by the section marker."""
     t = scan.peek()
     if t is None or t.cat != "NUM":
         return None
     scan.advance()
     sf = _letter(scan) or ""
     n = t.lemma if t.case == "TRANS" else t.text
-    return (n, sf), (t.case == "TRANS")
+    if section_marker and t.case != "TRANS" and n.isdecimal():
+        marker = scan.peek()
+        if marker is not None and marker.cat == "PYKALA" and marker.text == "§:ksi":
+            scan.advance()
+            return (n, sf), True
+    return (n, sf), t.case == "TRANS"
 
 
-def _renumber_target_list(scan: _Scan) -> list[NumSuffix] | None:
+def _renumber_target_list(scan: _Scan, *, section_marker: bool = False) -> list[NumSuffix] | None:
     """Parse translative renumber targets (faithful to _renumber_target_list)."""
     saved_start = scan.pos
-    first_data = _renumber_number_with_suffix(scan)
+    first_data = _renumber_number_with_suffix(scan, section_marker=section_marker)
     if first_data is None:
         return None
     first, first_trans = first_data
@@ -628,7 +666,7 @@ def _renumber_target_list(scan: _Scan) -> list[NumSuffix] | None:
             break
         if t.cat == "DASH":
             scan.advance()
-            end_data = _renumber_number_with_suffix(scan)
+            end_data = _renumber_number_with_suffix(scan, section_marker=section_marker)
             if end_data is None:
                 scan.goto(saved)
                 break
@@ -646,7 +684,7 @@ def _renumber_target_list(scan: _Scan) -> list[NumSuffix] | None:
             continue
 
         _sep(scan)
-        more_data = _renumber_number_with_suffix(scan)
+        more_data = _renumber_number_with_suffix(scan, section_marker=section_marker)
         if more_data is None:
             scan.goto(saved)
             break
@@ -655,7 +693,7 @@ def _renumber_target_list(scan: _Scan) -> list[NumSuffix] | None:
             if _read_cat(scan, "DASH") is None:
                 scan.goto(saved)
                 break
-            end_data = _renumber_number_with_suffix(scan)
+            end_data = _renumber_number_with_suffix(scan, section_marker=section_marker)
             if end_data is None:
                 scan.goto(saved)
                 break
@@ -1445,6 +1483,11 @@ def emit_section_nodes(
         observation,
     )
     if parsed.form is SectionForm.RENUMBER:
+        if observation.action is not None and observation.action is not SourceVerb.MUUTTAA:
+            raise GrammarDecline(
+                "section number replacement requires the change verb",
+                token_index=parsed.span.start,
+            )
         return _emit_renumber(parsed, chapter, part)
     if parsed.form is SectionForm.PYKALA_PREFIX:
         return _emit_pykala_prefix(parsed, chapter, part)
