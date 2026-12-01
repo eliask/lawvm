@@ -1272,8 +1272,11 @@ def test_partition_distinguishes_outside_and_absent_populations(absence: bool) -
         assert result.authorizes_mutation is False
 
 
+_OUTSIDE_WITH_UNRESOLVED_AMENDMENT = "kumotaan asetuksen (127/2023) 8 § ja muutetaan asetusta"
+
+
 @pytest.mark.parametrize("text", (
-    "kumotaan asetuksen (127/2023) 8 § ja muutetaan otsikko",
+    _OUTSIDE_WITH_UNRESOLVED_AMENDMENT,
     "kumotaan asetuksen (127/2023) 8 §, muutetaan 3 ja 3 §",
 ))
 def test_outside_handoff_refuses_complete_mixed_negative_population(text: str) -> None:
@@ -1297,7 +1300,7 @@ def test_outside_forward_admits_continuation_consumed_beside_section_subreferenc
     Discriminates the P2 Outside correspondence family for sellaisena-kuin
     sentinel accounting: SECTION_SUBREFERENCE Outside beside PARSER_RESIDUAL /
     CONTINUATION_CONSUMED must reach OutsideFamilyAgreement without admitting
-    other parser residuals (otsikko / duplicate-label negatives stay refused).
+    other parser residuals (bare amendment / duplicate-label negatives stay refused).
     """
     from lawvm.finland.johtolause.source_expression_denominator import (
         SourceExpressionResidualKind,
@@ -1709,9 +1712,7 @@ def test_outside_forward_predicate_refuses_unaccounted_residual() -> None:
         eligibility_population_forwards_to_outside_ordinary,
     )
 
-    inputs = _synthetic_partition_inputs(
-        "kumotaan asetuksen (127/2023) 8 § ja muutetaan otsikko"
-    )
+    inputs = _synthetic_partition_inputs(_OUTSIDE_WITH_UNRESOLVED_AMENDMENT)
     account = inputs.eligibility_result.account  # type: ignore[union-attr]
     denominator = inputs.parse_result.source_expression_denominator
     assert not eligibility_population_forwards_to_outside_ordinary(
@@ -1727,9 +1728,7 @@ def test_influence_projection_keeps_unaccounted_parser_residual() -> None:
         _eligibility_source_negative_unit_specs,
     )
 
-    inputs = _synthetic_partition_inputs(
-        "kumotaan asetuksen (127/2023) 8 § ja muutetaan otsikko"
-    )
+    inputs = _synthetic_partition_inputs(_OUTSIDE_WITH_UNRESOLVED_AMENDMENT)
     account = inputs.eligibility_result.account  # type: ignore[union-attr]
     denominator = inputs.parse_result.source_expression_denominator
     specs = _eligibility_source_negative_unit_specs(
