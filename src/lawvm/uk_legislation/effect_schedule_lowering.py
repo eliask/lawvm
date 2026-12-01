@@ -33,6 +33,7 @@ from lawvm.uk_legislation.schedule_list_selectors import (
     UK_SCHEDULE_LIST_ENTRY_INSERT_RULE_ID as _UK_SCHEDULE_LIST_ENTRY_INSERT_RULE_ID,
     UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID as _UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
     UK_SCHEDULE_LIST_ENTRY_REPLACE_RULE_ID as _UK_SCHEDULE_LIST_ENTRY_REPLACE_RULE_ID,
+    UK_SCHEDULE_QUOTED_OMISSION_OPERAND_ANCHOR_FORM as _UK_SCHEDULE_QUOTED_OMISSION_OPERAND_ANCHOR_FORM,
     _uk_connector_preceding_child_list_entry_substitution_selector,
     _uk_schedule_list_entry_insert_selector,
     _uk_schedule_list_entry_repeal_selector,
@@ -1325,9 +1326,21 @@ def try_lower_schedule_list_entry_mutation(
         quoted_word_operands = omission_clause_operands(
             " ".join((extracted_text or "").split())
         )
-        if quoted_word_operands is not None:
+        # A malformed selector is not a mapping; _validate_repeal_selector
+        # refuses it below, so the origin check must not assume a mapping.
+        quoted_operand_selector = (
+            isinstance(schedule_list_entry_repeal_selector, Mapping)
+            and schedule_list_entry_repeal_selector.get("source_anchor_form")
+            == _UK_SCHEDULE_QUOTED_OMISSION_OPERAND_ANCHOR_FORM
+        )
+        if quoted_word_operands is not None or quoted_operand_selector:
             # Replay deletes a schedule entry whose text equals or starts with
-            # the anchor. Quoted omission operands are words, not that anchor.
+            # the anchor. A quoted omission operand is not that anchor.
+            operands = (
+                list(quoted_word_operands.operands)
+                if quoted_word_operands is not None
+                else [str(anchor) for anchor in schedule_list_entry_repeal_selector.get("anchors") or ()]
+            )
             _append_uk_effect_lowering_rejection(
                 lowering_rejections_out,
                 rule_id=_UK_SCHEDULE_LIST_ENTRY_QUOTED_WORD_OMISSION_REJECTED_RULE_ID,
@@ -1342,7 +1355,8 @@ def try_lower_schedule_list_entry_mutation(
                 extracted_el=extracted_el,
                 extracted_text=extracted_text,
                 detail={
-                    "operands": list(quoted_word_operands.operands),
+                    "operands": operands,
+                    "source_anchor_form": _UK_SCHEDULE_QUOTED_OMISSION_OPERAND_ANCHOR_FORM,
                     "selector_anchors": [
                         str(anchor)
                         for anchor in schedule_list_entry_repeal_selector.get("anchors") or ()

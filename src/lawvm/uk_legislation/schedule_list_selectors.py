@@ -17,6 +17,7 @@ UK_CONNECTOR_PRECEDING_CHILD_LIST_ENTRY_SUBSTITUTION_RULE_ID = (
 )
 UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID = "uk_effect_schedule_list_entry_repeal"
 UK_SCHEDULE_LIST_ENTRY_REPLACE_RULE_ID = "uk_effect_schedule_list_entry_replace"
+UK_SCHEDULE_QUOTED_OMISSION_OPERAND_ANCHOR_FORM = "quoted_omission_operand"
 
 _BEGINNING_LIST_ENTRY_INSERT_RE = re.compile(
     r"\bat\s+the\s+beginning\s+insert\s*[—–-]?\s*(?P<payload>.+)$",
@@ -36,6 +37,9 @@ _TYPE_LABEL_LIST_ENTRY_REPEAL_RE = re.compile(
 _QUOTED_SCHEDULE_ENTRIES_FOR_REPEAL_RE = re.compile(
     r"\bomit(?:ted)?\s+(?:the\s+)?entries\s+for\s*[—–-]?\s*(?P<anchors>.+)$",
     re.I,
+)
+_QUOTED_OMISSION_OPERAND_REPEAL_RE = re.compile(
+    r"\bomit(?:ted)?\s+[“\"'](?P<anchor>.+?)[”\"']", re.I
 )
 _PLURAL_RELATING_ENTRIES_REPLACE_RE = re.compile(
     r"\bfor\s+(?:the\s+)?entries\s+(?:relating\s+to|for)\s+"
@@ -687,7 +691,7 @@ def _uk_schedule_list_entry_repeal_selector(
                 re.I,
             )
             if match is None:
-                match = re.search(r"\bomit(?:ted)?\s+[“\"'](?P<anchor>.+?)[”\"']", text, re.I)
+                match = _QUOTED_OMISSION_OPERAND_REPEAL_RE.search(text)
             if match is not None:
                 anchors = (_strip_schedule_entry_repeal_anchor(match.group("anchor")),)
     if not anchors and target_leaf_kind == "schedule":
@@ -717,6 +721,8 @@ def _uk_schedule_list_entry_repeal_selector(
         selector["source_anchor_form"] = "repeal_table_schedule_entries"
     if match is not None and match.re is _QUOTED_SCHEDULE_ENTRIES_FOR_REPEAL_RE:
         selector["source_anchor_form"] = "quoted_entries_for"
+    if match is not None and match.re is _QUOTED_OMISSION_OPERAND_REPEAL_RE:
+        selector["source_anchor_form"] = UK_SCHEDULE_QUOTED_OMISSION_OPERAND_ANCHOR_FORM
     return selector
 
 
