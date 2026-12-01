@@ -215,54 +215,48 @@ def test_fire_drill_decline_rides_typed_residual_single_channel() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _compile_amendment_ops_over_real_amendment() -> PhaseResult[list[ResolvedOp]]:
-    """Drive the production ``compile_amendment_ops`` over a real corpus op set.
+_GUARD_PARENT = "2023/127"
+_GUARD_AMENDMENT = "2026/87"
 
-    Models the 1995/1084 -> 1985/336 amendment driver already used in
-    ``tests/test_fi_guard_liveness.py``: replay the parent up to the amendment,
-    normalize/compile the source ops, then hand the resolved-op group to
-    ``compile_amendment_ops`` exactly as the replay pipeline does. The returned
-    ``PhaseResult`` is the production return whose findings channel is under
-    test.
-    """
+
+def _compile_amendment_ops_over_real_amendment() -> PhaseResult[list[ResolvedOp]]:
+    """Compile the two archived section replacements against their actual prior."""
     before = replay_xml(
         request=ReplayXmlRequest(
-            parent_id="1985/336",
+            parent_id=_GUARD_PARENT,
             mode="official_consolidation",
-            stop_before="1995/1084",
+            stop_before=_GUARD_AMENDMENT,
             quiet=True,
             build_full_products=False,
         )
     )
-    xml = get_corpus_store().read_source("1995/1084")
+    xml = get_corpus_store().read_source(_GUARD_AMENDMENT)
     assert xml is not None
     tree = etree.fromstring(xml)
     johto = get_johtolause(xml)
-    source_model = AmendmentSourceModel.from_tree(tree, source_ref="1995/1084")
+    source_model = AmendmentSourceModel.from_tree(tree, source_ref=_GUARD_AMENDMENT)
     phase = normalize_and_compile_ops(
         johto,
         tree,
         before.state,
-        "1995/1084",
-        "Asetus harjoittelukouluasetuksen muuttamisesta",
+        _GUARD_AMENDMENT,
+        "Valtioneuvoston asetus luonnonhaittakorvauksesta annetun valtioneuvoston asetuksen muuttamisesta",
         False,
-        parent_id="1985/336",
+        parent_id=_GUARD_PARENT,
         source_model=source_model,
     )
-    ops = [
-        op
-        for op in phase.output
-        if op.target_selector.relative_path[0].label in {"29", "31"}
-    ]
-    return compile_amendment_ops(
+    assert [op.target_selector.relative_path[0].label for op in phase.output] == ["3", "4"]
+    result = compile_amendment_ops(
         before.state,
-        ops,
+        phase.output,
         source_model,
         johto,
         "official_consolidation",
-        source_ref="1995/1084",
-        target_statute="1985/336",
+        source_ref=_GUARD_AMENDMENT,
+        target_statute=_GUARD_PARENT,
     )
+    assert len(result.output) == 2
+    return result
 
 
 # The synthetic blocking decline injected into the production accumulator. It is
@@ -301,9 +295,9 @@ def _install_blocking_decline_injector(
         stage="_elaborate_group",
         detail={
             "message": "operation rejected by strict profile before apply",
-            "target_section": "29",
+            "target_section": "4",
         },
-        source_statute="1995/1084",
+        source_statute=_GUARD_AMENDMENT,
         blocking=True,
     )
 
