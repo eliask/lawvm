@@ -11443,6 +11443,28 @@ class TimelineMapWorkspace:
     def get_timeline(self, address: LegalAddress) -> ProvisionTimeline | None:
         return self._state.timelines.get(address)
 
+    def scope_payload_operation_producer(
+        self, address: LegalAddress, version: ProvisionVersion,
+    ) -> OperationVersionProducer | None:
+        """Find the operation that landed this exact selected payload member."""
+        state = self._state
+        slots = state.slots.get(address)
+        if slots is None:
+            return None
+        matching = [slot for slot in slots if slot.version is version]
+        if len(matching) != 1:
+            return None
+        (slot,) = matching
+        draft = state.draft_by_output_key_root[slot.output_key.key_root]
+        if draft.address != address or draft.final_version is not version or draft.occurrence_handle != slot.handle:
+            raise ValueError("active version slot lost its exact draft")
+        if type(draft.producer) is OperationVersionProducer and draft.output_role in {
+            TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
+            TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT,
+        }:
+            return draft.producer
+        return None
+
     def iter_timeline_items(
         self,
     ) -> tuple[tuple[LegalAddress, ProvisionTimeline], ...]:

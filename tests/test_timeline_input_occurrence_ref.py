@@ -4729,6 +4729,7 @@ class TestDeclaredProducerPopulation:
             "land_renumber_source",
             "read_timelines",  # Immutable pre-wave reader used by the writer.
             "reseal_all_chronological_orders",
+            "scope_payload_operation_producer",  # Reads the exact landed producer without publishing.
             "seed_base_structural_version",
             "seed_base_title_or_facet_version",
         }
