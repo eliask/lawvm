@@ -183,6 +183,7 @@ if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         GenesisBaseSeedProjectionReceipt,
     )
+    from lawvm.finland.fixed_term_expiry import FixedTermExtraction
     from lawvm.finland.transparent_direct_section_family_assembly import (
         DocumentaryOutsideValueResidual,
     )
@@ -998,6 +999,12 @@ class ReplayProducts:
     genesis_base_seed_projection_receipt: (
         "GenesisBaseSeedProjectionReceipt | None"
     ) = None
+    # Source-owned whole-work expiry, admitted only after the checked original,
+    # FPCP origin, crosswalk, and same-attempt seed receipt join in assembly.
+    # Internal read-model input; never a public wire field or replay permit.
+    _checked_original_fixed_term_expiry: "FixedTermExtraction | None" = field(
+        default=None, init=False, repr=False, compare=False,
+    )
     # Internal replay evidence. An empty tuple records a verified population
     # of zero writes, and None is the absence of a checked parent history.
     _installed_checked_replace_writes: (

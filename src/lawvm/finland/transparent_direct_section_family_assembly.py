@@ -131,6 +131,7 @@ if TYPE_CHECKING:
         OriginalSourceScopeComputation,
         OriginalSourceScopeRequest,
     )
+    from lawvm.finland.fixed_term_expiry import FixedTermExtraction
 
 
 # Declared consumer binding tip / assembly profile (refusal owner; not a mint).
@@ -341,6 +342,9 @@ class TransparentFamilyAssemblyEvaluation:
     selected_legal_state_occupancy_check_violations: tuple[str, ...] = ()
     private_history_refusal: PrivateHistoryAttemptRefusal | None = None
     original_source_absence: "CapturedOriginalAbsenceAssessment | None" = None
+    # Prepared in this exact source evaluation, but exposed to runtime only
+    # after its existing genesis base-seed projection receipt succeeds.
+    checked_original_fixed_term_expiry: "FixedTermExtraction | None" = None
 
 
 class TransparentDirectSectionFamilyAssemblyRefusal(ValueError):
@@ -969,6 +973,24 @@ def evaluate_transparent_direct_section_family_assembly(
     ):
         admission_reason = f"{admission_reason};checked_commencement=unavailable"
 
+    from lawvm.finland.fixed_term_expiry import (
+        checked_original_fixed_term_expiry_from_fpcp,
+    )
+
+    checked_original_expiry = (
+        checked_original_fixed_term_expiry_from_fpcp(
+            statute_id=work_id,
+            request=genesis_request,
+            fpcp=composition.fpcp,
+            source_owned_closure=composition.source_owned_closure,
+            checked_origin=checked_origin,
+            planned_origin=planned_genesis_origin,
+            crosswalk=genesis_base_seed_crosswalk,
+        )
+        if composition.fpcp is not None
+        else None
+    )
+
     return TransparentFamilyAssemblyEvaluation(
         binding=binding,
         route=route,
@@ -1003,6 +1025,7 @@ def evaluate_transparent_direct_section_family_assembly(
         genesis_base_seed_crosswalk=genesis_base_seed_crosswalk,
         genesis_initial_history=genesis_initial_history,
         original_source_absence=captured_absence,
+        checked_original_fixed_term_expiry=checked_original_expiry,
     )
 
 

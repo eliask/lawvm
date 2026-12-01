@@ -21,8 +21,9 @@ import datetime as dt
 import hashlib
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
@@ -60,6 +61,20 @@ from lawvm.finland.temporal_arithmetic import (
     duration_validity_end,
 )
 
+if TYPE_CHECKING:
+    from lawvm.core.timeline_plan import PlannedGenesisOrigin
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        SourceOwnedProgrammeClosure,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimComputation,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        CheckedFinlandBaseOrigin,
+        GenesisBaseSeedLocusCrosswalk,
+    )
+    from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
+
 # Diagnostic codes (registered in observation_registry under role per spec §4).
 FIXED_TERM_EXPIRY_UNPARSEABLE = "TEMPORAL.FIXED_TERM_EXPIRY_UNPARSEABLE"
 FIXED_TERM_EXPIRY_AMBIGUOUS = "TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS"
@@ -83,6 +98,9 @@ DECREE_SET_COMMENCEMENT_UNRESOLVED = "TEMPORAL.DECREE_SET_COMMENCEMENT_UNRESOLVE
 SOURCE_IMPOSSIBLE_DATE = "TEMPORAL.SOURCE_IMPOSSIBLE_DATE"
 START_ONLY_NOT_EXPIRY_BOUND = "TEMPORAL.START_ONLY_NOT_EXPIRY_BOUND"
 NON_EXPIRY_VALIDITY_TEXT_SUPPRESSED = "TEMPORAL.NON_EXPIRY_VALIDITY_TEXT_SUPPRESSED"
+RULE_FI_CHECKED_ORIGINAL_FIXED_DATE_EXPIRY = (
+    "fi.checked_original_fixed_date_expiry.v1"
+)
 
 # Blocking residue family: a recognised whole-law validity clause whose end the
 # extractor must not guess. These keep the seam fail-loud (expiry_unverified).
@@ -646,6 +664,205 @@ def _content_hash(version: ProvisionVersion) -> str:
 
 def _version_source_id(version: ProvisionVersion, statute_id: str) -> str:
     return version_source_grouping_key(version) or statute_id
+
+
+def checked_original_fixed_term_expiry_from_fpcp(
+    *,
+    statute_id: str,
+    request: "FinlandEnactmentGenesisRequest",
+    fpcp: "FragmentProgrammeClaimComputation",
+    source_owned_closure: "SourceOwnedProgrammeClosure",
+    checked_origin: "CheckedFinlandBaseOrigin | None",
+    planned_origin: "PlannedGenesisOrigin | None",
+    crosswalk: "GenesisBaseSeedLocusCrosswalk | None",
+) -> FixedTermExtraction | None:
+    """Project checked expiry facts onto the existing validity extraction.
+
+    This runs inside the source evaluation that built the FPCP account,
+    checked origin, planned wave, and crosswalk. Runtime exposes the value
+    only after its existing base-seed projection receipt succeeds.
+    """
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentTemporalClaimKind,
+        SourceOwnedProgrammeClosure,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        CoverageAtom,
+        FragmentProgrammeClaimComputation,
+        TemporalApplicabilityClaimOccurrence,
+        _atom_text,
+    )
+    from lawvm.core.timeline_plan import PlannedGenesisOrigin
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        CheckedFinlandBaseOrigin,
+        GenesisBaseSeedLocusCrosswalk,
+    )
+    from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
+    from lawvm.substrate.roots import leaf_hash
+
+    if (
+        type(request) is not FinlandEnactmentGenesisRequest
+        or type(fpcp) is not FragmentProgrammeClaimComputation
+        or type(source_owned_closure) is not SourceOwnedProgrammeClosure
+        or fpcp.check_violations
+        or fpcp.account.work_id != statute_id
+        or request.work_id != statute_id
+        or not source_owned_closure.closed
+        or source_owned_closure.owner_account_root != fpcp.account.account_root
+        or source_owned_closure.owner_profile_id != fpcp.account.profile_id
+    ):
+        return None
+
+    if (
+        type(checked_origin) is not CheckedFinlandBaseOrigin
+        or type(planned_origin) is not PlannedGenesisOrigin
+        or type(crosswalk) is not GenesisBaseSeedLocusCrosswalk
+        or checked_origin.work_id != statute_id
+        or checked_origin.source_owned_closure.owner_account_root
+        != fpcp.account.account_root
+        or checked_origin.source_owned_closure.owner_profile_id
+        != fpcp.account.profile_id
+        or checked_origin.programme.fpcp_account_root != fpcp.account.account_root
+        or planned_origin.programme_reference_root
+        != checked_origin.programme.reference_root
+        or crosswalk.origin_root != planned_origin.origin_root
+        or crosswalk.checked_origin_root != checked_origin.origin_root
+        or crosswalk.fpcp_account_root != fpcp.account.account_root
+        or crosswalk.base_statute_id != statute_id
+    ):
+        return None
+
+    facts = tuple(
+        fact
+        for fact in source_owned_closure.fixed_dates
+        if fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY
+    )
+    if not facts:
+        return None
+    expiry_dates = {fact.calendar_date for fact in facts}
+    if len(expiry_dates) != 1 or None in expiry_dates:
+        return None
+    valid_until_text = next(iter(expiry_dates))
+    if valid_until_text is None:
+        return None
+    valid_until = dt.date.fromisoformat(valid_until_text)
+    effective = planned_origin.single_wave_instant()
+    if effective is None or valid_until.isoformat() < effective:
+        return None
+
+    occurrences_by_root: dict[str, TemporalApplicabilityClaimOccurrence] = {}
+    for occurrence in fpcp.account.temporal_occurrences:
+        if occurrence.occurrence_evidence_root in occurrences_by_root:
+            return None
+        occurrences_by_root[occurrence.occurrence_evidence_root] = occurrence
+    atoms = {atom.atom_id: atom for atom in fpcp.account.coverage_atoms}
+
+    atom_texts: dict[str, str] = {}
+    source_clause_text: str | None = None
+    seed_locations: set[tuple[LegalAddress, str]] = set()
+    for fact in facts:
+        occurrence = occurrences_by_root.get(fact.evidence_root)
+        if (
+            occurrence is None
+            or occurrence.payload.calendar_date != fact.calendar_date
+            or fact.section_eid is None
+        ):
+            return None
+        witness = occurrence.syntax_witness
+        atom = atoms.get(witness.coverage_atom_id)
+        if type(atom) is not CoverageAtom or atom.section_eid != fact.section_eid:
+            return None
+        if (
+            atom.revision_id != witness.revision_id
+            or witness.char_span_start < 0
+            or witness.char_span_end <= witness.char_span_start
+        ):
+            return None
+        atom_text = atom_texts.get(atom.atom_id)
+        if atom_text is None:
+            atom_text = _atom_text(request, atom)
+            atom_texts[atom.atom_id] = atom_text
+        start, end = witness.char_span_start, witness.char_span_end
+        clause_text = atom_text[start:end]
+        if (
+            len(clause_text) != end - start
+            or leaf_hash("fi.fpcp.surface_text", {"text": clause_text})
+            != witness.surface_text_digest
+        ):
+            return None
+        binding = next(
+            (
+                candidate
+                for candidate in crosswalk.bindings
+                if candidate.section_eid == fact.section_eid
+            ),
+            None,
+        )
+        if binding is None:
+            return None
+        seed_locations.add(
+            (binding.base_seed_address, binding.base_seed_content_root)
+        )
+        if source_clause_text is None:
+            source_clause_text = clause_text
+
+    if len(seed_locations) != 1:
+        return None
+    source_address, source_content_root = next(iter(seed_locations))
+    bound = StatuteValidityBound(
+        statute_id=statute_id,
+        scope="whole_statute",
+        effective=effective,
+        enacted=None,
+        valid_until=valid_until.isoformat(),
+        expires_on=expires_on_from_valid_until(valid_until).isoformat(),
+        source_provision=source_address,
+        source_version_id=statute_id,
+        source_hash=source_content_root,
+        source_span=None,
+        rule_id=RULE_FI_CHECKED_ORIGINAL_FIXED_DATE_EXPIRY,
+        source_text=(source_clause_text or "")[:500],
+        bound_kind="stated_expiry",
+        earlier_termination_possible=False,
+        epistemic_status="grammar_fact",
+    )
+    return FixedTermExtraction(
+        statute_id=statute_id,
+        bounds=(bound,),
+        diagnostics=(),
+        has_candidate=True,
+    )
+
+
+def combine_fixed_term_extractions(
+    primary: FixedTermExtraction,
+    additional: FixedTermExtraction | None,
+) -> FixedTermExtraction:
+    """Keep independently source-bound and timeline-extracted bounds together."""
+    if additional is None:
+        return primary
+    from lawvm.finland.statute_id import engine_statute_id
+
+    if engine_statute_id(additional.statute_id) != engine_statute_id(primary.statute_id):
+        raise ValueError("fixed-term extraction subjects differ")
+    additional_bounds = tuple(
+        bound
+        if bound.statute_id == primary.statute_id
+        else replace(bound, statute_id=primary.statute_id)
+        for bound in additional.bounds
+    )
+    additional_diagnostics = tuple(
+        diagnostic
+        if diagnostic.statute_id == primary.statute_id
+        else replace(diagnostic, statute_id=primary.statute_id)
+        for diagnostic in additional.diagnostics
+    )
+    return FixedTermExtraction(
+        statute_id=primary.statute_id,
+        bounds=(*primary.bounds, *additional_bounds),
+        diagnostics=(*primary.diagnostics, *additional_diagnostics),
+        has_candidate=primary.has_candidate or additional.has_candidate,
+    )
 
 
 def extract_fixed_term_bounds(

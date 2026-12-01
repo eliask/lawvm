@@ -1,7 +1,7 @@
 """Public provision-state seam API."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import cast, Any, TextIO, TYPE_CHECKING
 
@@ -20,7 +20,8 @@ from lawvm.provision_state_response import (
     CommittedSourceLocatorProvider,
     ProvisionStateSpecVersion,
     _CheckedBaseOverride,
-    build_provision_state_response,
+    _build_provision_state_response,
+    build_provision_state_response as build_provision_state_response,
     invalid_query_payload,
     invalid_provision_selector_payload,
     provision_query_diagnostic,
@@ -31,6 +32,7 @@ from lawvm.timeline_integrity import TimelineBreak
 
 if TYPE_CHECKING:
     from lawvm.finland.replay_products import ReplayProducts
+    from lawvm.finland.fixed_term_expiry import FixedTermExtraction
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +75,7 @@ class ProvisionStateRuntime:
                 query_type=query_type,
                 spec_version=self.spec_version,
             )
-        return build_provision_state_response(
+        return _build_provision_state_response(
             timelines=self.timelines,
             migration_events=self.migration_events,
             statute_id=self.statute_id,
@@ -92,9 +94,63 @@ class ProvisionStateRuntime:
             committed_source_locator_provider=self.committed_source_locator_provider,
             admission_context=self.absence_admission_context,
             required_effect_influence_account=self.required_effect_influence_account,
+            checked_original_fixed_term_expiry=self._original_expiry_for_query(),
             spec_version=self.spec_version,
             _checked_base_overrides=self._checked_base_overrides,
         )
+
+    def _original_expiry_for_query(self) -> "FixedTermExtraction | None":
+        return None
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class _ReplayBoundOriginalExpiry:
+    """Keep the original expiry within the runtime built from that replay."""
+
+    _read: Callable[[IRStatute, str], "FixedTermExtraction"] = field(
+        init=False, repr=False, compare=False,
+    )
+
+    def __init__(self) -> None:
+        raise TypeError("original expiry must be received from a checked replay")
+
+    @classmethod
+    def _receive(
+        cls, products: "ReplayProducts", base: IRStatute,
+    ) -> "_ReplayBoundOriginalExpiry | None":
+        from lawvm.finland.statute_id import engine_statute_id
+
+        extraction = products._checked_original_fixed_term_expiry
+        if extraction is None:
+            return None
+        receipt = products.genesis_base_seed_projection_receipt
+        if (
+            receipt is None
+            or receipt.base_statute_id != base.statute_id
+            or extraction.statute_id != base.statute_id
+        ):
+            raise ValueError("checked original expiry has a different base seed")
+
+        def read(query_base: IRStatute, statute_id: str) -> "FixedTermExtraction":
+            if query_base is not base or engine_statute_id(statute_id) != base.statute_id:
+                raise ValueError("checked original expiry has a different replay base")
+            return extraction
+
+        result = object.__new__(cls)
+        object.__setattr__(result, "_read", read)
+        return result
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ProvisionStateWithOriginalExpiry(ProvisionStateRuntime):
+    _original_expiry: _ReplayBoundOriginalExpiry
+
+    def __post_init__(self) -> None:
+        if type(self._original_expiry) is not _ReplayBoundOriginalExpiry:
+            raise TypeError("provision runtime must retain its checked original expiry")
+
+    def _original_expiry_for_query(self) -> "FixedTermExtraction":
+        return self._original_expiry._read(self.base, self.statute_id)
 
 
 def resolve_provision_state(
@@ -225,7 +281,14 @@ def compile_provision_state_runtime(
         statute_id=statute_id, timelines=scheduled.timelines,
     )
     absence_admission_context = master.products.absence_admission_context
-    return ProvisionStateRuntime(
+    original_expiry = _ReplayBoundOriginalExpiry._receive(master.products, base_ir)
+    if original_expiry is None:
+        runtime = ProvisionStateRuntime
+    else:
+        from functools import partial
+
+        runtime = partial(_ProvisionStateWithOriginalExpiry, _original_expiry=original_expiry)
+    return runtime(
         statute_id=statute_id,
         title=master.title,
         timelines=scheduled.timelines,
