@@ -313,7 +313,7 @@ class FinlandCheckedActualEnactedFixedDatePlan:
                 EffectiveTimeProgrammeConsumption,
             )
 
-            if type(self.programme_consumption) is not EffectiveTimeProgrammeConsumption:
+            if not _is_exact(self.programme_consumption, EffectiveTimeProgrammeConsumption):
                 raise TypeError(
                     "checked report programme consumption has the wrong species"
                 )
