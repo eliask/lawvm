@@ -40,14 +40,13 @@ The shadow lane in `parser_facade.py::ParserFacade(lane=GRAMMAR_SHADOW)` exists
 to prove parity of the grammar against the incumbent; promotion is gated by
 the curated shadow gate and downstream tests, not by accumulator pressure.
 
-## Production status when this plan was written (superseded)
-
-Historical: this section described the interim grammar-primary-with-fallback
-state. It is the record of what the plan was retiring.
-
 ## Outcome (2026-11-29, `a2c778a62`)
 
-The fallback is gone. What the code does now:
+The fallback is gone. Before `a2c778a62`, production was grammar-primary by
+default (`grammar_primary_enabled()` read `LAWVM_FI_NEW_PARSER`, default `1`),
+and an `OutOfScope` decline reached `surface_parse.parse` with only a string
+`ProductionParseResult.grammar_decline_reason` (property 1 above). What the code
+does now:
 
 * `parser_facade.parse_tokens_production(tokens, *, jolloin_renumber_pairs=None,
   source_text=None, ...)` calls `johtolause/grammar/parser.py::parse` and returns
@@ -152,10 +151,12 @@ When the promotion criterion holds, the retirement step is:
    `curated_cases.py`) is reviewed for any remaining incumbent-only rites.
 
 Status of these steps: 1-4 were carried out by `a2c778a62` (module, entry
-arguments and fallback arms are gone; the contract is the appendix). Step 5 was
-not done: `notes/REGEX_TO_GRAMMAR_MIGRATION.md` still names
-`johtolause/surface_parse.py` as its `normalize.py` fold target (ranked targets 2
-and 8). Step 6's fixture sweep is not audited here.
+arguments and fallback arms are gone; the contract is the appendix). Step 5's
+re-pointing is done: `notes/REGEX_TO_GRAMMAR_MIGRATION.md` ranked targets 2 and 8
+now name `johtolause/grammar/parser.py`. Its closing of the migration cluster is
+not: the re-pointing moved no code, and
+`_extract_root_replace_ops_from_body_fallback` and `parse_ops_title_fallback`
+are still in `normalize.py`. Step 6's fixture sweep is not audited here.
 
 ## Anti-patterns that block retirement
 
@@ -180,7 +181,7 @@ of the decline-rate metric:
 ## Reference pointers
 
 * **AGENTS.md §2.5** — the retirement-plan requirement this doc closes.
-* **`notes/REGEX_TO_GRAMMAR_MIGRATION.md` §76** ranked-target-2
+* **`notes/REGEX_TO_GRAMMAR_MIGRATION.md`** "Ranked Finland backlog" target 2
   ("`normalize.py` fallback cluster → the canonical johtolause grammar") —
   the cluster this retirement unblocks; the surface_parse.py deletion is the
   parallel track to the FI normalize fallback cluster fold.

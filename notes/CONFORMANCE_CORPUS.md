@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Largely-current, some stale refs. Kind: Normative (exemplar set). Fix line 427: `lawvm.finland.johtolause.test_peg_curated` is now `curated_cases.py` (consumer `tests/test_fi_peg_curated.py`). 'PEG' = legacy name for the canonical surface parser (johtolause/surface_parse.py). Duplicate `### 2.6` header. All cited statute exemplars + CLI commands otherwise valid.
+> **Status (2026-12-01):** Largely-current, some stale refs. Kind: Normative (exemplar set). The former `lawvm.finland.johtolause.test_peg_curated` module name no longer appears in the body: the curated data module is `lawvm/finland/johtolause/curated_cases.py`, and `tests/test_fi_peg_curated.py` consumes `CURATED_CASES` from `tests/fixtures/fi_curated_cases.py`. 'PEG' in the body is the legacy name of the Finnish surface parser (`peg3.py`, then `johtolause/surface_parse.py`, retired in `a2c778a62`); that parsing is now owned by `johtolause/grammar/parser.py`. No duplicate `### 2.6` header. Checked on 2026-12-01: these module names and the `###` numbering; the cited statute exemplars and CLI commands were not re-run.
 
 # Conformance Corpus
 

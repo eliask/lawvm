@@ -1,10 +1,10 @@
-> **Status (2026-06-22):** Current-with-noted-drift. Normative/living roadmap (governs AGENTS.md regex/recognizer doctrine = §1.11/§1.12, §2.4/§2.5 — NOT '§1.13', which does not exist). All 'PEG3'/'peg3.py' = now johtolause/surface_parse.py (regex-free; peg3.py deleted); stale peg3.py references in this doc's ranked-targets / implementation-order sections have been retargeted to the canonical path.
+> **Status (2026-12-01):** Current-with-noted-drift. Normative/living roadmap (governs AGENTS.md regex/recognizer doctrine = §1.11, §2.4/§2.5 — NOT '§1.13', which does not exist). Finnish surface parsing is owned by the token-native grammar `johtolause/grammar/parser.py` (entry `parse`, no regex), reached in production through `finland/parser_facade.parse_tokens_production`. 'PEG3'/'peg3.py' and its successor `johtolause/surface_parse.py` are both deleted (the surface parser retired in `a2c778a62`); mentions of them here are historical labels, not live owners. The grammar owning the parse does not close the migration work below: the Finland `normalize.py` and `johtolause_supplements` moves are still open.
 
 # Regex → Grammar Migration Roadmap
 
 Status: living roadmap. Synthesizes a codebase-grounded ChatGPT Pro review
 (2026-05-29) with the in-tree regex-grammar census (`.tmp/regex_grammar_census.md`).
-Governs how AGENTS.md §1.12 (regex-versus-recognizer) is applied across frontends.
+Governs how AGENTS.md §1.11 (no surface predicate authorizes legal state) and §2.4 (regex versus recognizer) are applied across frontends.
 
 ## The three-way split (authoritative)
 
@@ -42,7 +42,7 @@ bespoke-parser case.
 
 A fresh 7-cluster, per-site audit of `core/` (13 files) + `finland/` (~129 files), cross-checked by an independent non-Anthropic pass. **~1391 regex sites: 91 keep / 18 wrap / 25 move / 35 violation-flagged.** Headline: the architecture is healthy. The kernel holds no domain parser (one Finnish-idiom leak), the canonical surface parser is regex-free, the Legal Surface Graph lenses are regex-clean (0 violations), and the flagged "violations" are honest fallback/residue/oracle layers (mostly witnessed), not silent producers. **Do not do a big-bang migration** — most regex is benign-forever lexical/date/path/display and stays.
 
-### The firewall as a yes/no test (refines §1.12)
+### The firewall as a yes/no test (refines §1.11)
 
 A regex is an **outright violation** when raw statute / johtolause / transitional **prose is the sole evidence** for any of the six prime-directive facts: (a) action family (REPEAL/REPLACE/INSERT/MOVE), (b) target scope/ownership (chapter/section/momentti/kohta/luku/osa, or which sections a range absorbs), (c) lifecycle (expiry/commencement/validity-bound selection, repeal-vs-not), (d) saved/excepted effect (`lukuun ottamatta` / `siltä osin` / `jää voimaan`), (e) routing/applicability (which statute is affected), (f) drop/widen of a mutation. Date and citation **tokens** are not this; selecting *which* date is the bound or *which* unit is in scope is. Bright line: **if deleting the regex would force you to explain a legal operation differently, it is not lexical.**
 
@@ -73,7 +73,7 @@ No new domain regex may enter core.
 | Cluster | Sites | State | Notable |
 |---|---|---|---|
 | core | 42 | clean for regex | 1 leak (`tree_ops._FI_DEFINITION_INTRO_PHRASES`) + `selector.py` to fence |
-| johtolause | 95 | sound core, 3 piles | `surface_parse` regex-free (the model end-state); MOVE `clause_patterns` rows + `johtolause_supplements` + `api._TEXT_AMEND_RE`; `affected_statute` = the model (typed + morphology) |
+| johtolause | 95 | sound core, 3 piles | grammar (`grammar/parser.py`) regex-free (the model end-state); MOVE `clause_patterns` rows + `johtolause_supplements` + `api._TEXT_AMEND_RE`; `affected_statute` = the model (typed + morphology) |
 | references | 141 | good shape | bulk = stable citation/address lexers; MOVE `defined_terms`; EXTRACT eu embedded-repeal; cluster-wide WRAP gap |
 | legal_surface | 89 | **0 violations** | all `effect_execution_authorization=False`; WRAP the 3 producers (`enclosing_anaphora`, `norm_composition`, `delegation_parse`) |
 | apply_ops | 95 | benign | label/display normalization; the 1 prose-scope site (`apply_runtime_support`) already wrapped |
@@ -83,8 +83,8 @@ No new domain regex may enter core.
 ### Ranked Finland backlog (EV-ordered; targeted, shadow-mode, 0-delta gate)
 
 1. **`scope.py` scope-ownership** (MOVE, EV high) — answer from typed op target paths + witnesses; route address matching through `scan_legal_addresses`; extract the chapter-chunk verb-binding precedence as a policy. The canonical violation.
-2. **`normalize.py` fallback cluster → the canonical johtolause grammar** (MOVE, high) — fold the `*_FALLBACK_RE` discriminators into the token-native scan/surface parser; the grammar already exists, so this is low-risk-class, high-EV. (NB: the canonical surface parser is `johtolause/surface_parse.py`; the historical `peg3.py` predecessor was decomposed/renamed. The sanctioned §2.5 grammar-shadow retirement plan that will eventually delete `surface_parse.py` is documented in `notes/FI_JOHTOLAUSE_GRAMMAR_RETIREMENT_PLAN.md`.)
-3. **`johtolause_supplements` productions** (MOVE, high) — extract the `muutetaan`/`lisätään` verb-zone segmentation as a named policy; keep witnesses.
+2. **`normalize.py` fallback cluster → the canonical johtolause grammar** (MOVE, high; open) — fold the fallback discriminators into the token-native grammar where the evidence supports it; the body-structure fallback carries its own removal condition (ranked replacement target 8 below). (NB: the live surface parser is `johtolause/grammar/parser.py` — entry `parse`, regex-free — reached in production through `finland/parser_facade.parse_tokens_production`, whose `parser_lane` is `grammar_owned` or `grammar_declined`. The historical `peg3.py` predecessor and its successor `johtolause/surface_parse.py` are both deleted, the surface parser in `a2c778a62`; the sanctioned §2.5 retirement plan that deleted it is the historical record in `notes/FI_JOHTOLAUSE_GRAMMAR_RETIREMENT_PLAN.md`. No `*_FALLBACK_RE` name survives in `src/`; re-census this cluster before starting.)
+3. **`johtolause_supplements` productions** (MOVE, high; unresolved) — extract the `muutetaan`/`lisätään` verb-zone segmentation as a named policy; keep witnesses. The module is `finland/johtolause_supplements.py`, outside the `johtolause/` package, and still carries its regex anchors (`_INSERT_ITEM_RE` and siblings); no successor owner is named here.
 4. **`citation_routing` amendment-title grammar** (MOVE, med) — one typed title recognizer vs 5+ variants; gates corpus routing.
 5. **`vts.py` repeal-ordering + cut-point + name-exclusion** (EXTRACT/MOVE, med) — named recognizer over typed clause spans.
 6. **`references/defined_terms` definition-entry parser** (MOVE, high) — typed `DefinitionEntry` + explicit scope-ambiguity policy; the home for the core `tree_ops` de-leak.
@@ -133,10 +133,15 @@ The repo already has the right primitives: `core/regex_recognition_coverage.py` 
    `ee_instruction_waist.py` already defines the surface; route
    parser facts → EEParsedInstruction/EEInstructionWaist → LegalOperation.
    Decide later whether EEParsedInstruction converges with core ClauseSurface.
-8. **Finland `normalize.py` fallback cluster → fold into existing `johtolause/surface_parse.py`.** Code
-   docstrings historically said "FALLBACK: remove when PEG3 handles X"; the
-   canonical surface parser (`johtolause/surface_parse.py`) superseded the
-   deleted `peg3.py`. Lowest-risk recognizer win. (Census rank 1.)
+8. **Finland `normalize.py` fallback cluster → fold into the `johtolause` grammar (open).** Code
+   docstrings historically said "FALLBACK: remove when PEG3 handles X"; both
+   `peg3.py` and its successor `johtolause/surface_parse.py` are deleted, so
+   any fold now targets `johtolause/grammar/parser.py`. The one `FALLBACK:`
+   comment left in `normalize.py` (body-structure inference,
+   `_extract_root_replace_ops_from_body_fallback`) does not ask for a fold: it
+   says the inference may be irreducible, and allows removal only if the parser
+   (the comment still says PEG3) gains body-aware extraction, verified by a
+   bench on generic-lead amendments. (Census rank 1.)
 9. **EU XHTML affecting acts.** Replay reports the selected XHTML clause as a blocking
    extraction finding until a grammar can lower the enacted instruction.
 
@@ -199,9 +204,10 @@ keep in mind when touching either: FI `_expand_sec_range`/`_expand_sec_item`/
     sensor (encode rule-of-three in tooling, not memory).
 ```
 
-Plus the low-risk early win available now: fold Finland `normalize.py` fallbacks
-into `johtolause/surface_parse.py` (ranked-target-8-class work, but cleanest
-because the canonical surface parser exists and the code asks for it).
+Finland `normalize.py` fallbacks (ranked target 8) are not on this list: a fold
+would target the token-native `johtolause/grammar/parser.py`, but the remaining
+body-structure fallback comes out only once that parser gains body-aware
+extraction and a bench on generic-lead amendments supports it.
 
 ## Parser-smell inventory as standing sensor (step 10)
 
