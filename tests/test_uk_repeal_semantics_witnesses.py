@@ -249,7 +249,7 @@ def test_affecting_act_phrase_candidate_audits_selected_source_without_proving_p
     )
     diagnostics: list[dict[str, object]] = []
 
-    with Farchive(_DB_PATH) as archive:
+    with Farchive(_DB_PATH, readonly=True) as archive:
         witnesses = scan_repeal_semantics_affecting_act_phrase_candidates_for_statute(
             "ukpga/1992/41",
             archive,

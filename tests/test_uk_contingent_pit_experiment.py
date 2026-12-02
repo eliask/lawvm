@@ -215,7 +215,7 @@ def test_flag_off_store_is_empty(monkeypatch):
 
 
 # ── The authored file is well-formed and on disk where the loader expects ─────
-def test_authored_claim_file_exists_and_parses():
+def test_authored_claim_file_exists_and_parses(tmp_path):
     path = statute_claim_path(_STATUTE)
     assert path.exists(), f"authored claim file missing at {path}"
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -226,7 +226,11 @@ def test_authored_claim_file_exists_and_parses():
         for c in payload["claims"]
     )
     # Round-trip writer is stable (sorted keys) so authored claims diff cleanly.
+    # The authored store is read-only input, so the rewrite goes to scratch; it
+    # must land on the same store name and reproduce the authored bytes exactly.
     rewritten = write_manual_claims_for_statute(
-        _STATUTE, payload["claims"], store_dir=path.parent
+        _STATUTE, payload["claims"], store_dir=tmp_path
     )
-    assert rewritten == path
+    assert rewritten == statute_claim_path(_STATUTE, store_dir=tmp_path)
+    assert rewritten.name == path.name
+    assert rewritten.read_bytes() == path.read_bytes()
