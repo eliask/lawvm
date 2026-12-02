@@ -1,5 +1,6 @@
 """Source-owned lowering for UK terminology substitution tables."""
 
+import json
 from pathlib import Path
 import time
 
@@ -7,8 +8,9 @@ from lxml import etree as ET
 import pytest
 
 from lawvm.corpus_store import resolve_farchive_path
-from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.canonicalize import (
@@ -585,18 +587,104 @@ def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> N
         )
 
 
+_QUOTED_OMISSION_RULE_ID = "uk_effect_schedule_list_entry_quoted_word_omission_rejected"
+
+
 def test_source_definition_entry_text_classifier_does_not_widen_bare_word_edit() -> None:
     operations, records = _compile(
         _definition_entry_source_root('In Schedule 1, omit “old” and insert “new”.'),
         _effect(affected_provisions="Sch. 1", effect_type="words omitted"),
     )
-    assert len(operations) == 1
-    assert operations[0].target.path == (("schedule", "1"),)
+    assert operations == []
+    blocking = [row for row in records if row.get("blocking") is True]
+    assert [row.get("rule_id") for row in blocking] == [_QUOTED_OMISSION_RULE_ID]
+    assert blocking[0]["reason_code"] == "quoted_word_omission_is_not_schedule_entry_repeal"
+    assert blocking[0]["strict_disposition"] == "block"
     assert not any(
         isinstance(rule_id := row.get("rule_id"), str)
         and rule_id.startswith("uk_effect_source_definition_entry_")
         for row in records
     )
+
+
+def _schedule_list_entry_statute(label: str, entry_texts: tuple[str, ...]) -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label=label,
+                children=tuple(
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=text) for text in entry_texts
+                ),
+            ),
+        ),
+    )
+
+
+def _replay_entries(base: IRStatute, operations: list[LegalOperation]) -> tuple[list[str], list[str]]:
+    adjudications: list[CompileAdjudication] = []
+    replayed = UKReplayPipeline(Path(".")).apply_ops(
+        base, operations, adjudications_out=adjudications
+    )
+    return (
+        [str(entry.text or "") for entry in replayed.supplements[0].children],
+        [row.kind for row in adjudications],
+    )
+
+
+def test_quoted_omission_operand_guard_binds_replay_schedule_entry_deletion() -> None:
+    """Replay would delete the entry a quoted omission operand names a prefix of.
+
+    Lowering blocks the operand, so the compiled operation list is empty and
+    replay keeps every entry. Replaying the selector lowering refuses shows the
+    relation that guard protects at the consumer performing the deletion: the
+    entry whose text starts with the operand disappears, and the neighbours
+    stay.
+    """
+    operations, _records = _compile(
+        _definition_entry_source_root('In Schedule 1, omit “old” and insert “new”.'),
+        _effect(affected_provisions="Sch. 1", effect_type="words omitted"),
+    )
+    assert operations == []
+    base = _schedule_list_entry_statute("1", ("old words forming an entry", "Police Area", "Keep me"))
+
+    guarded_entries, guarded_adjudications = _replay_entries(base, operations)
+    assert guarded_entries == ["old words forming an entry", "Police Area", "Keep me"]
+    assert guarded_adjudications == []
+
+    unguarded = LegalOperation(
+        op_id="uk_test_unguarded_quoted_omission_operand_repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        provenance_tags=(
+            "schedule_list_entry_repeal_selector:"
+            + json.dumps(
+                {
+                    "rule_id": "uk_effect_schedule_list_entry_repeal",
+                    "anchors": ["old"],
+                    "source_anchor_form": "quoted_omission_operand",
+                }
+            ),
+        ),
+    )
+    unguarded_entries, unguarded_adjudications = _replay_entries(base, [unguarded])
+    assert unguarded_entries == ["Police Area", "Keep me"]
+    assert unguarded_adjudications == ["uk_replay_schedule_list_entry_repeal_resolved"]
+
+    named_operations, _named_records = _compile(
+        _definition_entry_source_root("a omit the entry for “NHS Health Scotland”, and"),
+        _effect(affected_provisions="Sch. 3", effect_type="words omitted"),
+    )
+    assert [operation.action for operation in named_operations] == [StructuralAction.REPEAL]
+    named_base = _schedule_list_entry_statute("3", ("Police Area", "NHS Health Scotland", "Keep me"))
+
+    named_entries, named_adjudications = _replay_entries(named_base, named_operations)
+    assert named_entries == ["Police Area", "Keep me"]
+    assert named_adjudications == ["uk_replay_schedule_list_entry_repeal_resolved"]
 
 
 @pytest.mark.skipif(
