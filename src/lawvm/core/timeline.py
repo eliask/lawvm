@@ -61,7 +61,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.core.statute_facets import is_statute_title_address, statute_title_address
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
-from lawvm.core.temporal import TemporalEvent
+from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
     _address_prefix_matches,
@@ -152,6 +152,7 @@ from lawvm.core.timeline_occurrence import (
     CommittedContributionVersionProducer,
     TimelineProducedVersionOutputRole,
     TimelineProducedVersionRow,
+    TimelineSuccessorEnrichmentTransformation,
     TimelineVersionProductionJoin,
     TimelineMapWorkspace,
     _iter_timeline_base_seed_nodes,
@@ -6118,6 +6119,104 @@ def _retained_singular_checked_influence_root(
     return root
 
 
+def _applied_base_child_scope_end(
+    compiled: TimelineCompilationResult, base: IRStatute, as_of: str,
+) -> StandaloneEventReplaceVersion | None:
+    """Receive the bounded case of one exact end in an otherwise carried base subtree."""
+    finish = compiled.finish_bundle
+    index = compiled.version_index_account
+    history = compiled.complete_history_input_account
+    inputs = compiled.input_account
+    if (
+        finish is None or index is None or history is None or inputs is None
+        or len(finish.standalone_event_applications) != 1
+        or index.execution_account.complete_history_input_account is not history
+        or inputs.migration_event_count or not inputs.complete()
+        or inputs.label_normalization_policy_id is not None
+    ):
+        return None
+    application, = finish.standalone_event_applications
+    batch = application.planning_outcome
+    if type(batch) is not StandaloneEventWriteBatch or len(batch.writes) != 1:
+        return None
+    write, = batch.writes
+    subject = batch.request.subject
+    event = subject.event
+    if type(write) is not StandaloneEventReplaceVersion or type(subject) is not StandaloneEventOperationlessWriterSubject:
+        return None
+    address = write.address
+    if (
+        event.kind != "expire" or event.source is None or not event.source.statute_id
+        or event.activation_rule is not None
+        or not event.expires or event.expires > as_of
+        or event.scope != TemporalScope(target_statute=base.statute_id, exact_addresses=(address,))
+        or address.parent() is None or address.root is not None or address.special or address.ordinals
+        or write.successor_version.expires != event.expires or write.successor_version.applicability
+    ):
+        return None
+    ref = subject.event_producer.event_occurrence_ref
+    execution = index.execution_account
+    coordinate = ref.occurrence_coordinate
+    if (
+        batch.request.input_population.authority_selection_population.complete_history_input_account is not history
+        or not 0 <= coordinate < len(execution.event_executions)
+        or execution.event_executions[coordinate].occurrence_ref != ref
+        or execution.event_executions[coordinate].event_application is not application
+        or execution.original_temporal_events[coordinate] is not event
+        or write.event_subject is not subject
+    ):
+        return None
+    receipt, = application.transformation_receipts
+    transformation = receipt.transformation
+    if (
+        type(transformation) is not TimelineSuccessorEnrichmentTransformation
+        or transformation.writer_subject is not subject or transformation.address != address
+        or transformation.successor_version is not write.successor_version
+        or transformation.predecessor_output_occurrence_id != write.expected_predecessor_output_id
+        or transformation.predecessor_version_commitment != write.expected_predecessor_version_commitment
+        or transformation.changed_fields != ("expires", "variant_kind")
+        or not any(existing is receipt for existing in finish.transformation_receipts)
+    ):
+        return None
+
+    # Join the writer's exact successor slot to the finished occurrence.
+    ended_rows = tuple(row for row in finish.produced_version_population.rows if row.address == address)
+    if len(ended_rows) != 1:
+        return None
+    row, = ended_rows
+    if (
+        type(row.producer) is not BaseVersionProducer
+        or row.initial_version is not transformation.predecessor_version
+        or row.final_version is not transformation.successor_version
+        or row.output_key.key_root != transformation.successor_output_occurrence_id
+        or compiled.timelines.keys() != finish.timelines.keys()
+        or timeline_identity_hash(_timeline_input_base_projection(base)) != inputs.base_root
+    ):
+        return None
+
+    def touches_scope(locus: LegalAddress) -> bool:
+        return locus.has_prefix(address) or address.has_prefix(locus)
+
+    # Compare the entire relevant serving population with the applied prestate.
+    # Any additional or changed ancestor/descendant could carry authored wording.
+    prestate = {
+        snapshot.address: snapshot.outputs for snapshot in batch.request.timeline_snapshots
+        if touches_scope(snapshot.address)
+    }
+    for locus, timeline in compiled.timelines.items():
+        if timeline is not finish.timelines[locus]:
+            return None
+        if not touches_scope(locus):
+            continue
+        outputs = prestate.pop(locus, ())
+        if len(outputs) != 1 or outputs[0].output_role is not TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
+            return None
+        expected = row.final_version if locus == address else outputs[0].version
+        if timeline.versions != (expected,):
+            return None
+    return write if not prestate else None
+
+
 def materialize_compiled_pit_ex(
     compiled: TimelineCompilationResult,
     as_of: str,
@@ -6242,7 +6341,13 @@ def materialize_compiled_pit_ex(
         raise ValueError(
             "influence account and compile result name different affected works"
         )
-    return materialize_pit_ex(
+    scope_end = None
+    if (
+        base is not None and timelines is None and territory is None and query_type == "governing"
+        and label_norm is None and not expires_as_of and not migration_events and lineage_plan is None
+    ):
+        scope_end = _applied_base_child_scope_end(compiled, base, as_of)
+    return _materialize_pit_ex_captured(
         compiled.timelines if timelines is None else timelines,
         as_of,
         base=base,
@@ -6255,6 +6360,8 @@ def materialize_compiled_pit_ex(
         admission_context=compiled.absence_admission_context,
         version_index_account=compiled.version_index_account,
         required_effect_influence_account=compiled.required_effect_influence_account,
+        _standalone_scope_end=scope_end,
+        _scope_end_compilation_issues=compiled.issues if scope_end is not None else (),
     )
 
 
@@ -8696,6 +8803,8 @@ def _materialize_pit_ex_captured(
     ) = None,
     version_deltas: tuple[TimelineVersionDelta, ...] | None = None,
     *,
+    _standalone_scope_end: StandaloneEventReplaceVersion | None = None,
+    _scope_end_compilation_issues: tuple[TimelineIssue, ...] = (),
     _raw_query_observation: TimelineRawQueryObservation | TimelineRawQueryRejection | None = None,
     _receiving_subject: VerifiedParentReceivingSubject | None = None,
     _iter_seed_nodes: Callable[
@@ -9521,6 +9630,7 @@ def _materialize_pit_ex_captured(
                 )
                 if (
                     temporary_expiry
+                    and (_standalone_scope_end is None or addr != _standalone_scope_end.address)
                     and parent_addr.leaf_kind() in {"section", "chapter", "part"}
                     and parent_v
                     and parent_v.variant_kind == "permanent"
@@ -9691,6 +9801,17 @@ def _materialize_pit_ex_captured(
                 "temporary_ancestor_masks_permanent_descendant",
             )
 
+    if _standalone_scope_end is not None:
+        end_address = _standalone_scope_end.address
+        # These rows were checked as unchanged base descendants of the ended
+        # occurrence. They cannot bring the ended ancestor back into the tree.
+        ended_descendants = [
+            addr for addr in active_versions if addr != end_address and addr.has_prefix(end_address)
+        ]
+        for addr in sorted(ended_descendants, key=legal_address_sort_key):
+            _filter_selected_address(addr, "applied_standalone_scope_end")
+        issues.extend(issue for issue in _scope_end_compilation_issues if issue.blocking)
+
     # Step 2-3: Build body by overlaying onto base (preserves unlabeled nodes)
     # or reconstructing from timeline entries when no base is available.
     # Body and supplement assembly receive disjoint address maps. The seed
@@ -9778,6 +9899,7 @@ def _materialize_pit_ex_captured(
         active=active,
         active_versions=active_versions,
         already_tombstoned=presence_repeal_addresses,
+        scope_end=_standalone_scope_end,
     )
     temporary_expiry_check = check_temporary_expiry_presence_account(
         temporary_expiry_account,
@@ -9792,6 +9914,7 @@ def _materialize_pit_ex_captured(
         materialized=statute,
         repeal_tombstone_addresses=presence_repeal_addresses,
         migration_events=migration_events,
+        scope_end=_standalone_scope_end,
     )
     temporary_expiry_tombstones: tuple[TombstoneRecord, ...] = ()
     if temporary_expiry_account.complete() and temporary_expiry_check.valid:

@@ -18,6 +18,7 @@ from lawvm.core.timeline_lineage import (
 from lawvm.core.timeline_selection import select_active_version_ex
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline_results import Timelines
+from lawvm.core.timeline_occurrence import StandaloneEventReplaceVersion
 from lawvm.core.temporary_expiry_presence import (
     TemporaryExpiryPresenceAccount,
     TemporaryExpiryPresenceResidualCode,
@@ -158,6 +159,7 @@ def _derive_expected_rows(
     materialized: IRStatute,
     repeal_tombstone_addresses: Iterable[LegalAddress],
     migration_events: tuple[MigrationEvent, ...],
+    scope_end: StandaloneEventReplaceVersion | None,
 ) -> _ExpectedRowsResult:
     """Re-select candidates from typed timelines without calling the producer."""
 
@@ -294,6 +296,12 @@ def _derive_expected_rows(
             blocked_addresses.add(projected)
             continue
         source = version.source
+        if (
+            scope_end is not None
+            and source_address == projected == scope_end.address
+            and version == scope_end.successor_version
+        ):
+            source = scope_end.event_subject.event.source
         if source is None or not source.statute_id:
             issues.append("temporary_expiry_unsourced_version")
             blocked_addresses.add(projected)
@@ -353,6 +361,7 @@ def check_temporary_expiry_presence_account(
     materialized: IRStatute,
     repeal_tombstone_addresses: Iterable[LegalAddress] = (),
     migration_events: tuple[MigrationEvent, ...] = (),
+    scope_end: StandaloneEventReplaceVersion | None = None,
 ) -> TemporaryExpiryPresenceCheckResult:
     """Recompute the candidate population and exact PIT absence independently."""
 
@@ -390,6 +399,7 @@ def check_temporary_expiry_presence_account(
         materialized=materialized,
         repeal_tombstone_addresses=repeal_tombstone_addresses,
         migration_events=migration_events,
+        scope_end=scope_end,
     )
     issues.extend(expected_issues)
     if account.rows != expected_rows:

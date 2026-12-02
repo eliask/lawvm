@@ -439,43 +439,130 @@ def test_terminated_slot_cannot_supply_a_replacement_with_or_without_a_disjoint_
             ).coverage.violation == 1
 
 
-@pytest.mark.parametrize("day", ["2021-01-30", "2021-02-01"])
-@pytest.mark.parametrize("replace_descendant", [False, True])
-def test_standalone_scope_end_blocks_absent_child_and_its_descendants(
-    day: str, replace_descendant: bool,
-) -> None:
+@pytest.fixture
+def standalone_scope_end_base() -> IRStatute:
     base = _small_statute()
     section, sibling = base.body.children
-    child_address = LegalAddress(path=(("section", "1"), ("subsection", "1")))
     paragraph = IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="Eka kohta.")
     child = dc_replace(section.children[0], children=(paragraph,))
     section = dc_replace(section, children=(child,))
-    base = dc_replace(base, body=dc_replace(base.body, children=(section, sibling)))
+    return dc_replace(base, body=dc_replace(base.body, children=(section, sibling)))
+
+
+def test_standalone_scope_end_is_readable_as_absence(standalone_scope_end_base: IRStatute) -> None:
+    base = standalone_scope_end_base
+    section, sibling = base.body.children
+    address = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    end = "2021-01-30"
+    compiled = compile_timelines_ex(base, [], temporal_events=(_writer_scope_end(base, address, end),))
+    assert not compiled.issues
+    before = require_materialized_statute(
+        materialize_compiled_pit_ex(compiled, "2021-01-29", base=base), consumer="test",
+    )
+    assert before.body.children == (section, sibling)
+    assert "Eka momentti." in irnode_to_text(before.body)
+    assert "Eka kohta." in irnode_to_text(before.body)
+
+    without_end = require_materialized_statute(
+        materialize_compiled_pit_ex(compile_timelines_ex(base, []), end, base=base), consumer="test",
+    )
+    assert without_end.body.children == (section, sibling)
+
+    result = materialize_compiled_pit_ex(compiled, end, base=base)
+    after = require_materialized_statute(result, consumer="test")
+    assert after.body.children == (dc_replace(section, children=()), sibling)
+    assert result.materialization_status == "materialized"
+    account = result.temporary_expiry_presence_account
+    assert account is not None and account.complete()
+    row, = account.rows
+    assert (row.source_address, row.address, row.source_statute, row.expires) == (address, address, "2021/1", end)
+    tombstone, = result.tombstones
+    assert (tombstone.address, tombstone.disposition) == (address, "temporary_expiry")
+
+
+@pytest.mark.parametrize("substitution", [
+    "copied_application", "foreign_attempt", "different_cutoff", "different_scope", "copied_version",
+])
+def test_standalone_scope_end_requires_same_compilation_evidence(
+    standalone_scope_end_base: IRStatute, substitution: str,
+) -> None:
+    base = standalone_scope_end_base
+    address = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    end = "2021-01-30"
+    compiled = compile_timelines_ex(base, [], temporal_events=(_writer_scope_end(base, address, end),))
+    finish = compiled.finish_bundle
+    assert finish is not None
+    if substitution == "copied_version":
+        timeline = compiled.timelines[address]
+        version, = timeline.versions
+        compiled = dc_replace(compiled, timelines={
+            **compiled.timelines, address: dc_replace(timeline, versions=(dc_replace(version),)),
+        })
+    else:
+        applied, = finish.standalone_event_applications
+        if substitution == "copied_application":
+            replacement = dc_replace(applied)
+        else:
+            cutoff = "2021-01-31" if substitution == "different_cutoff" else end
+            scope = LegalAddress(path=(("section", "2"),)) if substitution == "different_scope" else address
+            foreign = compile_timelines_ex(base, [], temporal_events=(_writer_scope_end(base, scope, cutoff),))
+            assert foreign.finish_bundle is not None
+            replacement, = foreign.finish_bundle.standalone_event_applications
+        compiled = dc_replace(compiled, finish_bundle=dc_replace(finish, standalone_event_applications=(replacement,)))
+
+    result = materialize_compiled_pit_ex(compiled, end, base=base)
+    with pytest.raises(MaterializationUnavailableError) as refusal:
+        require_materialized_statute(result, consumer="test")
+    assert "timeline.temporary_expiry_presence_account_invalid" in refusal.value.blocking_rule_ids
+    assert not result.tombstones
+    assert result.temporary_expiry_presence_account is not None
+    assert not result.temporary_expiry_presence_account.rows
+
+
+@pytest.mark.parametrize("day", ["2021-01-30", "2021-02-01"])
+@pytest.mark.parametrize("replace_descendant", [False, True])
+@pytest.mark.parametrize("separate_failure", [False, True])
+def test_standalone_scope_end_blocks_absent_child_and_its_descendants(
+    standalone_scope_end_base: IRStatute, day: str, replace_descendant: bool, separate_failure: bool,
+) -> None:
+    base = standalone_scope_end_base
+    child = base.body.children[0].children[0]
+    paragraph, = child.children
+    child_address = LegalAddress(path=(("section", "1"), ("subsection", "1")))
     target = LegalAddress(path=(*child_address.path, ("paragraph", "1"))) if replace_descendant else child_address
     replacement = _writer_operation(
         "replace-after-end", target, statute="2021/2", effective=day, action=StructuralAction.REPLACE,
         payload=dc_replace(paragraph if replace_descendant else child, text="Unauthorized wording"),
     )
-    compiled = compile_timelines_ex(base, [replacement], temporal_events=(
-        _writer_scope_end(base, child_address, "2021-01-30"), _writer_commencement(base, replacement),
+    operations = [replacement]
+    other = LegalAddress(path=(("section", "3"),))
+    if separate_failure:
+        operations.append(_writer_operation(
+            "replace-different-vacancy", other, statute="2021/3", effective=day, action=StructuralAction.REPLACE,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="3", text="Separate unauthorized wording"),
+        ))
+    compiled = compile_timelines_ex(base, operations, temporal_events=(
+        _writer_scope_end(base, child_address, "2021-01-30"),
+        *(_writer_commencement(base, op) for op in operations),
     ))
-    issue, = compiled.issues
-    assert (issue.rule_id, issue.address, issue.source_statute, issue.blocking) == (
-        "timeline.missing_replace_target", target, "2021/2", True,
-    )
+    expected = {("timeline.missing_replace_target", target, "2021/2")}
+    if separate_failure:
+        expected.add(("timeline.missing_replace_target", other, "2021/3"))
+    assert {(i.rule_id, i.address, i.source_statute) for i in compiled.issues if i.blocking} == expected
     assert len(compiled.timelines[target].versions) == 1
     before = require_materialized_statute(
         materialize_compiled_pit_ex(compiled, "2021-01-29", base=base), consumer="test",
     )
     assert "Eka kohta." in irnode_to_text(before.body)
     result = materialize_compiled_pit_ex(compiled, day, base=base)
-    # The existing expiry projection cannot certify the retained template.
-    # An unauthorized replacement must not turn it into a clean result.
     with pytest.raises(MaterializationUnavailableError) as refusal:
         require_materialized_statute(result, consumer="test")
-    assert any(issue.kind == "temporary_expiry_presence_account_invalid" for issue in refusal.value.issues)
-    assert "Unauthorized wording" not in irnode_to_text(result.statute.body)
-    assert any(node.label == "2" and node.text == "Toinen pykala." for node in result.statute.body.children)
+    assert {(i.rule_id, i.address, i.source_statute) for i in refusal.value.issues if i.blocking} == expected
+    account = result.temporary_expiry_presence_account
+    assert account is not None and account.complete()
+    assert tuple(row.address for row in account.rows) == (child_address,)
+    section, sibling = base.body.children
+    assert result.statute.body.children == (dc_replace(section, children=()), sibling)
 
 
 @pytest.mark.parametrize("predecessor", ["temporary", "carry", "node_only", "complete", "insert", "same_day_complete"])

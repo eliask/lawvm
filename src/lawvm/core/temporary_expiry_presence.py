@@ -1,10 +1,9 @@
 """Bounded account for provisions that disappear solely at temporary expiry.
 
-This owner is deliberately narrower than the general occupancy vocabulary.  It
-accounts for one materialization fact: a sourced temporary version has expired,
-no eligible version remains at the exact PIT address, and the absence is
-surfaced as evidence for the downstream tombstone projection.  The account is
-not a replay permit, a lifecycle store, or an original-enactment claim.
+This owner accounts for one materialization fact: an expired temporary version
+or a checked standalone end left no eligible version at the exact PIT address.
+The checked row supplies evidence for the downstream tombstone projection. The
+account is not a replay permit, a lifecycle store, or an original-enactment claim.
 """
 
 import datetime as dt
@@ -20,9 +19,11 @@ from lawvm.core.timeline_addresses import (
     legal_address_identity_token,
     legal_address_sort_key,
 )
+from lawvm.core.timeline_occurrence import StandaloneEventReplaceVersion
 from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root
+
 
 TEMPORARY_EXPIRY_PRESENCE_SCHEMA = "lawvm.temporary_expiry_presence_account.v1"
 TEMPORARY_EXPIRY_PRESENCE_RULE_ID = "core.temporary_expiry_presence.v1"
@@ -438,6 +439,7 @@ def build_temporary_expiry_presence_account(
     active: Mapping[LegalAddress, IRNode | None],
     active_versions: Mapping[LegalAddress, ProvisionVersion],
     already_tombstoned: Collection[LegalAddress],
+    scope_end: StandaloneEventReplaceVersion | None = None,
 ) -> TemporaryExpiryPresenceAccount:
     """Build the closed account from typed materialization candidates."""
 
@@ -544,6 +546,13 @@ def build_temporary_expiry_presence_account(
         if active.get(projected_address) is not None or active_versions.get(projected_address) is not None:
             continue
         source = version.source
+        if (
+            scope_end is not None
+            and candidate.source_address == projected_address == scope_end.address
+            and version == scope_end.successor_version
+        ):
+            # The end act witnesses absence, not the creation of the wording.
+            source = scope_end.event_subject.event.source
         if source is None or not source.statute_id:
             residuals.append(
                 TemporaryExpiryPresenceResidual(
