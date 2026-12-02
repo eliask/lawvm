@@ -246,6 +246,7 @@ def main(args) -> None:
             parent_id=sid,
             mode="legal_pit",
             as_of=as_of,
+            _dated_whole_work_show_amendment_policy=bool(as_of) and not address,
             quiet=True,
         ),
         sinks=ReplayXmlSinks(replay_meta_out=replay_meta),

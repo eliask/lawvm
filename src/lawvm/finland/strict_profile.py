@@ -44,3 +44,19 @@ FINLAND_INGESTION_V1: StrictProfile = StrictProfile(
     allows_word_substitution=True,
     allows_source_correction_rules=True,
 )
+
+
+# Review-only selected-amendment policy for dated whole-work show. Pin the
+# compiler settings independently of the provision and replay presets.
+FINLAND_DATED_WHOLE_WORK_SHOW_V1: StrictProfile = StrictProfile(
+    name="finland_dated_whole_work_show_v1",
+    requires_explicit_effective_date=False,
+    allows_target_guessing=False,
+    allows_omission_expansion=False,
+    allows_uncovered_body_recovery=False,
+    allows_fallback_whole_section_replace=False,
+    allows_estimated_dates=True,
+    allows_context_dependent_anchor_resolution=False,
+    allows_word_substitution=True,
+    allows_source_correction_rules=True,
+)

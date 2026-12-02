@@ -10,6 +10,9 @@ from lxml import etree
 
 if TYPE_CHECKING:
     from lawvm.finland.process_frontend_normalization import FrontendNormalizationCapture
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
+    )
     from lawvm.finland.source_revision_physical_occurrence import (
         FinlandSourceFormulaOccurrenceAccount,
     )
@@ -2013,6 +2016,48 @@ def _original_process_custody_admits_influence_only_absence(
     return True
 
 
+def _matches_reviewed_primary_amendment_use(
+    plan: ReplayPlan,
+    amendment_id: str,
+    slot: "FinlandParentSourcePlanSlot",
+    handoff: "FinlandSelectedFamilyProcessHandoffBundle",
+) -> bool:
+    """Check this invocation's selected bytes and use against its frozen slot."""
+    from lawvm.finland.compiler_source_selection.requirement import (
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    )
+    from lawvm.finland.compiler_source_selection.universe import (
+        reviewed_farchive_content_commitment,
+    )
+
+    work_binding = plan.ctx.work_identity_binding
+    selection = handoff.selection_computation
+    selected_input = handoff.staged_admission.input_computation.input
+    if (
+        work_binding is None
+        or selection.requirement_set != FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
+        or selection.selected_set is None
+        or selected_input is None
+    ):
+        return False
+
+    use = selected_input.selected_use
+    (requirement,) = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.requirements
+    reviewed_revision = reviewed_farchive_content_commitment(
+        selection.requirement_set.claim.tip_pin, requirement.work_binding_amending,
+    )
+    return (
+        selection.selected_set.selected_uses == (use,)
+        and use.requirement_id == requirement.requirement_id
+        and amendment_id == slot.source_work_id == requirement.work_binding_amending
+        and use.selected_amendment_id == use.work_binding_amending == amendment_id
+        and plan.parent_id == slot.source_parent_id == requirement.work_binding_affected
+        and use.work_binding_affected == work_binding.engine_work_id == plan.parent_id
+        and reviewed_revision == (use.content_digest, use.selected_revision_id)
+        and selected_input.content_digest_matches_selected_use()
+    )
+
+
 def execute_replay_plan(
     plan: ReplayPlan,
     *,
@@ -2057,6 +2102,7 @@ def execute_replay_plan(
     retain_history_composition_process_evidence: bool = False,
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = (),
     _ordinary_cli_bound_amendment_policy: bool = False,
+    _dated_whole_work_show_amendment_policy: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     if type(retain_history_composition_process_evidence) is not bool:
@@ -3012,49 +3058,31 @@ def execute_replay_plan(
             parent_id=plan.parent_id,
         )
         amendment_strict_profile = strict_profile
-        work_binding = plan.ctx.work_identity_binding
-        if (
+        provision_cli = (
             _ordinary_cli_bound_amendment_policy
-            and strict_profile is None
             and plan.replay_mode == "official_consolidation"
+        )
+        dated_whole_work_show = (
+            _dated_whole_work_show_amendment_policy and plan.replay_mode == "legal_pit"
+        )
+        if (
+            (provision_cli or dated_whole_work_show)
+            and strict_profile is None
             and plan.expression_lane is None
             and parent_slot is not None
-            and work_binding is not None
             and compiler_source_handoff is not None
+            and _matches_reviewed_primary_amendment_use(
+                plan, mid, parent_slot, compiler_source_handoff,
+            )
         ):
-            from lawvm.finland.compiler_source_selection.requirement import (
-                FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
-            )
-            from lawvm.finland.compiler_source_selection.universe import (
-                reviewed_farchive_content_commitment,
-            )
-            from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+            if provision_cli:
+                from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 
-            selection = compiler_source_handoff.selection_computation
-            selected_input = compiler_source_handoff.staged_admission.input_computation.input
-            if (
-                selection.requirement_set == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
-                and selection.selected_set is not None
-                and selected_input is not None
-            ):
-                use = selected_input.selected_use
-                (requirement,) = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.requirements
-                reviewed_revision = reviewed_farchive_content_commitment(
-                    selection.requirement_set.claim.tip_pin, requirement.work_binding_amending,
-                )
-                # Same admitted bytes and selected use that this invocation receives.
-                # The original and all history/value checks run on their existing paths.
-                if (
-                    selection.selected_set.selected_uses == (use,)
-                    and use.requirement_id == requirement.requirement_id
-                    and mid == parent_slot.source_work_id == requirement.work_binding_amending
-                    and use.selected_amendment_id == use.work_binding_amending == mid
-                    and plan.parent_id == parent_slot.source_parent_id == requirement.work_binding_affected
-                    and use.work_binding_affected == work_binding.engine_work_id == plan.parent_id
-                    and reviewed_revision == (use.content_digest, use.selected_revision_id)
-                    and selected_input.content_digest_matches_selected_use()
-                ):
-                    amendment_strict_profile = FINLAND_INGESTION_V1
+                amendment_strict_profile = FINLAND_INGESTION_V1
+            elif dated_whole_work_show:
+                from lawvm.finland.strict_profile import FINLAND_DATED_WHOLE_WORK_SHOW_V1
+
+                amendment_strict_profile = FINLAND_DATED_WHOLE_WORK_SHOW_V1
         from lawvm.finland.subsection_context_account import SparseReplacementReplayPrefix
 
         def capture_sparse_replay_prefix(

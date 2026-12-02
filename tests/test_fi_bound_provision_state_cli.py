@@ -1,21 +1,30 @@
-"""Exact-archive regression for the review-only i16040 CLI policy."""
+"""Exact-archive regressions for the separately bound Finnish CLI policies."""
 
 import json
 import os
+import re
+from copy import copy
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
 from lawvm.core.phase_result import PhaseResult
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland import amendment_index, process_pipeline, replay_entrypoint
+from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+    FinlandSelectedUnitPartitionAgreement,
+)
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.process_result_builder import FinlandProcessPhaseResult, ProcessAmendmentSinks
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.statute import ReplayResult, ReplayState
-from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+from lawvm.finland.strict_profile import (
+    FINLAND_DATED_WHOLE_WORK_SHOW_V1,
+    FINLAND_INGESTION_V1,
+)
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.provision_state import (
     _checked_base_overrides,
@@ -23,6 +32,7 @@ from lawvm.provision_state import (
     resolve_provision_state,
 )
 from lawvm.runtime_frame_reserve import cli_main
+from lawvm.tools import show
 
 _AMENDMENT_URI = "finlex://sd/2026/87/fin/main.xml"
 _AMENDMENT_DIGEST = "5945a7a544d7a9db67c4099a4712539d13c034eda8a5a1e23abefe8c2e3a23ae"
@@ -454,3 +464,175 @@ def test_same_instant_checked_replacement_accounts_for_changed_descendant_presen
     assert result["version"] is None
     absent = runtime.resolve(provision="section:2/subsection:999", as_of="2021-04-30")
     assert absent["provision_status"] == "address_not_found"
+
+
+def _run_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
+    monkeypatch.setattr("sys.argv", ["lawvm", *args])
+    cli_main()
+
+
+def _archived_section_wording(work: str) -> dict[str, str]:
+    store = get_corpus_store(readonly=True)
+    try:
+        data = store.read_source(work)
+        assert data is not None
+    finally:
+        store.close()
+    root = ElementTree.fromstring(data)
+    sections = {}
+    for node in root.findall(".//{*}section"):
+        number = node.findtext("{*}num")
+        heading = node.findtext("{*}heading")
+        assert number is not None and heading is not None
+        # Compare body wording without the list markers elided by pretty show.
+        paragraphs = ["".join(p.itertext()) for p in node.iterfind(".//{*}p")]
+        wording = " ".join((number, heading, *paragraphs))
+        sections[node.attrib["eId"].removeprefix("sec_")] = " ".join(wording.split())
+    return sections
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(
+    ("day", "selected_work"), [("2026-01-25", "2023/127"), ("2026-01-26", "2026/87")],
+)
+def test_dated_show_selects_checked_whole_work(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    day: str,
+    selected_work: str,
+) -> None:
+    results: list[ReplayResult] = []
+    replay = show.replay_xml
+
+    def observe(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        result = replay(request=request, sinks=sinks)
+        assert result is not None
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(show, "replay_xml", observe)
+    _run_cli(monkeypatch, "show", "2023/127", "--as-of", day)
+    emitted = capsys.readouterr()
+    assert emitted.err == ""
+    sections = re.split(r"(?m)^([1-9]) § ", emitted.out)
+    assert sections[1::2] == [str(label) for label in range(1, 10)]
+    rendered = dict(zip(sections[1::2], sections[2::2], strict=True))
+    original = _archived_section_wording("2023/127")
+    selected = original if selected_work == "2023/127" else _archived_section_wording(selected_work)
+    for label, expected in (("3", selected["3"]), ("4", selected["4"]), ("5", original["5"])):
+        wording = re.sub(r"(?m)^  \d+ momentti\n", "", rendered[label])
+        assert f"{label} § " + " ".join(wording.split()) == expected
+
+    (result,) = results
+    outcome = result.products.selected_legal_state
+    assert outcome is not None and outcome.value is not None and outcome.cut is not None
+    _run_cli(monkeypatch, "replay", "2023/127", "--strict", "--as-of", day, "--json")
+    strict = json.loads(capsys.readouterr().out)
+    assert outcome.value.value_root == strict["selected_legal_state"]["value_root"]
+    print(day, "value", outcome.value.value_root,
+          "show cut", outcome.cut.cut_root, "strict cut", strict["selected_legal_state_cut"]["cut_root"])
+    assert [request.amendment_id for request in process_requests] == ["2026/87", "2026/87"]
+    show_request, strict_request = process_requests
+    assert show_request.strict_profile is FINLAND_DATED_WHOLE_WORK_SHOW_V1
+    assert strict_request.strict_profile == FINLAND_INGESTION_V1
+    assert show_request.strict_profile != strict_request.strict_profile
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(
+    ("args", "source", "reason"),
+    [
+        (("2023/127", "--as-of", "2026-01-26", "--address", "section:4"), "2026/87", "parent_source_terminal_unresolved"),
+        (("2023/127",), "2026/87", "parent_source_terminal_unresolved"),
+        (("2024/716", "--as-of", "2026-02-01"), "2026/100", "missing_checked_base_origin"),
+    ],
+    ids=["scoped", "undated", "other-registered-use"],
+)
+def test_show_compilation_policy_is_exact_use_only(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    args: tuple[str, ...],
+    source: str,
+    reason: str,
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        _run_cli(monkeypatch, "show", *args)
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == "" and reason in emitted.err
+    (request,) = process_requests
+    assert request.amendment_id == source and request.strict_profile is None
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(
+    ("changed_work", "reason"),
+    [("2023/127", "missing_checked_base_origin"), ("2026/87", "parent_source_terminal_unresolved")],
+    ids=["original", "amendment"],
+)
+def test_dated_show_refuses_changed_archive_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    changed_work: str,
+    reason: str,
+) -> None:
+    read_source = TransparentCorpusStore._read_source_bytes
+
+    def read_changed(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
+        data = read_source(self, sid, lang)
+        if data is not None and sid == changed_work and lang == "fin":
+            return data + b"\n<!-- changed revision -->\n"
+        return data
+
+    monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", read_changed)
+    with pytest.raises(SystemExit) as refused:
+        _run_cli(monkeypatch, "show", "2023/127", "--as-of", "2026-01-26")
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == "" and reason in emitted.err
+    (request,) = process_requests
+    expected = FINLAND_DATED_WHOLE_WORK_SHOW_V1 if changed_work == "2023/127" else None
+    assert request.strict_profile is expected
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_dated_show_refuses_same_source_partition_from_another_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    process = process_pipeline.process_muutoslaki
+    earlier: FinlandSelectedUnitPartitionAgreement | None = None
+
+    def crosswire(
+        request: ProcessAmendmentRequest, sinks: ProcessAmendmentSinks | None = None,
+    ) -> PhaseResult[ReplayState]:
+        nonlocal earlier
+        result = process(request, sinks)
+        assert type(result) is FinlandProcessPhaseResult
+        (partition,) = result.parser_operation_partition_results
+        assert type(partition) is FinlandSelectedUnitPartitionAgreement
+        if earlier is None:
+            earlier = partition
+            return result
+        assert partition.inputs.handoff_bundle is request.compiler_source_handoff
+        assert earlier.inputs.handoff_bundle is not request.compiler_source_handoff
+        assert earlier.inputs.ready.selected_input.input_root == partition.inputs.ready.selected_input.input_root
+        # Alter only the partition carried by the returned result, after compilation.
+        altered = copy(result)
+        object.__setattr__(altered, "parser_operation_partition_results", (earlier,))
+        return altered
+
+    monkeypatch.setattr(process_pipeline, "process_muutoslaki", crosswire)
+    args = ("show", "2023/127", "--as-of", "2026-01-26")
+    _run_cli(monkeypatch, *args)
+    assert capsys.readouterr().out
+    with pytest.raises(SystemExit) as refused:
+        _run_cli(monkeypatch, *args)
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    assert "parser_operation_partition_results[0].inputs.handoff_bundle" in emitted.err
+    assert "selected unit partition handoff is not the actual invocation handoff" in emitted.err

@@ -573,6 +573,13 @@ def replay_xml(
                     and not as_of
                     and not stop_before
                 ),
+                _dated_whole_work_show_amendment_policy=(
+                    replay_call._dated_whole_work_show_amendment_policy
+                    and mode == "legal_pit"
+                    and bool(as_of)
+                    and build_full_products
+                    and not stop_before
+                ),
                 logger=logger,
                 checkpoint_callback=effective_checkpoint_callback,
                 signal_buffers=signals,
