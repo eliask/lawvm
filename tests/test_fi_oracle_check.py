@@ -1599,7 +1599,9 @@ def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
     monkeypatch,
 ) -> None:
     from lawvm.core.ir_helpers import irnode_to_text
-    from lawvm.core.timeline import materialize_pit_ex as real_materialize_pit_ex
+    from lawvm.core.timeline import (
+        _materialize_pit_ex_captured as real_materialize_pit_ex,
+    )
     from lawvm.core.timeline_results import MaterializationResult
     from lawvm.finland.section_keys import extract_ir_sections
 
@@ -1647,7 +1649,10 @@ def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
         witnesses.append(result)
         return result
 
-    monkeypatch.setattr("lawvm.core.timeline.materialize_pit_ex", _spy_materialize)
+    # Both cutoff routes (compiled and plain) reach this one materializer.
+    monkeypatch.setattr(
+        "lawvm.core.timeline._materialize_pit_ex_captured", _spy_materialize
+    )
 
     assert (
         replay_section_matches_text_at_cutoff(
