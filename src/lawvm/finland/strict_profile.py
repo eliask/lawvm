@@ -46,8 +46,8 @@ FINLAND_INGESTION_V1: StrictProfile = StrictProfile(
 )
 
 
-# Review-only selected-amendment policy for dated whole-work show. Pin the
-# compiler settings independently of the provision and replay presets.
+# Selected-amendment policy for dated whole-work reads. Pin the compiler
+# settings independently of the provision and replay presets.
 FINLAND_DATED_WHOLE_WORK_SHOW_V1: StrictProfile = StrictProfile(
     name="finland_dated_whole_work_show_v1",
     requires_explicit_effective_date=False,

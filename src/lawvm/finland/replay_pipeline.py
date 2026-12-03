@@ -2102,7 +2102,7 @@ def execute_replay_plan(
     retain_history_composition_process_evidence: bool = False,
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = (),
     _ordinary_cli_bound_amendment_policy: bool = False,
-    _dated_whole_work_show_amendment_policy: bool = False,
+    _dated_whole_work_amendment_policy: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     if type(retain_history_composition_process_evidence) is not bool:
@@ -3062,11 +3062,11 @@ def execute_replay_plan(
             _ordinary_cli_bound_amendment_policy
             and plan.replay_mode == "official_consolidation"
         )
-        dated_whole_work_show = (
-            _dated_whole_work_show_amendment_policy and plan.replay_mode == "legal_pit"
+        dated_whole_work_read = (
+            _dated_whole_work_amendment_policy and plan.replay_mode == "legal_pit"
         )
         if (
-            (provision_cli or dated_whole_work_show)
+            (provision_cli or dated_whole_work_read)
             and strict_profile is None
             and plan.expression_lane is None
             and parent_slot is not None
@@ -3079,7 +3079,7 @@ def execute_replay_plan(
                 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 
                 amendment_strict_profile = FINLAND_INGESTION_V1
-            elif dated_whole_work_show:
+            else:
                 from lawvm.finland.strict_profile import FINLAND_DATED_WHOLE_WORK_SHOW_V1
 
                 amendment_strict_profile = FINLAND_DATED_WHOLE_WORK_SHOW_V1

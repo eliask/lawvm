@@ -8,17 +8,23 @@ The lower-level stages live in ``replay_pipeline``, ``replay_capture``,
 
 import logging
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import replace
-
+from functools import partial
 from typing import Any, cast
 
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
+from lawvm.core.selected_legal_state_cut import MaterializationCompleted
 from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
 from lawvm.core.timeline_results import (
     TimelineParentCompositionDisagreement,
     TimelineParentCompositionReceivingInput,
+    TimelineInfluenceActivation,
+    TimelineInfluenceQuery,
+    TimelineInfluenceQueryType,
+    classify_timeline_required_effect_influence_account,
 )
 from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentCompositionReceivingDisagreement,
@@ -118,7 +124,12 @@ from lawvm.finland.fi_creation_population import (
     build_fi_creation_population_account,
     project_fi_creation_c1_observations,
 )
-from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, resolve_replay_xml_request
+from lawvm.finland.replay_request import (
+    ReplayXmlRequest,
+    ReplayXmlSinks,
+    dated_whole_work_replay_request,
+    resolve_replay_xml_request,
+)
 from lawvm.finland.statute import (
     FiReplayRunSubject,
     OracleSelectorInfo,
@@ -415,14 +426,8 @@ def replay_xml(
                     apply_source_corrections=apply_source_corrections,
                 )
             ),
-            get_consolidated_oracle_suspect=(
-                lambda resolved_parent_id, corpus=None, *, lang="fi", effective_date_language=None: get_consolidated_oracle_suspect(
-                    resolved_parent_id,
-                    corpus=corpus,
-                    selector=oracle_selector,
-                    lang=lang,
-                    effective_date_language=effective_date_language,
-                )
+            get_consolidated_oracle_suspect=partial(
+                get_consolidated_oracle_suspect, corpus=corpus, selector=oracle_selector,
             ),
             include_attachment_supplements=include_attachment_supplements,
             expression_lane=expression_lane,
@@ -573,8 +578,8 @@ def replay_xml(
                     and not as_of
                     and not stop_before
                 ),
-                _dated_whole_work_show_amendment_policy=(
-                    replay_call._dated_whole_work_show_amendment_policy
+                _dated_whole_work_amendment_policy=(
+                    replay_call._dated_whole_work_amendment_policy
                     and mode == "legal_pit"
                     and bool(as_of)
                     and build_full_products
@@ -1425,6 +1430,66 @@ def replay_xml(
         if isinstance(corpus, TransparentCorpusStore):
             corpus.clear_replay_caches()
         _reset_replay_verbose(verbose_token)
+
+
+def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> MaterializationCompleted | None:
+    """Read the positive cut from the same checked parent attempt as dated show."""
+    from lawvm.core.address_closed_legal_state import LegalStateScope
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.finland.compiler_source_selection.requirement import FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
+
+    if work_id != FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id:
+        return None
+    try:
+        # The CLI singleton owns a thread-affine SQLite connection. Each HTTP
+        # worker opens and closes its own archive in the replay attempt.
+        with closing(get_corpus_store(readonly=True)) as corpus:
+            request = dated_whole_work_replay_request(parent_id=work_id, as_of=as_of)
+            result = replay_xml(request=replace(request, corpus=corpus))
+    except (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        FinlandParentCompositionReceivingRefusal,
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        FinlandParentCompositionProcessAbort,
+    ) as refusal:
+        logger.info("Finnish dated read withheld for %s at %s: %s", work_id, as_of, refusal)
+        return None
+
+    products = result.products
+    selection = products.selected_legal_state
+    request = products._selected_legal_state_request
+    receiving = products.verified_parent_receiving_subject
+    if (
+        type(selection) is not MaterializationCompleted
+        or request is None
+        or receiving is None
+        or request.receiving_subject is not receiving
+        or request.history is not receiving.compiled
+        or request.scope is not LegalStateScope.FULL_WORK
+        or request.work_id != work_id
+        or request.instant != as_of
+    ):
+        return None
+    # As in show, a required effect can withhold the entire dated work.
+    account = products.required_effect_influence_account
+    if account is not None:
+        if account.affected_work_id != work_id:
+            return None
+        influence = classify_timeline_required_effect_influence_account(
+            account=account,
+            query=TimelineInfluenceQuery(
+                affected_work_id=work_id,
+                instant=as_of,
+                query_type=TimelineInfluenceQueryType.GOVERNING,
+                requested_path=None,
+            ),
+        )
+        if influence.activation is not TimelineInfluenceActivation.INACTIVE:
+            return None
+    return selection
 
 
 def _oracle_selector_info(

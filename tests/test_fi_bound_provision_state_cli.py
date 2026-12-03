@@ -1,4 +1,4 @@
-"""Exact-archive regressions for the separately bound Finnish CLI policies."""
+"""Exact-archive regressions for the bound Finnish CLI and HTTP reads."""
 
 import json
 import os
@@ -636,3 +636,102 @@ def test_dated_show_refuses_same_source_partition_from_another_attempt(
     assert emitted.out == ""
     assert "parser_operation_partition_results[0].inputs.handoff_bundle" in emitted.err
     assert "selected unit partition handoff is not the actual invocation handoff" in emitted.err
+
+
+@pytest.fixture
+def default_http_client():
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from lawvm.api.app import create_app
+
+    with TestClient(create_app()) as client:
+        yield client
+
+
+def _get_dated_document(client, day: str, *, work: str = "127-2023"):
+    return client.get(
+        f"/v1/works/{work}/document",
+        params={"jurisdiction": "fi", "language": "fi", "format": "tree", "as_of": day},
+    )
+
+
+def _document_section_wording(body: dict) -> dict[str, str]:
+    """The HTTP wire lifts section numbers and headings out of the CLI tree."""
+    def descendants(node, kind=None):
+        if kind is None or node["kind"].lower() == kind:
+            yield node
+        for child in node.get("children", ()):
+            yield from descendants(child, kind)
+
+    wording = {}
+    for section in descendants(body, "section"):
+        num = section.get("num") or next(descendants(section, "num"))["text"]
+        heading = section.get("heading") or next(descendants(section, "heading"))["text"]
+        prose = [node["text"] for node in descendants(section) if node["kind"].lower() not in {"num", "heading"}]
+        wording[section["label"]] = " ".join(" ".join((num, heading, *prose)).split())
+    return wording
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_default_http_dated_document_matches_checked_show(
+    default_http_client, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    cuts = []
+    for day in ("2026-01-25", "2026-01-26"):
+        _run_cli(monkeypatch, "show", "2023/127", "--as-of", day, "--json")
+        cli = capsys.readouterr()
+        assert cli.err == ""
+        expected = json.loads(cli.out)
+        response = _get_dated_document(default_http_client, day)
+        assert response.status_code == 200, response.text
+        document = response.json()["data"]
+        assert document["available"] is True
+        assert document["source"] == "selected_legal_state"
+        assert (document["work_id"], document["as_of"]) == ("127/2023", day)
+        assert document["title"] == expected["title"]
+        actual = _document_section_wording(document["tree"])
+        assert list(actual) == [str(label) for label in range(1, 10)]
+        assert actual == _document_section_wording(expected["body"])
+        cuts.append(actual)
+    before, after = cuts
+    assert {label for label in before if before[label] != after[label]} == {"3", "4"}
+    assert before["5"] == after["5"] == _archived_section_wording("2023/127")["5"]
+
+
+def _assert_http_withheld(response) -> None:
+    assert response.status_code == 503, response.text
+    document = response.json()["data"]
+    assert document["available"] is False
+    assert document["source"] == "selected_legal_state_unavailable"
+    assert document["title"] == ""
+    assert document["tree"]["children"] == []
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(
+    ("changed_work", "reason"),
+    [("2023/127", "missing_checked_base_origin"), ("2026/87", "parent_source_terminal_unresolved")],
+)
+def test_default_http_dated_document_refuses_changed_source(
+    default_http_client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    changed_work: str, reason: str,
+) -> None:
+    read_source = TransparentCorpusStore._read_source_bytes
+
+    def read_changed(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
+        data = read_source(self, sid, lang)
+        if data is not None and sid == changed_work and lang == "fin":
+            return data + b"\n<!-- changed revision -->\n"
+        return data
+
+    monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", read_changed)
+    with caplog.at_level("INFO", logger=replay_entrypoint.__name__):
+        _assert_http_withheld(_get_dated_document(default_http_client, "2026-01-26"))
+    assert reason in caplog.text
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_default_http_dated_document_withholds_unsupported_amendment(default_http_client) -> None:
+    # The existing replication witness 2026/100 -> 2024/716 has no checked whole-work cut.
+    _assert_http_withheld(_get_dated_document(default_http_client, "2026-02-01", work="716-2024"))

@@ -1,9 +1,8 @@
 """Admit an HTTP legal read only from the selected-legal-state cut.
 
-A positive body is the cut owner's ``MaterializationCompleted`` value after
-``check_selected_legal_state`` returns no disagreements. Anything else is that
-owner's withheld or unavailable carrier. This module does not materialize a
-PIT, read official source as the answer, or mint a second cut.
+The default Finnish dated read consumes the outcome of the checked parent
+replay. This module checks standalone requests and projects selected outcomes;
+it does not materialize a fallback PIT or read official source as the answer.
 """
 
 import hashlib
@@ -92,9 +91,8 @@ def resolve_selected_legal_read(
 ) -> SelectedLegalStateOutcome:
     """Return the cut outcome for this query, or the owner's unavailable carrier.
 
-    A supplied request is used only when it is the same work and instant. The
-    public service has no checked base and no verified history, so that path
-    asks the owner with those premises and does not invent a value.
+    A standalone request is used only when it is the same work and instant.
+    Without a request, ask with no checked base and no compiled history.
     """
 
     if type(work_id) is not str or not work_id.strip():
@@ -124,10 +122,6 @@ def resolve_selected_legal_read(
             return outcome
         return _unavailable()
     return outcome
-
-
-def read_is_admitted(outcome: SelectedLegalStateOutcome) -> bool:
-    return type(outcome) is MaterializationCompleted
 
 
 def state_payload_for_outcome(

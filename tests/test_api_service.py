@@ -308,7 +308,10 @@ def test_default_corpus_probe_uses_exact_source_lookup_only(monkeypatch: pytest.
         def read_oracle(self, _statute_id: str) -> bytes | None:
             raise AssertionError("user text must not reach oracle glob lookup")
 
-    monkeypatch.setattr("lawvm.finland.corpus._get_corpus_store", lambda: FakeCorpus())
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr("lawvm.corpus_store.get_corpus_store", lambda *, readonly: FakeCorpus())
     service = LocalService()
     query = StateQuery(
         statute_id="2023/%",

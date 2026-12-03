@@ -153,8 +153,20 @@ class ReplayXmlRequest:
     ) = None
     # Review-only i16040 caller intent; evaluated on the bound amendment input.
     _ordinary_cli_bound_amendment_policy: bool = False
-    # Review-only intent for dated whole-work show, separate from provision CLI.
-    _dated_whole_work_show_amendment_policy: bool = False
+    # Dated whole-work read intent, checked against the selected amendment use.
+    _dated_whole_work_amendment_policy: bool = False
+
+
+def dated_whole_work_replay_request(*, parent_id: str, as_of: str) -> ReplayXmlRequest:
+    """Use the same dated whole-work compiler policy for CLI and local readers."""
+
+    return ReplayXmlRequest(
+        parent_id=parent_id,
+        mode="legal_pit",
+        as_of=as_of,
+        quiet=True,
+        _dated_whole_work_amendment_policy=True,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,7 +287,7 @@ class ResolvedReplayXmlCall:
         "TransparentFamilyAssemblyBinding | None"
     ) = None
     _ordinary_cli_bound_amendment_policy: bool = False
-    _dated_whole_work_show_amendment_policy: bool = False
+    _dated_whole_work_amendment_policy: bool = False
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -546,7 +558,7 @@ def resolve_replay_xml_request(
         stop_before=request.stop_before,
         strict_profile=request.strict_profile,
         _ordinary_cli_bound_amendment_policy=request._ordinary_cli_bound_amendment_policy,
-        _dated_whole_work_show_amendment_policy=request._dated_whole_work_show_amendment_policy,
+        _dated_whole_work_amendment_policy=request._dated_whole_work_amendment_policy,
         corpus=request.corpus,
         quiet=request.quiet,
         build_full_products=request.build_full_products,

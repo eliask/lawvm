@@ -45,7 +45,12 @@ from lawvm.finland.ir_tree_dump import (
     format_unified_statute,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+from lawvm.finland.replay_request import (
+    ReplayXmlRequest,
+    ReplayXmlSinks,
+    call_replay_xml,
+    dated_whole_work_replay_request,
+)
 from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.statute import ReplayResult
 from lawvm.finland.statute_id import engine_statute_id
@@ -242,12 +247,10 @@ def main(args) -> None:
     replay_meta: dict[str, object] = {}
     master = call_replay_xml(
         replay_xml,
-        request=ReplayXmlRequest(
-            parent_id=sid,
-            mode="legal_pit",
-            as_of=as_of,
-            _dated_whole_work_show_amendment_policy=bool(as_of) and not address,
-            quiet=True,
+        request=(
+            dated_whole_work_replay_request(parent_id=sid, as_of=as_of)
+            if as_of and not address
+            else ReplayXmlRequest(parent_id=sid, mode="legal_pit", as_of=as_of, quiet=True)
         ),
         sinks=ReplayXmlSinks(replay_meta_out=replay_meta),
     )

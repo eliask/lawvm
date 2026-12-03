@@ -24,7 +24,7 @@ import json
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast, runtime_checkable
@@ -137,7 +137,6 @@ from lawvm.api.selected_read import (
     akn_for_selected_read,
     empty_legal_tree,
     legal_source,
-    read_is_admitted,
     resolve_selected_legal_read,
     state_payload_for_outcome,
 )
@@ -3491,6 +3490,7 @@ class LocalService:
         import threading
 
         self._cold_compile_slot = threading.Semaphore(1)
+        self._uses_local_archive = source_reader is None and self._config.release is None
         self._source_default = source_reader or SourceDocumentReader(adapter_for("fi"))
         self._source_by_jurisdiction: dict[str, SourceDocumentReader] = {"fi": self._source_default}
 
@@ -3662,7 +3662,7 @@ class LocalService:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         self._require_dated_language(jurisdiction, language, as_of)
         admitted = self._admitted_statute(
-            canonical, instant=as_of, query_type=query_type, territory=territory
+            canonical, jurisdiction=jurisdiction, instant=as_of, query_type=query_type, territory=territory
         )
         if admitted is None:
             return DocumentResult(
@@ -3716,7 +3716,7 @@ class LocalService:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         self._require_dated_language(jurisdiction, language, as_of)
         admitted = self._admitted_statute(
-            canonical, instant=as_of, query_type=query_type, territory=territory
+            canonical, jurisdiction=jurisdiction, instant=as_of, query_type=query_type, territory=territory
         )
         if admitted is None:
             return DocumentNodeResult(
@@ -3768,7 +3768,7 @@ class LocalService:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         self._require_dated_language(jurisdiction, language, as_of)
         admitted = self._admitted_statute(
-            canonical, instant=as_of, query_type=query_type, territory=territory
+            canonical, jurisdiction=jurisdiction, instant=as_of, query_type=query_type, territory=territory
         )
         if admitted is None:
             return FlatDocumentResult(
@@ -3875,11 +3875,9 @@ class LocalService:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         self._require_dated_language(jurisdiction, language, as_of)
         outcome = self._selected_outcome(
-            canonical, instant=as_of, query_type=query_type, territory=territory
+            canonical, jurisdiction=jurisdiction, instant=as_of, query_type=query_type, territory=territory
         )
-        admitted = None if not read_is_admitted(outcome) else self._admitted_statute(
-            canonical, instant=as_of, query_type=query_type, territory=territory
-        )
+        admitted = self._project_selected_statute(canonical, outcome)
         metadata = AknDocumentMetadata(jurisdiction=jurisdiction, language=language)
         return akn_for_selected_read(
             outcome,
@@ -3995,7 +3993,7 @@ class LocalService:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         self._require_dated_language(jurisdiction, language, as_of)
         admitted = self._admitted_statute(
-            canonical, instant=as_of, query_type=query_type, territory=territory
+            canonical, jurisdiction=jurisdiction, instant=as_of, query_type=query_type, territory=territory
         )
         text = None if admitted is None else _text_at_selector(admitted.body, address)
         return ProvisionTextResult(
@@ -4097,6 +4095,7 @@ class LocalService:
         canonical = adapter.canonical_work_id(query.statute_id)
         admitted = self._admitted_statute(
             canonical,
+            jurisdiction=query.jurisdiction,
             instant=query.as_of,
             query_type=query.query_type,
             territory=query.territory,
@@ -4427,10 +4426,27 @@ class LocalService:
         self,
         work_id: str,
         *,
+        jurisdiction: str,
         instant: str | None,
         query_type: str,
         territory: str | None,
     ) -> SelectedLegalStateOutcome:
+        if (
+            jurisdiction == "fi"
+            and self._uses_local_archive
+            and instant is not None
+            and _is_iso_date(instant)
+            and query_type == "governing"
+            and territory is None
+        ):
+            from lawvm.finland.replay_entrypoint import compile_checked_dated_whole_work
+
+            with self._cold_compile_slot:
+                checked = compile_checked_dated_whole_work(
+                    work_id=domain_statute_engine(work_id), as_of=instant,
+                )
+            if checked is not None:
+                return checked
         return resolve_selected_legal_read(
             work_id=work_id,
             instant=instant,
@@ -4458,13 +4474,18 @@ class LocalService:
         self,
         canonical: str,
         *,
+        jurisdiction: str,
         instant: str | None,
         query_type: str,
         territory: str | None,
     ) -> IRStatute | None:
         outcome = self._selected_outcome(
-            canonical, instant=instant, query_type=query_type, territory=territory
+            canonical, jurisdiction=jurisdiction, instant=instant, query_type=query_type, territory=territory
         )
+        return self._project_selected_statute(canonical, outcome)
+
+    @staticmethod
+    def _project_selected_statute(canonical: str, outcome: SelectedLegalStateOutcome) -> IRStatute | None:
         if type(outcome) is not MaterializationCompleted:
             return None
         value = outcome.value
@@ -4494,7 +4515,7 @@ class LocalService:
         include_ir: bool,
     ) -> dict[str, object]:
         outcome = self._selected_outcome(
-            statute_id, instant=as_of, query_type=query_type, territory=territory
+            statute_id, jurisdiction=jurisdiction, instant=as_of, query_type=query_type, territory=territory
         )
         rendered = ""
         admitted_ir: Mapping[str, object] | None = None
@@ -4567,11 +4588,12 @@ class LocalService:
         return self._corpus_present(engine_id)
 
     def _default_corpus_present(self, engine_id: str) -> bool:
-        from lawvm.finland.corpus import _get_corpus_store
+        from lawvm.corpus_store import get_corpus_store
 
         # Exact farchive locator lookup only. An oracle is not a compilable base,
         # and wildcard-like user text must never reach oracle glob resolution.
-        return _get_corpus_store().read_source(engine_id) is not None
+        with closing(get_corpus_store(readonly=True)) as corpus:
+            return corpus.read_source(engine_id) is not None
 
     def _default_state_resolver(
         self,

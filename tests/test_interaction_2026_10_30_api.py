@@ -336,8 +336,10 @@ def test_remote_checked_archived_state_reads_release_from_response(monkeypatch: 
     assert type(completed) is MaterializationCompleted
     service = LocalService(corpus_present=lambda engine: engine == "2022/368")
 
-    def selected(work_id: str, *, instant: str | None, query_type: str, territory: str | None) -> MaterializationCompleted:
-        assert (work_id, instant, query_type, territory) == ("368/2022", day, "governing", None)
+    def selected(
+        work_id: str, *, jurisdiction: str, instant: str | None, query_type: str, territory: str | None,
+    ) -> MaterializationCompleted:
+        assert (work_id, jurisdiction, instant, query_type, territory) == ("368/2022", "fi", day, "governing", None)
         return completed
 
     monkeypatch.setattr(service, "_selected_outcome", selected)
