@@ -1595,16 +1595,19 @@ def test_cutoff_witness_matches_mixed_oracle_section_for_2016_258() -> None:
     ) is True
 
 
-def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
-    monkeypatch,
-) -> None:
-    from lawvm.core.ir_helpers import irnode_to_text
-    from lawvm.core.timeline import (
-        _materialize_pit_ex_captured as real_materialize_pit_ex,
-    )
-    from lawvm.core.timeline_results import MaterializationResult
-    from lawvm.finland.section_keys import extract_ir_sections
+_TAMPERED_INFLUENCE_CASES = ("absent", "empty", "changed")
 
+# The compiled PIT seam names the case it refuses, so each tampered account has
+# to reach its own diagnostic rather than a shared catch-all.
+_TAMPERED_INFLUENCE_REFUSAL_DETAIL = {
+    "absent": "is absent for a retained checked-history input",
+    "empty": "differs from the retained checked-history influence account",
+    "changed": "differs from the retained checked-history influence account",
+}
+
+
+def _cutoff_influence_compilation():
+    """Compile the cutoff fixture: one influence row, one section, matching body."""
     oracle_text = "3 §Oracle and cutoff wording."
     body_base = IRNode(
         kind=IRNodeKind.BODY,
@@ -1627,17 +1630,70 @@ def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
     assert influence is history.influence_account
     assert influence is not None
     assert influence.influence_count > 0
+    return oracle_text, base, body_base, compiled
 
-    replay_result = SimpleNamespace(
+
+def _cutoff_influence_replay_result(compiled, body_base, influence_account):
+    return SimpleNamespace(
         timelines=compiled.timelines,
         replay_fold_state=SimpleNamespace(ir=body_base),
         compilation_result=compiled,
         products=SimpleNamespace(
             migration_events=(),
             absence_admission_context=compiled.absence_admission_context,
-            required_effect_influence_account=influence,
+            required_effect_influence_account=influence_account,
         ),
     )
+
+
+def _tampered_influence(case: str, influence):
+    """Return the product-side influence account for one tampered case."""
+    from dataclasses import replace
+
+    from lawvm.core.timeline_results import (
+        KnownEffectiveInstant,
+        TimelineRequiredEffectInfluenceAccount,
+    )
+
+    if case == "absent":
+        return None
+    if case == "empty":
+        empty_account = TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=_AFFECTED,
+            influences=(),
+        )
+        assert empty_account.influence_count == 0
+        assert empty_account.influence_account_root != influence.influence_account_root
+        return empty_account
+    (original_row,) = influence.influences
+    changed_row = replace(
+        original_row,
+        history_input_terminal_root="sha256:" + ("ab" * 32),
+        activation=KnownEffectiveInstant(value="2026-12-31"),
+    )
+    changed_account = TimelineRequiredEffectInfluenceAccount(
+        affected_work_id=influence.affected_work_id,
+        influences=(changed_row,),
+    )
+    assert changed_account.influence_count > 0
+    assert changed_account.affected_work_id == influence.affected_work_id
+    assert changed_account.influence_account_root != influence.influence_account_root
+    return changed_account
+
+
+def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
+    monkeypatch,
+) -> None:
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.timeline import (
+        _materialize_pit_ex_captured as real_materialize_pit_ex,
+    )
+    from lawvm.core.timeline_results import MaterializationResult
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    oracle_text, base, body_base, compiled = _cutoff_influence_compilation()
+    influence = compiled.required_effect_influence_account
+    replay_result = _cutoff_influence_replay_result(compiled, body_base, influence)
     forwarded: dict[str, object] = {}
     witnesses: list[MaterializationResult] = []
 
@@ -1675,52 +1731,120 @@ def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
     retained = extract_ir_sections(witness.statute.body)["section:3"]
     assert oracle_text == irnode_to_text(retained)
 
+
+@pytest.mark.parametrize("case", _TAMPERED_INFLUENCE_CASES)
+def test_cutoff_helper_stops_at_verified_join_for_tampered_influence_accounts(
+    monkeypatch,
+    case: str,
+) -> None:
+    """A retargeted account on a verified compile is refused at its own join.
+
+    The helper re-joins the product account into the compilation with
+    ``dataclasses.replace``. A verified compilation refuses that retarget in
+    ``TimelineCompilationResult.__post_init__``, so the compiled PIT seam never
+    sees the tampered account and never reaches its influence refusal. This test
+    pins that boundary; the refusal itself is exercised (with the verified join
+    absent) by
+    ``test_cutoff_helper_refuses_tampered_influence_accounts_at_compiled_pit_seam``.
+    """
+    from lawvm.core.timeline_results import TimelineCompilationResult
+
+    oracle_text, base, _body_base, compiled = _cutoff_influence_compilation()
+    assert type(compiled) is TimelineCompilationResult
+    assert compiled.verified_compilation is not None
+    influence = compiled.required_effect_influence_account
+    tampered = _tampered_influence(case, influence)
+    assert tampered is not influence
+
+    reached: list[object] = []
+
+    def _spy_materialize(*args, **kwargs):
+        reached.append(args[0] if args else kwargs.get("compiled"))
+        raise AssertionError(
+            "the verified join must refuse the retarget before the PIT seam"
+        )
+
+    monkeypatch.setattr(
+        "lawvm.core.timeline.materialize_compiled_pit_ex", _spy_materialize
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="TimelineCompilationResult.verified_compilation must join the exact "
+        "result-owned compile facts",
+    ):
+        replay_section_matches_text_at_cutoff(
+            _cutoff_influence_replay_result(compiled, _body_base, tampered),
+            "section:3",
+            oracle_text,
+            _INSTANT,
+            statute_id=_AFFECTED,
+            title=base.title,
+        )
+    assert reached == []
+
+
+@pytest.mark.parametrize("case", _TAMPERED_INFLUENCE_CASES)
+def test_cutoff_helper_refuses_tampered_influence_accounts_at_compiled_pit_seam(
+    monkeypatch,
+    case: str,
+) -> None:
+    """Each tampered account is forwarded and refused at the compiled PIT seam.
+
+    The fixture drops the private verified join while keeping the compile-owned
+    frozen output and checked-history expectation, which are what name the
+    retained influence root. That is the compilation shape in which the helper's
+    own ``replace`` retarget is admissible, so the tampered account reaches the
+    seam and its refusal is translated into a refusal of cutoff staleness.
+    """
     from dataclasses import replace
 
-    from lawvm.core.timeline_results import (
-        KnownEffectiveInstant,
-        TimelineRequiredEffectInfluenceAccount,
+    from lawvm.core.timeline import materialize_compiled_pit_ex as real_materialize
+
+    oracle_text, base, body_base, compiled = _cutoff_influence_compilation()
+    influence = compiled.required_effect_influence_account
+    unverified = replace(compiled, verified_compilation=None)
+    assert unverified.verified_compilation is None
+    assert unverified.frozen_output_product is compiled.frozen_output_product
+    assert (
+        unverified.checked_history_output_binding_agreement
+        is compiled.checked_history_output_binding_agreement
+    )
+    tampered = _tampered_influence(case, influence)
+
+    reached: list[object] = []
+    refusals: list[str] = []
+
+    def _spy_materialize(*args, **kwargs):
+        reached.append(args[0] if args else kwargs.get("compiled"))
+        try:
+            return real_materialize(*args, **kwargs)
+        except ValueError as refused:
+            refusals.append(str(refused))
+            raise
+
+    monkeypatch.setattr(
+        "lawvm.core.timeline.materialize_compiled_pit_ex", _spy_materialize
     )
 
-    empty_account = TimelineRequiredEffectInfluenceAccount(
-        affected_work_id=_AFFECTED,
-        influences=(),
-    )
-    (original_row,) = influence.influences
-    changed_row = replace(
-        original_row,
-        history_input_terminal_root="sha256:" + ("ab" * 32),
-        activation=KnownEffectiveInstant(value="2026-12-31"),
-    )
-    changed_account = TimelineRequiredEffectInfluenceAccount(
-        affected_work_id=influence.affected_work_id,
-        influences=(changed_row,),
-    )
-    assert changed_account.influence_count > 0
-    assert changed_account.affected_work_id == influence.affected_work_id
-    assert changed_account.influence_account_root != influence.influence_account_root
-    for replacement in (None, empty_account, changed_account):
-        replaced = SimpleNamespace(
-            timelines=replay_result.timelines,
-            replay_fold_state=replay_result.replay_fold_state,
-            compilation_result=compiled,
-            products=SimpleNamespace(
-                migration_events=(),
-                absence_admission_context=compiled.absence_admission_context,
-                required_effect_influence_account=replacement,
-            ),
+    assert (
+        replay_section_matches_text_at_cutoff(
+            _cutoff_influence_replay_result(unverified, body_base, tampered),
+            "section:3",
+            oracle_text,
+            _INSTANT,
+            statute_id=_AFFECTED,
+            title=base.title,
         )
-        assert (
-            replay_section_matches_text_at_cutoff(
-                replaced,
-                "section:3",
-                oracle_text,
-                _INSTANT,
-                statute_id=_AFFECTED,
-                title=base.title,
-            )
-            is False
-        )
+        is False
+    )
+
+    (pit_compilation,) = reached
+    assert pit_compilation.required_effect_influence_account is tampered
+    assert pit_compilation.verified_compilation is None
+    (refusal,) = refusals
+    assert refusal.startswith("TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: ")
+    assert _TAMPERED_INFLUENCE_REFUSAL_DETAIL[case] in refusal
 
 
 def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
@@ -1865,31 +1989,10 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
 
 
 def test_cutoff_helper_delegates_inactive_malformed_and_foreign_influence_to_core() -> None:
-    oracle_text = "3 §Oracle and cutoff wording."
-    body_base = IRNode(
-        kind=IRNodeKind.BODY,
-        children=(
-            IRNode(
-                kind=IRNodeKind.SECTION,
-                label="3",
-                children=(IRNode(kind=IRNodeKind.CONTENT, text=oracle_text),),
-            ),
-        ),
-    )
-    base = IRStatute(statute_id=_AFFECTED, title="Cutoff influence", body=body_base)
-
     # Nonempty compile-owned account with known instant: inactive before the
     # instant (clean matching), active at the instant (refusal). Same account.
-    history = _account((_unresolved(),), ())
-    compiled = compile_timelines_ex(
-        base,
-        [],
-        checked_transition_history_input=history,
-    )
+    oracle_text, base, body_base, compiled = _cutoff_influence_compilation()
     influence = compiled.required_effect_influence_account
-    assert influence is history.influence_account
-    assert influence is not None
-    assert influence.influence_count > 0
     replay_result = SimpleNamespace(
         timelines=compiled.timelines,
         replay_fold_state=SimpleNamespace(ir=body_base),
