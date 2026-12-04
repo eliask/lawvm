@@ -9,14 +9,15 @@ The lower-level stages live in ``replay_pipeline``, ``replay_capture``,
 import logging
 from collections.abc import Sequence
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, cast
 
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
-from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+from lawvm.core.selected_legal_state_cut import MaterializationCompleted, SelectedLegalStateRequest
+from lawvm.core.source_read_result import SourceReadResult
 from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
 from lawvm.core.timeline_results import (
     TimelineParentCompositionDisagreement,
@@ -134,6 +135,7 @@ from lawvm.finland.statute import (
     FiReplayRunSubject,
     OracleSelectorInfo,
     ReplayResult,
+    StatuteContext,
     build_fi_replay_run_account,
 )
 
@@ -1439,8 +1441,23 @@ def supports_checked_dated_whole_work(work_id: str) -> bool:
     return work_id == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id
 
 
+@dataclass(frozen=True, slots=True)
+class _CheckedDatedWholeWork:
+    """The dated reader's value and exact producer inputs, for internal comparison."""
+
+    request: SelectedLegalStateRequest
+    selection: MaterializationCompleted
+    context: StatuteContext
+    source_reads: tuple[SourceReadResult, ...]
+
+
 def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> MaterializationCompleted | None:
     """Read the positive cut from the same checked parent attempt as dated show."""
+    read = _read_checked_dated_whole_work(work_id=work_id, as_of=as_of)
+    return read.selection if read is not None else None
+
+
+def _read_checked_dated_whole_work(*, work_id: str, as_of: str) -> _CheckedDatedWholeWork | None:
     from lawvm.core.address_closed_legal_state import LegalStateScope
     from lawvm.corpus_store import get_corpus_store
     from lawvm.finland.transparent_direct_section_family_assembly import (
@@ -1495,7 +1512,9 @@ def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> Materializa
         )
         if influence.activation is not TimelineInfluenceActivation.INACTIVE:
             return None
-    return selection
+    return _CheckedDatedWholeWork(
+        request=request, selection=selection, context=result.ctx, source_reads=result.source_read_results,
+    )
 
 
 def _oracle_selector_info(

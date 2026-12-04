@@ -36,6 +36,8 @@ from lxml import etree
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.selected_legal_state_cut import selected_legal_state_request_root
+from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.timeline import select_active_version
 from lawvm.core.xml_parse import parse_corpus_xml
 
@@ -65,7 +67,8 @@ from lawvm.finland.divergence_heuristics import replay_section_has_future_effect
 from lawvm.finland.divergence_core import has_inline_editorial_residue_marker
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.replay_entrypoint import (
-    compile_checked_dated_whole_work,
+    _CheckedDatedWholeWork,
+    _read_checked_dated_whole_work,
     replay_xml,
     supports_checked_dated_whole_work,
 )
@@ -1300,6 +1303,51 @@ def _replay_strict_johto_temporal(replay_result: Any) -> bool | None:
     return account.subject.strict_johto_temporal
 
 
+def _attributed_checked_cutoff(
+    replay: ReplayResult, *, work_id: str, mode: str, cutoff: str,
+) -> _CheckedDatedWholeWork | None:
+    account = replay.run_account
+    context = replay.ctx
+    binding = context.work_identity_binding
+    if (
+        account is None
+        or binding is None
+        or not context.base_xml_bytes
+        or not context.base_body_xml_bytes
+        or account.subject.parent_id != work_id
+        or account.subject.replay_mode != mode
+        or account.subject.stop_before
+        or not account.subject.build_full_products
+        or account.source_read_results is not replay.source_read_results
+        or not account.source_read_results
+    ):
+        return None
+
+    # The replay's own date is not the governing date of this comparison.
+    checked = _read_checked_dated_whole_work(work_id=work_id, as_of=cutoff)
+    if checked is None:
+        return None
+    if (
+        checked.request.work_id != work_id
+        or checked.request.instant != cutoff
+        or checked.selection.cut.request_root != selected_legal_state_request_root(checked.request)
+        or checked.context.work_identity_binding != binding
+        or checked.context.base_xml_bytes != context.base_xml_bytes
+        or checked.context.base_body_xml_bytes != context.base_body_xml_bytes
+        or len(checked.source_reads) != len(account.source_read_results)
+    ):
+        return None
+    # Match the entire ordered population, not just the overlapping amendment IDs.
+    if any(
+        current.claim != dated.claim
+        or not isinstance(current.value, SourceReadProduced)
+        or current.value != dated.value
+        for current, dated in zip(account.source_read_results, checked.source_reads, strict=True)
+    ):
+        return None
+    return checked
+
+
 def _classify_statute(
     sid: str,
     mode: Literal["official_consolidation", "legal_pit"],
@@ -1393,17 +1441,23 @@ def _classify_statute(
             if oracle_cutoff_date is None or not oracle_text:
                 return False
             cutoff = oracle_cutoff_date.isoformat()
+            if use_checked_cutoff:
+                influence = master.products.required_effect_influence_account
+                if influence is not None and influence.affected_work_id != sid:
+                    raise ValueError("influence account and materialization base name different affected works")
+                binding = master.ctx.work_identity_binding
+                if binding is not None and binding.engine_work_id != sid:
+                    raise ValueError("supplied replay and cutoff comparison name different affected works")
             if not use_checked_cutoff:
                 return replay_section_matches_text_at_cutoff(
                     master, section_key, oracle_text, cutoff,
                     statute_id=sid, title=master.title, label_norm=fi_label_norm,
                 )
             if checked_sections is None:
-                # Use the dated reader's own checked parent attempt, not the
-                # master replay's fold, timeline projections, or diagnostics.
-                # An unavailable cut supplies no comparison evidence at either site.
-                checked = compile_checked_dated_whole_work(work_id=sid, as_of=cutoff)
-                checked_sections = extract_ir_sections(checked.value.body) if checked is not None else {}
+                checked = _attributed_checked_cutoff(master, work_id=sid, mode=mode, cutoff=cutoff)
+                checked_sections = (
+                    extract_ir_sections(checked.selection.value.body) if checked is not None else {}
+                )
             node = checked_sections.get(section_key)
             # Layout differences may be ignored; changed words or numbers may not.
             return node is not None and irnode_to_text(node).split() == oracle_text.split()
