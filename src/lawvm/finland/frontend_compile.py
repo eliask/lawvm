@@ -12041,6 +12041,13 @@ def normalize_and_compile_ops(
         # violation must not vanish while a fallback-recovered op replays in
         # its place.
         frontend_findings_out.extend(parse_result_local.findings)
+        decline = parse_result_local.grammar_decline_evidence
+        if decline is not None and decline.appendix_item_insertions:
+            # This clause owns an unsupported operative arm. A sibling section
+            # or body-only recovery cannot stand in for the refused clause.
+            if temporary_event_coalescence_out is not None:
+                temporary_event_coalescence_out.append(coalesce_temporary_expiry_emissions(()))
+            return PhaseResult(output=[], findings=tuple(frontend_findings_out))
 
     # Validate parser-owned target-version bindings once at this phase waist.
     # The selector pass runs again after late supplements and fallback

@@ -74,6 +74,7 @@ from lawvm.finland.johtolause.grammar.insertions import (
     recognize_cross_verb_anaphoric_insert,
     recognize_insertion,
     recognize_numbered_bare_anaphoric_momentti_insert,
+    refuse_appendix_item_insertions,
     _skip_chapter_scoped_heading_residue,
 )
 from lawvm.finland.johtolause.grammar.moves import (
@@ -4924,6 +4925,8 @@ def parse(
     observe_groups: Callable[[tuple[SurfaceVerbGroup, ...]], None] | None = None,
     source_text: str | None = None,
     annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None = None,
+    raw_tokens: list[Token] | None = None,
+    parser_to_raw: tuple[tuple[int, int], ...] | None = None,
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 
@@ -4933,6 +4936,7 @@ def parse(
     for any clause outside the wired families. The diagnostic caller may
     observe groups the driver completed before it declined.
     """
+    refuse_appendix_item_insertions(tokens, tokens if raw_tokens is None else raw_tokens, parser_to_raw)
     projected_text = " ".join(t.text for t in tokens if t.text)
 
     # jolloin renumber accumulators — only when pairs were supplied (mirrors the

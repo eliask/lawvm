@@ -10,6 +10,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from collections.abc import Callable, Sequence
 
+from lawvm.finland.johtolause.grammar.insertions import (
+    APPENDIX_ITEM_INSERTION_REFUSAL_RULE,
+    AppendixItemInsertion,
+    AppendixItemInsertionDecline,
+)
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.surface_model import SurfaceClause, SurfaceVerbGroup
 from lawvm.finland.johtolause.lexicon import Token
@@ -48,6 +53,7 @@ class GrammarDeclineEvidence:
     # These groups describe what was recognized. A later unknown term can
     # change their meaning (for example by introducing an exception).
     provisional_groups: tuple[SurfaceVerbGroup, ...] = ()
+    appendix_item_insertions: tuple[AppendixItemInsertion, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.reason:
@@ -76,9 +82,15 @@ class GrammarDeclineEvidence:
     def source_snippet_truncated(self) -> bool:
         return self.parser_text is not None and len(self.parser_text) > _MAX_DECLINE_SNIPPET_CHARS
 
+    @property
+    def rule_id(self) -> str:
+        if self.appendix_item_insertions:
+            return APPENDIX_ITEM_INSERTION_REFUSAL_RULE
+        return "fi.johtolause.grammar_decline.v1"
+
     def to_detail(self) -> dict[str, JsonValue]:
         """Project the carrier into a JSON/report detail row."""
-        return {
+        detail: dict[str, JsonValue] = {
             "reason": self.reason,
             "parser_text": self.parser_text,
             "source_snippet": self.source_snippet,
@@ -89,6 +101,12 @@ class GrammarDeclineEvidence:
             "source_span": self.source_span,
             "annotation_source_span": self.annotation_source_span,
         }
+        if self.appendix_item_insertions:
+            detail["appendix_item_insertions"] = tuple(
+                {"appendix_label": arm.appendix_label, "item_labels": arm.item_labels}
+                for arm in self.appendix_item_insertions
+            )
+        return detail
 
 
 def _grammar_decline_evidence(
@@ -123,6 +141,7 @@ def _grammar_decline_evidence(
         source_span=source_span,
         annotation_source_span=annotation_source_span,
         provisional_groups=provisional_groups,
+        appendix_item_insertions=decline.arms if isinstance(decline, AppendixItemInsertionDecline) else (),
     )
 
 
@@ -150,6 +169,8 @@ def parse_tokens_production(
     annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None = None,
     source_expression_recorder: "SourceExpressionParseObserver | None" = None,
     retain_provisional_groups: bool = False,
+    raw_tokens: list[Token] | None = None,
+    parser_to_raw: tuple[tuple[int, int], ...] | None = None,
 ) -> ProductionParseResult:
     """Parse ``tokens`` with the grammar; a decline yields an empty clause.
 
@@ -171,6 +192,8 @@ def parse_tokens_production(
             observe_groups=observed.extend if observed is not None else None,
             source_text=source_text,
             annotation_source_span_at=annotation_source_span_at,
+            raw_tokens=raw_tokens,
+            parser_to_raw=parser_to_raw,
         )
     except GrammarDecline as decline:
         evidence = _grammar_decline_evidence(

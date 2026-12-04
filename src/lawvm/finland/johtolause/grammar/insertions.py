@@ -61,7 +61,8 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 
 from lawvm.core.semantic_types import FacetKind
-from lawvm.core.recognizer import Span
+from lawvm.core.recognizer import Cursor, Span
+from lawvm.finland.johtolause.grammar import GrammarDecline
 from lawvm.finland.johtolause.grammar.containers import (
     lettered_appendix_label,
     recognize_appendix_ref,
@@ -73,6 +74,7 @@ from lawvm.finland.johtolause.grammar.sections import (
     _expand_range_single,
     _letter,
     _letter_list,
+    _number_with_suffix,
     _number_list,
     _part_ctx,
     _sep,
@@ -2022,13 +2024,6 @@ def _dispatch(
                 return luvun_nodes
         scan.goto(saved_luvun)
 
-    # ``liitteeseen 5 uusi kohta 2 c, 4 b ja 4 c`` — a point insert inside a
-    # numbered appendix. The current surface model has appendix-level targets, not
-    # appendix item coordinates, so this consumes the item list as source witness
-    # and emits the owning appendix insertion. This must run before the broad
-    # LIITE out-of-scope guard below; otherwise an unsupported appendix tail makes
-    # the whole insertion list fall back to the legacy parser, which can drop
-    # earlier section insertions in the same list.
     appendix_item = _try_appendix_ill_item_insert(scan)
     if appendix_item is not None:
         return appendix_item
@@ -2127,13 +2122,10 @@ def _try_osa_scoped(scan: _Scan, effective_part: str) -> list[InsNode] | None:
 
 
 def _try_appendix_ill_item_insert(scan: _Scan) -> list[InsNode] | None:
-    """``LIITE:ILL num uusi KOHTA numlist`` — insertion into an appendix list.
+    """Compatibility arm for unqualified ``LIITE:ILL num uusi KOHTA numlist``.
 
-    The grammar owns the full source shape, including the inserted item labels,
-    but the surface target language currently represents appendix operations at
-    appendix granularity. Emitting one appendix-level insertion preserves the
-    supported target without letting the unsupported item-coordinate tail escape
-    as residue.
+    This projects an appendix-level target; conversion refuses the unsupported
+    address while accounting for the other arms of the clause.
     """
     saved = scan.pos
     if not _at_cat_case(scan, "LIITE", "ILL"):
@@ -2156,6 +2148,112 @@ def _try_appendix_ill_item_insert(scan: _Scan) -> list[InsNode] | None:
         scan.goto(saved)
         return None
     return [InsNode(kind=TargetKind.APPENDIX, label=appendix_label, chapter="", part="")]
+
+
+APPENDIX_ITEM_INSERTION_REFUSAL_RULE = "fi.johtolause.appendix_item_insertion_refusal.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class AppendixItemInsertion:
+    """Unsupported source arm; the qualifier index addresses the raw token tape."""
+
+    appendix_label: str
+    item_labels: tuple[str, ...]
+    appendix_token_index: int
+    qualifier_index: int
+
+
+class AppendixItemInsertionDecline(GrammarDecline):
+    def __init__(self, arms: tuple[AppendixItemInsertion, ...]) -> None:
+        self.arms = arms
+        targets = "; ".join(
+            f"appendix {arm.appendix_label}, item(s) {', '.join(arm.item_labels)}" for arm in arms
+        )
+        super().__init__(
+            f"Unsupported appendix-item insertion: {targets}",
+            token_index=arms[0].appendix_token_index,
+        )
+
+
+def _read_appendix_item_arm(scan: _Scan, appendix_index: int) -> AppendixItemInsertion | None:
+    """Read the raw local arm, preserving labels masked by citation annotations."""
+    scan.advance()  # LIITE:ILL, under LISATA in the structural view
+    letter = lettered_appendix_label(scan.peek())
+    if letter is not None:
+        appendix_label = letter
+        scan.advance()
+    else:
+        number = _number_with_suffix(scan)
+        if number is None:
+            return None
+        appendix_label = "".join(number)
+
+    cue = scan.peek(1)
+    if not _at(scan, "COMMA") or cue is None or cue.cat != "PROV" or cue.lemma != "sellaisena":
+        return None
+    scan.advance()
+    qualifier_index = scan.pos
+    scan.advance()
+    for lemma in ("kuin", "se", "on"):
+        token = scan.peek()
+        if token is None or token.cat != "WORD" or token.lemma != lemma:
+            return None
+        scan.advance()
+    # One local anaphoric citation, with no second named target or verb.
+    while _at(scan, "WORD", "LANGQUAL"):
+        scan.advance()
+    if not _at(scan, "CITE"):
+        return None
+    scan.advance()
+    if not _at(scan, "COMMA"):
+        return None
+    scan.advance()
+
+    if not _consume_uusi(scan):
+        return None
+    items = _number_list(scan)
+    if not items or not _at_cat_case(scan, "KOHTA", "NOM"):
+        return None
+    scan.advance()
+    if scan.peek() is not None and not _at(scan, "COMMA", "CONJ", "VERB", "END", "END_SENTINEL_SPAN"):
+        return None
+    return AppendixItemInsertion(
+        appendix_label=appendix_label,
+        item_labels=tuple(" ".join(filter(None, item)) for item in items),
+        appendix_token_index=appendix_index,
+        qualifier_index=qualifier_index,
+    )
+
+
+def refuse_appendix_item_insertions(
+    tokens: list[Token],
+    raw_tokens: list[Token],
+    parser_to_raw: tuple[tuple[int, int], ...] | None,
+) -> None:
+    """Refuse ``liitteeseen N, <citation>, uusi <items> kohta`` under LISATA.
+
+    Use the structural tape for verb and arm boundaries. Read the label and
+    qualifier from the raw tape because the citation annotation hides them.
+    """
+    verb = None
+    arms: list[AppendixItemInsertion] = []
+    for index, token in enumerate(tokens):
+        if token.cat == "VERB":
+            verb = token.verb_code
+        elif token.cat in {"END", "END_SENTINEL_SPAN"}:
+            verb = None
+        elif (
+            verb is SourceVerb.LISATA
+            and token.cat == "LIITE" and token.case == "ILL"
+            and index > 0 and tokens[index - 1].cat in {"VERB", "COMMA", "CONJ"}
+        ):
+            raw_index = index if parser_to_raw is None else parser_to_raw[index][0]
+            scan = _Scan(Cursor(raw_tokens, raw_index))
+            arm = _read_appendix_item_arm(scan, index)
+            if arm is not None:
+                arms.append(arm)
+    if arms:
+        raise AppendixItemInsertionDecline(tuple(arms))
 
 
 def _consume_sub_target_continuation(

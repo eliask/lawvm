@@ -35,6 +35,7 @@ from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.lexicon import Token
 
 if TYPE_CHECKING:
+    from lawvm.finland.johtolause.grammar.insertions import AppendixItemInsertion
     from lawvm.finland.johtolause.surface_model import SurfaceTargetVersionBinding
 
 # ---------------------------------------------------------------------------
@@ -497,7 +498,11 @@ def _previous_section_labels_for_provenance(tokens: list[Token], end: int) -> tu
     return _section_labels_from_tokens(tokens, start + 1, end)
 
 
-def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTargetVersionBinding", ...]:
+def extract_target_version_bindings(
+    tokens: list[Token],
+    *,
+    appendix_item_insertions: tuple[AppendixItemInsertion, ...] = (),
+) -> tuple["SurfaceTargetVersionBinding", ...]:
     """Extract explicit per-target cited-version selectors from raw tokens."""
     from lawvm.finland.johtolause.surface_model import (
         SurfaceTargetVersionBinding,
@@ -508,6 +513,8 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
         FI_TARGET_VERSION_BINDING_RULE_ID,
         TargetVersionConstruction,
     )
+
+    appendix_hosts = {arm.qualifier_index: arm.appendix_label for arm in appendix_item_insertions}
 
     def target_version_construction(target_end: int, *, anaphoric: bool) -> TargetVersionConstruction:
         """Classify the structural target immediately owning a provenance cue."""
@@ -588,7 +595,10 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                 target_subsection_labels = ()
             anaphoric = not target_labels
             subsection_insert_host = False
-            if anaphoric:
+            appendix_host = appendix_hosts.get(i) if anaphoric else None
+            if appendix_host is not None:
+                target_labels = (appendix_host,)
+            elif anaphoric:
                 target_labels = _previous_section_labels_for_provenance(tokens, target_end)
                 subsection_insert_host = (
                     len(target_labels) == 1
@@ -619,7 +629,7 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                         ),
                         construction=(
                             TargetVersionConstruction.GENERIC
-                            if subsection_insert_host
+                            if subsection_insert_host or appendix_host is not None
                             else target_version_construction(target_end, anaphoric=anaphoric)
                         ),
                         witness=SurfaceWitness(

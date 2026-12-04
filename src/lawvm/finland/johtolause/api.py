@@ -651,7 +651,6 @@ def parse_clause(
     parser_evidence = prepare_clause_parser_evidence(text)
     raw_tokens = parser_evidence.raw_tokens
     core_token_tape = _core_token_tape_from_finland_tokens(text, raw_tokens)
-    target_version_bindings = extract_target_version_bindings(raw_tokens)
     parser_tokens = parser_evidence.parser_tokens
     _jolloin_pairs = parser_evidence.jolloin_renumber_pairs
     parser_normalization_rule_ids = parser_evidence.normalization_rule_ids
@@ -701,10 +700,18 @@ def parse_clause(
         annotation_source_span_at=parser_evidence.annotation_source_span_at,
         source_expression_recorder=source_expression_observer,
         retain_provisional_groups=retain_provisional_groups,
+        raw_tokens=raw_tokens,
+        parser_to_raw=parser_evidence.parser_to_raw,
     )
     _parsed = _production.clause
     parser_lane = _production.parser_lane
     grammar_decline_evidence = _production.decline
+    target_version_bindings = extract_target_version_bindings(
+        raw_tokens,
+        appendix_item_insertions=(
+            grammar_decline_evidence.appendix_item_insertions if grammar_decline_evidence is not None else ()
+        ),
+    )
     if _parsed.source_text != text:
         original_surface_clause = SurfaceClauseModel(
             verb_groups=_parsed.verb_groups,
@@ -1491,7 +1498,7 @@ def _build_finland_frontend_diagnostics(
                 frontend=FINLAND_JOHTOLAUSE_FRONTEND_ID,
                 phase="surface_parse",
                 severity="warning",
-                rule_id="fi.johtolause.grammar_decline.v1",
+                rule_id=grammar_decline_evidence.rule_id,
                 message=(
                     "The johtolause grammar produced no operations for this clause "
                     f"({grammar_decline_evidence.reason}). Clause: {grammar_decline_evidence.source_snippet}"
