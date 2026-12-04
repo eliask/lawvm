@@ -15,7 +15,9 @@ in ``test_corrigendum_fail_loud.py``) and the sweden/grafter.py
 (``test_sweden_grafter_pdf_bytes_to_text_witnesses_unexpected_subprocess_error``).
 """
 import logging
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -38,16 +40,35 @@ class _TrackingTempDir(dpzc.tempfile.TemporaryDirectory):
         return ret
 
 
-def _assert_no_orphaned_diff_pdf_tempdirs() -> None:
-    """Scan ``tempfile.gettempdir()`` for leftover ``diff_pdf_xml_corrigenda_*`` dirs."""
-    import tempfile as _scratch
+def _tracking_tempdir_confined_to(root: Path) -> type[_TrackingTempDir]:
+    """A ``_TrackingTempDir`` that creates its directory under *root*.
 
-    leftover: list[Path] = [
-        d for d in Path(_scratch.gettempdir()).glob("diff_pdf_xml_corrigenda_*")
-        if d.exists()
-    ]
+    Production passes no ``dir=``, so every directory the invocation under test
+    creates lands in *root* and the leak assertion below reads exactly the
+    entries this invocation could have left behind. An invocation that chooses
+    its own ``dir=`` keeps it, and the ownership assertion in each test fails.
+    """
+
+    class _ConfinedTrackingTempDir(_TrackingTempDir):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("dir", str(root))
+            super().__init__(*args, **kwargs)
+
+    return _ConfinedTrackingTempDir
+
+
+def _assert_no_orphaned_diff_pdf_tempdirs(root: Path) -> None:
+    """Assert no ``diff_pdf_xml_corrigenda_*`` entry is left under *root*.
+
+    *root* is the scratch directory this test owns (see
+    ``_tracking_tempdir_confined_to``). The shared system temp root also holds
+    other tests' and workers' matching directories, which this invocation did
+    not create.
+    """
+    leftover: list[Path] = sorted(root.glob("diff_pdf_xml_corrigenda_*"))
     assert not leftover, (
-        f"orphaned diff_pdf_xml_corrigenda_* tempdirs (TemporaryDirectory leak): {leftover}"
+        f"orphaned diff_pdf_xml_corrigenda_* tempdirs under {root} "
+        f"(TemporaryDirectory leak): {leftover}"
     )
 
 
@@ -58,6 +79,7 @@ def _assert_no_orphaned_diff_pdf_tempdirs() -> None:
 def test_pdf_bytes_to_text_cleans_up_tempfile_on_subprocess_timeout_expired(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
 ) -> None:
     """``_pdf_bytes_to_text`` cleans up its tempfile on ``subprocess.TimeoutExpired``.
 
@@ -74,8 +96,14 @@ def test_pdf_bytes_to_text_cleans_up_tempfile_on_subprocess_timeout_expired(
     ValueError path below (asserted in the next test); here we assert the
     TemporaryDirectory cleanup invariant.
     """
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
     _TrackingTempDir._seen = []
-    monkeypatch.setattr(dpzc.tempfile, "TemporaryDirectory", _TrackingTempDir)
+    monkeypatch.setattr(
+        dpzc.tempfile,
+        "TemporaryDirectory",
+        _tracking_tempdir_confined_to(scratch_root),
+    )
 
     def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=30)
@@ -93,8 +121,11 @@ def test_pdf_bytes_to_text_cleans_up_tempfile_on_subprocess_timeout_expired(
     # TemporaryDirectory was used and cleaned up.
     assert _TrackingTempDir._seen, "TemporaryDirectory was never used"
     for tmp in _TrackingTempDir._seen:
+        assert Path(tmp).parent == scratch_root, (
+            f"TemporaryDirectory created outside the owned root: {tmp}"
+        )
         assert not Path(tmp).exists(), f"TemporaryDirectory leaked: {tmp}"
-    _assert_no_orphaned_diff_pdf_tempdirs()
+    _assert_no_orphaned_diff_pdf_tempdirs(scratch_root)
     # The named_swallow Finding fires for TimeoutExpired too (the broad-except
     # path catches it; FileNotFoundError is the only narrow-silent branch).
     assert any(
@@ -111,6 +142,7 @@ def test_pdf_bytes_to_text_cleans_up_tempfile_on_subprocess_timeout_expired(
 def test_pdf_bytes_to_text_witnesses_unexpected_subprocess_error_via_named_swallow(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
 ) -> None:
     """D8/C4 guard-liveness: the unexpected-subprocess ``except Exception``
     swallow MUST route through ``named_swallow`` so a typed Finding surfaces
@@ -121,8 +153,14 @@ def test_pdf_bytes_to_text_witnesses_unexpected_subprocess_error_via_named_swall
     branch) through the production path and asserts the typed Finding fires
     with ``rule_id="diff_pdf_xml_corrigenda_pdf_bytes_to_text_subprocess"``.
     """
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
     _TrackingTempDir._seen = []
-    monkeypatch.setattr(dpzc.tempfile, "TemporaryDirectory", _TrackingTempDir)
+    monkeypatch.setattr(
+        dpzc.tempfile,
+        "TemporaryDirectory",
+        _tracking_tempdir_confined_to(scratch_root),
+    )
 
     def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         raise ValueError("simulated unexpected subprocess.run error")
@@ -139,8 +177,11 @@ def test_pdf_bytes_to_text_witnesses_unexpected_subprocess_error_via_named_swall
     # TemporaryDirectory was used and cleaned up (no leak regression).
     assert _TrackingTempDir._seen, "TemporaryDirectory was never used"
     for tmp in _TrackingTempDir._seen:
+        assert Path(tmp).parent == scratch_root, (
+            f"TemporaryDirectory created outside the owned root: {tmp}"
+        )
         assert not Path(tmp).exists(), f"TemporaryDirectory leaked: {tmp}"
-    _assert_no_orphaned_diff_pdf_tempdirs()
+    _assert_no_orphaned_diff_pdf_tempdirs(scratch_root)
     # The typed named_swallow Finding was logged via log_emitter — stderr
     # WARNING visibility per §1.10 (never silent).
     assert any(
@@ -205,3 +246,32 @@ def test_pdf_bytes_to_text_file_not_found_error_stays_silent(
         "diff_pdf_xml_corrigenda_pdf_bytes_to_text_subprocess" in record.getMessage()
         for record in caplog.records
     )
+
+
+# ---------------------------------------------------------------------------
+# Control: the leak scan reports an owned leak, ignores foreign artifacts
+# ---------------------------------------------------------------------------
+
+
+def test_tempdir_leak_scan_reads_only_the_owned_root(tmp_path: Path) -> None:
+    """Both directions of the owned-root scan, through the same assertion.
+
+    A matching directory in the shared system temp root belongs to whichever
+    process created it, not to this invocation, so the scan must stay green.
+    A matching directory the invocation left behind in its own root is a leak
+    and must fail naming that path.
+    """
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
+
+    foreign = Path(tempfile.mkdtemp(prefix="diff_pdf_xml_corrigenda_foreign_"))
+    try:
+        _assert_no_orphaned_diff_pdf_tempdirs(scratch_root)
+    finally:
+        shutil.rmtree(foreign, ignore_errors=True)
+
+    leaked = scratch_root / "diff_pdf_xml_corrigenda_leaked"
+    leaked.mkdir()
+    with pytest.raises(AssertionError) as raised:
+        _assert_no_orphaned_diff_pdf_tempdirs(scratch_root)
+    assert str(leaked) in str(raised.value)

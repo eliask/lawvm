@@ -18,7 +18,9 @@ share the same ``_emit_corrigendum_failure`` shape and are covered by the
 shape assertion in ``test_emit_corrigendum_failure_carries_full_payload``.
 """
 import dataclasses
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -300,8 +302,46 @@ class _TrackingTempDir(corr.tempfile.TemporaryDirectory):
         return ret
 
 
+def _tracking_tempdir_confined_to(root: Path) -> type[_TrackingTempDir]:
+    """A ``_TrackingTempDir`` that creates its directory under *root*.
+
+    Production passes no ``dir=``, so every directory the invocation under test
+    creates lands in *root* and the leak assertions below read exactly the
+    entries this invocation could have left behind. An invocation that chooses
+    its own ``dir=`` keeps it, and the ownership assertion in each test fails.
+    """
+
+    class _ConfinedTrackingTempDir(_TrackingTempDir):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("dir", str(root))
+            super().__init__(*args, **kwargs)
+
+    return _ConfinedTrackingTempDir
+
+
+def _assert_no_orphaned_corrigendum_tempdirs(root: Path) -> None:
+    """Assert no ``corrigendum_pdf_*`` entry is left under *root*.
+
+    *root* is the scratch directory this test owns (see
+    ``_tracking_tempdir_confined_to``); a leftover entry means a
+    TemporaryDirectory context manager exited without cleaning up. The shared
+    system temp root also holds other tests' and workers' matching directories,
+    which this invocation did not create.
+    """
+    leftover: list[Path] = sorted(root.glob("corrigendum_pdf_*"))
+    assert not leftover, f"orphaned corrigendum_pdf_* tempdirs under {root}: {leftover}"
+
+
+def _assert_no_orphaned_corrigendum_jpegs(root: Path) -> None:
+    """Assert no ``page-*.jpg`` is left in a ``corrigendum_pdf_*`` dir under *root*."""
+    leftover: list[Path] = sorted(
+        jpg for d in root.glob("corrigendum_pdf_*") for jpg in d.glob("page-*.jpg")
+    )
+    assert not leftover, f"unexpected leftover JPEGs under {root}: {leftover}"
+
+
 def test_pdf_to_images_base64_cleans_up_jpegs_on_subprocess_failure(
-    monkeypatch, capsys
+    monkeypatch, capsys, tmp_path
 ) -> None:
     """The TemporaryDirectory sandbox cleans up the intermediate
     ``page-*.jpg`` files that ``pdftoppm`` writes when an exception fires
@@ -312,8 +352,14 @@ def test_pdf_to_images_base64_cleans_up_jpegs_on_subprocess_failure(
     that finally block left the JPEGs (``{prefix}-*.jpg``) on disk when
     ``subprocess.run`` itself raised CalledProcessError (cancellation /
     pdftoppm crash), and a ``KeyboardInterrupt`` mid-loop leaked too."""
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
     _TrackingTempDir._seen = []
-    monkeypatch.setattr(corr.tempfile, "TemporaryDirectory", _TrackingTempDir)
+    monkeypatch.setattr(
+        corr.tempfile,
+        "TemporaryDirectory",
+        _tracking_tempdir_confined_to(scratch_root),
+    )
 
     def fake_run(cmd, *args, **kwargs):
         # pdftoppm produces page-N.jpg before the simulated crash.
@@ -330,18 +376,15 @@ def test_pdf_to_images_base64_cleans_up_jpegs_on_subprocess_failure(
     # TemporaryDirectory.__exit__ removed the directory and its JPEGs.
     assert _TrackingTempDir._seen, "TemporaryDirectory was never used"
     for tmp in _TrackingTempDir._seen:
+        assert Path(tmp).parent == scratch_root, (
+            f"TemporaryDirectory created outside the owned root: {tmp}"
+        )
         assert not Path(tmp).exists(), f"TemporaryDirectory leaked: {tmp}"
         assert not list(Path(tmp).glob("page-*.jpg")), (
             f"intermediate JPEG leak at {tmp}"
         )
-    # No leftover corrigendum_pdf_* dirs with page JPEGs anywhere in /tmp.
-    import tempfile as _scratch
-    leftover_jpegs = []
-    for d in Path(_scratch.gettempdir()).glob("corrigendum_pdf_*"):
-        if d in [Path(p) for p in _TrackingTempDir._seen]:
-            continue  # already asserted gone
-        leftover_jpegs.extend(d.glob("page-*.jpg"))
-    assert not leftover_jpegs, f"unexpected leftover JPEGs: {leftover_jpegs}"
+    # No leftover page JPEGs in a corrigendum_pdf_* dir under the owned root.
+    _assert_no_orphaned_corrigendum_jpegs(scratch_root)
 
 
 def test_pdf_to_images_base64_happy_path_returns_base64(monkeypatch) -> None:
@@ -383,25 +426,8 @@ def test_pdf_to_images_base64_happy_path_returns_base64(monkeypatch) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _assert_no_orphaned_corrigendum_tempdirs() -> None:
-    """Scan ``tempfile.gettempdir()`` for any leftover ``corrigendum_pdf_*`` dirs.
-
-    A leftover dir means a TemporaryDirectory context manager exited without
-    cleaning up — i.e. the leak regression returned.
-    """
-    import tempfile as _scratch
-
-    leftover: list[Path] = []
-    for d in Path(_scratch.gettempdir()).glob("corrigendum_pdf_*"):
-        # ``_TrackingTempDir._seen`` entries are explicitly asserted gone above;
-        # a directory that is still on disk here is the leak.
-        if d.exists():
-            leftover.append(d)
-    assert not leftover, f"orphaned corrigendum_pdf_* tempdirs: {leftover}"
-
-
 def test_pdf_page_count_cleans_up_tempfile_on_subprocess_timeout_expired(
-    monkeypatch, capsys
+    monkeypatch, capsys, tmp_path
 ) -> None:
     """``_pdf_page_count`` cleans up its tempfile on ``subprocess.TimeoutExpired``.
 
@@ -412,8 +438,14 @@ def test_pdf_page_count_cleans_up_tempfile_on_subprocess_timeout_expired(
     migration makes ``__exit__`` handle cleanup regardless of how the body
     exits.
     """
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
     _TrackingTempDir._seen = []
-    monkeypatch.setattr(corr.tempfile, "TemporaryDirectory", _TrackingTempDir)
+    monkeypatch.setattr(
+        corr.tempfile,
+        "TemporaryDirectory",
+        _tracking_tempdir_confined_to(scratch_root),
+    )
 
     def fake_run(cmd, *args, **kwargs):
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=10)
@@ -430,20 +462,29 @@ def test_pdf_page_count_cleans_up_tempfile_on_subprocess_timeout_expired(
     # TemporaryDirectory was used and cleaned up.
     assert _TrackingTempDir._seen, "TemporaryDirectory was never used"
     for tmp in _TrackingTempDir._seen:
+        assert Path(tmp).parent == scratch_root, (
+            f"TemporaryDirectory created outside the owned root: {tmp}"
+        )
         assert not Path(tmp).exists(), f"TemporaryDirectory leaked: {tmp}"
-    _assert_no_orphaned_corrigendum_tempdirs()
+    _assert_no_orphaned_corrigendum_tempdirs(scratch_root)
 
 
 def test_pdf_to_text_cleans_up_tempfile_on_subprocess_timeout_expired(
-    monkeypatch, capsys
+    monkeypatch, capsys, tmp_path
 ) -> None:
     """``_pdf_to_text`` cleans up its tempfile on ``subprocess.TimeoutExpired``.
 
     Same regression class as ``test_pdf_page_count_cleans_up_tempfile_on_subprocess_timeout_expired``
     but for the pdftotext path.
     """
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
     _TrackingTempDir._seen = []
-    monkeypatch.setattr(corr.tempfile, "TemporaryDirectory", _TrackingTempDir)
+    monkeypatch.setattr(
+        corr.tempfile,
+        "TemporaryDirectory",
+        _tracking_tempdir_confined_to(scratch_root),
+    )
 
     def fake_run(cmd, *args, **kwargs):
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=30)
@@ -460,12 +501,15 @@ def test_pdf_to_text_cleans_up_tempfile_on_subprocess_timeout_expired(
     # TemporaryDirectory was used and cleaned up.
     assert _TrackingTempDir._seen, "TemporaryDirectory was never used"
     for tmp in _TrackingTempDir._seen:
+        assert Path(tmp).parent == scratch_root, (
+            f"TemporaryDirectory created outside the owned root: {tmp}"
+        )
         assert not Path(tmp).exists(), f"TemporaryDirectory leaked: {tmp}"
-    _assert_no_orphaned_corrigendum_tempdirs()
+    _assert_no_orphaned_corrigendum_tempdirs(scratch_root)
 
 
 def test_reextract_one_cleans_up_tempfile_on_pdftotext_timeout_expired(
-    monkeypatch, capsys
+    monkeypatch, capsys, tmp_path
 ) -> None:
     """``_reextract_one`` cleans up its pdf-text tempfile on pdftotext TimeoutExpired.
 
@@ -478,8 +522,14 @@ def test_reextract_one_cleans_up_tempfile_on_pdftotext_timeout_expired(
     import asyncio
     import unittest.mock
 
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
     _TrackingTempDir._seen = []
-    monkeypatch.setattr(corr.tempfile, "TemporaryDirectory", _TrackingTempDir)
+    monkeypatch.setattr(
+        corr.tempfile,
+        "TemporaryDirectory",
+        _tracking_tempdir_confined_to(scratch_root),
+    )
 
     def fake_run(cmd, *args, **kwargs):
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=30)
@@ -534,8 +584,11 @@ def test_reextract_one_cleans_up_tempfile_on_pdftotext_timeout_expired(
     # TemporaryDirectory was used and cleaned up.
     assert _TrackingTempDir._seen, "TemporaryDirectory was never used"
     for tmp in _TrackingTempDir._seen:
+        assert Path(tmp).parent == scratch_root, (
+            f"TemporaryDirectory created outside the owned root: {tmp}"
+        )
         assert not Path(tmp).exists(), f"TemporaryDirectory leaked: {tmp}"
-    _assert_no_orphaned_corrigendum_tempdirs()
+    _assert_no_orphaned_corrigendum_tempdirs(scratch_root)
     # Defensive: assert the asyncio event loop closed cleanly (no leaked
     # tasks / sessions on the stub side).
     del unittest.mock  # silence unused-import lint expectation if any
@@ -633,3 +686,39 @@ def test_reextract_one_phase2_swallow_emits_corrigendum_reextract_phase2_finding
     # corrigendum_id (amendment_id) and snippet (op_id) surface per §1.10.
     assert "2024/7" in err
     assert "op-7" in err
+
+
+# ---------------------------------------------------------------------------
+# Control: the leak scans report an owned leak, ignore foreign artifacts
+# ---------------------------------------------------------------------------
+
+
+def test_tempdir_leak_scan_reads_only_the_owned_root(tmp_path) -> None:
+    """Both directions of the owned-root scans, through the same assertions.
+
+    A matching directory in the shared system temp root belongs to whichever
+    process created it, not to this invocation, so both scans must stay green
+    while it exists. A matching directory the invocation left behind in its own
+    root is a leak: the dir scan names the directory and the JPEG scan names
+    the ``page-*.jpg`` inside it.
+    """
+    scratch_root = tmp_path / "tempdir-root"
+    scratch_root.mkdir()
+
+    foreign = Path(tempfile.mkdtemp(prefix="corrigendum_pdf_foreign_"))
+    try:
+        (foreign / "page-1.jpg").write_bytes(b"\xff\xd8\xff\xe0foreign")
+        _assert_no_orphaned_corrigendum_tempdirs(scratch_root)
+        _assert_no_orphaned_corrigendum_jpegs(scratch_root)
+    finally:
+        shutil.rmtree(foreign, ignore_errors=True)
+
+    leaked = scratch_root / "corrigendum_pdf_leaked"
+    leaked.mkdir()
+    (leaked / "page-1.jpg").write_bytes(b"\xff\xd8\xff\xe0leaked")
+    with pytest.raises(AssertionError) as leaked_dirs:
+        _assert_no_orphaned_corrigendum_tempdirs(scratch_root)
+    assert str(leaked) in str(leaked_dirs.value)
+    with pytest.raises(AssertionError) as leaked_jpegs:
+        _assert_no_orphaned_corrigendum_jpegs(scratch_root)
+    assert str(leaked / "page-1.jpg") in str(leaked_jpegs.value)
