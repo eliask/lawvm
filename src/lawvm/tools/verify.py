@@ -36,6 +36,7 @@ from lawvm.finland.amendment_selection import resolve_applicable_amendment_recor
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.metadata import _normalize_johtolause_verbs, get_johtolause
 from lawvm.finland.johtolause.api import parse_clause
+from lawvm.finland.parser_facade import GrammarDeclineEvidence
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.citation_routing import OP_KEYWORDS
 from lawvm.finland.process_request import ProcessAmendmentRequest
@@ -348,6 +349,31 @@ def verify_parse(sid: str) -> list[Issue]:
 # Verify: EXTRACT only (one amendment)
 # ---------------------------------------------------------------------------
 
+def _grammar_decline_issue(decline: GrammarDeclineEvidence, context: str) -> Issue:
+    """Project one johtolause grammar decline into the extract-stage verify issue.
+
+    The issue code, severity and message stay the family-level grammar-decline
+    contract. A decline that bound an appendix item carries the parser
+    carrier's own typed refinement in the open detail field, so an extract-only
+    consumer sees the subtype without a second verification stage.
+    """
+    detail: dict[str, object] | None = None
+    if decline.appendix_item_insertions:
+        carrier_detail = decline.to_detail()
+        detail = {
+            "rule_id": decline.rule_id,
+            "appendix_item_insertions": carrier_detail["appendix_item_insertions"],
+        }
+    return _issue(
+        "extract",
+        "warning",
+        "fi.johtolause.grammar_decline.v1",
+        f"{decline.reason}: {decline.source_snippet}",
+        context,
+        detail=detail,
+    )
+
+
 def verify_extract(sid: str, source_amendment_id: str) -> list[Issue]:
     cs = get_corpus()
     xml_bytes = cs.read_source(source_amendment_id)
@@ -364,9 +390,7 @@ def verify_extract(sid: str, source_amendment_id: str) -> list[Issue]:
 
     result = parse_clause(johto, statute_id=source_amendment_id)
     if result.grammar_decline_evidence is not None:
-        decline = result.grammar_decline_evidence
-        return [_issue("extract", "warning", "fi.johtolause.grammar_decline.v1",
-                       f"{decline.reason}: {decline.source_snippet}", source_amendment_id)]
+        return [_grammar_decline_issue(result.grammar_decline_evidence, source_amendment_id)]
     return check_extract(result.parsed_ops, context=source_amendment_id)
 
 

@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from typing import Any
 
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.ir import (
@@ -21,8 +22,10 @@ from lawvm.tools.verify import _materialization_degradation_issue
 from lawvm.tools.verify import _phase_finding_to_visibility_issue
 from lawvm.tools.verify import _report
 from lawvm.tools.verify import _timeline_issue_to_issue
+from lawvm.tools.verify import verify_extract
 from lawvm.tools.verify import verify_full
 from lawvm.tools.verify import verify_observations
+
 
 def test_build_verify_facade_carries_temporal_events_into_timeline_execution() -> None:
     base = IRStatute(
@@ -869,3 +872,86 @@ def test_build_verify_facade_does_not_honor_exact_address_descendants_without_op
     assert materialized_2011.materialization_status == "degraded_timeline_issues"
     chapter_2011 = next(child for child in materialized_2011.statute.body.children if child.kind == IRNodeKind.CHAPTER)
     assert chapter_2011.children[0].children[0].text == "Base"
+
+
+_TYPED_APPENDIX_ITEM_CLAUSE = (
+    "muutetaan 4 §:n 1 momentti sekä lisätään liitteeseen 3, "
+    "sellaisena kuin se on laissa 100/2020, uusi 5 a ja 6 kohta seuraavasti:"
+)
+_GENERIC_DECLINE_CLAUSE = (
+    "lisätään lakiin siitä lailla 698/1982 kumotun 3 luvun otsikon ja 15—18 §:n tilalle uusi 3 luvun otsikko ja 15—18 §"
+)
+
+
+def _amendment_xml(johtolause: str) -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        "<akomaNtoso><act><body><p>"
+        f'<formula name="enactingClause">{johtolause}</formula>'
+        "</p></body></act></akomaNtoso>"
+    ).encode()
+
+
+def _extract_verify_json(monkeypatch, capsys, johtolause: str, amendment_id: str) -> tuple[int, dict[str, Any]]:
+    """Run the production extract stage and its JSON report on one synthetic clause."""
+    monkeypatch.setattr(
+        "lawvm.tools.verify.get_corpus",
+        lambda: SimpleNamespace(read_source=lambda _sid: _amendment_xml(johtolause)),
+    )
+    issues = verify_extract(amendment_id, amendment_id)
+    rc = _report(issues, amendment_id, f"extract/{amendment_id}", json_output=True)
+    return rc, json.loads(capsys.readouterr().out)
+
+
+def test_extract_verify_issue_carries_typed_appendix_item_refusal(monkeypatch, capsys) -> None:
+    rc, payload = _extract_verify_json(monkeypatch, capsys, _TYPED_APPENDIX_ITEM_CLAUSE, "2030/7")
+
+    assert rc == 0
+    assert payload["verify_status"] == "ok"
+    assert payload["issue_count"] == 1
+    assert [issue["severity"] for issue in payload["issues"]] == ["warning"]
+    row = payload["issues"][0]
+    assert row["code"] == "fi.johtolause.grammar_decline.v1"
+    assert row["stage"] == "extract"
+    assert row["context"] == "2030/7"
+    assert row["detail"] == {
+        "rule_id": "fi.johtolause.appendix_item_insertion_refusal.v1",
+        "appendix_item_insertions": [{"appendix_label": "3", "item_labels": ["5 a", "6"]}],
+    }
+
+
+def test_extract_verify_issue_keeps_generic_decline_detail_empty(monkeypatch, capsys) -> None:
+    rc, payload = _extract_verify_json(monkeypatch, capsys, _GENERIC_DECLINE_CLAUSE, "2030/8")
+
+    assert rc == 0
+    assert payload["verify_status"] == "ok"
+    assert payload["issue_count"] == 1
+    assert [issue["severity"] for issue in payload["issues"]] == ["warning"]
+    row = payload["issues"][0]
+    assert row["code"] == "fi.johtolause.grammar_decline.v1"
+    assert row["stage"] == "extract"
+    assert row["context"] == "2030/8"
+    assert row["detail"] == {}
+    assert "fi.johtolause.appendix_item_insertion_refusal.v1" not in json.dumps(payload)
+
+
+def test_extract_verify_typed_refusal_changes_only_the_issue_detail(monkeypatch, capsys) -> None:
+    typed_rc, typed = _extract_verify_json(monkeypatch, capsys, _TYPED_APPENDIX_ITEM_CLAUSE, "2030/7")
+    generic_rc, generic = _extract_verify_json(monkeypatch, capsys, _GENERIC_DECLINE_CLAUSE, "2030/7")
+
+    assert (typed_rc, generic_rc) == (0, 0)
+    assert typed["verify_status"] == generic["verify_status"] == "ok"
+    assert typed["issue_count"] == generic["issue_count"] == 1
+    assert (
+        typed["detail"]
+        == generic["detail"]
+        == {
+            "stage": "extract/2030/7",
+            "mode": "official_consolidation",
+        }
+    )
+    typed_row = typed["issues"][0]
+    generic_row = generic["issues"][0]
+    for field_name in ("code", "stage", "severity", "context"):
+        assert typed_row[field_name] == generic_row[field_name]
+    assert typed_row["detail"] != generic_row["detail"]
