@@ -36,7 +36,7 @@ from lxml import etree
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.selected_legal_state_cut import selected_legal_state_request_root
+from lawvm.core.selected_legal_state_cut import SelectedLegalStateRequest, selected_legal_state_request_root
 from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.timeline import select_active_version
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -1304,37 +1304,59 @@ def _replay_strict_johto_temporal(replay_result: Any) -> bool | None:
 
 
 def _attributed_checked_cutoff(
-    replay: ReplayResult, *, work_id: str, mode: str, cutoff: str,
+    replay: ReplayResult, *, work_id: str, mode: str, cutoff: str, profile_fingerprint: str,
 ) -> _CheckedDatedWholeWork | None:
     account = replay.run_account
     context = replay.ctx
     binding = context.work_identity_binding
+    classified_request = replay.products._selected_legal_state_request
+    receiving = replay.products.verified_parent_receiving_subject
     if (
-        account is None
+        mode != "legal_pit"
+        or account is None
         or binding is None
         or not context.base_xml_bytes
         or not context.base_body_xml_bytes
         or account.subject.parent_id != work_id
         or account.subject.replay_mode != mode
+        or account.strict_assessment.profile_fingerprint != profile_fingerprint
+        or account.subject.strict_johto_temporal is not True
         or account.subject.stop_before
         or not account.subject.build_full_products
         or account.source_read_results is not replay.source_read_results
         or not account.source_read_results
+        or classified_request is None
+        or receiving is None
+        or classified_request.receiving_subject is not receiving
+        or classified_request.history is not receiving.compiled
     ):
         return None
 
+    # Use the classified replay's interpretation inputs, not the show/API policy.
     # The replay's own date is not the governing date of this comparison.
-    checked = _read_checked_dated_whole_work(work_id=work_id, as_of=cutoff)
+    checked = _read_checked_dated_whole_work(request=ReplayXmlRequest(
+        parent_id=work_id, mode="legal_pit", as_of=cutoff, quiet=True,
+        strict_profile=CLASSIFY_INGESTION_PROFILE, strict_johto_temporal=True,
+    ))
     if checked is None:
         return None
+    producer = checked.run_account
+    source_reads = producer.source_read_results
     if (
-        checked.request.work_id != work_id
+        producer.subject.parent_id != work_id
+        or producer.subject.replay_mode != mode
+        or producer.subject.as_of != cutoff
+        or producer.subject.stop_before
+        or not producer.subject.build_full_products
+        or producer.strict_assessment.profile_fingerprint != profile_fingerprint
+        or producer.subject.strict_johto_temporal is not True
+        or checked.request.work_id != work_id
         or checked.request.instant != cutoff
         or checked.selection.cut.request_root != selected_legal_state_request_root(checked.request)
         or checked.context.work_identity_binding != binding
         or checked.context.base_xml_bytes != context.base_xml_bytes
         or checked.context.base_body_xml_bytes != context.base_body_xml_bytes
-        or len(checked.source_reads) != len(account.source_read_results)
+        or len(source_reads) != len(account.source_read_results)
     ):
         return None
     # Match the entire ordered population, not just the overlapping amendment IDs.
@@ -1342,8 +1364,20 @@ def _attributed_checked_cutoff(
         current.claim != dated.claim
         or not isinstance(current.value, SourceReadProduced)
         or current.value != dated.value
-        for current, dated in zip(account.source_read_results, checked.source_reads, strict=True)
+        for current, dated in zip(account.source_read_results, source_reads, strict=True)
     ):
+        return None
+    # Compare query subjects at the same instant, without selecting a second cut.
+    # This binds the compiled history and base as well as the declared policies.
+    classified_at_cutoff = SelectedLegalStateRequest(
+        work_id=classified_request.work_id,
+        instant=cutoff,
+        scope=classified_request.scope,
+        base=classified_request.base,
+        history=classified_request.history,
+        receiving_subject=receiving,
+    )
+    if checked.selection.cut.request_root != selected_legal_state_request_root(classified_at_cutoff):
         return None
     return checked
 
@@ -1432,8 +1466,7 @@ def _classify_statute(
 
         from lawvm.core.ir_helpers import irnode_to_text
 
-        # Compatibility callers can supply a raw replay subject for the same work.
-        use_checked_cutoff = type(master) is ReplayResult and supports_checked_dated_whole_work(sid)
+        covered_cutoff = supports_checked_dated_whole_work(sid)
         checked_sections: dict[str, IRNode] | None = None
 
         def section_matches_cutoff(section_key: str, oracle_text: str) -> bool:
@@ -1441,20 +1474,24 @@ def _classify_statute(
             if oracle_cutoff_date is None or not oracle_text:
                 return False
             cutoff = oracle_cutoff_date.isoformat()
-            if use_checked_cutoff:
-                influence = master.products.required_effect_influence_account
-                if influence is not None and influence.affected_work_id != sid:
-                    raise ValueError("influence account and materialization base name different affected works")
-                binding = master.ctx.work_identity_binding
-                if binding is not None and binding.engine_work_id != sid:
-                    raise ValueError("supplied replay and cutoff comparison name different affected works")
-            if not use_checked_cutoff:
+            if not covered_cutoff:
                 return replay_section_matches_text_at_cutoff(
                     master, section_key, oracle_text, cutoff,
                     statute_id=sid, title=master.title, label_norm=fi_label_norm,
                 )
+            # Covered works require checked evidence even for a compatibility caller.
+            if type(master) is not ReplayResult:
+                return False
+            influence = master.products.required_effect_influence_account
+            if influence is not None and influence.affected_work_id != sid:
+                raise ValueError("influence account and materialization base name different affected works")
+            binding = master.ctx.work_identity_binding
+            if binding is not None and binding.engine_work_id != sid:
+                raise ValueError("supplied replay and cutoff comparison name different affected works")
             if checked_sections is None:
-                checked = _attributed_checked_cutoff(master, work_id=sid, mode=mode, cutoff=cutoff)
+                checked = _attributed_checked_cutoff(
+                    master, work_id=sid, mode=mode, cutoff=cutoff, profile_fingerprint=declared_fingerprint,
+                )
                 checked_sections = (
                     extract_ir_sections(checked.selection.value.body) if checked is not None else {}
                 )

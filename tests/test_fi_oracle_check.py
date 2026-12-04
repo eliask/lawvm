@@ -1847,9 +1847,12 @@ def test_cutoff_helper_refuses_tampered_influence_accounts_at_compiled_pit_seam(
     assert _TAMPERED_INFLUENCE_REFUSAL_DETAIL[case] in refusal
 
 
-def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
-    monkeypatch,
-) -> None:
+@pytest.mark.parametrize("mode", ["official_consolidation", "legal_pit"])
+@pytest.mark.parametrize("covered", [False, True])
+def test_classify_statute_scopes_raw_cutoff_to_uncovered_works(monkeypatch, mode, covered) -> None:
+    from lawvm.finland import oracle_classify_impl as classifier
+
+    work_id = _AFFECTED if covered else "1966/232"
     oracle_root = etree.fromstring(
         """
         <act>
@@ -1887,11 +1890,16 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
         ),
     )
     base = IRStatute(
-        statute_id=_AFFECTED,
+        statute_id=work_id,
         title="Checked cutoff influence",
         body=body_base,
     )
-    history = _account((_unresolved(),), ())
+    template = _account((_unresolved(),), ())
+    history = type(template).from_terminals(
+        profile_id=template.profile_id, affecting_work_id=template.affecting_work_id,
+        affected_work_id=work_id, member_terminals=(_unresolved(overrides={"affected_work_id": work_id}),),
+        account_residual_terminals=(), source_account_roots=template.source_account_roots,
+    )
     compiled = compile_timelines_ex(
         base,
         [],
@@ -1900,10 +1908,10 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
     influence = compiled.required_effect_influence_account
     assert influence is not None and influence.influence_count > 0
 
-    def _master(*, account):
+    def _master(*, account, displayed_body):
         products = ReplayProducts(
             replay_fold_state=ReplayState(ir=body_base),
-            materialized_state=ReplayState(ir=body_current),
+            materialized_state=ReplayState(ir=displayed_body),
             timelines=compiled.timelines,
             migration_events=(),
             absence_admission_context=compiled.absence_admission_context,
@@ -1913,8 +1921,8 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
         )
         run_account = build_fi_replay_run_account(
             subject=FiReplayRunSubject(
-                parent_id=_AFFECTED,
-                replay_mode="official_consolidation",
+                parent_id=work_id,
+                replay_mode=mode,
                 as_of="",
                 stop_before="",
                 build_full_products=True,
@@ -1932,7 +1940,7 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
             replay_fold_state=SimpleNamespace(ir=body_base),
             products=products,
             run_account=run_account,
-            materialized_state=SimpleNamespace(ir=body_current),
+            materialized_state=products.materialized_state,
             source_adjudication=SimpleNamespace(
                 source_pathologies=[],
                 oracle_suspect="",
@@ -1955,10 +1963,6 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
             selector_mode="latest_cached_editorial",
         ),
     )
-    monkeypatch.setattr(
-        "lawvm.finland.oracle_classify_impl._batch_pre_blame_sections",
-        lambda _sid, _sources, _mode: {},
-    )
     html_audit = SimpleNamespace(
         missing_from_xml=[],
         extra_in_xml=[],
@@ -1966,26 +1970,39 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
         noncommensurable_reason="",
     )
 
-    refused = _classify_statute(
-        _AFFECTED,
-        "official_consolidation",
-        replay_result=_master(account=influence),
-        oracle_root=oracle_root,
-        html_audit_result=html_audit,
-    )
-    assert refused is not None
-    assert refused.section_results[0]["diagnosis"] != "ORACLE_STALE"
-    assert refused.section_results[0]["diagnosis"] == "UNKNOWN"
+    def forbid_checked(*args, **kwargs):
+        pytest.fail("raw compatibility fixture entered the checked dated reader")
 
-    control = _classify_statute(
-        _AFFECTED,
-        "official_consolidation",
-        replay_result=_master(account=None),
-        oracle_root=oracle_root,
-        html_audit_result=html_audit,
-    )
-    assert control is not None
-    assert control.section_results[0]["diagnosis"] == "ORACLE_STALE"
+    monkeypatch.setattr(classifier, "_read_checked_dated_whole_work", forbid_checked)
+    raw_matches = []
+
+    def observe_raw(*args, **kwargs):
+        matched = replay_section_matches_text_at_cutoff(*args, **kwargs)
+        raw_matches.append(matched)
+        return matched
+
+    monkeypatch.setattr(classifier, "replay_section_matches_text_at_cutoff", observe_raw)
+    for site, body, initial in (("early", body_current, "UNKNOWN"),
+                                ("post", IRNode(kind=IRNodeKind.BODY), "MISSING")):
+        for account, matches in ((influence, False), (None, True)):
+            raw_matches.clear()
+            master = _master(account=account, displayed_body=body)
+            if covered and matches:
+                # This is a real matching raw cut that the covered policy must bypass.
+                assert replay_section_matches_text_at_cutoff(
+                    master, "section:3", oracle_text, _INSTANT, statute_id=work_id, title=base.title,
+                )
+            result = _classify_statute(
+                work_id, mode, replay_result=master, oracle_root=oracle_root, html_audit_result=html_audit,
+            )
+            assert result is not None and not result.has_error
+            row, = result.section_results
+            expected_matches = [] if covered else ([False, False] if not matches and site == "early" else [matches])
+            print(f"raw {work_id} {site}: classified={mode}; replay={master.run_account.subject.replay_mode}; "
+                  f"policy={FINLAND_INGESTION_V1.name}/strict_johto_temporal=True; checked=none; "
+                  f"raw_matches={raw_matches}; diagnosis={row['diagnosis']}")
+            assert raw_matches == expected_matches
+            assert row["diagnosis"] == ("ORACLE_STALE" if matches and not covered else initial)
 
 
 def test_cutoff_helper_delegates_inactive_malformed_and_foreign_influence_to_core() -> None:

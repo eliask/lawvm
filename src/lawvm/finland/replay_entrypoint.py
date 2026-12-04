@@ -17,7 +17,6 @@ from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
 from lawvm.core.selected_legal_state_cut import MaterializationCompleted, SelectedLegalStateRequest
-from lawvm.core.source_read_result import SourceReadResult
 from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
 from lawvm.core.timeline_results import (
     TimelineParentCompositionDisagreement,
@@ -132,6 +131,7 @@ from lawvm.finland.replay_request import (
     resolve_replay_xml_request,
 )
 from lawvm.finland.statute import (
+    FiReplayRunAccount,
     FiReplayRunSubject,
     OracleSelectorInfo,
     ReplayResult,
@@ -1448,29 +1448,31 @@ class _CheckedDatedWholeWork:
     request: SelectedLegalStateRequest
     selection: MaterializationCompleted
     context: StatuteContext
-    source_reads: tuple[SourceReadResult, ...]
+    run_account: FiReplayRunAccount
 
 
 def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> MaterializationCompleted | None:
     """Read the positive cut from the same checked parent attempt as dated show."""
-    read = _read_checked_dated_whole_work(work_id=work_id, as_of=as_of)
+    read = _read_checked_dated_whole_work(
+        request=dated_whole_work_replay_request(parent_id=work_id, as_of=as_of),
+    )
     return read.selection if read is not None else None
 
 
-def _read_checked_dated_whole_work(*, work_id: str, as_of: str) -> _CheckedDatedWholeWork | None:
+def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDatedWholeWork | None:
     from lawvm.core.address_closed_legal_state import LegalStateScope
     from lawvm.corpus_store import get_corpus_store
     from lawvm.finland.transparent_direct_section_family_assembly import (
         TransparentDirectSectionFamilyAssemblyRefusal,
     )
 
-    if not supports_checked_dated_whole_work(work_id):
+    work_id, as_of = request.parent_id, request.as_of
+    if request.mode != "legal_pit" or not supports_checked_dated_whole_work(work_id):
         return None
     try:
         # The CLI singleton owns a thread-affine SQLite connection. Each HTTP
         # worker opens and closes its own archive in the replay attempt.
         with closing(get_corpus_store(readonly=True)) as corpus:
-            request = dated_whole_work_replay_request(parent_id=work_id, as_of=as_of)
             result = replay_xml(request=replace(request, corpus=corpus))
     except (
         TransparentDirectSectionFamilyAssemblyRefusal,
@@ -1483,17 +1485,21 @@ def _read_checked_dated_whole_work(*, work_id: str, as_of: str) -> _CheckedDated
 
     products = result.products
     selection = products.selected_legal_state
-    request = products._selected_legal_state_request
+    selected_request = products._selected_legal_state_request
+    run_account = result.run_account
     receiving = products.verified_parent_receiving_subject
     if (
         type(selection) is not MaterializationCompleted
-        or request is None
+        or run_account is None
+        or run_account.source_read_results is not result.source_read_results
+        or run_account.subject.replay_mode != "legal_pit"
+        or selected_request is None
         or receiving is None
-        or request.receiving_subject is not receiving
-        or request.history is not receiving.compiled
-        or request.scope is not LegalStateScope.FULL_WORK
-        or request.work_id != work_id
-        or request.instant != as_of
+        or selected_request.receiving_subject is not receiving
+        or selected_request.history is not receiving.compiled
+        or selected_request.scope is not LegalStateScope.FULL_WORK
+        or selected_request.work_id != work_id
+        or selected_request.instant != as_of
     ):
         return None
     # As in show, a required effect can withhold the entire dated work.
@@ -1513,7 +1519,7 @@ def _read_checked_dated_whole_work(*, work_id: str, as_of: str) -> _CheckedDated
         if influence.activation is not TimelineInfluenceActivation.INACTIVE:
             return None
     return _CheckedDatedWholeWork(
-        request=request, selection=selection, context=result.ctx, source_reads=result.source_read_results,
+        request=selected_request, selection=selection, context=result.ctx, run_account=run_account,
     )
 
 
