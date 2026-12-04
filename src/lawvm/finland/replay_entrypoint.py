@@ -1432,16 +1432,22 @@ def replay_xml(
         _reset_replay_verbose(verbose_token)
 
 
+def supports_checked_dated_whole_work(work_id: str) -> bool:
+    """Whether the existing dated whole-work policy covers this work."""
+    from lawvm.finland.compiler_source_selection.requirement import FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
+
+    return work_id == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id
+
+
 def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> MaterializationCompleted | None:
     """Read the positive cut from the same checked parent attempt as dated show."""
     from lawvm.core.address_closed_legal_state import LegalStateScope
     from lawvm.corpus_store import get_corpus_store
-    from lawvm.finland.compiler_source_selection.requirement import FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
     from lawvm.finland.transparent_direct_section_family_assembly import (
         TransparentDirectSectionFamilyAssemblyRefusal,
     )
 
-    if work_id != FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id:
+    if not supports_checked_dated_whole_work(work_id):
         return None
     try:
         # The CLI singleton owns a thread-affine SQLite connection. Each HTTP

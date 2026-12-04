@@ -64,7 +64,11 @@ from lawvm.finland.divergence_heuristics import replay_section_matches_text_at_c
 from lawvm.finland.divergence_heuristics import replay_section_has_future_effective_version
 from lawvm.finland.divergence_core import has_inline_editorial_residue_marker
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
-from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_entrypoint import (
+    compile_checked_dated_whole_work,
+    replay_xml,
+    supports_checked_dated_whole_work,
+)
 from lawvm.finland.helpers import canonical_structural_label, fi_label_norm
 from lawvm.finland.section_keys import (
     chapter_key_from_compiled_scope_row,
@@ -89,7 +93,7 @@ from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.core.compile_result import StrictProfile
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
-from lawvm.finland.statute import StatuteContext, ReplayState
+from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.oracle_classify_result import ClassifyResult
 from lawvm.substrate.worker_pool import managed_executor
@@ -1379,6 +1383,30 @@ def _classify_statute(
         selector_mode = str(getattr(oracle_ctx, "selector_mode", "") or "latest_cached_editorial")
 
         from lawvm.core.ir_helpers import irnode_to_text
+
+        # Compatibility callers can supply a raw replay subject for the same work.
+        use_checked_cutoff = type(master) is ReplayResult and supports_checked_dated_whole_work(sid)
+        checked_sections: dict[str, IRNode] | None = None
+
+        def section_matches_cutoff(section_key: str, oracle_text: str) -> bool:
+            nonlocal checked_sections
+            if oracle_cutoff_date is None or not oracle_text:
+                return False
+            cutoff = oracle_cutoff_date.isoformat()
+            if not use_checked_cutoff:
+                return replay_section_matches_text_at_cutoff(
+                    master, section_key, oracle_text, cutoff,
+                    statute_id=sid, title=master.title, label_norm=fi_label_norm,
+                )
+            if checked_sections is None:
+                # Use the dated reader's own checked parent attempt, not the
+                # master replay's fold, timeline projections, or diagnostics.
+                # An unavailable cut supplies no comparison evidence at either site.
+                checked = compile_checked_dated_whole_work(work_id=sid, as_of=cutoff)
+                checked_sections = extract_ir_sections(checked.value.body) if checked is not None else {}
+            node = checked_sections.get(section_key)
+            # Layout differences may be ignored; changed words or numbers may not.
+            return node is not None and irnode_to_text(node).split() == oracle_text.split()
         replay_secs_ir = extract_ir_sections(master.materialized_state.ir)
         oracle_secs = _extract_sections(oracle_root)
         replay_secs_ir, oracle_secs = reconcile_unique_unscoped_aliases(
@@ -1590,16 +1618,7 @@ def _classify_statute(
                     diag = "ORACLE_STALE"
                 if (
                     diag in {"REPLAY_EXTRA", "REPLAY_MISSING", "UNKNOWN", "EXTRA", "MISSING"}
-                    and oracle_cutoff_date is not None
-                    and replay_section_matches_text_at_cutoff(
-                        master,
-                        key,
-                        o_text,
-                        oracle_cutoff_date.isoformat(),
-                        statute_id=sid,
-                        title=master.title,
-                        label_norm=fi_label_norm,
-                    )
+                    and section_matches_cutoff(key, o_text)
                 ):
                     diag = "ORACLE_STALE"
                 if (
@@ -1646,15 +1665,7 @@ def _classify_statute(
                     "MISSING",
                 ):
                     continue
-                if replay_section_matches_text_at_cutoff(
-                    master,
-                    str(sec["section"]),
-                    str(sec.get("oracle_text") or ""),
-                    oracle_cutoff_date.isoformat(),
-                    statute_id=sid,
-                    title=master.title,
-                    label_norm=fi_label_norm,
-                ):
+                if section_matches_cutoff(str(sec["section"]), str(sec.get("oracle_text") or "")):
                     sec["diagnosis"] = "ORACLE_STALE"
                     sec["oracle_version_amendment_id"] = oracle_version_amendment_id or ""
 

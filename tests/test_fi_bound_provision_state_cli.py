@@ -735,3 +735,106 @@ def test_default_http_dated_document_refuses_changed_source(
 def test_default_http_dated_document_withholds_unsupported_amendment(default_http_client) -> None:
     # The existing replication witness 2026/100 -> 2024/716 has no checked whole-work cut.
     _assert_http_withheld(_get_dated_document(default_http_client, "2026-02-01", work="716-2024"))
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("control", ["archived", "wrong_text", "wrong_cutoff"])
+def test_classifier_compares_section_at_checked_cutoff(
+    monkeypatch: pytest.MonkeyPatch, control: str,
+) -> None:
+    from contextlib import closing
+    from datetime import date
+
+    from lxml import etree
+
+    from lawvm.core import timeline
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.finland import oracle_classify_impl as classifier
+    from lawvm.finland.oracle_html_audit import HtmlAuditResult
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    work_id, cutoff, key = "2023/127", "2026-01-26", "section:4"
+    replay = replay_entrypoint.replay_xml
+    with closing(get_corpus_store(readonly=True)) as corpus:
+        amendment = corpus.read_source("2026/87")
+        assert amendment is not None and sha256(amendment).hexdigest() == _AMENDMENT_DIGEST
+        master = replay(request=ReplayXmlRequest(
+            parent_id=work_id, mode="legal_pit", as_of="2026-01-25", quiet=True,
+            strict_profile=classifier.CLASSIFY_INGESTION_PROFILE, strict_johto_temporal=True,
+            corpus=corpus,
+        ))
+    # Evaluate a controlled divergence: compare the earlier replay with the
+    # independently archived clause, at the effective cutoff of the comparison.
+    source = etree.fromstring(amendment)
+    clause, = source.xpath('//*[local-name()="section" and @eId="sec_4"]')
+    expected_text = " ".join("".join(clause.itertext()).split())
+    assert irnode_to_text(extract_ir_sections(master.materialized_state.ir)[key]).split() != expected_text.split()
+    comparison = etree.Element("body")
+    comparison.append(copy(clause))
+    if control == "wrong_text":
+        paragraph, = comparison.xpath('.//*[local-name()="p"]')
+        assert "25 prosenttia" in paragraph.text
+        paragraph.text = paragraph.text.replace("25 prosenttia", "35 prosenttia")
+    monkeypatch.setattr(classifier, "get_consolidated_meta", lambda sid: (date.fromisoformat(cutoff), None))
+
+    read = timeline.materialize_verified_parent_pit_ex
+    reads = []
+
+    def observe_read(compiled, original, as_of, **kwargs):
+        result = read(compiled, original, as_of, **kwargs)
+        subject = result.receiving_subject
+        assert subject is not None
+        assert subject.original is original and subject.base is kwargs["base"] is original.base
+        assert subject.compiled is compiled
+        assert result.materialization_status == "materialized"
+        assert compiled.issues == ()
+        assert len(subject.serving_timelines) == len(compiled.timelines) == 26
+        assert all(compiled.timelines[address] is row for address, row in subject.serving_timelines.items())
+        issues = [(issue.kind, issue.address.path, issue.message) for issue in result.issues]
+        assert [(kind, path) for kind, path, _ in issues] == [
+            ("selected_address_filtered_from_active_set", (("section", "3"), ("subsection", "1"))),
+            ("selected_address_filtered_from_active_set", (("section", "4"), ("subsection", "1"))),
+        ]
+        assert not result.tombstones
+        reads.append(subject)
+        print(f"verified read at {as_of}: {result.materialization_status}; "
+              f"compile issues={compiled.issues}; read issues={issues}")
+        return result
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", observe_read)
+
+    def observe_replay(request: ReplayXmlRequest) -> ReplayResult:
+        assert (request.parent_id, request.as_of) == (work_id, cutoff)
+        if control == "wrong_cutoff":
+            request = replace(request, as_of="2026-01-27")
+        result = replay(request=request)
+        products = result.products
+        selection = products.selected_legal_state
+        selected_request = products._selected_legal_state_request
+        assert isinstance(selection, MaterializationCompleted) and selected_request is not None
+        subject = products.verified_parent_receiving_subject
+        (read_subject,) = reads
+        assert subject is read_subject is selected_request.receiving_subject
+        assert subject is not None and selected_request.history is subject.compiled
+        assert products.required_effect_influence_account is subject.compiled.required_effect_influence_account
+        assert selected_request.instant == request.as_of
+        assert irnode_to_text(extract_ir_sections(selection.value.body)[key]).split() == expected_text.split()
+        return result
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", observe_replay)
+
+    def forbid_raw(*args, **kwargs):
+        pytest.fail("raw cutoff comparison entered after selecting the checked reader")
+
+    monkeypatch.setattr(classifier, "replay_section_matches_text_at_cutoff", forbid_raw)
+    result = classifier._classify_statute(
+        work_id, "legal_pit", replay_result=master, oracle_root=comparison,
+        html_audit_result=HtmlAuditResult(work_id, 1, [], 0, [], noncommensurable_reason="clause fixture"),
+    )
+    assert result is not None
+    assert result.error is None, result.error
+    section, = (row for row in result.section_results if row["section"] == key)
+    assert len(reads) == 1
+    assert section["diagnosis"] == ("ORACLE_STALE" if control == "archived" else "REPLAY_EXTRA")
+    print(f"classifier {control}: {section['diagnosis']} at {cutoff}; compared {' '.join(section['oracle_text'].split())}")
