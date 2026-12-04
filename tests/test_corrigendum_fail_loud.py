@@ -18,7 +18,6 @@ share the same ``_emit_corrigendum_failure`` shape and are covered by the
 shape assertion in ``test_emit_corrigendum_failure_carries_full_payload``.
 """
 import dataclasses
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -693,25 +692,47 @@ def test_reextract_one_phase2_swallow_emits_corrigendum_reextract_phase2_finding
 # ---------------------------------------------------------------------------
 
 
-def test_tempdir_leak_scan_reads_only_the_owned_root(tmp_path) -> None:
+def test_tempdir_leak_scan_reads_only_the_owned_root(tmp_path, monkeypatch) -> None:
     """Both directions of the owned-root scans, through the same assertions.
 
-    A matching directory in the shared system temp root belongs to whichever
-    process created it, not to this invocation, so both scans must stay green
-    while it exists. A matching directory the invocation left behind in its own
-    root is a leak: the dir scan names the directory and the JPEG scan names
-    the ``page-*.jpg`` inside it.
+    The scan reads the directory this test owns. The parent implementation read
+    ``Path(tempfile.gettempdir()).glob("corrigendum_pdf_*")`` instead: whatever
+    any process left in the system temp root. This control reproduces that read
+    without writing into the real shared root. It gives the default temp lookup
+    a simulated shared root under ``tmp_path`` and seeds a matching sibling
+    directory there, so the parent population is non-empty while the owned-root
+    scans stay green. The producer of that sibling is this control; the Stage 2
+    capture that motivated the fix could not name the producer of the artifact
+    it saw.
+
+    A matching directory the invocation left behind in its own root is a leak:
+    the dir scan names the directory and the JPEG scan names the ``page-*.jpg``
+    inside it.
     """
+    simulated_shared_root = tmp_path / "simulated-shared-temp-root"
+    simulated_shared_root.mkdir()
     scratch_root = tmp_path / "tempdir-root"
     scratch_root.mkdir()
+    real_shared_root = Path(tempfile.gettempdir())
+    assert simulated_shared_root.is_relative_to(tmp_path)
+    assert real_shared_root != simulated_shared_root
 
-    foreign = Path(tempfile.mkdtemp(prefix="corrigendum_pdf_foreign_"))
-    try:
-        (foreign / "page-1.jpg").write_bytes(b"\xff\xd8\xff\xe0foreign")
-        _assert_no_orphaned_corrigendum_tempdirs(scratch_root)
-        _assert_no_orphaned_corrigendum_jpegs(scratch_root)
-    finally:
-        shutil.rmtree(foreign, ignore_errors=True)
+    sibling = simulated_shared_root / "corrigendum_pdf_sibling_other_worker"
+    sibling.mkdir()
+    (sibling / "page-1.jpg").write_bytes(b"\xff\xd8\xff\xe0sibling")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(simulated_shared_root))
+
+    # The parent's read, at the scoped default root, sees the sibling and fails
+    # on it. Nothing this control created reaches the same read of the real
+    # shared root.
+    with pytest.raises(AssertionError) as parent_failure:
+        parent_population = sorted(Path(tempfile.gettempdir()).glob("corrigendum_pdf_*"))
+        assert not parent_population, f"orphaned corrigendum_pdf_* tempdirs: {parent_population}"
+    assert str(sibling) in str(parent_failure.value)
+    assert sibling not in set(real_shared_root.glob("corrigendum_pdf_*"))
+
+    _assert_no_orphaned_corrigendum_tempdirs(scratch_root)
+    _assert_no_orphaned_corrigendum_jpegs(scratch_root)
 
     leaked = scratch_root / "corrigendum_pdf_leaked"
     leaked.mkdir()

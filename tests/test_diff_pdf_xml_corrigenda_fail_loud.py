@@ -15,7 +15,6 @@ in ``test_corrigendum_fail_loud.py``) and the sweden/grafter.py
 (``test_sweden_grafter_pdf_bytes_to_text_witnesses_unexpected_subprocess_error``).
 """
 import logging
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -253,22 +252,49 @@ def test_pdf_bytes_to_text_file_not_found_error_stays_silent(
 # ---------------------------------------------------------------------------
 
 
-def test_tempdir_leak_scan_reads_only_the_owned_root(tmp_path: Path) -> None:
+def test_tempdir_leak_scan_reads_only_the_owned_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Both directions of the owned-root scan, through the same assertion.
 
-    A matching directory in the shared system temp root belongs to whichever
-    process created it, not to this invocation, so the scan must stay green.
+    The scan reads the directory this test owns. The parent implementation read
+    ``Path(tempfile.gettempdir()).glob("diff_pdf_xml_corrigenda_*")`` instead:
+    whatever any process left in the system temp root. This control reproduces
+    that read without writing into the real shared root. It gives the default
+    temp lookup a simulated shared root under ``tmp_path`` and seeds a matching
+    sibling directory there, so the parent population is non-empty while the
+    owned-root scan stays green. The producer of that sibling is this control;
+    the Stage 2 capture that motivated the fix could not name the producer of
+    the artifact it saw.
+
     A matching directory the invocation left behind in its own root is a leak
     and must fail naming that path.
     """
+    simulated_shared_root = tmp_path / "simulated-shared-temp-root"
+    simulated_shared_root.mkdir()
     scratch_root = tmp_path / "tempdir-root"
     scratch_root.mkdir()
+    real_shared_root = Path(tempfile.gettempdir())
+    assert simulated_shared_root.is_relative_to(tmp_path)
+    assert real_shared_root != simulated_shared_root
 
-    foreign = Path(tempfile.mkdtemp(prefix="diff_pdf_xml_corrigenda_foreign_"))
-    try:
-        _assert_no_orphaned_diff_pdf_tempdirs(scratch_root)
-    finally:
-        shutil.rmtree(foreign, ignore_errors=True)
+    sibling = simulated_shared_root / "diff_pdf_xml_corrigenda_sibling_other_worker"
+    sibling.mkdir()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(simulated_shared_root))
+
+    # The parent's read, at the scoped default root, sees the sibling and fails
+    # on it. Nothing this control created reaches the same read of the real
+    # shared root.
+    with pytest.raises(AssertionError) as parent_failure:
+        parent_population = sorted(Path(tempfile.gettempdir()).glob("diff_pdf_xml_corrigenda_*"))
+        assert not parent_population, (
+            "orphaned diff_pdf_xml_corrigenda_* tempdirs (TemporaryDirectory leak): "
+            f"{parent_population}"
+        )
+    assert str(sibling) in str(parent_failure.value)
+    assert sibling not in set(real_shared_root.glob("diff_pdf_xml_corrigenda_*"))
+
+    _assert_no_orphaned_diff_pdf_tempdirs(scratch_root)
 
     leaked = scratch_root / "diff_pdf_xml_corrigenda_leaked"
     leaked.mkdir()
