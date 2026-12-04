@@ -775,7 +775,9 @@ def test_classifier_compares_section_at_checked_cutoff(
             return original + b"\n<!-- alternate original revision -->"
         return original
 
-    with closing(get_corpus_store(readonly=True)) as corpus:
+    store = get_corpus_store(readonly=True)
+    assert isinstance(store, TransparentCorpusStore)
+    with closing(store) as corpus:
         amendment = corpus.read_source("2026/87")
         assert amendment is not None and sha256(amendment).hexdigest() == _AMENDMENT_DIGEST
         master = replay(request=ReplayXmlRequest(
@@ -829,15 +831,27 @@ def test_classifier_compares_section_at_checked_cutoff(
     # Evaluate a controlled divergence: compare the earlier replay with the
     # independently archived clause, at the effective cutoff of the comparison.
     source = etree.fromstring(amendment)
-    clause, = source.xpath('//*[local-name()="section" and @eId="sec_4"]')
-    expected_text = " ".join("".join(clause.itertext()).split())
+    clauses = source.xpath('//*[local-name()="section" and @eId="sec_4"]')
+    assert isinstance(clauses, list) and len(clauses) == 1
+    clause = clauses[0]
+    assert isinstance(clause, etree._Element)
+    text_parts: list[str] = []
+    for part in clause.itertext():
+        assert isinstance(part, str)
+        text_parts.append(part)
+    expected_text = " ".join("".join(text_parts).split())
     assert irnode_to_text(extract_ir_sections(master.materialized_state.ir)[key]).split() != expected_text.split()
     comparison = etree.Element("body")
     comparison.append(copy(clause))
     if control == "wrong_text":
-        paragraph, = comparison.xpath('.//*[local-name()="p"]')
-        assert "25 prosenttia" in paragraph.text
-        paragraph.text = paragraph.text.replace("25 prosenttia", "35 prosenttia")
+        paragraphs = comparison.xpath('.//*[local-name()="p"]')
+        assert isinstance(paragraphs, list) and len(paragraphs) == 1
+        paragraph = paragraphs[0]
+        assert isinstance(paragraph, etree._Element)
+        paragraph_text = paragraph.text
+        assert paragraph_text is not None
+        assert "25 prosenttia" in paragraph_text
+        paragraph.text = paragraph_text.replace("25 prosenttia", "35 prosenttia")
     oracle_version = "2026/87"
     monkeypatch.setattr(classifier, "get_consolidated_meta", lambda sid: (date.fromisoformat(cutoff), oracle_version))
 
@@ -858,7 +872,10 @@ def test_classifier_compares_section_at_checked_cutoff(
         assert compiled.issues == ()
         assert len(subject.serving_timelines) == len(compiled.timelines) == 26
         assert all(compiled.timelines[address] is row for address, row in subject.serving_timelines.items())
-        issues = [(issue.kind, issue.address.path, issue.message) for issue in result.issues]
+        issues = [
+            (issue.kind, issue.address.path if issue.address is not None else None, issue.message)
+            for issue in result.issues
+        ]
         assert [(kind, path) for kind, path, _ in issues] == [
             ("selected_address_filtered_from_active_set", (("section", "3"), ("subsection", "1"))),
             ("selected_address_filtered_from_active_set", (("section", "4"), ("subsection", "1"))),
@@ -943,7 +960,9 @@ def test_classifier_compares_section_at_checked_cutoff(
             # Keep the replay's account and history; remove only the displayed §4.
             ir = master.materialized_state.ir
             node = extract_ir_sections(ir)[key]
-            reduced = remove_at_required(ir, (("section", node.label),))
+            label = node.label
+            assert label is not None
+            reduced = remove_at_required(ir, (("section", label),))
             assert set(extract_ir_sections(reduced)) == set(extract_ir_sections(ir)) - {key}
             display = replace(master, products=replace(
                 master.products, materialized_state=ReplayState(ir=reduced),
@@ -1015,7 +1034,7 @@ def test_classifier_withholds_cutoff_at_official_reflected_expiry(monkeypatch: p
     assert account is not None and account.subject.replay_mode == mode and account.subject.as_of == cutoff
     assert account.source_read_results is master.source_read_results
     (read,) = account.source_read_results
-    assert read.is_produced
+    assert read.is_produced()
 
     # Bounded temporal receiver fixture. Both projections use one base and one
     # version population; the official reflection concerns this exact source/§2.
