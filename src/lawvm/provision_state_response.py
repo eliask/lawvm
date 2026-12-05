@@ -241,6 +241,7 @@ def emit_finnish_replay_refusal(args: Any, refusal: ValueError) -> bool:
 
 
 async def _main(args: Any) -> None:
+    from lawvm.finland.ordinary_repeal_read import OrdinaryRepealReadRefusal
     from lawvm.provision_state import resolve_provision_state
 
     try:
@@ -255,6 +256,9 @@ async def _main(args: Any) -> None:
             status_stream=sys.stderr,
             _ordinary_cli_bound_amendment_policy=True,
         )
+    except OrdinaryRepealReadRefusal as refusal:
+        print(f"lawvm provision-state: {refusal}", file=sys.stderr)
+        raise SystemExit(1) from None
     except ValueError as refusal:
         if not emit_finnish_replay_refusal(args, refusal):
             raise

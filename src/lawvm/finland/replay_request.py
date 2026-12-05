@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from lawvm.core.phase_result import Finding
     from lawvm.core.stage_result import StageResult
     from lawvm.core.write_receipt import WriteReceipt
+    from lawvm.finland.ordinary_repeal_read import OrdinaryRepealRead
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
     )
@@ -153,6 +154,8 @@ class ReplayXmlRequest:
     ) = None
     # Review-only i16040 caller intent; evaluated on the bound amendment input.
     _ordinary_cli_bound_amendment_policy: bool = False
+    # The ordinary resolver carries the complete, non-reusable §2 read intent.
+    _ordinary_repeal_read: OrdinaryRepealRead | None = None
     # Dated whole-work read intent, checked against the selected amendment use.
     _dated_whole_work_amendment_policy: bool = False
 
@@ -287,6 +290,7 @@ class ResolvedReplayXmlCall:
         "TransparentFamilyAssemblyBinding | None"
     ) = None
     _ordinary_cli_bound_amendment_policy: bool = False
+    _ordinary_repeal_read: OrdinaryRepealRead | None = None
     _dated_whole_work_amendment_policy: bool = False
 
 
@@ -363,6 +367,7 @@ def _call_replay_xml_unsuppressed(
         or request.capture_policy != ReplayCapturePolicy()
         or request.checked_transition_history_input is not None
         or request._parent_source_formula_routes
+        or request._ordinary_repeal_read is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -558,6 +563,7 @@ def resolve_replay_xml_request(
         stop_before=request.stop_before,
         strict_profile=request.strict_profile,
         _ordinary_cli_bound_amendment_policy=request._ordinary_cli_bound_amendment_policy,
+        _ordinary_repeal_read=request._ordinary_repeal_read,
         _dated_whole_work_amendment_policy=request._dated_whole_work_amendment_policy,
         corpus=request.corpus,
         quiet=request.quiet,

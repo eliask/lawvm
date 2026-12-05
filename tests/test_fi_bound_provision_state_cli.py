@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 
 import pytest
 
+from lawvm import provision_state
 from lawvm.core.phase_result import PhaseResult
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland import amendment_index, process_pipeline, replay_entrypoint
@@ -19,6 +20,8 @@ from lawvm.finland.amendment_source_unit.selected_unit_partition import (
 )
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import FinlandProcessPhaseResult, ProcessAmendmentSinks
+from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
+from lawvm.finland.replay_pipeline import ReplayPlan
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.statute import ReplayResult, ReplayState
 from lawvm.finland.strict_profile import (
@@ -489,6 +492,225 @@ def _archived_section_wording(work: str) -> dict[str, str]:
         wording = " ".join((number, heading, *paragraphs))
         sections[node.attrib["eId"].removeprefix("sec_")] = " ".join(wording.split())
     return sections
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("as_of", ["2020-12-31", "2021-01-01"])
+def test_bound_cli_selects_original_then_permanent_repeal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    as_of: str,
+) -> None:
+    _dated_section(monkeypatch, "2016/607", "section:2", as_of)
+    assert [request.amendment_id for request in process_requests] == ["2019/1080", "2020/681"]
+    assert all(request.strict_profile is None for request in process_requests)
+    assert all(request.replay_mode == "legal_pit" for request in process_requests)
+    emitted = json.loads(capsys.readouterr().out)
+    assert emitted["provision_status"] == "selected"
+    assert emitted["resolved_address"]["text"] == "section:2"
+    locator = emitted["source_locator"]
+    if as_of == "2020-12-31":
+        assert emitted["version"]["content_state"] == "live"
+        assert emitted["version"]["effective"] == "2016-07-15"
+        assert locator["artifact_digest"] == "7ae0988f8484d0c764028145c7d14d7484211aa777362b248b69bff31cd3e237"
+        assert emitted["text"]["available"] is True
+        assert " ".join(emitted["text"]["rendered"].split()) == _archived_section_wording("2016/607")["2"]
+        assert locator["document_uri"] == "finlex://sd/2016/607/fin/main.xml"
+        assert locator["byte_span"] == [4471, 4964]
+    else:
+        assert emitted["version"]["content_state"] == "tombstone"
+        assert emitted["version"]["variant_kind"] == "permanent"
+        assert emitted["version"]["effective"] == "2021-01-01"
+        assert emitted["text"] == {"available": False, "rendered": ""}
+        assert locator["document_uri"] == "finlex://sd/2020/681/fin/main.xml"
+        assert locator["artifact_digest"] == "13ffd19901cf909f41c3dc9f08d46260888c3b624517cbde807bfe735bc448e3"
+        assert locator["byte_span"] == [4098, 4267]
+        assert "(607/2016) 2 §" in locator["detail"]["source_witness"]["quote"]
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("section", "as_of"), [("section:1", "2021-01-01"), ("section:2", "2021-01-02")])
+def test_ordinary_repeal_read_does_not_widen_cli_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    section: str,
+    as_of: str,
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        _dated_section(monkeypatch, "2016/607", section, as_of)
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    assert "unresolved_member_emission_population" in emitted.err
+    assert [request.replay_mode for request in process_requests] == ["official_consolidation"] * 2
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_unbound_section_two_replay_still_refuses(process_requests: list[ProcessAmendmentRequest]) -> None:
+    with pytest.raises(ValueError, match="unresolved_member_emission_population"):
+        resolve_provision_state(statute_id="2016/607", provision="section:2", as_of="2021-01-01")
+    assert [request.replay_mode for request in process_requests] == ["official_consolidation"] * 2
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("changed_work", ["2016/607", "2019/1080", "2020/681"])
+def test_ordinary_repeal_read_does_not_use_changed_archive_revision(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    changed_work: str,
+) -> None:
+    read_source = TransparentCorpusStore._read_source_bytes
+
+    def read_changed(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
+        data = read_source(self, sid, lang)
+        if data is not None and sid == changed_work and lang == "fin":
+            return data + b"\n<!-- changed revision -->\n"
+        return data
+
+    monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", read_changed)
+    with pytest.raises(SystemExit) as refused:
+        _dated_section(monkeypatch, "2016/607", "section:2", "2021-01-01")
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    reason = (
+        "missing_checked_base_origin" if changed_work == "2016/607" else "unresolved_member_emission_population"
+    )
+    assert reason in emitted.err
+    assert [request.replay_mode for request in process_requests] == ["official_consolidation"] * 2
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("mismatch", ["order", "relation"])
+def test_ordinary_repeal_read_does_not_use_mismatched_selection(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    mismatch: str,
+) -> None:
+    prepare = replay_entrypoint.prepare_replay_plan
+
+    def prepare_changed(*args, **kwargs) -> ReplayPlan:
+        plan = prepare(*args, **kwargs)
+        if plan.replay_mode != "legal_pit":
+            return plan
+        if mismatch == "order":
+            return replace(plan, amendment_ids=plan.amendment_ids[::-1], amendment_records=plan.amendment_records[::-1])
+        prior, repeal = plan.amendment_records
+        return replace(plan, amendment_records=[prior, {**repeal, "edge_kind": "oracle_amendedBy"}])
+
+    monkeypatch.setattr(replay_entrypoint, "prepare_replay_plan", prepare_changed)
+    with pytest.raises(SystemExit) as refused:
+        _dated_section(monkeypatch, "2016/607", "section:2", "2021-01-01")
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    assert "unresolved_member_emission_population" in emitted.err
+    assert [request.replay_mode for request in process_requests] == ["official_consolidation"] * 2
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_ordinary_repeal_read_refuses_a_revision_changed_after_selection(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    prepare = replay_entrypoint.prepare_replay_plan
+    read_source = TransparentCorpusStore._read_source_bytes
+    prepared = False
+
+    def observe_plan(*args, **kwargs) -> ReplayPlan:
+        nonlocal prepared
+        plan = prepare(*args, **kwargs)
+        prepared = plan.replay_mode == "legal_pit"
+        return plan
+
+    def read_changed(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
+        data = read_source(self, sid, lang)
+        if prepared and data is not None and sid == "2020/681" and lang == "fin":
+            return data + b"\n<!-- changed after selection -->\n"
+        return data
+
+    monkeypatch.setattr(replay_entrypoint, "prepare_replay_plan", observe_plan)
+    monkeypatch.setattr(TransparentCorpusStore, "_read_source_bytes", read_changed)
+    with pytest.raises(SystemExit) as refused:
+        _dated_section(monkeypatch, "2016/607", "section:2", "2021-01-01")
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    assert "replayed source revision differs for 2020/681" in emitted.err
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_ordinary_repeal_read_refuses_locator_from_another_revision(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    source_provider = provision_state._source_xml_provider
+
+    def provider_with_changed_repeal(**kwargs):
+        read = source_provider(**kwargs)
+
+        def changed(sid: str) -> bytes | None:
+            data = read(sid)
+            if data is not None and sid == "2020/681":
+                return data + b"\n<!-- changed only in locator snapshot -->\n"
+            return data
+
+        return changed
+
+    monkeypatch.setattr(provision_state, "_source_xml_provider", provider_with_changed_repeal)
+    with pytest.raises(SystemExit) as refused:
+        _dated_section(monkeypatch, "2016/607", "section:2", "2021-01-01")
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    assert "source locator revision differs for 2020/681" in emitted.err
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_bound_cli_refuses_repeal_capture_from_another_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    process = process_pipeline.process_muutoslaki
+    earlier: FiAppliedMemberEmissionCapture | None = None
+
+    def crosswire(
+        request: ProcessAmendmentRequest, sinks: ProcessAmendmentSinks | None = None,
+    ) -> PhaseResult[ReplayState]:
+        nonlocal earlier
+        result = process(request, sinks)
+        if request.amendment_id != "2020/681":
+            return result
+        assert type(result) is FinlandProcessPhaseResult
+        (evidence,) = result.composition_process_evidence
+        (capture,) = evidence.member_emission_captures
+        assert type(capture) is FiAppliedMemberEmissionCapture
+        if earlier is None:
+            earlier = capture
+            return result
+        assert earlier.source_operation == capture.source_operation
+        assert earlier.normalized_operation == capture.normalized_operation
+        assert earlier.emitted_operation == capture.emitted_operation
+        assert earlier.applied_member is not capture.applied_member
+        # Substitute just the capture inside the current process return.
+        altered = copy(result)
+        object.__setattr__(altered, "composition_process_evidence", (
+            replace(evidence, member_emission_captures=(earlier,)),
+        ))
+        return altered
+
+    monkeypatch.setattr(process_pipeline, "process_muutoslaki", crosswire)
+    _dated_section(monkeypatch, "2016/607", "section:2", "2021-01-01")
+    assert json.loads(capsys.readouterr().out)["version"]["content_state"] == "tombstone"
+    with pytest.raises(SystemExit) as refused:
+        _dated_section(monkeypatch, "2016/607", "section:2", "2021-01-01")
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    assert "source_terminals.member_emission_captures.applied_member" in emitted.err
+    assert "capture member is missing or ambiguously repeated in the actual process population" in emitted.err
 
 
 @pytest.mark.usefixtures("frozen_finlex")

@@ -56,6 +56,8 @@ from lawvm.finland.future_repeal import build_future_repeal_suffix
 from lawvm.finland.future_repeal_prescan import _pre_scan_repeal_targets
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import get_replay_profile
+from lawvm.finland.ordinary_repeal_read import require_checked_repeal
+from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.payload_realization_audit import attach_payload_gap_apply_dispositions
 from lawvm.finland.post_process import post_process_tree
 from lawvm.finland.replay_base_evidence import (
@@ -409,10 +411,9 @@ def replay_xml(
     try:
         from lawvm.finland.process_pipeline import process_muutoslaki
 
-        profile = get_replay_profile(mode)
-        plan = prepare_replay_plan(
+        prepare_plan = partial(
+            prepare_replay_plan,
             requested_parent_id,
-            mode=mode,
             strict_profile=strict_profile,
             corpus=corpus,
             stop_before=stop_before,
@@ -434,6 +435,28 @@ def replay_xml(
             include_attachment_supplements=include_attachment_supplements,
             expression_lane=expression_lane,
         )
+        repeal_read = replay_call._ordinary_repeal_read
+        repeal_transition = None
+        plan = None
+        if (
+            repeal_read is not None
+            and replay_call._ordinary_cli_bound_amendment_policy
+            and mode == "official_consolidation"
+            and strict_profile is None
+            and build_full_products
+            and expression_lane is None
+            and not as_of and not stop_before
+            and oracle_selector is None
+            and repeal_read.matches_request(engine_statute_id(requested_parent_id), corpus)
+        ):
+            proposed_plan = prepare_plan(mode="legal_pit")
+            repeal_transition = repeal_read.qualified_transition(proposed_plan)
+            if repeal_transition is not None:
+                mode = "legal_pit"
+                plan = proposed_plan
+        if plan is None:
+            plan = prepare_plan(mode=mode)
+        profile = get_replay_profile(mode)
         # ``prepare_replay_plan`` is the single FI work-id normalization
         # boundary. Every semantic/evidence consumer after that waist uses its
         # canonical engine identity, never the caller's surface alias.
@@ -719,6 +742,8 @@ def replay_xml(
                 finland_disagreement=fi_disagreement,
                 core_refusal=error,
             ) from error
+        if repeal_transition is not None:
+            require_checked_repeal(signals, products, repeal_transition)
         # Evidence projection is the final replay-stage accounting seam. Product
         # assembly can emit typed timeline, lifecycle-authorization, and product
         # invariant findings, so projecting earlier would omit those final

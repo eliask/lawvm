@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from types import MappingProxyType
 from typing import cast, Any, TextIO, TYPE_CHECKING
 
@@ -21,6 +22,7 @@ from lawvm.provision_state_response import (
     ProvisionStateSpecVersion,
     _CheckedBaseOverride,
     _build_provision_state_response,
+    _parse_addr,
     build_provision_state_response as build_provision_state_response,
     invalid_query_payload,
     invalid_provision_selector_payload,
@@ -33,6 +35,7 @@ from lawvm.timeline_integrity import TimelineBreak
 if TYPE_CHECKING:
     from lawvm.finland.replay_products import ReplayProducts
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
+    from lawvm.finland.replay_request import ReplayXmlRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,11 +204,38 @@ def resolve_provision_state(
             diagnostic=selector_diagnostic,
         )
 
-    runtime = compile_provision_state_runtime(
-        statute_id=statute_id,
-        status_stream=status_stream,
-        _ordinary_cli_bound_amendment_policy=_ordinary_cli_bound_amendment_policy,
-    )
+    from lawvm.finland.ordinary_repeal_read import OrdinaryRepealRead
+    from lawvm.finland.statute_id import engine_statute_id
+
+    repeal_read = None
+    if (
+        _ordinary_cli_bound_amendment_policy and query_type == "governing"
+        and territory is None and not include_ir
+        and (address := _parse_addr(provision)) is not None
+    ):
+        intent = OrdinaryRepealRead(address, date.fromisoformat(as_of))
+        if intent.names_provision(engine_statute_id(statute_id)):
+            repeal_read = intent
+    if repeal_read is not None:
+        from lawvm.finland.replay_request import ReplayXmlRequest
+
+        # Keep this runtime local to the same validated request that selected it.
+        runtime = _compile_provision_state_runtime(
+            ReplayXmlRequest(
+                parent_id=statute_id,
+                quiet=True,
+                _ordinary_cli_bound_amendment_policy=True,
+                _ordinary_repeal_read=repeal_read,
+            ),
+            status_stream=status_stream,
+            spec_version=SPEC_VERSION,
+        )
+    else:
+        runtime = compile_provision_state_runtime(
+            statute_id=statute_id,
+            status_stream=status_stream,
+            _ordinary_cli_bound_amendment_policy=_ordinary_cli_bound_amendment_policy,
+        )
     return runtime.resolve(
         provision=provision,
         as_of=as_of,
@@ -228,27 +258,42 @@ def compile_provision_state_runtime(
 ) -> ProvisionStateRuntime:
     """Replay one FI statute into a reusable provision-state read model."""
 
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    return _compile_provision_state_runtime(
+        ReplayXmlRequest(
+            parent_id=statute_id,
+            quiet=True,
+            checked_transition_history_input=checked_transition_history_input,
+            _ordinary_cli_bound_amendment_policy=_ordinary_cli_bound_amendment_policy,
+        ),
+        status_stream=status_stream,
+        spec_version=spec_version,
+    )
+
+
+def _compile_provision_state_runtime(
+    request: ReplayXmlRequest, *, status_stream: TextIO | None,
+    spec_version: ProvisionStateSpecVersion,
+) -> ProvisionStateRuntime:
+
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_products import checked_replace_source_locator_provider
-    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+    from lawvm.finland.replay_request import ReplayXmlSinks, call_replay_xml
     from lawvm.finland.statute_id import engine_statute_id
     from lawvm.timeline_integrity import (
         attach_effective_dates,
         timeline_breaks_from_findings,
     )
 
+    statute_id = request.parent_id
     if status_stream is not None:
         print(f"Replaying {statute_id}...", file=status_stream)
     replay_meta: dict[str, Any] = {}
     lo_ops: list[LegalOperation] = []
     master = call_replay_xml(
         replay_xml,
-        request=ReplayXmlRequest(
-            parent_id=statute_id,
-            quiet=True,
-            checked_transition_history_input=checked_transition_history_input,
-            _ordinary_cli_bound_amendment_policy=_ordinary_cli_bound_amendment_policy,
-        ),
+        request=request,
         sinks=ReplayXmlSinks(
             replay_meta_out=replay_meta,
             lo_ops_out=lo_ops,
@@ -280,6 +325,13 @@ def compile_provision_state_runtime(
     source_xml_provider = _source_xml_provider(
         statute_id=statute_id, timelines=scheduled.timelines,
     )
+    if request._ordinary_repeal_read is not None:
+        from lawvm.finland.ordinary_repeal_read import OrdinaryRepealReadRefusal, require_locator_revisions
+
+        if master.run_account is None:
+            raise OrdinaryRepealReadRefusal("missing replay account for 2016/607 §2")
+        if master.run_account.subject.replay_mode == "legal_pit":
+            require_locator_revisions(source_xml_provider)
     absence_admission_context = master.products.absence_admission_context
     original_expiry = _ReplayBoundOriginalExpiry._receive(master.products, base_ir)
     if original_expiry is None:
