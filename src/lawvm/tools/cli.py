@@ -56,7 +56,6 @@ Subcommands:
     ee-chain-quality                Run consecutive-pair replay quality over an EE version chain.
     ee-pair-status                  Score one EE base/oracle pair with residual-bucket summary.
     ee-explain                      Single-statute deep-dive (divergences + residual buckets + source chain).
-    ee-publication-db               Build Estonia divergence SQLite DB from current replayable corpus.
     residual-ledger validate|row    Validate or scaffold Finland residual-ledger CSV rows.
     report query                    Query shared evidence-row JSONL reports.
     destructive-repair-ledger       Emit the seeded Tranche 0 destructive-repair family ledger.
@@ -9341,38 +9340,6 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     ee_explain_p.add_argument("--verbose", "-v", action="store_true", help="show full text and residual evidence")
     ee_explain_p.add_argument("--json", action="store_true", help="emit JSON")
 
-    # --- ee-publication-db ---
-    ee_pub_p = sub.add_parser(
-        "ee-publication-db",
-        help="build Estonia divergence SQLite DB from current replayable corpus",
-        description=(
-            "Replay current/latest Estonia corpus pairs and store pair metadata "
-            "plus replay-vs-Riigi-Teataja divergences in a browser-friendly "
-            "SQLite DB. Use this with ee-corpus current, not the legacy 343-case slice."
-        ),
-        parents=_P,
-    )
-    ee_pub_p.add_argument(
-        "--corpus",
-        default="data/estonia/current_replayable_corpus.csv",
-        metavar="CSV",
-        help="current replayable Estonia corpus CSV (default: data/estonia/current_replayable_corpus.csv)",
-    )
-    ee_pub_p.add_argument(
-        "--output",
-        default="data/estonia/ee_divergences_publication.db",
-        metavar="PATH",
-        help="output SQLite path (default: data/estonia/ee_divergences_publication.db)",
-    )
-    ee_pub_p.add_argument(
-        "--db",
-        default="data/ee_riigiteataja.farchive",
-        metavar="PATH",
-        help="Riigi Teataja farchive path (default: data/ee_riigiteataja.farchive)",
-    )
-    ee_pub_p.add_argument("--limit", type=int, metavar="N", help="process only first N corpus rows")
-    ee_pub_p.add_argument("--workers", type=int, default=1, metavar="N", help="parallel replay workers (default: 1)")
-
     # --- residual-ledger ---
     residual_ledger_p = sub.add_parser(
         "residual-ledger",
@@ -17242,11 +17209,6 @@ def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         from lawvm.tools.ee_explain import main as ee_explain_main
 
         ee_explain_main(args)
-
-    elif args.command == "ee-publication-db":
-        from lawvm.tools.ee_publication_db import main as ee_publication_db_main
-
-        ee_publication_db_main(args)
 
     elif args.command == "residual-ledger":
         from lawvm.tools.residual_ledger import main as residual_ledger_main

@@ -412,8 +412,15 @@ replay legal PIT vs official consolidation
 source XML vs current HTML
 current text vs source omission
 Finlex inline repeal stub vs replay timeline
-publication DB row vs verified manual review
 ```
+
+For Estonia, use `lawvm ee-explain --base-id BASE --oracle-id ORACLE --json`
+for section-level comparison and source-chain context. For proof about an apply
+attempt, inspect the `EEPitResult` from `lawvm.estonia.replay.replay_ee_to_pit`:
+`apply_filter_result` accounts for accepted and rejected apply inputs;
+`write_receipts` records landed writes under the
+[apply receipt contract](APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md#4-writereceipt).
+A comparison result cannot substitute for either record.
 
 Rules:
 

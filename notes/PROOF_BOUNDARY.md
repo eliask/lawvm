@@ -141,7 +141,7 @@ Examples:
 
 * section-level support exists but artifact only emits statute-level mixed residue
 * effect intent exists but viewer discards it
-* source pathology exists but publication DB loses scope
+* a projected source pathology loses its provision scope
 * UI card claims “Finlex wrong” without showing that it was only oracle cutoff drift
 
 Default handling:
@@ -563,6 +563,9 @@ Must uphold:
 * editorial/Finlex conventions are not treated as legal-state truth
 * section-level support survives into downstream artifacts
 
+For Estonia, trace discrepancies through the comparison and typed apply account
+in [LawVM Proof Surfaces §11](LAWVM_PROOF_SURFACES.md#11-agreementresidual).
+
 Representative invariants:
 
 * `EVID.SECTION_FIRST_SUMMARY`
@@ -587,7 +590,7 @@ Input:
 
 Output:
 
-* cached bundles, publication DB, rendered UI
+* cached bundles, report exports, rendered UI
 
 Must uphold:
 
@@ -759,7 +762,7 @@ Make it impossible for:
 
 * section facts to disappear in statute summaries
 * oracle drift to be mislabeled as replay bug
-* support chains to be omitted from publication DB/cards
+* support chains to be omitted from report exports or cards
 
 ### Milestone 8: Strict mode on top of the registry
 

@@ -32,21 +32,20 @@ Estonia is measured differently from Finland because Riigi Teataja consolidated
 law is an authoritative source surface. LawVM replay is therefore an independent
 consistency check, not the primary legal text surface.
 
-The default Estonia corpus is now the current replayable corpus, not the older
-small benchmark slice. For browsing public replay-vs-Riigi-Teataja divergences
-or running the broad Estonia evaluation, build the current corpus:
+The default Estonia benchmark uses the current replayable corpus: one latest
+comparison pair per replayable Riigi Teataja group, rather than all historical
+consecutive pairs. To investigate a discrepancy, choose a base and consolidated
+version from that corpus and inspect the pair:
 
 ```bash
-uv run lawvm ee-corpus current
-uv run lawvm bench -j ee --label ee_current
-uv run lawvm ee-publication-db
+uv run lawvm ee-explain --base-id BASE --oracle-id ORACLE --json
 ```
 
-That corpus currently contains 2203 latest/current comparison cases, one per
-amended structured Riigi Teataja group that LawVM can replay. It is not the
-historical consecutive-version corpus and it is not restricted to the legacy
-343-case slice. Riigi Teataja has confirmed and corrected one LawVM-reported
-omission in `Audiitortegevuse seadus` § 95^2(1).
+Trace the discrepancy to the replay's accepted or rejected operations and landed
+writes using the native account in
+[LawVM Proof Surfaces §11](../notes/LAWVM_PROOF_SURFACES.md#11-agreementresidual).
+Riigi Teataja has confirmed and corrected a LawVM-reported omission in
+`Audiitortegevuse seadus` § 95^2(1).
 
 ## UK Replay Frontier
 

@@ -226,7 +226,6 @@
     "src/lawvm/tools/ee_anchor_manifest.py": 3,
     "src/lawvm/tools/ee_bench.py": 6,
     "src/lawvm/tools/ee_corpus.py": 9,
-    "src/lawvm/tools/ee_publication_db.py": 2,
     "src/lawvm/tools/evidence.py": 2,
     "src/lawvm/tools/explain.py": 2,
     "src/lawvm/tools/export.py": 1,

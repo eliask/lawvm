@@ -46,7 +46,6 @@ locking and atomic publication.
 | `src/lawvm/api/service.py` (`LocalService.state` / `ProvisionStateRuntime`) | Read-only `lawvm.provision_state.v1` state projection from the provision-state runtime seam | Separate state/oracle read surface; it does not append semantic events or decide source currentness/claims | Producer is the provision-state/corpus compile seam; no independently committed expected digest is claimed by the API |
 | `src/lawvm/api/service.py` (`_TransitionGraphReader` / `LocalService`) | Read-only API projections over `transition-graph.v1/v2` and `statute-family-graph.v1/v2` SQLite artifacts: timeline, effects, events, family/regime summaries | Derived read surface; it never appends semantic events or decides source/currentness/claims | Producers are `tools/export_transition_graph.py`, `tools/export_statute_family.py`, and `tools/export_viewer_corpus.py`; current family output is v2 with derivation ledgers, while v1 remains a common-field read-only compatibility lane; schema/meta/shape are validated and a file digest is reported, but no independently committed expected hash is compared at this API boundary |
 | `src/lawvm/tools/export_viewer_corpus.py` and its transition/family exporters | Produces namespaced SQLite transition/family artifacts plus manifests and failure/residual rows | Rebuildable projection/export product; not a semantic stream head | Validate schema/meta/shape and report artifact digests; reject missing/incomplete family components rather than silently bundling a partial family |
-| `src/lawvm/tools/ee_publication_db.py` | Offline Estonia publication/report DB (`meta`, `pairs`, `divergences`, `text_blobs`) | Regenerable audit/report artifact; no source-history or claim-lifecycle authority | Rebuild from the typed publication inputs and retain database/schema/hash diagnostics |
 | `src/lawvm/finland/transparent_store.py` | Cached Finlex/PIT source manifestations and refresh/listing metadata | Source acquisition/cache surface; not a semantic correction/currentness stream | Source policy owns freshness/currentness; cached bytes remain rebuildable inputs and must retain availability/failure diagnostics |
 | `src/lawvm/tools/fi_pipeline_gold_batch.py` + `src/lawvm/core/pipeline_capture.py` | `.cache/pipeline_gold.db` capture cache for bounded FI batch evidence; absence/empty/error is a typed availability result | Evidence/test cache only; never a source or claim stream and never a replay permit | Capture rows need explicit producer/schema roots and a bounded rebuild/eviction policy |
 | `src/lawvm/core/performance_manifest.py`, `stage_artifact_store.py`, and cache accounts | Exact implementation/input/evidence/policy/profile/dependency roots for measurements and reuse | Separate performance identity from legal/semantic identity | Any new cache needs bounded lifetime, invalidation, and value/evidence parity |
@@ -55,6 +54,10 @@ The inventory is intentionally conservative: a row's “owner” names the
 component that produces or interprets that artifact, not a legal authority
 source. API digests are reported evidence unless an independent expected hash
 is committed; a generic store may not infer a verdict from any row.
+
+Estonia divergence investigation uses the native replay account and comparison
+surfaces described in [LawVM Proof Surfaces §11](LAWVM_PROOF_SURFACES.md#11-agreementresidual),
+which have no lifecycle-stream role.
 
 ## Proposed storage-neutral contract
 

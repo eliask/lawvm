@@ -4084,7 +4084,6 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/ee_frontier.py",
         "src/lawvm/tools/ee_inspect_source.py",
         "src/lawvm/tools/ee_pair_status.py",
-        "src/lawvm/tools/ee_publication_db.py",
         "src/lawvm/tools/ee_replay.py",
         "src/lawvm/tools/ee_reporting.py",
         "src/lawvm/tools/ee_residual_inventory.py",
