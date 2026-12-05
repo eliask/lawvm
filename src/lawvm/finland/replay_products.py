@@ -186,6 +186,7 @@ if TYPE_CHECKING:
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
     from lawvm.finland.transparent_direct_section_family_assembly import (
         DocumentaryOutsideValueResidual,
+        _CheckedDatedCutCustody,
     )
     from lawvm.finland.ops import LawLevelTextPatchApplyObservation
     from lawvm.core.stage_result import StageResult
@@ -900,6 +901,9 @@ class ReplayProducts:
     ) = None
     # Exact internal request for that outcome, used to check downstream evidence.
     _selected_legal_state_request: "SelectedLegalStateRequest | None" = field(default=None, kw_only=True)
+    _checked_dated_cut_custody: "_CheckedDatedCutCustody | None" = field(
+        default=None, kw_only=True, repr=False, compare=False,
+    )
     # The canonical occupancy computation. With no vacancies, selected_legal_state
     # is its independently checked V1 projection; otherwise it is this exact
     # completed outcome. Neither carrier grants mutation authority.
@@ -1162,6 +1166,7 @@ def _receive_installed_checked_replace_writes(
         SelectedSourceCompilationOutcome,
     )
     from lawvm.finland.compiler_source_selection.universe import reviewed_farchive_revision_id
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionAgreement
     from lawvm.finland.source_compilation_plan.handoff_bundle import (
         staged_admission_from_selected_family_handoff,
     )
@@ -1230,22 +1235,50 @@ def _receive_installed_checked_replace_writes(
             return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks its original process or transition bodies")
         accounts = original.selected_compiler_source_compilation_accounts
         handoff = invocation.compiler_source_handoff
-        if len(accounts) != 1 or handoff is None:
-            return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks a unique selected archive read")
-        account = accounts[0]
-        staged = staged_admission_from_selected_family_handoff(handoff)
-        read = staged.staged_result
-        read_account = staged.input_computation.read_account
-        digest = read_account.semantic_digest
+        ordinary_revision = None
+        if handoff is not None:
+            if len(accounts) != 1:
+                return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks a unique selected archive read")
+            (account,) = accounts
+            staged = staged_admission_from_selected_family_handoff(handoff)
+            read = staged.staged_result
+            read_account = staged.input_computation.read_account
+            digest = read_account.semantic_digest
+            if (
+                account.outcome is not SelectedSourceCompilationOutcome.CONSUMED
+                or account.staged_result is not read
+                or account.read_account is not read_account
+                or digest is None
+                or read_account.request.selected_use.selected_revision_id != reviewed_farchive_revision_id(digest)
+            ):
+                return _InstalledCheckedReplaceDisagreement(detail="Installed wave does not join its consumed selected revision")
+            revision_id = f"sha256:{digest}"
+        else:
+            partitions = original.parser_operation_partition_results
+            if accounts or len(partitions) != 1 or type(partitions[0]) is not ParserOperationPartitionAgreement:
+                return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks its checked parser partition")
+            inputs = partitions[0].evidence.inputs
+            read = inputs.consumed_staged_read
+            ordinary_revision = inputs.source_revision
+            if (
+                read is None
+                or type(read.value) is not SourceReadProduced
+                or read.value.data is not inputs.raw_source_bytes
+                or ordinary_revision is None
+                or ordinary_revision.residuals
+                or inputs.affecting_work_id != source.source_work_id
+                or inputs.affected_work_id != receiving.base.statute_id
+                or ordinary_revision.source_record.logical_key != source.source_work_id
+                or ordinary_revision.lane_selection.selected_locator != read.claim.locator
+                or ordinary_revision.lane_selection.selected_lane != read.claim.source_lane
+            ):
+                return _InstalledCheckedReplaceDisagreement(detail="Installed wave does not join its consumed parser revision")
+            revision_id = ordinary_revision.manifestation.raw_witness_hash
         if (
-            account.outcome is not SelectedSourceCompilationOutcome.CONSUMED
-            or account.staged_result is not read
-            or account.read_account is not read_account
-            or id(read) not in source_read_ids
+            id(read) not in source_read_ids
             or type(read.value) is not SourceReadProduced
+            or read.claim.request_id != source.source_work_id
             or read.account.authority.source_admission != fi_source_bundle_admission(source.source_work_id)
-            or digest is None
-            or read_account.request.selected_use.selected_revision_id != reviewed_farchive_revision_id(digest)
         ):
             return _InstalledCheckedReplaceDisagreement(detail="Installed wave does not join its consumed archived revision")
 
@@ -1275,7 +1308,11 @@ def _receive_installed_checked_replace_writes(
             occurrence = compiled_source.formula_account.occurrence
             if (
                 occurrence is None
-                or occurrence.source_revision_id != f"sha256:{digest}"
+                or occurrence.source_revision_id != revision_id
+                or (
+                    ordinary_revision is not None
+                    and compiled_source.formula_account.source_witness_record_leaf_hash != ordinary_revision.record_leaf_hash
+                )
                 or subject.compiled_occurrence.occurrence_id != terminal.compiled_occurrence_root
                 or subject.transition_instant != terminal.transition_instant
                 or outcome.outcome_root != terminal.checked_transition_outcome_root
@@ -1318,7 +1355,7 @@ def checked_replace_source_locator_provider(
     products: ReplayProducts,
     source_reads: tuple["SourceReadResult", ...],
 ) -> Callable[[LegalAddress, ProvisionVersion], SourceLocator | None] | None:
-    """Bind dated lookups to the checked writes and consumed XML of this replay."""
+    """Project document attribution for an installed permanent Replace of this replay."""
     from lawvm.core.source_read_result import SourceReadProduced
     from lawvm.core.timeline_occurrence import _provision_version_root
 
@@ -1346,6 +1383,10 @@ def checked_replace_source_locator_provider(
         if len(matches) != 1:
             return None
         (write,) = matches
+        # The checked terminal owns the expiry that places this version on the
+        # temporary rail. That installed write is evidence, not a document locator.
+        if write.terminal.source_expiry:
+            return None
         read = write.source_read
         uri = read.claim.locator
         if (

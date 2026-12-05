@@ -39,6 +39,7 @@ from lawvm.tools import show
 
 _AMENDMENT_URI = "finlex://sd/2026/87/fin/main.xml"
 _AMENDMENT_DIGEST = "5945a7a544d7a9db67c4099a4712539d13c034eda8a5a1e23abefe8c2e3a23ae"
+_TRANSFER_AMENDMENT_DIGEST = "c3cbc790d72ca5c14ab3a2becaed3d8a974f6e6d127017c776c8a887013f6afe"
 _SECTION_4_STATE_HASH = "30e0d968ffb7acb2854a51c6206d916701d5748b7002dbcb5360b7f95dc71995"
 
 
@@ -175,6 +176,7 @@ def test_bound_cli_keeps_day_before_base_locator(
     assert locator["document_uri"] == "finlex://sd/2023/127/fin/main.xml"
     assert locator["artifact_kind"] == "base_statute_xml"
     assert locator["byte_span"] == [6863, 7921]
+    assert " ".join(emitted["text"]["rendered"].split()) == _archived_section_wording("2023/127")["4"]
 
 
 @pytest.mark.usefixtures("frozen_finlex")
@@ -192,6 +194,7 @@ def test_python_statute_alias_locates_the_same_original_archive_member() -> None
     assert aliased["source_locator"] == locator
     assert locator["document_uri"] == "finlex://sd/2022/368/fin/main.xml"
     assert locator["statute_id"] == engine_id
+    assert " ".join(original["text"]["rendered"].split()) == _archived_section_wording(engine_id)["1"]
     store = get_corpus_store(readonly=True)
     try:
         original_bytes = store.read_source(engine_id)
@@ -205,17 +208,25 @@ def test_python_statute_alias_locates_the_same_original_archive_member() -> None
 
 
 @pytest.mark.usefixtures("frozen_finlex")
-def test_bound_cli_withholds_locator_without_selected_compiler_source(
+def test_bound_cli_locates_ordinary_checked_replacement(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
 ) -> None:
     _dated_section(monkeypatch, "2022/368", "section:1", "2023-01-01")
+    (request,) = process_requests
+    assert request.amendment_id == "2022/1050" and request.strict_profile is None
     emitted = json.loads(capsys.readouterr().out)
     assert emitted["provision_status"] == "selected"
     assert emitted["version"]["effective"] == "2023-01-01"
+    assert " ".join(emitted["text"]["rendered"].split()) == _archived_section_wording("2022/1050")["1"]
     assert emitted["source"] is None
-    assert emitted["source_locator"] is None
-    assert emitted["source_locator_status"] == "unavailable_no_source"
+    assert emitted["source_locator_status"] == "canonical_document_locator"
+    locator = emitted["source_locator"]
+    assert locator["document_uri"] == "finlex://sd/2022/1050/fin/main.xml"
+    assert locator["artifact_digest"] == _TRANSFER_AMENDMENT_DIGEST
+    assert locator["detail"]["precision"] == "document"
+    assert {"structural_path", "xpath", "char_span", "byte_span", "quote_hash"}.isdisjoint(locator)
 
 
 @pytest.mark.usefixtures("frozen_finlex")
@@ -485,13 +496,127 @@ def _archived_section_wording(work: str) -> dict[str, str]:
     sections = {}
     for node in root.findall(".//{*}section"):
         number = node.findtext("{*}num")
-        heading = node.findtext("{*}heading")
-        assert number is not None and heading is not None
+        heading = node.findtext("{*}heading", default="")
+        assert number is not None
         # Compare body wording without the list markers elided by pretty show.
         paragraphs = ["".join(p.itertext()) for p in node.iterfind(".//{*}p")]
         wording = " ".join((number, heading, *paragraphs))
-        sections[node.attrib["eId"].removeprefix("sec_")] = " ".join(wording.split())
+        element_id = node.get("eId")
+        label = element_id.removeprefix("sec_") if element_id else number.strip().removesuffix("§").strip()
+        sections[label] = " ".join(wording.split())
     return sections
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(
+    ("work", "as_of", "source", "sections"),
+    [
+        ("2022/368", "2022-12-31", "2022/368", ("1",)),
+        ("2022/368", "2023-01-01", "2022/1050", ("1",)),
+        ("2023/127", "2026-01-25", "2023/127", ("4",)),
+        ("2023/127", "2026-01-26", "2026/87", ("3", "4")),
+    ],
+)
+def test_checked_dated_winners_keep_archived_wording_and_source(
+    monkeypatch: pytest.MonkeyPatch, work: str, as_of: str, source: str, sections: tuple[str, ...],
+) -> None:
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.selected_legal_state_cut import CandidateDisposition
+    from lawvm.finland.replay_products import (
+        _InstalledCheckedReplaceDisagreement,
+        checked_replace_source_locator_provider,
+    )
+    from lawvm.finland.replay_request import dated_whole_work_replay_request
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    receive = replay_entrypoint._receive_installed_checked_replace_writes
+
+    def offer_foreign_read(receiving, parent_check, source_reads):
+        (read,) = source_reads
+        foreign = replace(read)
+        assert foreign == read and foreign is not read and foreign.value is read.value
+        refused = receive(receiving, parent_check, (foreign,))
+        assert isinstance(refused, _InstalledCheckedReplaceDisagreement)
+        assert "consumed archived revision" in refused.detail
+        return receive(receiving, parent_check, source_reads)
+
+    if source == "2022/1050":
+        monkeypatch.setattr(replay_entrypoint, "_receive_installed_checked_replace_writes", offer_foreign_read)
+    request = dated_whole_work_replay_request(parent_id=work, as_of=as_of)
+    result = replay_entrypoint.replay_xml(request=request)
+    checked = replay_entrypoint._receive_checked_dated_whole_work(result, request=request)
+    assert checked is not None
+    assert checked.context is result.ctx
+    assert any(read.owned_bytes == result.ctx.base_xml_bytes for read in checked.original.reads)
+    history = checked.request.receiving_subject
+    assert history is not None
+    expected_wording = _archived_section_wording(source)
+    body = extract_ir_sections(checked.selection.value.body)
+    locate = checked_replace_source_locator_provider(result.products, result.source_read_results)
+    for number in sections:
+        key = f"section:{number}"
+        (locus,) = (row for row in checked.selection.cut.loci if str(row.address) == key)
+        (winner,) = (row for row in locus.candidates if row.disposition is CandidateDisposition.ELIGIBLE_SELECTED)
+        (output,) = (
+            row for row in history.compiled.finish_bundle.produced_version_population.rows
+            if row.output_key.key_root == winner.output_occurrence_id
+        )
+        assert output.address == locus.address and output.final_version.content == body[key]
+        assert " ".join(irnode_to_text(body[key]).split()) == expected_wording[number]
+        if source != work:
+            assert output.final_version.effective == as_of
+            assert locate is not None
+            locator = locate(locus.address, output.final_version)
+            assert locator is not None
+            assert locator.document_uri == f"finlex://sd/{source}/fin/main.xml"
+            assert locator.detail["precision"] == "document"
+            assert locator.byte_span is None and locator.char_span is None
+            assert locator.artifact_digest == (_TRANSFER_AMENDMENT_DIGEST if source == "2022/1050" else _AMENDMENT_DIGEST)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_checked_dated_receiver_rejects_crossed_equal_cuts_and_changed_inputs() -> None:
+    from lawvm.core.selected_legal_state_cut import (
+        CandidateDisposition,
+        _check_selected_legal_state_admitted,
+        _cut_root,
+    )
+    from lawvm.finland.replay_request import dated_whole_work_replay_request
+
+    request = dated_whole_work_replay_request(parent_id="2022/368", as_of="2023-01-01")
+    first, second = (replay_entrypoint.replay_xml(request=request) for _ in range(2))
+    receive = replay_entrypoint._receive_checked_dated_whole_work
+    for current, other in ((first, second), (second, first)):
+        retained = receive(current, request=request)
+        foreign = receive(other, request=request)
+        assert retained is not None and foreign is not None
+        assert retained.request.history is not foreign.request.history
+        assert retained.selection is not foreign.selection
+        assert retained.selection.cut.cut_root == foreign.selection.cut.cut_root
+        assert _check_selected_legal_state_admitted(retained.request, foreign.selection) == ()
+        crossed = replace(current, products=replace(current.products, selected_legal_state=foreign.selection))
+        assert receive(crossed, request=request) is None
+
+    checked = receive(first, request=request)
+    assert checked is not None
+    changed_original = replace(first.ctx, base_xml_bytes=first.ctx.base_xml_bytes + b"\n<!-- changed revision -->")
+    assert receive(replace(first, ctx=changed_original), request=request) is None
+    cut = checked.selection.cut
+    loci = tuple(
+        replace(row, candidates=tuple(
+            candidate for candidate in row.candidates
+            if candidate.disposition is not CandidateDisposition.ELIGIBLE_SELECTED
+        )) if str(row.address) == "section:1" else row
+        for row in cut.loci
+    )
+    bad_cut = replace(cut, loci=loci, cut_root=_cut_root(
+        request_root=cut.request_root, base_value_root=cut.base_value_root,
+        loci=loci, active_influence_roots=cut.active_influence_roots,
+    ))
+    missing = replace(checked.selection, cut=bad_cut)
+    assert "locus_decision" in _check_selected_legal_state_admitted(checked.request, missing)
+    offered = replace(first, products=replace(first.products, selected_legal_state=missing))
+    assert receive(offered, request=request) is None
 
 
 @pytest.mark.usefixtures("frozen_finlex")

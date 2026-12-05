@@ -15,7 +15,7 @@ witnesses only.
 
 import hashlib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -132,6 +132,7 @@ if TYPE_CHECKING:
         OriginalSourceScopeRequest,
     )
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
+    from lawvm.finland.statute import StatuteContext
 
 
 # Declared consumer binding tip / assembly profile (refusal owner; not a mint).
@@ -331,6 +332,8 @@ class TransparentFamilyAssemblyEvaluation:
     genesis_base_seed_projection_receipt: (
         "GenesisBaseSeedProjectionReceipt | None"
     ) = None
+    # Attempt custody is orthogonal to the evaluated legal value.
+    _checked_dated_cut_custody: "_CheckedDatedCutCustody | None" = field(default=None, repr=False, compare=False)
     selected_legal_state_request: SelectedLegalStateRequest | None = None
     selected_legal_state_outcome: (
         "SelectedLegalStateOutcome | AddressOccupancyMaterializationCompleted | None"
@@ -345,6 +348,16 @@ class TransparentFamilyAssemblyEvaluation:
     # Prepared in this exact source evaluation, but exposed to runtime only
     # after its existing genesis base-seed projection receipt succeeds.
     checked_original_fixed_term_expiry: "FixedTermExtraction | None" = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False, eq=False)
+class _CheckedDatedCutCustody:
+    """The cut producer's exact checked query, outcome and original-source operands."""
+
+    request: SelectedLegalStateRequest
+    outcome: MaterializationCompleted
+    context: "StatuteContext"
+    original: "CapturedOriginalAbsenceAssessment"
 
 
 class TransparentDirectSectionFamilyAssemblyRefusal(ValueError):
@@ -1039,6 +1052,7 @@ def _with_selected_state(
     check_violations: tuple[str, ...] = (),
     occupancy_outcome: "AddressOccupancyMaterializationOutcome | None" = None,
     occupancy_check_violations: tuple[str, ...] = (),
+    dated_custody: _CheckedDatedCutCustody | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     prior_suffix = evaluation.reason_code.partition(";")[2]
     if prior_suffix:
@@ -1048,6 +1062,7 @@ def _with_selected_state(
         selected_legal_state_present=selected_legal_state_present,
         selected_legal_state_request=request,
         selected_legal_state_outcome=outcome,
+        _checked_dated_cut_custody=dated_custody,
         selected_legal_state_check_violations=check_violations,
         selected_legal_state_occupancy_outcome=occupancy_outcome,
         selected_legal_state_occupancy_check_violations=(
@@ -1137,6 +1152,7 @@ def _evaluate_transparent_family_selected_state_admitted(
     receiving_base: IRStatute | None = None,
     receiving_subject: VerifiedParentReceivingSubject | None,
     label_norm: Callable[[str], str] | None = None,
+    dated_context: "StatuteContext | None" = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Run selected/occupancy from one locally owner-produced parent subject.
 
@@ -1286,6 +1302,15 @@ def _evaluate_transparent_family_selected_state_admitted(
             "selected_legal_state_present;checked_occupancy_v1;"
             f"occupancy_present;vacancies={len(occupancy_outcome.value.vacant)}"
         )
+        original = evaluation.original_source_absence
+        dated_custody = (
+            _CheckedDatedCutCustody(
+                request=request, outcome=outcome, context=dated_context, original=original,
+            )
+            if parent_receiving and type(outcome) is MaterializationCompleted
+            and dated_context is not None and original is not None
+            else None
+        )
         return _with_selected_state(
             evaluation,
             selected_legal_state_present=True,
@@ -1294,6 +1319,7 @@ def _evaluate_transparent_family_selected_state_admitted(
             reason_code=reason_code,
             occupancy_outcome=occupancy_outcome,
             occupancy_check_violations=occupancy_violations,
+            dated_custody=dated_custody,
         )
     if type(occupancy_outcome) is AddressOccupancyMaterializationUnavailable:
         outcome = MaterializationUnavailable(

@@ -4116,6 +4116,7 @@ def _process_muutoslaki_resolved_body(
                 )
         return finished
 
+    consumed_staged_read: SourceReadResult | None = None
     if not _selected_handoff_ready:
         try:
             source_staged = corpus.read_source_staged(amendment_id)
@@ -4360,6 +4361,7 @@ def _process_muutoslaki_resolved_body(
                 read_witness=source_read_witness,
                 admission=source_admission,
             )
+            consumed_staged_read = source_staged
             expression_source_gap = process_call.expression_source_gap
             if expression_source_gap is not None:
                 observed_operation_digest = hashlib.sha256(xml_bytes).hexdigest()
@@ -5771,6 +5773,7 @@ def _process_muutoslaki_resolved_body(
                 metadata=amendment_tree_metadata,
                 descendant_context=descendant_context,
                 normalization_capture=producer_capture,
+                consumed_staged_read=consumed_staged_read,
             )
             parser_operation_partition_proposal = propose_parser_operation_partition(
                 parse_result=canonical_parse_result,

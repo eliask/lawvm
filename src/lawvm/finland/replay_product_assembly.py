@@ -704,6 +704,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 receiving_base=base_ir if receiving_input is not None else None,
                 receiving_subject=receiving_subject,
                 label_norm=fi_label_norm,
+                dated_context=plan.ctx if request.mode == "legal_pit" else None,
             )
         if (
             private_products is not None
@@ -796,6 +797,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 ),
                 selected_legal_state=served,
                 _selected_legal_state_request=evaluation.selected_legal_state_request,
+                _checked_dated_cut_custody=evaluation._checked_dated_cut_custody,
                 tombstones=selected_legal_state_tombstones(served.value),
                 selected_legal_state_occupancy=occupancy_outcome,
                 selected_legal_state_occupancy_check_violations=(

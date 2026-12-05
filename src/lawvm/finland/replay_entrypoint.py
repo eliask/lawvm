@@ -114,6 +114,7 @@ from lawvm.finland.fi_substitutions_occurrence import (
     FI_DRAFT_AMENDING_WORK_ID,
     FI_DRAFT_TARGET_WORK_ID,
 )
+from lawvm.finland.original_enactment_source_completeness.absence import CapturedOriginalAbsenceAssessment
 from lawvm.finland.replay_products import (
     _receive_installed_checked_replace_writes,
     aggregate_canonical_op_stage,
@@ -1473,6 +1474,7 @@ class _CheckedDatedWholeWork:
     request: SelectedLegalStateRequest
     selection: MaterializationCompleted
     context: StatuteContext
+    original: CapturedOriginalAbsenceAssessment
     run_account: FiReplayRunAccount
 
 
@@ -1485,7 +1487,6 @@ def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> Materializa
 
 
 def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDatedWholeWork | None:
-    from lawvm.core.address_closed_legal_state import LegalStateScope
     from lawvm.corpus_store import get_corpus_store
     from lawvm.finland.transparent_direct_section_family_assembly import (
         TransparentDirectSectionFamilyAssemblyRefusal,
@@ -1508,16 +1509,33 @@ def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDate
         logger.info("Finnish dated read withheld for %s at %s: %s", work_id, as_of, refusal)
         return None
 
+    return _receive_checked_dated_whole_work(result, request=request)
+
+
+def _receive_checked_dated_whole_work(
+    result: ReplayResult, *, request: ReplayXmlRequest,
+) -> _CheckedDatedWholeWork | None:
+    """Receive the exact checked assembly, not an outcome with merely equal roots."""
+    from lawvm.core.address_closed_legal_state import LegalStateScope
+
+    work_id, as_of = request.parent_id, request.as_of
     products = result.products
     selection = products.selected_legal_state
     selected_request = products._selected_legal_state_request
+    custody = products._checked_dated_cut_custody
     run_account = result.run_account
     receiving = products.verified_parent_receiving_subject
     if (
         type(selection) is not MaterializationCompleted
+        or custody is None
+        or custody.outcome is not selection
+        or custody.request is not selected_request
+        or custody.context is not result.ctx
         or run_account is None
         or run_account.source_read_results is not result.source_read_results
         or run_account.subject.replay_mode != "legal_pit"
+        or run_account.subject.parent_id != work_id
+        or run_account.subject.as_of != as_of
         or selected_request is None
         or receiving is None
         or selected_request.receiving_subject is not receiving
@@ -1544,7 +1562,8 @@ def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDate
         if influence.activation is not TimelineInfluenceActivation.INACTIVE:
             return None
     return _CheckedDatedWholeWork(
-        request=selected_request, selection=selection, context=result.ctx, run_account=run_account,
+        request=selected_request, selection=selection, context=custody.context,
+        original=custody.original, run_account=run_account,
     )
 
 

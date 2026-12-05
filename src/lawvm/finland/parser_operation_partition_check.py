@@ -6,7 +6,7 @@ neither parse nor lower ClauseAST again and grant no replay authority.
 
 import hashlib
 from copy import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cache
 from typing import TYPE_CHECKING, ClassVar, cast, final
@@ -22,6 +22,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import FacetKind, StructuralAction, StructureKind
+from lawvm.core.source_read_result import SourceReadResult
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.target_selector import TargetSelector
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -514,6 +515,8 @@ class ParserOperationPartitionInputs:
     metadata: _AmendmentTreeMetadata
     descendant_context: ParserPartitionDescendantContext | None = None
     normalization_capture: FrontendNormalizationCapture | None = None
+    # Attempt custody only. The parser partition commits the source revision, not this envelope.
+    consumed_staged_read: SourceReadResult | None = field(default=None, compare=False, repr=False)
 
 
 class ParserOperationPartitionCheckCode(Enum):
