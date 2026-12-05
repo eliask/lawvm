@@ -1,17 +1,6 @@
-"""lawvm ee-replay — Estonia point-in-time amendment replay + consistency check.
-
-Fetches a base act from Riigi Teataja, discovers all amendments via muutmismarge,
-applies those with effective date <= as_of, and compares the replayed state to
-RT's own consolidated redaction for that date.
-
-Usage:
-    lawvm ee-replay <aktViide> --as-of YYYY-MM-DD
-    lawvm ee-replay 113032019003 --as-of 2019-11-01 --verbose
-    lawvm ee-replay /path/to/act.xml --as-of 2020-01-01
-    lawvm ee-replay 113032019003 --as-of 2022-06-01 --show-text
-    lawvm ee-replay 113032019003 --as-of 2022-06-01 --archive .tmp/rt.db
-"""
+"""Estonia point-in-time replay and edition comparison for ``lawvm replay -j ee``."""
 import json
+import sqlite3
 import sys
 from typing import TYPE_CHECKING
 
@@ -19,7 +8,7 @@ if TYPE_CHECKING:
     import argparse
 
 def main(args: "argparse.Namespace") -> None:
-    import lawvm.estonia.acquisition  # noqa: F401 — install EE RT source-access defaults
+    from lawvm.estonia.archive_pair import ArchiveOnlyRtSources, EEArchivePairError
     from lawvm.estonia.replay import replay_ee_to_pit
     from lawvm.estonia.fetch import open_rt_archive
     from lawvm.estonia.residual_reporting import build_ee_residual_summary
@@ -30,22 +19,38 @@ def main(args: "argparse.Namespace") -> None:
         replay_text_from_nodes,
     )
 
-    archive = None
-    if getattr(args, "archive", None):
-        archive = open_rt_archive(Path(args.archive))
-
     verbose = getattr(args, "verbose", False)
     show_text = getattr(args, "show_text", False)
 
     if not getattr(args, "json", False):
         print(f"Estonia PIT replay: {args.base_id}  as-of: {args.as_of}", file=sys.stderr)
 
-    result = replay_ee_to_pit(
-        base_id=args.base_id,
-        as_of=args.as_of,
-        archive=archive,
-        verbose=verbose,
-    )
+    pair = getattr(args, "archive_only_pair", None)
+    archive_path = getattr(args, "archive", None)
+    if pair is not None:
+        group, edition = pair
+        try:
+            with open_rt_archive(Path(args.archive), readonly=True) as archive:
+                result = replay_ee_to_pit(
+                    base_id=args.base_id,
+                    as_of=args.as_of,
+                    archive=ArchiveOnlyRtSources(archive.get, group=group),
+                    oracle_id=edition,
+                    verbose=verbose,
+                )
+        except (EEArchivePairError, OSError, sqlite3.Error) as exc:
+            sys.exit(f"Estonia archive-only comparison: {exc}")
+        if result.error:
+            sys.exit(f"Estonia archive-only comparison: {result.error}")
+    else:
+        import lawvm.estonia.acquisition  # noqa: F401 — install default RT source access
+
+        result = replay_ee_to_pit(
+            base_id=args.base_id,
+            as_of=args.as_of,
+            archive=open_rt_archive(Path(archive_path)) if archive_path else None,
+            verbose=verbose,
+        )
     residual_summary = None
     if result.oracle is not None:
         residual_summary = build_ee_residual_summary(
@@ -66,6 +71,9 @@ def main(args: "argparse.Namespace") -> None:
         residual_summary=residual_summary,
     )
     if getattr(args, "json", False):
+        if pair is not None:
+            payload["comparison_scope"] = "body_text"
+            payload["grupi_id"] = result.grupi_id
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         if result.error:
             sys.exit(1)
@@ -109,7 +117,7 @@ def main(args: "argparse.Namespace") -> None:
         total_div = len(result.divergences)
         if total_div == 0:
             print()
-            print("  FULLY CONSISTENT ✓")
+            print("  No differences in compared body text." if pair is not None else "  FULLY CONSISTENT ✓")
         else:
             print()
             print(f"  divergences: {total_div} total")

@@ -15,12 +15,14 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 # blindly. Any OTHER exception is an unexpected bug and must propagate.
 _EE_REPAIR_PROBE_EXPECTED_ERRORS = (RuntimeError, sqlite3.OperationalError)
 
+from lawvm.estonia.archive_pair import ArchiveOnlyRtSources, EEArchivePairError, require_archive_date
 from lawvm.estonia.rt_source_access import (
     fetch_rt_xml,
     get_oracle_aktviide_for_pit,
 )
 from lawvm.estonia.rt_xml import (
     AmendmentRef,
+    RTXmlMetadataDiagnostic,
     RedactionsFeedDiagnostic,
     extract_amendment_refs,
     extract_effective_date,
@@ -379,6 +381,17 @@ class EEPairPlanningResult:
     oracle_xml: bytes | None = None
 
 
+def _archived_edition_refs(xml: bytes, revision: str) -> tuple[AmendmentRef, ...]:
+    diagnostics: list[RTXmlMetadataDiagnostic] = []
+    refs = extract_amendment_refs(xml, diagnostics_out=diagnostics)
+    if diagnostics:
+        reasons = "; ".join(f"{d.rule_id}: {d.reason}" for d in diagnostics)
+        raise EEArchivePairError(f"ee_archive_pair_invalid_references: {revision}: {reasons}")
+    for ref in refs:
+        require_archive_date(ref.joustumine, subject=f"{revision} reference to {ref.aktViide}")
+    return _dedupe_refs_by_slice(tuple(refs))
+
+
 def plan_ee_oracle_pair(
     *,
     base_id: str,
@@ -388,13 +401,18 @@ def plan_ee_oracle_pair(
     oracle_id: str | None = None,
 ) -> EEPairPlanningResult:
     """Plan the EE replay/oracle pair before amendment replay begins."""
-    grupi_id = extract_grupi_id(base_xml)
+    bound_pair = (
+        archive.require_pair(base_id, base_xml, oracle_id, as_of)
+        if isinstance(archive, ArchiveOnlyRtSources)
+        else None
+    )
+    grupi_id = bound_pair.group if bound_pair is not None else extract_grupi_id(base_xml)
     selected_oracle_id = oracle_id
     oracle_xml: bytes | None = None
     oracle_fetch_findings: list[dict[str, Any]] = []
 
     oracle_selection_diagnostics: list[RedactionsFeedDiagnostic] = []
-    if selected_oracle_id is None and grupi_id:
+    if bound_pair is None and selected_oracle_id is None and grupi_id:
         selected_oracle_id = get_oracle_aktviide_for_pit(
             grupi_id,
             as_of,
@@ -402,7 +420,9 @@ def plan_ee_oracle_pair(
             diagnostics_out=oracle_selection_diagnostics,
         )
 
-    if selected_oracle_id == base_id:
+    if bound_pair is not None:
+        oracle_xml = bound_pair.oracle_xml
+    elif selected_oracle_id == base_id:
         oracle_xml = base_xml
     elif selected_oracle_id:
         try:
@@ -427,7 +447,11 @@ def plan_ee_oracle_pair(
             )
             oracle_xml = None
 
-    oracle_grupi_id = extract_grupi_id(oracle_xml) if oracle_xml is not None else None
+    oracle_grupi_id = (
+        bound_pair.group if bound_pair is not None
+        else extract_grupi_id(oracle_xml) if oracle_xml is not None
+        else None
+    )
     group_mismatch = bool(
         selected_oracle_id
         and selected_oracle_id != base_id
@@ -435,23 +459,33 @@ def plan_ee_oracle_pair(
         and oracle_grupi_id
         and oracle_grupi_id != grupi_id
     )
-    base_is_consolidated = extract_tekstiliik(base_xml) == "terviktekst"
-    base_effective = extract_effective_date(base_xml) if base_is_consolidated else ""
-    base_refs, base_ref_repair_findings = _repair_muutmismarge_publication_year_refs(
-        _dedupe_refs_by_slice(tuple(extract_amendment_refs(base_xml))),
-        archive=archive,
-    )
-    base_refs, base_ref_number_repair_findings = _repair_muutmismarge_publication_number_refs(
-        base_xml,
-        base_refs,
-        archive=archive,
-    )
+    base_ref_repair_findings: tuple[dict[str, Any], ...] = ()
+    base_ref_number_repair_findings: tuple[dict[str, Any], ...] = ()
+    if bound_pair is not None:
+        base_is_consolidated = True
+        base_effective = bound_pair.base_start.isoformat()
+        base_refs = _archived_edition_refs(base_xml, base_id)
+    else:
+        base_is_consolidated = extract_tekstiliik(base_xml) == "terviktekst"
+        base_effective = extract_effective_date(base_xml) if base_is_consolidated else ""
+        base_refs, base_ref_repair_findings = _repair_muutmismarge_publication_year_refs(
+            _dedupe_refs_by_slice(tuple(extract_amendment_refs(base_xml))),
+            archive=archive,
+        )
+        base_refs, base_ref_number_repair_findings = _repair_muutmismarge_publication_number_refs(
+            base_xml,
+            base_refs,
+            archive=archive,
+        )
     base_slice_keys = {_ref_slice_key(ref) for ref in base_refs}
     oracle_refs: tuple[AmendmentRef, ...] = ()
     oracle_ref_repair_findings: tuple[dict[str, Any], ...] = ()
     oracle_ref_number_repair_findings: tuple[dict[str, Any], ...] = ()
 
-    if (
+    if bound_pair is not None:
+        if selected_oracle_id is not None and selected_oracle_id != base_id:
+            oracle_refs = _archived_edition_refs(bound_pair.oracle_xml, selected_oracle_id)
+    elif (
         base_is_consolidated
         and oracle_xml is not None
         and selected_oracle_id != base_id

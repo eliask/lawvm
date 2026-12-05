@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from lawvm.estonia.archive_pair import ArchiveOnlyRtSources
 from lawvm.estonia.rt_xml import RedactionsFeedDiagnostic
 
 
@@ -40,6 +41,8 @@ def get_rt_source_access() -> RtSourceAccess:
 
 
 def fetch_rt_xml(akt_viide: str, archive: Any) -> bytes:
+    if isinstance(archive, ArchiveOnlyRtSources):
+        return archive.read_xml(akt_viide)
     return get_rt_source_access().fetch_rt_xml(akt_viide, archive)
 
 

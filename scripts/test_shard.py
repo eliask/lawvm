@@ -953,6 +953,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_clause_ast_ee_validation.py",
         "test_ee_act_identity_registry.py",
         "test_ee_archive_guard.py",
+        "test_ee_archive_only_pair_reader.py",
         "test_ee_bench.py",
         "test_ee_authority_grounding.py",
         "test_ee_source_consumer_census.py",

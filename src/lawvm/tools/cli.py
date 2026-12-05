@@ -3344,6 +3344,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--as-of", dest="as_of", required=True, metavar="YYYY-MM-DD", help="target date for amendments"
     )
     replay_p.add_argument("--archive", metavar="DB", help="[-j ee] Farchive DB path; [-j no] Norway source path (farchive DB or legacy dir)")
+    replay_p.add_argument(
+        "--archive-only-pair", nargs=2, metavar=("GROUP", "EDITION"),
+        help=(
+            "[-j ee] use --archive read-only to compare body text against EDITION in GROUP. "
+            "EDITION must be in force on --as-of; use it or its immediate predecessor as the base."
+        ),
+    )
     replay_p.add_argument("--index", metavar="FILE", help="[-j no] prebuilt Norway amendment index JSON")
     replay_p.add_argument("--commencement", metavar="FILE", help="[-j no] Norway commencement override JSON")
     replay_p.add_argument("--verbose", "-v", action="store_true")
@@ -16762,6 +16769,8 @@ def _run_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
 
     elif args.command == "replay":
         j = getattr(args, "jurisdiction", "fi")
+        if args.archive_only_pair is not None and (j != "ee" or not args.archive):
+            parser.error("--archive-only-pair requires -j ee and --archive DB")
         section_selector = getattr(args, "section", None)
         if section_selector is not None:
             if j != "fi":

@@ -68,6 +68,7 @@ from lawvm.estonia.grafter import (
     parse_ee_statute,
 )
 from lawvm.estonia.peg import _attribute_generic_structural_ops, parse_html_op_items
+from lawvm.estonia.archive_pair import ArchiveOnlyRtSources, EEArchivePairError
 from lawvm.estonia.pair_planning import EEOraclePairPlan, plan_ee_oracle_pair
 from lawvm.estonia.compare import irnode_to_ee_comparison_text, normalize_ee_comparison_text
 from lawvm.estonia.snapshot_identity import (
@@ -1984,13 +1985,14 @@ def replay_ee_to_pit(
             print(f"  {msg}", file=sys.stderr)
 
     _archive = archive or open_rt_archive()
+    archive_only = isinstance(_archive, ArchiveOnlyRtSources)
     result = EEPitResult(base_id=base_id, as_of=as_of, temporal_events=temporal_events)
 
     # ── Step 1: Load base act ─────────────────────────────────────────────────
     _log(f"Loading base act {base_id}...")
     try:
         p = Path(base_id)
-        if p.suffix == ".xml" or "/" in base_id:
+        if not archive_only and (p.suffix == ".xml" or "/" in base_id):
             base_xml = p.read_bytes()
         else:
             base_xml = fetch_rt_xml(base_id, _archive)
@@ -2016,6 +2018,9 @@ def replay_ee_to_pit(
     except Exception as e:
         result.error = f"Failed to parse base: {e}"
         return result
+
+    if archive_only and not base.body.children:
+        raise EEArchivePairError(f"ee_archive_pair_missing_body: base edition {base_id}")
 
     result.base_title = base.title
     _log(f"Base: {base.title[:60]}")
@@ -2083,6 +2088,12 @@ def replay_ee_to_pit(
                     blocking=True,
                 )
             )
+
+    if archive_only:
+        if result.oracle is None:
+            raise EEArchivePairError(f"ee_oracle_parse_failed: comparison edition {oracle_id} could not be parsed")
+        if not result.oracle.body.children:
+            raise EEArchivePairError(f"ee_archive_pair_missing_body: comparison edition {oracle_id}")
 
     # ── Step 3: Amendment discovery ───────────────────────────────────────────
     _log(f"Base tekstiliik: {'terviktekst' if pair_plan.base_is_consolidated else 'algtekst'}")
@@ -2334,6 +2345,8 @@ def replay_ee_to_pit(
             # test_replay_ee_to_pit_adjudicates_temporal_source_scan_failure.
             # lawvm-failloud: named temporal-source adjudication records a blocking source failure.
             except Exception as e:
+                if archive_only and isinstance(e, EEArchivePairError):
+                    raise
                 _log(f"    temporal scan failed for {ref.aktViide}: {e}")
                 typed_source_lane = _ee_rt_xml_source_lane_detail(
                     rule_id=_EE_TEMPORAL_SOURCE_SCAN_FAILED_RULE,
@@ -2562,6 +2575,11 @@ def replay_ee_to_pit(
             )
 
     # ── Step 6: Consistency check ─────────────────────────────────────────────
+    if archive_only and result.amendments_failed:
+        failed = ", ".join(result.amendments_failed)
+        raise EEArchivePairError(f"ee_archive_pair_failed_amendments: {failed}")
+    if archive_only and result.replayed is None:
+        raise EEArchivePairError("ee_archive_pair_no_replayed_body: comparison unavailable")
     if result.oracle is not None and result.replayed is not None:
         _log("Running verify_consistency...")
         try:
@@ -2592,6 +2610,8 @@ def replay_ee_to_pit(
         # for downstream.
         # lawvm-failloud: named consistency adjudication prevents an uncompared result.
         except Exception as e:
+            if archive_only:
+                raise EEArchivePairError(f"ee_consistency_check_failed: comparison edition {oracle_id}: {e}") from e
             _log(f"WARN: consistency check failed: {e}")
             result.adjudications = [
                 *result.adjudications,
