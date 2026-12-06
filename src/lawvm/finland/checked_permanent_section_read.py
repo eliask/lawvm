@@ -1,8 +1,4 @@
-"""Internal projection evidence for a checked Finnish permanent section read.
-
-This is not a 0.4 response producer. Wire cutover needs a Core-owned
-materialization integrity account for the same selected-cut attempt.
-"""
+"""Finnish source attribution for an exact checked permanent section read."""
 
 from collections import Counter
 from dataclasses import dataclass
@@ -31,6 +27,11 @@ from lawvm.finland.statute import ReplayResult
 
 class CheckedPermanentSectionUnavailable(ValueError):
     """The positive projection could not be established; no compatibility permission."""
+
+
+def _supports_checked_permanent_section(work_id: str, address: LegalAddress) -> bool:
+    """The archive-qualified stock CLI use; replay still checks its full history."""
+    return work_id == "2022/368" and address == LegalAddress(path=(("section", "1"),))
 
 
 class OutsidePermanentSectionProfile(Enum):
@@ -177,3 +178,24 @@ def _project_checked_permanent_section(
     else:
         raise CheckedPermanentSectionUnavailable("checked_section_origin_unavailable")
     return CheckedPermanentSectionProjection(read=read, section=section, output=output, locator=locator)
+
+
+def _read_checked_permanent_section(
+    *, request: ReplayXmlRequest, address: LegalAddress,
+) -> CheckedPermanentSectionProjection:
+    result = replay_entrypoint._attempt_checked_dated_replay(request=request)
+    if result is None:
+        raise CheckedPermanentSectionUnavailable("checked_permanent_replay_unavailable")
+    projection = _project_checked_permanent_section(result, request=request, address=address)
+    if isinstance(projection, OutsidePermanentSectionProfile):
+        raise CheckedPermanentSectionUnavailable(projection.value)
+    custody = result.products._checked_dated_cut_custody
+    if (
+        custody is None or projection.read.request is not custody.request
+        or projection.read.selection is not custody.outcome
+        or projection.read.original is not custody.original
+        or projection.read.context is not custody.context
+        or projection.read.run_account is not result.run_account
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable")
+    return projection

@@ -2089,10 +2089,73 @@ def _selected_timeline_has_live_content(
     )
 
 
+def _checked_permanent_section_response(
+    *, statute_id: str, work_id: str, provision: str, address: LegalAddress, as_of: str, include_ir: bool,
+) -> dict[str, Any]:
+    """Render the bounded stock CLI read from its one checked whole-work attempt."""
+    from lawvm.core.selected_legal_state_cut import (
+        CheckedPermanentMaterializationRefusal,
+        _account_checked_permanent_cut,
+        _verify_checked_permanent_section_account,
+        _withheld_checked_materialization_account,
+    )
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole
+    from lawvm.finland.checked_permanent_section_read import (
+        CheckedPermanentSectionUnavailable,
+        _read_checked_permanent_section,
+    )
+    from lawvm.finland.replay_request import dated_whole_work_replay_request
+
+    base = None
+    title = ""
+    source_xml = None
+    committed_locator = None
+    try:
+        checked = _read_checked_permanent_section(
+            request=dated_whole_work_replay_request(parent_id=work_id, as_of=as_of), address=address,
+        )
+        request, outcome = checked.read.request, checked.read.selection
+        accepted = _verify_checked_permanent_section_account(
+            request, outcome, address=address, output=checked.output, section=checked.section,
+            candidate=_account_checked_permanent_cut(request, outcome),
+        )
+    except (CheckedPermanentSectionUnavailable, CheckedPermanentMaterializationRefusal) as refusal:
+        account = _withheld_checked_materialization_account(work_id=work_id, as_of=as_of, refusal=refusal)
+        selection = None
+        disposition = "withheld"
+    else:
+        account, selection, disposition = accepted.account, accepted.selection, accepted.value_disposition
+        assert request.receiving_subject is not None and outcome.value.title is not None
+        base = request.receiving_subject.base
+        title = outcome.value.title.text
+        if checked.output.output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
+            def source_xml(source_work: str) -> bytes | None:
+                return checked.read.context.operative_body_xml_bytes if source_work == work_id else None
+        else:
+            def committed_locator(target: LegalAddress, version: ProvisionVersion) -> SourceLocator | None:
+                return checked.locator if target == address and version is checked.output.final_version else None
+
+    integrity = _bound_materialization_integrity(
+        account, statute_id=statute_id, as_of=as_of, query_type="governing", territory=None,
+        value_disposition=disposition,
+    )
+    return _selected_response(
+        timelines={}, selection=selection,
+        resolution=AddressResolution(
+            resolution_status="resolved", address=address, requested=provision,
+            mode="exact", materialization_integrity=integrity,
+        ),
+        migration_events=(), statute_id=statute_id, jurisdiction="fi",
+        query=_query_payload(statute_id=statute_id, provision=provision, as_of=as_of, query_type="governing", territory=None),
+        include_ir=include_ir, title=title, base=base, source_xml_provider=source_xml,
+        committed_source_locator_provider=committed_locator, spec_version=SPEC_VERSION,
+    )
+
+
 def _selected_response(
     *,
     timelines: Mapping[LegalAddress, ProvisionTimeline],
-    selection: VersionSelectionResult,
+    selection: VersionSelectionResult | None,
     resolution: AddressResolution,
     migration_events: tuple[MigrationEvent, ...],
     statute_id: str,
@@ -2115,7 +2178,7 @@ def _selected_response(
 ) -> dict[str, Any]:
     include_identity = spec_version == DRAFT_SPEC_VERSION
     address = _require_address(resolution)
-    version = selection.version
+    version = selection.version if selection is not None else None
     # Fixed-term overlay only fires when a live version would otherwise be
     # selected, so past the bound the seam must not expose live content.
     expired = overlay is not None and overlay.disposition is ValidityDisposition.EXPIRED
@@ -2123,11 +2186,10 @@ def _selected_response(
     payload_version = None if (expired or blocked or timeline_blocking) else version
     content_derivation: dict[str, Any] | None = None
     materialization = resolution.materialization_integrity
-    # An embedded-descendant projection is ALREADY materialized content with
-    # its own bound projection; running the composite-ancestor projection
-    # again would overwrite it (and re-derive from an ephemeral timeline).
+    # A bound read has already accounted for whole-work materialization.
+    # Embedded descendants also carry their own projection metadata.
     materialized_target_absent = False
-    if payload_version is not None and resolution.mode != "embedded_descendant_projection":
+    if payload_version is not None and materialization is None and resolution.mode != "embedded_descendant_projection":
         projection = _materialized_payload_version(
             timelines=timelines,
             base=base,
@@ -2173,6 +2235,8 @@ def _selected_response(
     materialization_blocking = (
         materialization is not None and materialization.account.is_degraded
     )
+    if selection is None and not materialization_blocking:
+        raise ValueError("a response without a selection requires a blocking materialization account")
     if materialization_blocking:
         # A blocking whole-statute materialization withholds the asserted
         # value entirely: never fall back to the originally selected
@@ -2199,6 +2263,7 @@ def _selected_response(
         # selected address at as_of.
         status = "absent"
     else:
+        assert selection is not None
         status = "selected" if version is not None else selection.selection_status
     expiry_block = _expiry_block(overlay, statute_id, address)
     lineage = _lineage_payload(
@@ -2223,7 +2288,7 @@ def _selected_response(
             "mode": resolution.mode
             or ("exact" if str(address) == resolution.requested else "unique_suffix"),
         },
-        "selection": _selection_payload(selection, include_identity=include_identity),
+        "selection": _selection_payload(selection, include_identity=include_identity) if selection is not None else None,
         "version": _version_payload(payload_version, content_state_override=("expired" if expired else None)),
         "hashes": _hash_payload(
             payload_status=status,
@@ -2243,7 +2308,7 @@ def _selected_response(
         ),
         "text": _text_payload(payload_version),
         "source": _source_payload(payload_version),
-        "source_locator": _source_locator_payload(
+        "source_locator": None if selection is None else _source_locator_payload(
             statute_id=statute_id,
             jurisdiction=jurisdiction,
             address=address,
@@ -2963,7 +3028,7 @@ def _build_materialization_binding() -> tuple[
         return decoded
 
     def _bind(
-        result: MaterializationResult,
+        result: MaterializationResult | MaterializationAccount,
         *,
         statute_id: str,
         as_of: str,
@@ -2987,10 +3052,11 @@ def _build_materialization_binding() -> tuple[
         # Gate the carriers BEFORE selector-context validation: the
         # certificate/expiry comparisons inside with_selector_context would
         # otherwise delegate to a lying nested leaf.
-        if type(result.account) is not MaterializationAccount:
+        supplied = result if type(result) is MaterializationAccount else result.account
+        if type(supplied) is not MaterializationAccount:
             raise TypeError("result account must be exactly MaterializationAccount")
-        _validate_account_exact_carrier_types(result.account)
-        account = result.account.with_selector_context(
+        _validate_account_exact_carrier_types(supplied)
+        account = supplied.with_selector_context(
             statute_id=statute_id,
             as_of=as_of,
             query_type=query_type,

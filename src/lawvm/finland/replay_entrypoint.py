@@ -1489,30 +1489,32 @@ def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> Materializa
 
 
 def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDatedWholeWork | None:
+    if request.mode != "legal_pit" or not supports_checked_dated_whole_work(request.parent_id):
+        return None
+    result = _attempt_checked_dated_replay(request=request)
+    return _receive_checked_dated_whole_work(result, request=request) if result is not None else None
+
+
+def _attempt_checked_dated_replay(*, request: ReplayXmlRequest) -> ReplayResult | None:
+    """Run the dated attempt after its consumer has admitted the use."""
     from lawvm.corpus_store import get_corpus_store
     from lawvm.finland.transparent_direct_section_family_assembly import (
         TransparentDirectSectionFamilyAssemblyRefusal,
     )
 
-    work_id, as_of = request.parent_id, request.as_of
-    if request.mode != "legal_pit" or not supports_checked_dated_whole_work(work_id):
-        return None
     try:
         # The CLI singleton owns a thread-affine SQLite connection. Each HTTP
         # worker opens and closes its own archive in the replay attempt.
         with closing(get_corpus_store(readonly=True)) as corpus:
-            result = replay_xml(request=replace(request, corpus=corpus))
+            return replay_xml(request=replace(request, corpus=corpus))
     except (
         TransparentDirectSectionFamilyAssemblyRefusal,
         FinlandParentCompositionReceivingRefusal,
         FinlandParentCompositionReceivingOutcomeRefusal,
         FinlandParentCompositionProcessAbort,
     ) as refusal:
-        logger.info("Finnish dated read withheld for %s at %s: %s", work_id, as_of, refusal)
+        logger.info("Finnish dated read withheld for %s at %s: %s", request.parent_id, request.as_of, refusal)
         return None
-
-    return _receive_checked_dated_whole_work(result, request=request)
-
 
 def _receive_checked_dated_whole_work(
     result: ReplayResult, *, request: ReplayXmlRequest,

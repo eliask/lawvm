@@ -22,6 +22,7 @@ from lawvm.provision_state_response import (
     ProvisionStateSpecVersion,
     _CheckedBaseOverride,
     _build_provision_state_response,
+    _checked_permanent_section_response,
     _parse_addr,
     build_provision_state_response as build_provision_state_response,
     invalid_query_payload,
@@ -210,12 +211,21 @@ def resolve_provision_state(
     repeal_read = None
     if (
         _ordinary_cli_bound_amendment_policy and query_type == "governing"
-        and territory is None and not include_ir
+        and territory is None
         and (address := _parse_addr(provision)) is not None
     ):
-        intent = OrdinaryRepealRead(address, date.fromisoformat(as_of))
-        if intent.names_provision(engine_statute_id(statute_id)):
-            repeal_read = intent
+        work_id = engine_statute_id(statute_id)
+        from lawvm.finland.checked_permanent_section_read import _supports_checked_permanent_section
+
+        if _supports_checked_permanent_section(work_id, address):
+            return _checked_permanent_section_response(
+                statute_id=statute_id, work_id=work_id, provision=provision,
+                address=address, as_of=as_of, include_ir=include_ir,
+            )
+        if not include_ir:
+            intent = OrdinaryRepealRead(address, date.fromisoformat(as_of))
+            if intent.names_provision(work_id):
+                repeal_read = intent
     if repeal_read is not None:
         from lawvm.finland.replay_request import ReplayXmlRequest
 

@@ -712,6 +712,201 @@ def test_checked_permanent_section_projects_stock_show_attempt(
         )
 
 
+def _assert_provision_state_commitment(payload):
+    # Independently encode the 0.4 preimage from the received response.
+    preimage = {key: payload[key] for key in (
+        "schema", "provision_status", "jurisdiction", "statute_id", "query",
+        "resolved_address", "version", "materialization_integrity",
+    )}
+    preimage["lineage"] = {key: payload["lineage"][key] for key in (
+        "lineage_status", "address_chain", "migration_event_count_considered",
+    )}
+    preimage["content_hash"] = (
+        sha256(payload["text"]["rendered"].encode()).hexdigest() if payload["text"]["available"] else ""
+    )
+    assert payload["hashes"]["content_hash"] == preimage["content_hash"]
+    for key in ("expiry", "timeline_broken_at", "timeline_integrity"):
+        if key in payload:
+            preimage[key] = payload[key]
+    encoded = json.dumps(preimage, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode()
+    assert sha256(encoded).hexdigest() == payload["hashes"]["derived_state_hash"]
+
+
+def _poison_provision_state_predecessors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbid(*args, **kwargs):
+        pytest.fail("stock checked read invoked a predecessor selector")
+
+    monkeypatch.setattr(provision_state, "compile_provision_state_runtime", forbid)
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", forbid)
+    monkeypatch.setattr("lawvm.core.temporal_scheduler.materialize_temporal_write_windows", forbid)
+    monkeypatch.setattr("lawvm.core.timeline._materialize_pit_ex_captured", forbid)
+    monkeypatch.setattr("lawvm.core.timeline._original_timeline_raw_query_population", forbid)
+    monkeypatch.setattr("lawvm.provision_state_response.select_active_version_ex", forbid)
+    monkeypatch.setattr("lawvm.provision_state_response._materialized_payload_version", forbid)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("day", "source", "amount", "effective", "enacted", "occurrence", "commitment"), [
+    ("2022-12-31", "2022/368", "0,50", "2022-06-01", "2022-05-23",
+     "sha256:ad4860ba07042990c24e45b13cddde9620019358cdb668d2992a886565d880b8",
+     "c4e5b812db7ff395deb2f01e15f213be546c38874404cb47d96aba69140e5a78"),
+    ("2023-01-01", "2022/1050", "1,50", "2023-01-01", "",
+     "sha256:299ded6ee385f0001b2ee94bc3f4d8572b6fa8614366b103b08672a7b26e3f60",
+     "b1bd035698773fb6f485dea6acedd8587aade2954b10cc6d06e86cd11714daaf"),
+])
+def test_stock_permanent_section_uses_checked_account(
+    monkeypatch, capsys, day, source, amount, effective, enacted, occurrence, commitment,
+):
+    from lawvm.core import selected_legal_state_cut as core
+
+    _poison_provision_state_predecessors(monkeypatch)
+    verify = core._verify_checked_permanent_section_account
+    winners = []
+
+    def observe(*args, **kwargs):
+        result = verify(*args, **kwargs)
+        output = kwargs["output"]
+        assert result.selection.version is output.final_version
+        winners.append(output.output_key.key_root)
+        return result
+
+    monkeypatch.setattr(core, "_verify_checked_permanent_section_account", observe)
+    _dated_section(monkeypatch, "2022/368", "section:1", day)
+    payload = json.loads(capsys.readouterr().out)
+    assert winners == [occurrence]
+    assert payload["provision_status"] == "selected"
+    assert payload["spec_version"] == "0.4"
+    assert payload["query"]["provision"] == "section:1"
+    assert payload["version"] == {
+        "effective": effective, "enacted": enacted, "expires": "", "variant_kind": "permanent",
+        "applicability": [], "content_state": "live",
+    }
+    wording = " ".join(payload["text"]["rendered"].split())
+    assert wording == _archived_section_wording(source)["1"]
+    assert f"{amount} euroa" in wording
+    integrity = payload["materialization_integrity"]
+    assert (integrity["blocking_status"], integrity["coverage_status"], integrity["value_disposition"]) == (
+        "clean", "present", "equal_no_substitution",
+    )
+    assert integrity["blocking_causes"] == integrity["required_dimensions"] == integrity["ambiguous_addresses"] == []
+    locator = payload["source_locator"]
+    assert locator["document_uri"] == f"finlex://sd/{source}/fin/main.xml"
+    if source == "2022/1050":
+        assert locator["artifact_digest"] == _TRANSFER_AMENDMENT_DIGEST
+        assert locator["detail"]["precision"] == "document"
+        assert {"structural_path", "xpath", "char_span", "byte_span", "quote_hash"}.isdisjoint(locator)
+    else:
+        assert locator["detail"]["precision"] == "document_plus_resolved_target_legal_address"
+    _assert_provision_state_commitment(payload)
+    assert payload["hashes"]["derived_state_hash"] == commitment
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_stock_permanent_section_withholds_unverified_materialization(monkeypatch, capsys):
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.finland import checked_permanent_section_read as read
+    from lawvm.finland.replay_request import dated_whole_work_replay_request
+
+    _poison_provision_state_predecessors(monkeypatch)
+    request = dated_whole_work_replay_request(parent_id="2022/368", as_of="2023-01-01")
+    first, second = (replay_entrypoint._attempt_checked_dated_replay(request=request) for _ in range(2))
+    assert first is not None and second is not None
+    outcome, foreign = first.products.selected_legal_state, second.products.selected_legal_state
+    assert type(outcome) is core.MaterializationCompleted and type(foreign) is core.MaterializationCompleted
+    assert outcome.cut is not foreign.cut and outcome.cut.cut_root == foreign.cut.cut_root
+    custody = first.products._checked_dated_cut_custody
+    assert custody is not None
+
+    refused = []
+    withhold = core._withheld_checked_materialization_account
+
+    def observe_refusal(**kwargs):
+        refused.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+
+    def assert_withheld(reason: str) -> None:
+        _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", "section:1",
+                 "--as-of", "2023-01-01", "--include-ir")
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["provision_status"] == "materialization_unverified"
+        assert payload["version"] is payload["ir"] is payload["selection"] is payload["source_locator"] is None
+        assert refused.pop() == reason
+        assert payload["text"] == {"rendered": "", "available": False}
+        assert "content_derivation" not in payload
+        integrity = payload["materialization_integrity"]
+        assert integrity["value_disposition"] == "withheld"
+        assert integrity["blocking_status"] == "blocking" and integrity["coverage_status"] == "absent"
+        assert integrity["blocking_causes"] == [{
+            "rule_id": "materialization_missing_coverage_certificate", "scope_kind": "missing_coverage_certificate",
+            "address": None,
+        }]
+        _assert_provision_state_commitment(payload)
+
+    crossed = replace(outcome, cut=foreign.cut)
+    products = copy(first.products)
+    products.selected_legal_state = crossed
+    crossed_replay = replace(first, products=products)
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda **kw: crossed_replay)
+    assert_withheld("checked_dated_cut_unavailable")
+
+    # Simulate defects on the same-attempt side of the custody check. Hashes
+    # are coherent and the target winner is untouched; the Core relation must refuse.
+    cut = outcome.cut
+    omitted = core.selected_legal_state_cut(
+        request_root=cut.request_root, base_value_root=cut.base_value_root,
+        active_influence_roots=cut.active_influence_roots,
+        loci=tuple(row for row in cut.loci if str(row.address) != "section:2"),
+    )
+    relations = outcome.relations
+    (mask,) = relations.relations
+    altered = (replace(mask, kind=core.SnapshotRelationKind.CONFLICT_WITHHELD),)
+    bad_relation = replace(relations, relations=altered, relation_root=core._relation_root(
+        selected_loci=relations.selected_loci, relations=altered,
+    ))
+    for changed, failed_check in (
+        (replace(outcome, cut=omitted), "locus_population"),
+        (replace(outcome, relations=bad_relation), "relations"),
+    ):
+        products = copy(first.products)
+        products.selected_legal_state = changed
+        products._checked_dated_cut_custody = replace(custody, outcome=changed)
+        changed_replay = replace(first, products=products)
+        monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda result=changed_replay, **kw: result)
+        assert_withheld(f"checked_permanent_cut: {failed_check}")
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda **kw: first)
+    project = read._project_checked_permanent_section
+    with monkeypatch.context() as m:
+        def wrong_occurrence(*args, **kwargs):
+            projection = project(*args, **kwargs)
+            assert type(projection) is read.CheckedPermanentSectionProjection
+            history = projection.read.request.history
+            assert type(history) is core.VerifiedTimelineCompilation
+            (base_output,) = (
+                row for row in history.finish_bundle.produced_version_population.rows
+                if row.address == kwargs["address"] and row is not projection.output
+            )
+            return replace(projection, output=base_output)
+
+        m.setattr(read, "_project_checked_permanent_section", wrong_occurrence)
+        assert_withheld("checked_permanent_target_occurrence")
+
+    produce = core._account_checked_permanent_cut
+
+    def wrong_account(*args, **kwargs):
+        candidate = produce(*args, **kwargs)
+        certificate = candidate.account.certificate
+        assert certificate is not None
+        return replace(candidate, account=replace(candidate.account, certificate=replace(
+            certificate, selected_address_count=certificate.selected_address_count + 1,
+        )))
+
+    monkeypatch.setattr(core, "_account_checked_permanent_cut", wrong_account)
+    assert_withheld("checked_permanent_materialization_account")
+
+
 @pytest.mark.usefixtures("frozen_finlex")
 def test_checked_permanent_section_distinguishes_custody_failure_from_temporary_profile(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
