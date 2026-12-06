@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from contextlib import closing
 from copy import copy
 from dataclasses import replace
 from hashlib import sha256
@@ -617,6 +618,134 @@ def test_checked_dated_receiver_rejects_crossed_equal_cuts_and_changed_inputs() 
     assert "locus_decision" in _check_selected_legal_state_admitted(checked.request, missing)
     offered = replace(first, products=replace(first.products, selected_legal_state=missing))
     assert receive(offered, request=request) is None
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(
+    ("day", "source", "amount", "effective"),
+    [("2022-12-31", "2022/368", "0,50", "2022-06-01"), ("2023-01-01", "2022/1050", "1,50", "2023-01-01")],
+)
+def test_checked_permanent_section_projects_stock_show_attempt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], day: str,
+    source: str, amount: str, effective: str,
+) -> None:
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.selected_legal_state_cut import CandidateDisposition
+    from lawvm.finland.checked_permanent_section_read import (
+        CheckedPermanentSectionProjection,
+        _project_checked_permanent_section,
+    )
+
+    work = "2022/368"
+    address = LegalAddress(path=(("section", "1"),))
+    expected = _archived_section_wording(source)["1"]
+    observed: list[CheckedPermanentSectionProjection] = []
+    replay = show.replay_xml
+
+    def capture(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        result = replay(request=request, sinks=sinks)
+        checked = _project_checked_permanent_section(result, request=request, address=address)
+        assert isinstance(checked, CheckedPermanentSectionProjection)
+        assert checked.read.selection is result.products.selected_legal_state
+        assert result.products.materialization_coverage is None
+        observed.append(checked)
+        return result
+
+    def forbid_legacy(*args, **kwargs):
+        pytest.fail("the checked section projection ran the legacy selector")
+
+    monkeypatch.setattr(show, "replay_xml", capture)
+    monkeypatch.setattr(provision_state, "compile_provision_state_runtime", forbid_legacy)
+    monkeypatch.setattr("lawvm.core.temporal_scheduler.materialize_temporal_write_windows", forbid_legacy)
+    _run_cli(monkeypatch, "show", work, "--as-of", day)
+    out = capsys.readouterr()
+    assert out.err == ""
+    show_section = out.out.split("\n1 §\n", 1)[1].split("\n2 §\n", 1)[0]
+    show_wording = "1 § " + " ".join(re.sub(r"(?m)^  \d+ momentti\n", "", show_section).split())
+    (projection,) = observed
+    assert " ".join(irnode_to_text(projection.section).split()) == show_wording == expected
+    assert f"{amount} euroa" in expected
+    (winner,) = (
+        row for locus in projection.read.selection.cut.loci if locus.address == address
+        for row in locus.candidates if row.disposition is CandidateDisposition.ELIGIBLE_SELECTED
+    )
+    assert projection.output.output_key.key_root == winner.output_occurrence_id
+    assert projection.output.final_version.effective == effective
+    assert projection.locator.document_uri == f"finlex://sd/{source}/fin/main.xml"
+    if source != work:
+        assert projection.locator.artifact_digest == _TRANSFER_AMENDMENT_DIGEST
+        assert projection.locator.detail["precision"] == "document"
+        assert {"structural_path", "xpath", "char_span", "byte_span", "quote_hash"}.isdisjoint(
+            projection.locator.to_dict()
+        )
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_checked_permanent_section_distinguishes_custody_failure_from_temporary_profile(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.finland.checked_permanent_section_read import (
+        CheckedPermanentSectionProjection,
+        CheckedPermanentSectionUnavailable,
+        OutsidePermanentSectionProfile,
+        _project_checked_permanent_section,
+    )
+    from lawvm.finland.replay_request import dated_whole_work_replay_request
+
+    request = dated_whole_work_replay_request(parent_id="2022/368", as_of="2023-01-01")
+    address = LegalAddress(path=(("section", "1"),))
+    with closing(get_corpus_store(readonly=True)) as archive:
+        first, second = (
+            replay_entrypoint.replay_xml(request=replace(request, corpus=archive)) for _ in range(2)
+        )
+        temporary_request = dated_whole_work_replay_request(parent_id="2024/482", as_of="2026-12-31")
+        temporary = replay_entrypoint.replay_xml(request=replace(temporary_request, corpus=archive))
+    selection = first.products.selected_legal_state
+    foreign = second.products.selected_legal_state
+    assert isinstance(selection, MaterializationCompleted) and isinstance(foreign, MaterializationCompleted)
+    assert selection.cut is not foreign.cut and selection.cut.cut_root == foreign.cut.cut_root
+    crossed = copy(first.products)
+    crossed.selected_legal_state = replace(selection, cut=foreign.cut)
+    with pytest.raises(CheckedPermanentSectionUnavailable, match="checked_dated_cut_unavailable"):
+        _project_checked_permanent_section(replace(first, products=crossed), request=request, address=address)
+
+    writes = first.products._installed_checked_replace_writes
+    assert isinstance(writes, tuple)
+    (write,) = writes
+    foreign_read = replace(write.source_read)
+    assert foreign_read == write.source_read and foreign_read is not write.source_read
+    different_read = copy(first.products)
+    different_read._installed_checked_replace_writes = (replace(write, source_read=foreign_read),)
+    with pytest.raises(CheckedPermanentSectionUnavailable, match="checked_replace_partition_custody_unavailable"):
+        _project_checked_permanent_section(replace(first, products=different_read), request=request, address=address)
+    omitted = copy(first.products)
+    omitted._installed_checked_replace_writes = ()
+    with pytest.raises(CheckedPermanentSectionUnavailable, match="checked_replace_write_population_unavailable"):
+        _project_checked_permanent_section(replace(first, products=omitted), request=request, address=address)
+    receiving = first.products.verified_parent_receiving_subject
+    assert receiving is not None
+    (base_output,) = (
+        row for row in receiving.compiled.finish_bundle.produced_version_population.rows
+        if row.address == address and row is not write.output
+    )
+    wrong_output = copy(first.products)
+    wrong_output._installed_checked_replace_writes = (replace(write, output=base_output),)
+    with pytest.raises(CheckedPermanentSectionUnavailable, match="checked_replace_partition_custody_unavailable"):
+        _project_checked_permanent_section(replace(first, products=wrong_output), request=request, address=address)
+
+    clean = _project_checked_permanent_section(first, request=request, address=address)
+    assert isinstance(clean, CheckedPermanentSectionProjection)
+    assert clean.read.selection.cut is selection.cut
+    assert _project_checked_permanent_section(
+        temporary, request=temporary_request, address=LegalAddress(path=(("section", "7"),)),
+    ) is OutsidePermanentSectionProfile.TEMPORARY
+    _dated_section(monkeypatch, "2024/482", "section:7", "2026-12-31")
+    stock = json.loads(capsys.readouterr().out)
+    assert stock["provision_status"] == "selected" and stock["version"]["expires"] == "2027-01-01"
+    assert stock["source_locator"] is None
 
 
 @pytest.mark.usefixtures("frozen_finlex")

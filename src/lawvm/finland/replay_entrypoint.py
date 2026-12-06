@@ -114,6 +114,7 @@ from lawvm.finland.fi_substitutions_occurrence import (
     FI_DRAFT_AMENDING_WORK_ID,
     FI_DRAFT_TARGET_WORK_ID,
 )
+from lawvm.finland.enactment_genesis.whole_work_original_consumption import CheckedFinlandBaseOrigin
 from lawvm.finland.original_enactment_source_completeness.absence import CapturedOriginalAbsenceAssessment
 from lawvm.finland.replay_products import (
     _receive_installed_checked_replace_writes,
@@ -1475,6 +1476,7 @@ class _CheckedDatedWholeWork:
     selection: MaterializationCompleted
     context: StatuteContext
     original: CapturedOriginalAbsenceAssessment
+    original_origin: CheckedFinlandBaseOrigin | None
     run_account: FiReplayRunAccount
 
 
@@ -1563,7 +1565,7 @@ def _receive_checked_dated_whole_work(
             return None
     return _CheckedDatedWholeWork(
         request=selected_request, selection=selection, context=custody.context,
-        original=custody.original, run_account=run_account,
+        original=custody.original, original_origin=custody.original_origin, run_account=run_account,
     )
 
 

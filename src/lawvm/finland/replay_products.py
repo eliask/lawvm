@@ -205,6 +205,7 @@ if TYPE_CHECKING:
     from lawvm.finland.checked_transition_history_ingress_check import (
         FinlandParentCompositionReceivingCheckResult,
     )
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionAgreement
 
 _FI_LABEL_NORMALIZER_NAME = "fi_label_norm_v1"
 _FI_SLOT_IDENTITY_NORMALIZER_NAME = "fi_slot_identity_norm_v1"
@@ -845,6 +846,7 @@ class _InstalledCheckedReplaceWrite:
     audit: "ObservedWriteAudit"
     terminal: "TimelineCommittedVersionInput"
     output: "TimelineProducedVersionRow"
+    parser_partition: "ParserOperationPartitionAgreement | None"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1236,6 +1238,7 @@ def _receive_installed_checked_replace_writes(
         accounts = original.selected_compiler_source_compilation_accounts
         handoff = invocation.compiler_source_handoff
         ordinary_revision = None
+        parser_partition = None
         if handoff is not None:
             if len(accounts) != 1:
                 return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks a unique selected archive read")
@@ -1257,7 +1260,8 @@ def _receive_installed_checked_replace_writes(
             partitions = original.parser_operation_partition_results
             if accounts or len(partitions) != 1 or type(partitions[0]) is not ParserOperationPartitionAgreement:
                 return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks its checked parser partition")
-            inputs = partitions[0].evidence.inputs
+            parser_partition = partitions[0]
+            inputs = parser_partition.evidence.inputs
             read = inputs.consumed_staged_read
             ordinary_revision = inputs.source_revision
             if (
@@ -1342,6 +1346,7 @@ def _receive_installed_checked_replace_writes(
                     audit=witness.audit,
                     terminal=terminal,
                     output=output,
+                    parser_partition=parser_partition,
                 )
             )
         if applied:
