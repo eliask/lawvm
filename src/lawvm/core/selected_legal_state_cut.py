@@ -40,7 +40,7 @@ checked-origin adapter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum, StrEnum
-from typing import final
+from typing import Literal, final
 
 from lawvm.core.address_closed_legal_state import (
     ATTACHMENTS_COMPARTMENT,
@@ -77,12 +77,16 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.timeline_occurrence import (
     TimelineProducedVersionOutputRole,
+    TimelineProducedVersionRow,
     _closed_address_projection_value,
     _decode_timeline_canonical_preimage,
     _iter_timeline_base_seed_nodes,
 )
 from lawvm.core.timeline_results import (
     GenesisInitialHistory,
+    MaterializationAccount,
+    MaterializationCoverage,
+    MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
     TimelineInfluenceQueryType,
@@ -96,6 +100,8 @@ from lawvm.core.required_effect_influence_adjudication import (
     RequiredEffectInfluenceDischargeRefusal,
     verify_required_effect_influence_discharges,
 )
+from lawvm.core.stage_result import Residual
+from lawvm.core.timeline_selection import VersionSelectionCoverage, VersionSelectionResult
 from lawvm.core.tree_ops import with_children
 from lawvm.substrate.canonical_json import canonical_json_bytes
 
@@ -1365,6 +1371,7 @@ def _check_selected_legal_state_admitted(
     )
     conflicts: list[tuple[str, str]] = []
     masked: set[str] = set()
+    expected_relations: list[SnapshotRelation] = []
     for ancestor, (kind, effective, _content) in governing.items():
         if kind is not LocusOutcome.SELECTED_VERSION:
             continue
@@ -1375,6 +1382,10 @@ def _check_selected_legal_state_admitted(
                     and descendant_effective == effective
                 ):
                     masked.add(descendant)
+                    expected_relations.append(SnapshotRelation(
+                        ancestor_locus=ancestor, descendant_locus=descendant,
+                        kind=SnapshotRelationKind.COMPLETE_ANCESTOR_MASKS_DESCENDANT,
+                    ))
                 else:
                     conflicts.append((ancestor, descendant))
     if unavailable:
@@ -1401,11 +1412,13 @@ def _check_selected_legal_state_admitted(
         return tuple(sorted(errors))
     relations = outcome.relations
     expected_selected = tuple(sorted(k for k, v in governing.items() if v[0] is LocusOutcome.SELECTED_VERSION))
-    if relations.selected_loci != expected_selected or set(assembled_snapshot_loci(relations)) != set(expected_selected) - masked:
-        errors.add("relations")
-    if {(r.ancestor_locus, r.descendant_locus) for r in relations.relations} != {
-        (a, d) for a in expected_selected for d in governing if d != a and _check_nested(d, a)
-    }:
+    expected_rows = tuple(sorted(expected_relations, key=lambda row: (row.ancestor_locus, row.descendant_locus)))
+    if (
+        type(relations) is not SnapshotRelationSet
+        or relations.selected_loci != expected_selected
+        or relations.relations != expected_rows
+        or relations.relation_root != _relation_root(selected_loci=expected_selected, relations=expected_rows)
+    ):
         errors.add("relations")
     expected_root = _expected_value_root(
         base.value,
@@ -1416,6 +1429,163 @@ def _check_selected_legal_state_admitted(
     if outcome.value.scope is not request.scope or outcome.value.state.work_reference != request.work_id:
         errors.add("value_domain")
     return tuple(sorted(errors))
+
+
+class CheckedPermanentMaterializationRefusal(ValueError):
+    """The checked permanent section could not supply a 0.4 reliance account."""
+
+
+def _withheld_checked_materialization_account(
+    *, work_id: str, as_of: str, refusal: ValueError,
+) -> MaterializationAccount:
+    return MaterializationAccount(
+        materialization_status="materialized", statute_id=work_id, as_of=as_of, query_type="governing",
+        residuals=(Residual(
+            kind="unowned_violation", reason=MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
+            scope=work_id, text=str(refusal), blocking=True,
+        ),),
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _CheckedPermanentCutAccount:
+    """The account's subject and attempt, separate from value equality."""
+
+    request: SelectedLegalStateRequest
+    outcome: MaterializationCompleted
+    account: MaterializationAccount
+
+
+def _account_checked_permanent_cut(
+    request: SelectedLegalStateRequest, outcome: MaterializationCompleted,
+) -> _CheckedPermanentCutAccount:
+    """Propose the compatibility summary; the completed result owns the full population."""
+    history = request.history
+    if type(history) is not VerifiedTimelineCompilation or any(issue.blocking for issue in history.issues):
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_history_issues")
+    masked = {row.descendant_locus for row in outcome.relations.relations}
+    account = MaterializationAccount(
+        materialization_status="materialized", statute_id=request.work_id, as_of=request.instant,
+        query_type="governing", issues=history.issues,
+        certificate=MaterializationCoverage(
+            as_of=request.instant, query_type="governing",
+            selected_address_count=sum(
+                row.address.special is None and row.state_locus not in masked for row in outcome.cut.loci
+            ),
+        ),
+    )
+    return _CheckedPermanentCutAccount(request=request, outcome=outcome, account=account)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _VerifiedCheckedSectionMaterialization:
+    account: MaterializationAccount
+    selection: VersionSelectionResult
+    value_disposition: Literal["equal_no_substitution"] = "equal_no_substitution"
+
+
+def _verify_checked_permanent_section_account(
+    request: SelectedLegalStateRequest,
+    outcome: MaterializationCompleted,
+    *,
+    address: LegalAddress,
+    output: TimelineProducedVersionRow,
+    section: IRNode,
+    candidate: _CheckedPermanentCutAccount,
+) -> _VerifiedCheckedSectionMaterialization:
+    """Check the 0.4 projection inside one already admitted dated attempt.
+
+    The declared denominator is the checked base premise plus every timeline
+    and placed occurrence in the admitted finish. The compatibility certificate
+    summarizes consumed body addresses only; title and masked rows still have
+    checked outcomes. This receiver verifies frozen decisions, never selects.
+    """
+    if candidate.request is not request or candidate.outcome is not outcome:
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_account_custody")
+    account = candidate.account
+    base, history, subject = request.base, request.history, request.receiving_subject
+    if (
+        request.scope is not LegalStateScope.FULL_WORK or type(base) is not CheckedBaseLegalState
+        or type(history) is not VerifiedTimelineCompilation or type(subject) is not VerifiedParentReceivingSubject
+        or not subject.matches_history(history)
+    ):
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_whole_work_prerequisite")
+    try:
+        CheckedBaseLegalState.__post_init__(base)
+        AddressClosedLegalStateValue.__post_init__(outcome.value)
+    except (TypeError, ValueError) as exc:
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_base_or_assembled_value") from exc
+    errors = _check_selected_legal_state_admitted(request, outcome)
+    if errors:
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_cut: " + ", ".join(errors))
+
+    # Include candidates not yet active in this profile check.
+    cut = outcome.cut
+    if (
+        cut.active_influence_roots or outcome.influence_discharges or outcome.influence_discharge_refusals
+        or any(issue.blocking for issue in history.issues)
+        or any(
+            version.expires or version.applicability or version.content is None or version.variant_kind != "permanent"
+            for timeline in subject.serving_timelines.values() for version in timeline.versions
+        )
+        or any(
+            row.outcome not in (LocusOutcome.RETAIN_BASE_STATE, LocusOutcome.SELECTED_VERSION)
+            or row.state_locus is None for row in cut.loci
+        )
+    ):
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_blocking_inputs")
+    titles = [row for row in cut.loci if row.state_locus == TITLE_COMPARTMENT + ":"]
+    if len(titles) != 1 or titles[0].outcome is not LocusOutcome.RETAIN_BASE_STATE or outcome.value.title != base.value.title:
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_title")
+    body_loci = {row.state_locus for row in cut.loci if row.address.special is None}
+    if len(body_loci) != len(cut.loci) - 1 or any(
+        locus is None or not locus.startswith(BODY_COMPARTMENT + ":") for locus in body_loci
+    ):
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_body_population")
+    consumed = body_loci - {relation.descendant_locus for relation in outcome.relations.relations}
+    expected_account = MaterializationAccount(
+        materialization_status="materialized", statute_id=request.work_id, as_of=request.instant,
+        query_type="governing", issues=history.issues,
+        certificate=MaterializationCoverage(
+            as_of=request.instant, query_type="governing", selected_address_count=len(consumed),
+        ),
+    )
+    if type(account) is not MaterializationAccount or account != expected_account:
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_materialization_account")
+
+    rows = [row for row in cut.loci if row.address == address]
+    if len(rows) != 1 or rows[0].state_locus not in consumed:
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_target_locus")
+    row = rows[0]
+    selected = [c.output_occurrence_id for c in row.candidates if c.disposition is CandidateDisposition.ELIGIBLE_SELECTED]
+    outputs = [
+        member for member in history.finish_bundle.produced_version_population.rows
+        if member.output_key.key_root in selected
+    ]
+    if len(selected) != 1 or len(outputs) != 1 or outputs[0] is not output or output.address != address:
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_target_occurrence")
+    index = index_address_closed_legal_value(outcome.value)
+    version = output.final_version
+    if (
+        row.state_locus is None or index.node_by_locus.get(row.state_locus) is not section
+        or version.content is None or version.content.to_jsonable_dict() != section.to_jsonable_dict()
+    ):
+        raise CheckedPermanentMaterializationRefusal("checked_permanent_target_value")
+    return _VerifiedCheckedSectionMaterialization(
+        account=account,
+        selection=VersionSelectionResult(
+            selection_status="selected", version=version,
+            certificate=VersionSelectionCoverage(
+                address=address, as_of=request.instant, query_type="governing", selected_rail="background",
+                candidate_count=sum(
+                    c.disposition in (CandidateDisposition.ELIGIBLE_SELECTED, CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION)
+                    for c in row.candidates
+                ),
+                selected_effective=version.effective, selected_enacted=version.enacted,
+            ),
+        ),
+    )
 
 
 def check_selected_legal_state(

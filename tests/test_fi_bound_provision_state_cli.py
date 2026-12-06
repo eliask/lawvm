@@ -631,7 +631,13 @@ def test_checked_permanent_section_projects_stock_show_attempt(
 ) -> None:
     from lawvm.core.ir import LegalAddress
     from lawvm.core.ir_helpers import irnode_to_text
-    from lawvm.core.selected_legal_state_cut import CandidateDisposition
+    from lawvm.core.selected_legal_state_cut import (
+        CandidateDisposition,
+        CheckedBaseLegalState,
+        CheckedPermanentMaterializationRefusal,
+        _account_checked_permanent_cut,
+        _verify_checked_permanent_section_account,
+    )
     from lawvm.finland.checked_permanent_section_read import (
         CheckedPermanentSectionProjection,
         _project_checked_permanent_section,
@@ -674,6 +680,29 @@ def test_checked_permanent_section_projects_stock_show_attempt(
     )
     assert projection.output.output_key.key_root == winner.output_occurrence_id
     assert projection.output.final_version.effective == effective
+    read = projection.read
+    candidate = _account_checked_permanent_cut(read.request, read.selection)
+    verified = _verify_checked_permanent_section_account(
+        read.request, read.selection, address=address, output=projection.output,
+        section=projection.section, candidate=candidate,
+    )
+    assert type(read.request.base) is CheckedBaseLegalState
+    assert read.selection.cut.base_value_root == read.request.base.value.value_root
+    assert {str(row.address) for row in read.selection.cut.loci} == {
+        "/heading", "section:1", "section:1/subsection:1", "section:2", "section:2/subsection:1",
+    }
+    assert len(read.selection.relations.relations) == (0 if source == work else 1)
+    assert verified.selection.version is projection.output.final_version
+    assert verified.value_disposition == "equal_no_substitution"
+    certificate = verified.account.certificate
+    assert certificate is not None
+    assert certificate.selected_address_count == (4 if source == work else 3)
+    wrong_account = replace(verified.account, certificate=replace(certificate, selected_address_count=5))
+    with pytest.raises(CheckedPermanentMaterializationRefusal, match="checked_permanent_materialization_account"):
+        _verify_checked_permanent_section_account(
+            read.request, read.selection, address=address, output=projection.output,
+            section=projection.section, candidate=replace(candidate, account=wrong_account),
+        )
     assert projection.locator.document_uri == f"finlex://sd/{source}/fin/main.xml"
     if source != work:
         assert projection.locator.artifact_digest == _TRANSFER_AMENDMENT_DIGEST
