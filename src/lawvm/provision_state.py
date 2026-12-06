@@ -210,38 +210,44 @@ def resolve_provision_state(
     from lawvm.finland.statute_id import engine_statute_id
 
     repeal_read = None
+    compatibility_binding = None
     if (
         _ordinary_cli_bound_amendment_policy and query_type == "governing"
         and territory is None
         and (address := _parse_addr(provision)) is not None
     ):
         work_id = engine_statute_id(statute_id)
-        from lawvm.finland.checked_permanent_section_read import OutsidePermanentSectionProfile
+        from lawvm.finland.checked_permanent_section_read import _BoundOutsidePermanentSectionProfile, _is_direct_section
         from lawvm.finland.replay_entrypoint import supports_checked_dated_whole_work
 
         # The existing protected amendment and exact repeal policies own their
         # stock uses, including their disjoint-request and refusal behavior.
-        if work_id != ORDINARY_REPEAL_PARENT and not supports_checked_dated_whole_work(work_id):
+        if (
+            _is_direct_section(address) and work_id != ORDINARY_REPEAL_PARENT
+            and not supports_checked_dated_whole_work(work_id)
+        ):
             checked = _checked_permanent_section_response(
                 statute_id=statute_id, work_id=work_id, provision=provision,
                 address=address, as_of=as_of, include_ir=include_ir,
             )
-            if not isinstance(checked, OutsidePermanentSectionProfile):
+            if not isinstance(checked, _BoundOutsidePermanentSectionProfile):
                 return checked
+            compatibility_binding = checked.binding
         if not include_ir:
             intent = OrdinaryRepealRead(address, date.fromisoformat(as_of))
             if intent.names_provision(work_id):
                 repeal_read = intent
-    if repeal_read is not None:
+    if repeal_read is not None or compatibility_binding is not None:
         from lawvm.finland.replay_request import ReplayXmlRequest
 
-        # Keep this runtime local to the same validated request that selected it.
+        # The compatibility replay must consume the admitted source revision.
         runtime = _compile_provision_state_runtime(
             ReplayXmlRequest(
                 parent_id=statute_id,
                 quiet=True,
                 _ordinary_cli_bound_amendment_policy=True,
                 _ordinary_repeal_read=repeal_read,
+                transparent_family_expected_binding=compatibility_binding,
             ),
             status_stream=status_stream,
             spec_version=SPEC_VERSION,

@@ -82,7 +82,7 @@ from lawvm.timeline_integrity import (
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
-    from lawvm.finland.checked_permanent_section_read import OutsidePermanentSectionProfile
+    from lawvm.finland.checked_permanent_section_read import _BoundOutsidePermanentSectionProfile
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
 
 
@@ -2092,7 +2092,7 @@ def _selected_timeline_has_live_content(
 
 def _checked_permanent_section_response(
     *, statute_id: str, work_id: str, provision: str, address: LegalAddress, as_of: str, include_ir: bool,
-) -> "dict[str, Any] | OutsidePermanentSectionProfile":
+) -> "dict[str, Any] | _BoundOutsidePermanentSectionProfile":
     """Render the bounded stock CLI read from its one checked whole-work attempt."""
     from lawvm.core.selected_legal_state_cut import (
         CheckedPermanentMaterializationRefusal,
@@ -2103,7 +2103,7 @@ def _checked_permanent_section_response(
     from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole
     from lawvm.finland.checked_permanent_section_read import (
         CheckedPermanentSectionUnavailable,
-        OutsidePermanentSectionProfile,
+        _BoundOutsidePermanentSectionProfile,
         _read_checked_permanent_section,
     )
     from lawvm.finland.replay_request import ReplayXmlRequest
@@ -2117,7 +2117,7 @@ def _checked_permanent_section_response(
             request=ReplayXmlRequest(parent_id=work_id, mode="legal_pit", as_of=as_of, quiet=True),
             address=address,
         )
-        if isinstance(checked, OutsidePermanentSectionProfile):
+        if isinstance(checked, _BoundOutsidePermanentSectionProfile):
             return checked
         request, outcome = checked.read.request, checked.read.selection
         accepted = _verify_checked_permanent_section_account(

@@ -13,6 +13,7 @@ from lawvm.core.selected_legal_state_cut import (
     CandidateDisposition,
     CheckedBaseLegalState,
     LocusOutcome,
+    _check_selected_legal_state_admitted,
 )
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.timeline_occurrence import (
@@ -32,18 +33,22 @@ from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
 )
 from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionAgreement
 from lawvm.finland.replay_products import checked_replace_source_locator_provider
-from lawvm.finland.replay_request import ReplayXmlRequest
+from lawvm.finland.replay_request import ReplayXmlRequest, _StockSectionRead
 from lawvm.finland.statute import ReplayResult, StatuteContext
 from lawvm.finland.transparent_direct_section_family_assembly import (
+    TransparentFamilyAssemblyBinding,
     TransparentFamilyAssemblyEvaluation,
     TransparentFamilyRouteMembership,
+    _binding_mismatch_fields,
+    _declared_binding,
+    protected_family_may_compile_private_history,
 )
 
 if TYPE_CHECKING:
     from lawvm.finland.original_enactment_source_completeness.absence import (
         CapturedOriginalAbsenceAssessment,
-        CapturedOriginalPopulation,
         CapturedReadCompartmentAssessment,
+        ReplayOriginalSourceCapture,
     )
 
 
@@ -61,16 +66,25 @@ class OutsidePermanentSectionProfile(Enum):
     ADDRESS = "not_an_exact_direct_body_section"
     SOURCE_SHAPE = "checked_outside_direct_section_source_family"
     BEFORE_COMMENCEMENT = "before_checked_original_commencement"
+    FIXED_TERM_ORIGINAL = "checked_fixed_term_original"
+    ADDRESS_MISS = "checked_address_not_found"
     TEMPORARY = "checked_temporary_replacement"
     MIXED_HISTORY = "checked_nonreplacement_history"
 
 
-class _OutsideBeforeSelection(Exception):
-    """Return a source-owned nonmembership decision before constructing a cut."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _BoundOutsidePermanentSectionProfile:
+    reason: OutsidePermanentSectionProfile
+    binding: TransparentFamilyAssemblyBinding
 
-    def __init__(self, reason: OutsidePermanentSectionProfile):
-        super().__init__(reason.value)
-        self.reason = reason
+
+class _OutsideBeforeSelection(Exception):
+    """Return a source-owned nonmembership decision to this exact stock read."""
+
+    def __init__(self, read: _StockSectionRead, decision: _BoundOutsidePermanentSectionProfile):
+        super().__init__(decision.reason.value)
+        self.read = read
+        self.decision = decision
 
 
 def _checked_main_original(
@@ -100,26 +114,47 @@ def _checked_main_original(
     return original
 
 
-def _check_original_boundary(
-    evaluation: TransparentFamilyAssemblyEvaluation, *, population: "CapturedOriginalPopulation | None",
-    context: StatuteContext, work_id: str, as_of: str | None, address: LegalAddress,
+def _require_source_binding(
+    *, evaluated: TransparentFamilyAssemblyBinding, expected: TransparentFamilyAssemblyBinding,
 ) -> None:
-    """Use this attempt's original-source decision before requiring a positive cut."""
+    mismatches = _binding_mismatch_fields(declared=evaluated, required=expected)
+    if mismatches:
+        raise CheckedPermanentSectionUnavailable("binding_profile_or_revision_mismatch: " + ", ".join(mismatches))
+
+
+def _check_original_boundary(
+    evaluation: TransparentFamilyAssemblyEvaluation, *, source: "ReplayOriginalSourceCapture",
+    expected: TransparentFamilyAssemblyBinding, context: StatuteContext, read: _StockSectionRead,
+) -> None:
+    """Require this attempt's source footing before deciding scope or selecting a cut."""
+    work_id = read.work_id
     payload = context.operative_body_xml_bytes
-    if (
-        not as_of or not _is_direct_section(address) or population is None
-        or population.work_id != work_id or evaluation.binding.work_id != work_id
-    ):
-        raise CheckedPermanentSectionUnavailable("checked_original_request_binding_unavailable")
+    population = source.population
+    if population is None or population.work_id != work_id:
+        raise CheckedPermanentSectionUnavailable("checked_main_original_capture_unavailable")
     captured = [
         row for query in population.queries for row in query.reads if row.locator == statute_url(work_id)
     ]
     if len(captured) != 1 or captured[0].owned_bytes != payload:
         raise CheckedPermanentSectionUnavailable("checked_main_original_capture_unavailable")
+    if source.application is not None and source.application.disposition is not BaseSourceCorrectionDisposition.UNCHANGED:
+        raise CheckedPermanentSectionUnavailable("checked_main_original_revision_unavailable")
+    _require_source_binding(evaluated=evaluation.binding, expected=expected)
+    if evaluation.route not in (TransparentFamilyRouteMembership.IN_FAMILY, TransparentFamilyRouteMembership.OUTSIDE_FAMILY):
+        raise CheckedPermanentSectionUnavailable(evaluation.reason_code)
+    if evaluation._replay_source is not source:
+        raise CheckedPermanentSectionUnavailable("checked_main_original_capture_unavailable")
+
+    def outside(reason: OutsidePermanentSectionProfile) -> _OutsideBeforeSelection:
+        return _OutsideBeforeSelection(read, _BoundOutsidePermanentSectionProfile(reason=reason, binding=expected))
+
     if evaluation.route is TransparentFamilyRouteMembership.OUTSIDE_FAMILY:
-        if evaluation.binding.content_digest != sha256(payload).hexdigest():
-            raise CheckedPermanentSectionUnavailable("checked_main_original_revision_unavailable")
-        raise _OutsideBeforeSelection(OutsidePermanentSectionProfile.SOURCE_SHAPE)
+        if (
+            evaluation.admission is not None or not evaluation.outside_family_residual_ids
+            or evaluation.topology_check_violations or evaluation.genesis_check_violations
+        ):
+            raise CheckedPermanentSectionUnavailable("checked_structural_nonmembership_unavailable")
+        raise outside(OutsidePermanentSectionProfile.SOURCE_SHAPE)
     if evaluation.checked_origin is None:
         raise CheckedPermanentSectionUnavailable(evaluation.reason_code)
     original = _checked_main_original(
@@ -140,8 +175,28 @@ def _check_original_boundary(
         or crosswalk.origin_root != planned.origin_root
     ):
         raise CheckedPermanentSectionUnavailable("checked_original_commencement_unavailable")
-    if date.fromisoformat(as_of) < date.fromisoformat(commencement):
-        raise _OutsideBeforeSelection(OutsidePermanentSectionProfile.BEFORE_COMMENCEMENT)
+    if not protected_family_may_compile_private_history(evaluation):
+        raise CheckedPermanentSectionUnavailable(evaluation.reason_code)
+    closure = origin.source_owned_closure
+    if not closure.closed or closure.represented_conditions:
+        raise CheckedPermanentSectionUnavailable("checked_permanent_original_unavailable")
+    if date.fromisoformat(read.instant) < date.fromisoformat(commencement):
+        raise outside(OutsidePermanentSectionProfile.BEFORE_COMMENCEMENT)
+    expiry_dates = {
+        fact.calendar_date for fact in closure.fixed_dates
+        if fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY
+    }
+    expiry = evaluation.checked_original_fixed_term_expiry
+    if expiry_dates or expiry is not None:
+        if (
+            expiry is None or expiry.statute_id != work_id or expiry.diagnostics or len(expiry.bounds) != 1
+            or expiry.bounds[0].scope != "whole_statute" or expiry.bounds[0].statute_id != work_id
+            or expiry.bounds[0].effective != commencement or expiry_dates != {expiry.bounds[0].valid_until}
+        ):
+            raise CheckedPermanentSectionUnavailable("checked_original_fixed_term_scope_unavailable")
+        # The validity owner exposes this extraction only after a base-seed
+        # receipt on its own replay. Scope admission does not serve the bound.
+        raise outside(OutsidePermanentSectionProfile.FIXED_TERM_ORIGINAL)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -174,6 +229,15 @@ def _project_checked_permanent_section(
         raise CheckedPermanentSectionUnavailable("checked_original_commencement_unavailable")
     receiving = read.request.receiving_subject
     assert receiving is not None  # The dated receiver checked this exact binding.
+    loci = [row for row in read.selection.cut.loci if row.address == address]
+    if not loci:
+        from lawvm.provision_state_response import resolve_address
+
+        # Check the full admitted address population, not just selected loci.
+        # A miss is a selector outcome, not a finding of legal absence.
+        resolution = resolve_address(receiving.serving_timelines, str(address))
+        if resolution.resolution_status == "address_not_found" and resolve(read.selection.value.body, address.path) is None:
+            return OutsidePermanentSectionProfile.ADDRESS_MISS
     history = receiving.compiled.history_input
     if type(history) is not TimelineParentCheckedCompositionRelation:
         raise CheckedPermanentSectionUnavailable("checked_replacement_history_unavailable")
@@ -238,10 +302,9 @@ def _project_checked_permanent_section(
         fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY for fact in closure.fixed_dates
     ):
         raise CheckedPermanentSectionUnavailable("checked_permanent_original_unavailable")
-
-    loci = [row for row in read.selection.cut.loci if row.address == address]
     if len(loci) != 1:
         raise CheckedPermanentSectionUnavailable("checked_section_locus_unavailable")
+
     locus = loci[0]
     winner_ids = {row.output_occurrence_id for row in locus.candidates
                   if row.disposition is CandidateDisposition.ELIGIBLE_SELECTED}
@@ -275,23 +338,35 @@ def _project_checked_permanent_section(
 
 def _read_checked_permanent_section(
     *, request: ReplayXmlRequest, address: LegalAddress,
-) -> CheckedPermanentSectionProjection | OutsidePermanentSectionProfile:
+) -> CheckedPermanentSectionProjection | _BoundOutsidePermanentSectionProfile:
     if not _is_direct_section(address):
-        return OutsidePermanentSectionProfile.ADDRESS
+        raise CheckedPermanentSectionUnavailable("checked_original_request_binding_unavailable")
+    intent = _StockSectionRead(work_id=request.parent_id, instant=request.as_of, address=address)
     try:
-        result = replay_entrypoint._attempt_checked_dated_replay(
-            request=replace(request, _checked_permanent_section_address=address),
-        )
+        result = replay_entrypoint._attempt_checked_dated_replay(request=replace(request, _stock_section_read=intent))
     except _OutsideBeforeSelection as outside:
-        return outside.reason
+        if outside.read is not intent:
+            raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable") from outside
+        return outside.decision
     if result is None:
         raise CheckedPermanentSectionUnavailable("checked_permanent_replay_unavailable")
     projection = _project_checked_permanent_section(result, request=request, address=address)
-    if isinstance(projection, OutsidePermanentSectionProfile):
-        return projection
     custody = result.products._checked_dated_cut_custody
+    if custody is None or custody.stock_section_read is not intent or custody.stock_source_binding is None:
+        raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable")
+    if isinstance(projection, OutsidePermanentSectionProfile):
+        _require_source_binding(
+            evaluated=custody.stock_source_binding,
+            expected=_declared_binding(work_id=intent.work_id, payload=custody.context.operative_body_xml_bytes),
+        )
+        # The section-account checker runs on positives. A late scope exit also
+        # needs the independent whole-work check before it can open compatibility.
+        errors = _check_selected_legal_state_admitted(custody.request, custody.outcome)
+        if errors:
+            raise CheckedPermanentSectionUnavailable("checked_permanent_cut: " + ", ".join(errors))
+        return _BoundOutsidePermanentSectionProfile(reason=projection, binding=custody.stock_source_binding)
     if (
-        custody is None or projection.read.request is not custody.request
+        projection.read.request is not custody.request
         or projection.read.selection is not custody.outcome
         or projection.read.original is not custody.original
         or projection.read.context is not custody.context

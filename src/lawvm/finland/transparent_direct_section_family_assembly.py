@@ -132,6 +132,7 @@ if TYPE_CHECKING:
         OriginalSourceScopeRequest,
     )
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
+    from lawvm.finland.replay_request import _StockSectionRead
     from lawvm.finland.statute import StatuteContext
 
 
@@ -333,6 +334,7 @@ class TransparentFamilyAssemblyEvaluation:
         "GenesisBaseSeedProjectionReceipt | None"
     ) = None
     # Attempt custody is orthogonal to the evaluated legal value.
+    _replay_source: "ReplayOriginalSourceCapture | None" = field(default=None, repr=False, compare=False)
     _checked_dated_cut_custody: "_CheckedDatedCutCustody | None" = field(default=None, repr=False, compare=False)
     selected_legal_state_request: SelectedLegalStateRequest | None = None
     selected_legal_state_outcome: (
@@ -359,6 +361,8 @@ class _CheckedDatedCutCustody:
     context: "StatuteContext"
     original: "CapturedOriginalAbsenceAssessment"
     original_origin: "CheckedFinlandBaseOrigin | None"
+    stock_section_read: "_StockSectionRead | None" = None
+    stock_source_binding: TransparentFamilyAssemblyBinding | None = None
 
 
 class TransparentDirectSectionFamilyAssemblyRefusal(ValueError):
@@ -793,6 +797,7 @@ def evaluate_transparent_direct_section_family_assembly(
             composition_check_violations=(),
             reason_code=route_reason,
             detail=";".join(residual_ids[:12]),
+            _replay_source=replay_source,
         )
 
     if route is TransparentFamilyRouteMembership.UNKNOWN:
@@ -1040,6 +1045,7 @@ def evaluate_transparent_direct_section_family_assembly(
         genesis_initial_history=genesis_initial_history,
         original_source_absence=captured_absence,
         checked_original_fixed_term_expiry=checked_original_expiry,
+        _replay_source=replay_source,
     )
 
 

@@ -42,6 +42,7 @@ _AMENDMENT_URI = "finlex://sd/2026/87/fin/main.xml"
 _AMENDMENT_DIGEST = "5945a7a544d7a9db67c4099a4712539d13c034eda8a5a1e23abefe8c2e3a23ae"
 _TRANSFER_AMENDMENT_DIGEST = "c3cbc790d72ca5c14ab3a2becaed3d8a974f6e6d127017c776c8a887013f6afe"
 _SECTION_4_STATE_HASH = "30e0d968ffb7acb2854a51c6206d916701d5748b7002dbcb5360b7f95dc71995"
+_ALLOWANCE_ORIGINAL_DIGEST = "ca3b46207f5b5f1e8e8f8b48f3481fc96a3353bdbfa538f831722e181ec81f34"
 
 
 @pytest.fixture
@@ -807,6 +808,7 @@ def test_stock_permanent_section_uses_checked_account(
         assert {"structural_path", "xpath", "char_span", "byte_span", "quote_hash"}.isdisjoint(locator)
     else:
         assert locator["detail"]["precision"] == "document_plus_resolved_target_legal_address"
+        assert locator["artifact_digest"] == _ALLOWANCE_ORIGINAL_DIGEST
     _assert_provision_state_commitment(payload)
     assert payload["hashes"]["derived_state_hash"] == commitment
 
@@ -829,6 +831,8 @@ def test_stock_permanent_section_transfers_to_another_archived_enactment(monkeyp
         amendment = archive.read_source("2025/1279")
     assert amendment is not None
     assert locator["artifact_digest"] == sha256(amendment).hexdigest()
+    assert locator["detail"]["precision"] == "document"
+    assert {"structural_path", "xpath", "char_span", "byte_span", "quote_hash"}.isdisjoint(locator)
     _assert_provision_state_commitment(payload)
     assert payload["hashes"]["derived_state_hash"] == "ac34af18024097165105ff614335a4b630c8ef80b6673d0a14d5ac3b6caac525"
 
@@ -859,12 +863,14 @@ def test_stock_permanent_section_uses_exact_original_commencement(monkeypatch, c
     assert selected["provision_status"] == "selected"
     assert " ".join(selected["text"]["rendered"].split()) == _archived_section_wording("2022/368")["1"]
     assert selected["source_locator"]["document_uri"] == "finlex://sd/2022/368/fin/main.xml"
+    assert selected["source_locator"]["artifact_digest"] == _ALLOWANCE_ORIGINAL_DIGEST
+    assert selected["source_locator"]["detail"]["precision"] == "document_plus_resolved_target_legal_address"
     _assert_provision_state_commitment(selected)
     assert selected["hashes"]["derived_state_hash"] == "265317844c2d55b5bae2374174387fcc850d417bd6218ecca6e23bd3a96dd679"
 
 
 @pytest.mark.usefixtures("frozen_finlex")
-@pytest.mark.parametrize("premise", ("missing", "foreign", "mismatched"))
+@pytest.mark.parametrize("premise", ("missing", "foreign", "mismatched", "missing-original", "wrong-wave"))
 def test_stock_commencement_proof_failure_withholds_before_selection(monkeypatch, capsys, premise):
     from lawvm.core import selected_legal_state_cut as core
     from lawvm.finland import replay_product_assembly as assembly
@@ -890,6 +896,13 @@ def test_stock_commencement_proof_failure_withholds_before_selection(monkeypatch
             assert foreign.checked_origin is not None and actual.checked_origin is not None
             assert foreign.checked_origin.origin_root == actual.checked_origin.origin_root
             return foreign
+        if premise == "missing-original":
+            return replace(actual, original_source_absence=None)
+        if premise == "wrong-wave":
+            planned = actual.planned_genesis_origin
+            assert planned is not None
+            (wave,) = planned.waves
+            return replace(actual, planned_genesis_origin=replace(planned, waves=(replace(wave, instant="2022-06-02"),)))
         return replace(actual, checked_commencement=None if premise == "missing" else "2022-06-02")
 
     def forbid_cut(*args, **kwargs):
@@ -905,10 +918,117 @@ def test_stock_commencement_proof_failure_withholds_before_selection(monkeypatch
     assert payload["provision_status"] == "materialization_unverified"
     assert payload["version"] is payload["ir"] is payload["selection"] is payload["source_locator"] is None
     assert payload["text"] == {"available": False, "rendered": ""}
-    assert refused == [
-        "checked_main_original_capture_unavailable" if premise == "foreign" else
-        "checked_original_commencement_unavailable"
-    ]
+    assert refused == [{
+        "foreign": "checked_main_original_capture_unavailable",
+        "missing-original": "checked_main_original_unavailable",
+    }.get(premise, "checked_original_commencement_unavailable")]
+    _assert_provision_state_commitment(payload)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("work", "day", "route"), [
+    ("2022/368", "2022-05-31", "IN_FAMILY"),
+    ("2002/1248", "2005-01-01", "OUTSIDE_FAMILY"),
+])
+@pytest.mark.parametrize("field", ("content_digest", "revision_id", "parser_freeze_policy_id", "capture"))
+def test_stock_early_exits_require_current_source_binding(monkeypatch, capsys, work, day, route, field):
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.finland import replay_product_assembly as assembly
+
+    evaluate = assembly.evaluate_transparent_direct_section_family_assembly
+    withhold = core._withheld_checked_materialization_account
+    refused = []
+
+    def observe_refusal(**kwargs):
+        refused.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    def alter(**kwargs):
+        actual = evaluate(**kwargs)
+        assert actual.route.name == route and actual.binding == kwargs["require_profiles"]
+        if field == "capture":
+            foreign = replace(kwargs["replay_source"])
+            result = evaluate(**(kwargs | {"replay_source": foreign}))
+            assert result == actual and result._replay_source is foreign
+            return result
+        values = {"content_digest": "0" * 64, "revision_id": "rev:foreign:equal-bytes", "parser_freeze_policy_id": "foreign"}
+        return replace(actual, binding=replace(actual.binding, **{field: values[field]}))
+
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(assembly, "evaluate_transparent_direct_section_family_assembly", alter)
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    _run_cli(monkeypatch, "provision-state", work, "--provision", "section:1", "--as-of", day, "--include-ir")
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is payload["ir"] is payload["selection"] is payload["source_locator"] is None
+    assert payload["text"] == {"available": False, "rendered": ""}
+    assert "content_derivation" not in payload
+    assert refused == ["checked_main_original_capture_unavailable" if field == "capture" else
+                       f"binding_profile_or_revision_mismatch: {field}"]
+    _assert_provision_state_commitment(payload)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("work", "section", "day", "status", "commitment"), [
+    ("2021/186", "1", "2021-04-15", "selected", "890c325b82632cfc9ed194f487b5cdc44cbc09702afd58fd689895254fa4ee1b"),
+    ("2021/186", "1", "2022-06-01", "expired", "5ec39eaad373d5bf85cfd16aa4e738dff815a750fae9b44869b1d4831a571230"),
+    ("2022/368", "99", "2023-01-01", "address_not_found", "496e6dbcf2181041356c7b6eb769423806f349dc13e71ffd65ad794ea7498bbe"),
+])
+def test_stock_keeps_owned_fixed_term_and_address_answers(monkeypatch, capsys, work, section, day, status, commitment):
+    compile_runtime = provision_state._compile_provision_state_runtime
+    bindings = []
+
+    def observe(request, **kwargs):
+        bindings.append(request.transparent_family_expected_binding)
+        return compile_runtime(request, **kwargs)
+
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", observe)
+    _dated_section(monkeypatch, work, f"section:{section}", day)
+    payload = json.loads(capsys.readouterr().out)
+    (binding,) = bindings
+    assert binding is not None and binding.work_id == work
+    assert payload["provision_status"] == status
+    if status == "address_not_found":
+        assert payload["resolved_address"] is payload["source_locator"] is None
+    elif status == "selected":
+        assert " ".join(payload["text"]["rendered"].split()) == _archived_section_wording(work)[section]
+    else:
+        assert payload["valid_until"] == "2021-04-30" and payload["expires"] == "2021-05-01"
+        assert payload["expiry"]["rule_id"] == "fi.checked_original_fixed_date_expiry.v1"
+        assert payload["expiry"]["source_text"] == "Asetus on voimassa 30 päivään huhtikuuta 2021."
+        assert payload["text"] == {"available": False, "rendered": ""}
+    _assert_provision_state_commitment(payload)
+    assert payload["hashes"]["derived_state_hash"] == commitment
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_stock_fixed_term_exit_requires_its_owned_expiry(monkeypatch, capsys):
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.finland import replay_product_assembly as assembly
+
+    evaluate = assembly.evaluate_transparent_direct_section_family_assembly
+    withhold = core._withheld_checked_materialization_account
+    refused = []
+
+    def without_owned_expiry(**kwargs):
+        actual = evaluate(**kwargs)
+        assert actual.checked_original_fixed_term_expiry is not None
+        return replace(actual, checked_original_fixed_term_expiry=None)
+
+    def observe_refusal(**kwargs):
+        refused.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(assembly, "evaluate_transparent_direct_section_family_assembly", without_owned_expiry)
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    _run_cli(monkeypatch, "provision-state", "2021/186", "--provision", "section:1",
+             "--as-of", "2021-04-15", "--include-ir")
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is payload["ir"] is payload["source_locator"] is None
+    assert payload["text"] == {"available": False, "rendered": ""}
+    assert refused == ["checked_original_fixed_term_scope_unavailable"]
     _assert_provision_state_commitment(payload)
 
 
@@ -945,8 +1065,10 @@ def test_stock_permanent_section_withholds_unverified_materialization(monkeypatc
 
     monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
 
-    def assert_withheld(reason: str) -> None:
-        _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", "section:1",
+    replay = replay_entrypoint.replay_xml
+
+    def assert_withheld(reason: str, section: str = "1") -> None:
+        _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", f"section:{section}",
                  "--as-of", "2023-01-01", "--include-ir")
         payload = json.loads(capsys.readouterr().out)
         assert payload["provision_status"] == "materialization_unverified"
@@ -969,6 +1091,8 @@ def test_stock_permanent_section_withholds_unverified_materialization(monkeypatc
     crossed_replay = replace(first, products=products)
     monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda **kw: crossed_replay)
     assert_withheld("checked_dated_cut_unavailable")
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda **kw: first)
+    assert_withheld("checked_permanent_read_custody_unavailable")
 
     # Simulate defects on the same-attempt side of the custody check. Hashes
     # are coherent and the target winner is untouched; the Core relation must refuse.
@@ -994,36 +1118,60 @@ def test_stock_permanent_section_withholds_unverified_materialization(monkeypatc
     assert type(wrong_forest) is AddressClosedClosureProduced
     assert wrong_forest.value.body == value.body
     assert wrong_forest.value.value_root != value.value_root
-    def assert_replay_withheld(changed, failed_check):
-        products = copy(first.products)
-        products.selected_legal_state = changed
-        products._checked_dated_cut_custody = replace(custody, outcome=changed)
-        changed_replay = replace(first, products=products)
-        monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda **kw: changed_replay)
-        assert_withheld(f"checked_permanent_cut: {failed_check}")
+    def assert_replay_withheld(changed, failed_check, *, section="1"):
+        def tamper(**kwargs):
+            current = replay(**kwargs)
+            products = copy(current.products)
+            products.selected_legal_state = changed
+            current_custody = products._checked_dated_cut_custody
+            assert current_custody is not None
+            products._checked_dated_cut_custody = replace(current_custody, outcome=changed)
+            return replace(current, products=products)
+
+        with monkeypatch.context() as m:
+            m.setattr(replay_entrypoint, "replay_xml", tamper)
+            assert_withheld(f"checked_permanent_cut: {failed_check}", section)
 
     assert_replay_withheld(replace(outcome, cut=omitted), "locus_population")
+    assert_replay_withheld(replace(outcome, cut=omitted), "locus_population", section="99")
     assert_replay_withheld(replace(outcome, relations=bad_relation), "relations")
 
+    def with_foreign_exit_binding(**kwargs):
+        current = replay(**kwargs)
+        products = copy(current.products)
+        current_custody = products._checked_dated_cut_custody
+        assert current_custody is not None and current_custody.stock_source_binding is not None
+        binding = replace(current_custody.stock_source_binding, revision_id="rev:equal-bytes:foreign")
+        products._checked_dated_cut_custody = replace(current_custody, stock_source_binding=binding)
+        return replace(current, products=products)
+
+    with monkeypatch.context() as m:
+        m.setattr(replay_entrypoint, "replay_xml", with_foreign_exit_binding)
+        assert_withheld("binding_profile_or_revision_mismatch: revision_id", section="99")
+
     # Raw fold attribution differs from failure of the actual assembly relation.
-    history = custody.request.history
-    assert type(history) is core.VerifiedTimelineCompilation
-    issues = history.issues
     diagnostic = TimelineIssue(kind="temporal_event_not_matched", message="synthetic unbound attribution")
     assert diagnostic.blocking
-    object.__setattr__(history, "issues", (*issues, diagnostic))
-    try:
-        monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda **kw: first)
+
+    def with_fold_diagnostic(**kwargs):
+        current = replay(**kwargs)
+        current_custody = current.products._checked_dated_cut_custody
+        assert current_custody is not None
+        history = current_custody.request.history
+        assert type(history) is core.VerifiedTimelineCompilation
+        object.__setattr__(history, "issues", (*history.issues, diagnostic))
+        return current
+
+    with monkeypatch.context() as m:
+        m.setattr(replay_entrypoint, "replay_xml", with_fold_diagnostic)
         _dated_section(monkeypatch, "2022/368", "section:1", "2023-01-01")
         honest = json.loads(capsys.readouterr().out)
         assert honest["provision_status"] == "selected"
         _assert_provision_state_commitment(honest)
         assert honest["hashes"]["derived_state_hash"] == "b1bd035698773fb6f485dea6acedd8587aade2954b10cc6d06e86cd11714daaf"
-        assert_replay_withheld(replace(outcome, value=wrong_forest.value), "value_root")
-    finally:
-        object.__setattr__(history, "issues", issues)
+    assert_replay_withheld(replace(outcome, value=wrong_forest.value), "value_root")
 
-    monkeypatch.setattr(replay_entrypoint, "replay_xml", lambda **kw: first)
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", replay)
     project = read._project_checked_permanent_section
     with monkeypatch.context() as m:
         def wrong_occurrence(*args, **kwargs):

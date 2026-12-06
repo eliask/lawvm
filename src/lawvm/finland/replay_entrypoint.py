@@ -718,7 +718,7 @@ def replay_xml(
                     parent_composition_receiving_input=(
                         signals.parent_receiving_input
                     ),
-                    checked_permanent_section_address=replay_call._checked_permanent_section_address,
+                    stock_section_read=replay_call._stock_section_read,
                     transparent_family_expected_binding=(
                         replay_call.transparent_family_expected_binding
                     ),

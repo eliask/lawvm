@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 from collections.abc import Callable
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.effect_lifecycle import (
@@ -85,6 +85,8 @@ from lawvm.finland.replay_products import (
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentDirectSectionFamilyAssemblyRefusal,
     TransparentFamilyAssemblyBinding,
+    _binding_mismatch_fields,
+    _declared_binding,
     _evaluate_transparent_family_selected_state_admitted,
     evaluate_transparent_direct_section_family_assembly,
     protected_family_may_compile_private_history,
@@ -118,6 +120,7 @@ if TYPE_CHECKING:
         GenesisBaseSeedLocusCrosswalk,
         GenesisBaseSeedProjectionReceipt,
     )
+    from lawvm.finland.replay_request import _StockSectionRead
     from lawvm.finland.statute import StatuteContext
 
 
@@ -233,7 +236,7 @@ class ReplayProductAssemblyRequest:
     # receiving cut.  It is not a wire/root field or a serving permit.
     base: IRStatute | None = None
     allow_base_source_corrections: bool | None = None
-    checked_permanent_section_address: LegalAddress | None = None
+    stock_section_read: "_StockSectionRead | None" = None
 
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
@@ -408,7 +411,28 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             "transparent_family_expected_binding must be "
             "TransparentFamilyAssemblyBinding or None"
         )
-    original_population = _farchive_original_source_capture(corpus=request.corpus, work_id=plan.parent_id)
+    read = request.stock_section_read
+    if read is not None:
+        from lawvm.finland.checked_permanent_section_read import (
+            CheckedPermanentSectionUnavailable,
+            _is_direct_section,
+        )
+
+        if (
+            read.work_id != plan.parent_id or read.work_id != request.parent_id
+            or not read.instant or read.instant != request.as_of or request.mode != "legal_pit"
+            or not _is_direct_section(read.address)
+        ):
+            raise CheckedPermanentSectionUnavailable("checked_original_request_binding_unavailable")
+        declared = _declared_binding(work_id=plan.parent_id, payload=plan.ctx.operative_body_xml_bytes)
+        if expected_binding is not None and _binding_mismatch_fields(declared=declared, required=expected_binding):
+            raise CheckedPermanentSectionUnavailable("binding_profile_or_revision_mismatch")
+        expected_binding = declared
+    original_source = ReplayOriginalSourceCapture(
+        population=_farchive_original_source_capture(corpus=request.corpus, work_id=plan.parent_id),
+        allow_corrections=request.allow_base_source_corrections,
+        application=plan.base_source_correction,
+    )
     evaluation = evaluate_transparent_direct_section_family_assembly(
         work_id=plan.parent_id,
         owned_bytes=plan.ctx.operative_body_xml_bytes,
@@ -416,20 +440,14 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         # The base ``build_replay_products`` compiles history against.
         # Not a second parse: ``plan.ctx.base_ir`` is already that base.
         replay_base=base_ir,
-        replay_source=ReplayOriginalSourceCapture(
-            population=original_population,
-            allow_corrections=request.allow_base_source_corrections,
-            application=plan.base_source_correction,
-        ),
+        replay_source=original_source,
         genesis_branch_id=_FI_PLANNED_GENESIS_BRANCH_ID,
     )
-    if request.checked_permanent_section_address is not None:
+    if read is not None:
         from lawvm.finland.checked_permanent_section_read import _check_original_boundary
-
+        assert expected_binding is not None
         _check_original_boundary(
-            evaluation, population=original_population, context=plan.ctx,
-            work_id=request.parent_id, as_of=request.as_of,
-            address=request.checked_permanent_section_address,
+            evaluation, source=original_source, expected=expected_binding, context=plan.ctx, read=read,
         )
     parent_expected_population = request.signals.parent_source_population
     if parent_expected_population is not None:
@@ -702,6 +720,9 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 label_norm=fi_label_norm,
                 dated_context=plan.ctx if request.mode == "legal_pit" else None,
             )
+        dated_custody = evaluation._checked_dated_cut_custody
+        if read is not None and dated_custody is not None:
+            dated_custody = replace(dated_custody, stock_section_read=read, stock_source_binding=expected_binding)
         if (
             private_products is not None
             and evaluation.selected_legal_state_present
@@ -793,7 +814,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 ),
                 selected_legal_state=served,
                 _selected_legal_state_request=evaluation.selected_legal_state_request,
-                _checked_dated_cut_custody=evaluation._checked_dated_cut_custody,
+                _checked_dated_cut_custody=dated_custody,
                 tombstones=selected_legal_state_tombstones(served.value),
                 selected_legal_state_occupancy=occupancy_outcome,
                 selected_legal_state_occupancy_check_violations=(
