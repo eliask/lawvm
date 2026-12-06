@@ -658,6 +658,8 @@ def test_checked_permanent_section_projects_stock_show_attempt(
     monkeypatch.setattr(show, "replay_xml", capture)
     monkeypatch.setattr(provision_state, "compile_provision_state_runtime", forbid_legacy)
     monkeypatch.setattr("lawvm.core.temporal_scheduler.materialize_temporal_write_windows", forbid_legacy)
+    monkeypatch.setattr("lawvm.core.timeline._materialize_pit_ex_captured", forbid_legacy)
+    monkeypatch.setattr("lawvm.core.timeline._original_timeline_raw_query_population", forbid_legacy)
     _run_cli(monkeypatch, "show", work, "--as-of", day)
     out = capsys.readouterr()
     assert out.err == ""

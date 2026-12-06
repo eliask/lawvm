@@ -668,29 +668,18 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 and len(private_history) == 1
                 and len(private_parent_receiving_inputs) == 1
             ):
-                # Official-consolidation reduced products retain the verified
-                # history in the private sink but intentionally do not build
-                # the PIT product.  Complete that same owner attempt here so
-                # every downstream consumer receives one subject; this is not
-                # a second public re-admission route.
-                from lawvm.core.timeline import materialize_verified_parent_pit_ex
+                # The reduced path needs the admitted finish, not a PIT value.
+                from lawvm.core.timeline import _admit_verified_parent_subject
 
-                reduced_materialization = materialize_verified_parent_pit_ex(
+                receiving_subject = _admit_verified_parent_subject(
                     private_history[0],
                     private_parent_receiving_inputs[0],
-                    horizon.materialize_as_of,
                     base=base_ir,
                     label_norm=fi_label_norm,
-                    expires_as_of=horizon.expires_as_of,
                 )
-                receiving_subject = reduced_materialization.receiving_subject
-                if receiving_subject is None:
-                    raise RuntimeError(
-                        "verified parent materialization lost its receiving subject"
-                    )
                 if private_products is None:
                     raise RuntimeError(
-                        "verified parent materialization lost its reduced products"
+                        "verified parent admission lost its reduced products"
                     )
                 private_products = replace(
                     private_products,

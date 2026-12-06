@@ -5412,6 +5412,7 @@ def build_replay_products(
         replay_fold_state
     )
     from lawvm.core.timeline import (
+        _admit_verified_parent_subject,
         admit_history_compile_input,
         compile_timelines_ex,
         compile_verified_parent_timelines,
@@ -6017,19 +6018,12 @@ def build_replay_products(
                 raise RuntimeError(
                     "FI verified parent compile lost separately retained original custody"
                 )
-            # Reduced products still serve the selected-state route.  Run the
-            # same owning receiver once so that route receives the checked
-            # full-base/map subject rather than falling back to a fold preview.
-            reduced_materialization = materialize_verified_parent_pit_ex(
+            receiving_subject = _admit_verified_parent_subject(
                 compiled_absence,
                 parent_composition_receiving_input,
-                as_of,
                 base=base_ir,
-                query_type=query_type,
                 label_norm=fi_label_norm,
-                expires_as_of=expires_as_of,
             )
-            receiving_subject = reduced_materialization.receiving_subject
         products = ReplayProducts(
             replay_fold_state=replay_fold_state,
             materialized_state=replay_fold_state,

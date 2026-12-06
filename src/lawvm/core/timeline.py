@@ -7151,24 +7151,17 @@ def _original_timeline_raw_query_population(
     )
 
 
-def materialize_verified_parent_pit_ex(
+def _admit_verified_parent_subject(
     compiled: VerifiedTimelineCompilation,
     original: TimelineParentCompositionReceivingInput,
-    as_of: str,
     *,
     base: IRStatute,
-    territory: str | None = None,
-    query_type: Literal["governing", "in_force"] = "governing",
     label_norm: Callable[[str], str] | None = None,
-    expires_as_of: str = "",
-    presentation_context_root: str | None = None,
-) -> MaterializationResult:
-    """Query one original-bound parent finish without a substitutable map.
+) -> VerifiedParentReceivingSubject:
+    """Check custody from the original invocation through the complete frozen finish.
 
-    This complete-parent profile has no migration/lineage or scheduler adjustment.
-    It establishes custody of the raw history; it does not establish a checked
-    source origin, broaden original prestate qualification, or upgrade the
-    materializer's legal-value qualification.
+    This profile excludes migration/lineage. Admission neither observes a raw
+    query nor selects a legal state, and does not qualify the source origin.
     """
     if type(compiled) is not VerifiedTimelineCompilation:
         raise TypeError("verified parent query requires its exact owned compilation")
@@ -7331,12 +7324,31 @@ def materialize_verified_parent_pit_ex(
     metadata_disagreements = _check_original_timeline_final_metadata(compiled, original, placements=placements)
     if metadata_disagreements:
         refuse("selection.original_metadata", ", ".join(metadata_disagreements))
-    receiving_subject = VerifiedParentReceivingSubject(
+    return VerifiedParentReceivingSubject(
         compiled=compiled,
         original=original,
         base=base,
         serving_timelines=compiled.timelines,
     )
+
+
+def materialize_verified_parent_pit_ex(
+    compiled: VerifiedTimelineCompilation,
+    original: TimelineParentCompositionReceivingInput,
+    as_of: str,
+    *,
+    base: IRStatute,
+    territory: str | None = None,
+    query_type: Literal["governing", "in_force"] = "governing",
+    label_norm: Callable[[str], str] | None = None,
+    expires_as_of: str = "",
+    presentation_context_root: str | None = None,
+) -> MaterializationResult:
+    """Query one original-bound parent finish through compatibility PIT."""
+    receiving_subject = _admit_verified_parent_subject(
+        compiled, original, base=base, label_norm=label_norm,
+    )
+    placements = _decode_timeline_canonical_preimage(compiled.frozen_output_product.placement_relation_projection)
     from lawvm.core.timeline_selection import (
         TimelineRawQueryRejection, _propose_timeline_raw_query, _check_timeline_raw_query,
     )
