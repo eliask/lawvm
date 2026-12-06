@@ -286,10 +286,18 @@ def test_bound_cli_does_not_profile_other_registered_use(
 
     monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
     _poison_provision_state_predecessors(monkeypatch)
-    _dated_section(monkeypatch, "2024/716", "section:1", "2026-02-01")
+    _run_cli(monkeypatch, "provision-state", "2024/716", "--provision", "section:1",
+             "--as-of", "2026-02-01", "--include-ir")
     output = json.loads(capsys.readouterr().out)
     assert output["provision_status"] == "materialization_unverified"
-    assert output["version"] is output["source_locator"] is None
+    assert output["version"] is output["selection"] is output["ir"] is output["source_locator"] is None
+    assert "content_derivation" not in output
+    integrity = output["materialization_integrity"]
+    assert (integrity["blocking_status"], integrity["coverage_status"], integrity["value_disposition"]) == (
+        "blocking", "absent", "withheld",
+    )
+    _assert_provision_state_commitment(output)
+    assert output["hashes"]["derived_state_hash"] == "9689e787928fcbed587587abe2080b879e2cf00390af9120c3d545f8b8468cc5"
     assert output["text"] == {"available": False, "rendered": ""}
     assert refused == ["checked_main_original_capture_unavailable"]
     (request,) = process_requests
@@ -965,6 +973,70 @@ def test_stock_early_exits_require_current_source_binding(monkeypatch, capsys, w
     assert "content_derivation" not in payload
     assert refused == ["checked_main_original_capture_unavailable" if field == "capture" else
                        f"binding_profile_or_revision_mismatch: {field}"]
+    _assert_provision_state_commitment(payload)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("donor_section", "donor_day", "section", "day", "reason", "honest_status"), [
+    ("1", "2022-05-30", "1", "2022-05-31", "BEFORE_COMMENCEMENT", "absent"),
+    ("2", "2022-05-31", "1", "2022-05-31", "BEFORE_COMMENCEMENT", "absent"),
+    ("99", "2023-01-01", "99", "2023-01-01", "ADDRESS_MISS", "address_not_found"),
+], ids=["early-other-date", "early-other-address", "late-equal-inputs"])
+def test_stock_compatibility_refuses_borrowed_authorization(
+    monkeypatch, capsys, donor_section, donor_day, section, day, reason, honest_status,
+):
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.finland.checked_permanent_section_read import (
+        OutsidePermanentSectionProfile,
+        _BoundOutsidePermanentSectionProfile,
+    )
+
+    respond = provision_state._checked_permanent_section_response
+    decisions: list[_BoundOutsidePermanentSectionProfile] = []
+
+    def capture(**kwargs):
+        decision = respond(**kwargs)
+        assert isinstance(decision, _BoundOutsidePermanentSectionProfile)
+        assert decision.reason is OutsidePermanentSectionProfile[reason]
+        decisions.append(decision)
+        # Substitute only after the current attempt also established its own authorization.
+        return decisions[0]
+
+    def query(section, day):
+        _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", f"section:{section}",
+                 "--as-of", day, "--include-ir")
+        return json.loads(capsys.readouterr().out)
+
+    monkeypatch.setattr(provision_state, "_checked_permanent_section_response", capture)
+    assert query(donor_section, donor_day)["provision_status"] == honest_status
+
+    withhold = core._withheld_checked_materialization_account
+    refused = []
+
+    def observe_refusal(**kwargs):
+        refused.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    _poison_provision_state_predecessors(monkeypatch)
+    payload = query(section, day)
+    donor, current = decisions
+    assert donor.binding == current.binding
+    assert donor.read is not current.read
+    assert donor.read.work_id == current.read.work_id == "2022/368"
+    assert donor.read.instant == donor_day and donor.read.address == LegalAddress(path=(("section", donor_section),))
+    assert current.read.instant == day and current.read.address == LegalAddress(path=(("section", section),))
+    assert payload["query"]["as_of"] == day and payload["query"]["provision"] == f"section:{section}"
+    assert refused == ["checked_compatibility_request_binding_unavailable"]
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["text"] == {"available": False, "rendered": ""}
+    assert payload["version"] is payload["selection"] is payload["ir"] is payload["source_locator"] is None
+    assert "content_derivation" not in payload
+    integrity = payload["materialization_integrity"]
+    assert (integrity["blocking_status"], integrity["coverage_status"], integrity["value_disposition"]) == (
+        "blocking", "absent", "withheld",
+    )
     _assert_provision_state_commitment(payload)
 
 

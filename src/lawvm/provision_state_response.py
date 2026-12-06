@@ -84,6 +84,7 @@ if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
     from lawvm.finland.checked_permanent_section_read import _BoundOutsidePermanentSectionProfile
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
+    from lawvm.finland.replay_request import _StockSectionRead
 
 
 SCHEMA = "lawvm.provision_state.v1"
@@ -2091,14 +2092,13 @@ def _selected_timeline_has_live_content(
 
 
 def _checked_permanent_section_response(
-    *, statute_id: str, work_id: str, provision: str, address: LegalAddress, as_of: str, include_ir: bool,
+    *, statute_id: str, provision: str, read: "_StockSectionRead", include_ir: bool,
 ) -> "dict[str, Any] | _BoundOutsidePermanentSectionProfile":
     """Render the bounded stock CLI read from its one checked whole-work attempt."""
     from lawvm.core.selected_legal_state_cut import (
         CheckedPermanentMaterializationRefusal,
         _account_checked_permanent_cut,
         _verify_checked_permanent_section_account,
-        _withheld_checked_materialization_account,
     )
     from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole
     from lawvm.finland.checked_permanent_section_read import (
@@ -2106,17 +2106,10 @@ def _checked_permanent_section_response(
         _BoundOutsidePermanentSectionProfile,
         _read_checked_permanent_section,
     )
-    from lawvm.finland.replay_request import ReplayXmlRequest
 
-    base = None
-    title = ""
-    source_xml = None
-    committed_locator = None
+    work_id, as_of, address = read.work_id, read.instant, read.address
     try:
-        checked = _read_checked_permanent_section(
-            request=ReplayXmlRequest(parent_id=work_id, mode="legal_pit", as_of=as_of, quiet=True),
-            address=address,
-        )
+        checked = _read_checked_permanent_section(read)
         if isinstance(checked, _BoundOutsidePermanentSectionProfile):
             return checked
         request, outcome = checked.read.request, checked.read.selection
@@ -2125,21 +2118,49 @@ def _checked_permanent_section_response(
             candidate=_account_checked_permanent_cut(request, outcome),
         )
     except (CheckedPermanentSectionUnavailable, CheckedPermanentMaterializationRefusal) as refusal:
-        account = _withheld_checked_materialization_account(work_id=work_id, as_of=as_of, refusal=refusal)
-        selection = None
-        disposition = "withheld"
-    else:
-        account, selection, disposition = accepted.account, accepted.selection, accepted.value_disposition
-        assert request.receiving_subject is not None and outcome.value.title is not None
-        base = request.receiving_subject.base
-        title = outcome.value.title.text
-        if checked.output.output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
-            def source_xml(source_work: str) -> bytes | None:
-                return checked.read.context.operative_body_xml_bytes if source_work == work_id else None
-        else:
-            def committed_locator(target: LegalAddress, version: ProvisionVersion) -> SourceLocator | None:
-                return checked.locator if target == address and version is checked.output.final_version else None
+        return _checked_permanent_section_refusal(
+            statute_id=statute_id, work_id=work_id, provision=provision,
+            address=address, as_of=as_of, include_ir=include_ir, refusal=refusal,
+        )
 
+    assert request.receiving_subject is not None and outcome.value.title is not None
+    source_xml = None
+    committed_locator = None
+    if checked.output.output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
+        def source_xml(source_work: str) -> bytes | None:
+            return checked.read.context.operative_body_xml_bytes if source_work == work_id else None
+    else:
+        def committed_locator(target: LegalAddress, version: ProvisionVersion) -> SourceLocator | None:
+            return checked.locator if target == address and version is checked.output.final_version else None
+    return _render_checked_permanent_section(
+        statute_id=statute_id, provision=provision, address=address, as_of=as_of, include_ir=include_ir,
+        account=accepted.account, selection=accepted.selection, disposition=accepted.value_disposition,
+        title=outcome.value.title.text, base=request.receiving_subject.base,
+        source_xml=source_xml, committed_locator=committed_locator,
+    )
+
+
+def _checked_permanent_section_refusal(
+    *, statute_id: str, work_id: str, provision: str, address: LegalAddress, as_of: str, include_ir: bool,
+    refusal: ValueError,
+) -> dict[str, Any]:
+    from lawvm.core.selected_legal_state_cut import _withheld_checked_materialization_account
+
+    return _render_checked_permanent_section(
+        statute_id=statute_id, provision=provision, address=address, as_of=as_of, include_ir=include_ir,
+        account=_withheld_checked_materialization_account(work_id=work_id, as_of=as_of, refusal=refusal),
+        selection=None, disposition="withheld",
+    )
+
+
+def _render_checked_permanent_section(
+    *, statute_id: str, provision: str, address: LegalAddress, as_of: str, include_ir: bool,
+    account: MaterializationAccount, selection: VersionSelectionResult | None,
+    disposition: Literal["equal_no_substitution", "withheld"],
+    title: str = "", base: IRStatute | None = None,
+    source_xml: Callable[[str], bytes | None] | None = None,
+    committed_locator: CommittedSourceLocatorProvider | None = None,
+) -> dict[str, Any]:
     integrity = _bound_materialization_integrity(
         account, statute_id=statute_id, as_of=as_of, query_type="governing", territory=None,
         value_disposition=disposition,

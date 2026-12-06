@@ -22,6 +22,7 @@ from lawvm.provision_state_response import (
     ProvisionStateSpecVersion,
     _CheckedBaseOverride,
     _build_provision_state_response,
+    _checked_permanent_section_refusal,
     _checked_permanent_section_response,
     _parse_addr,
     build_provision_state_response as build_provision_state_response,
@@ -217,8 +218,13 @@ def resolve_provision_state(
         and (address := _parse_addr(provision)) is not None
     ):
         work_id = engine_statute_id(statute_id)
-        from lawvm.finland.checked_permanent_section_read import _BoundOutsidePermanentSectionProfile, _is_direct_section
+        from lawvm.finland.checked_permanent_section_read import (
+            CheckedPermanentSectionUnavailable,
+            _BoundOutsidePermanentSectionProfile,
+            _is_direct_section,
+        )
         from lawvm.finland.replay_entrypoint import supports_checked_dated_whole_work
+        from lawvm.finland.replay_request import _StockSectionRead
 
         # The existing protected amendment and exact repeal policies own their
         # stock uses, including their disjoint-request and refusal behavior.
@@ -226,12 +232,25 @@ def resolve_provision_state(
             _is_direct_section(address) and work_id != ORDINARY_REPEAL_PARENT
             and not supports_checked_dated_whole_work(work_id)
         ):
+            stock_read = _StockSectionRead(work_id=work_id, instant=as_of, address=address)
             checked = _checked_permanent_section_response(
-                statute_id=statute_id, work_id=work_id, provision=provision,
-                address=address, as_of=as_of, include_ir=include_ir,
+                statute_id=statute_id, provision=provision, read=stock_read, include_ir=include_ir,
             )
             if not isinstance(checked, _BoundOutsidePermanentSectionProfile):
                 return checked
+            # Consume the scope decision here, before either compatibility replay
+            # or resolution. An equal selector cannot stand in for this attempt.
+            if (
+                checked.read is not stock_read
+                or checked.read.work_id != work_id
+                or checked.read.instant != as_of
+                or checked.read.address != address
+            ):
+                return _checked_permanent_section_refusal(
+                    statute_id=statute_id, work_id=work_id, provision=provision,
+                    address=address, as_of=as_of, include_ir=include_ir,
+                    refusal=CheckedPermanentSectionUnavailable("checked_compatibility_request_binding_unavailable"),
+                )
             compatibility_binding = checked.binding
         if not include_ir:
             intent = OrdinaryRepealRead(address, date.fromisoformat(as_of))
@@ -240,7 +259,8 @@ def resolve_provision_state(
     if repeal_read is not None or compatibility_binding is not None:
         from lawvm.finland.replay_request import ReplayXmlRequest
 
-        # The compatibility replay must consume the admitted source revision.
+        # The undated compatibility replay checks the admitted source revision,
+        # digest and profiles before building its serving fold.
         runtime = _compile_provision_state_runtime(
             ReplayXmlRequest(
                 parent_id=statute_id,

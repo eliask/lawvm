@@ -1,7 +1,7 @@
 """Finnish source attribution for an exact checked permanent section read."""
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 from hashlib import sha256
@@ -76,14 +76,14 @@ class OutsidePermanentSectionProfile(Enum):
 class _BoundOutsidePermanentSectionProfile:
     reason: OutsidePermanentSectionProfile
     binding: TransparentFamilyAssemblyBinding
+    read: _StockSectionRead
 
 
 class _OutsideBeforeSelection(Exception):
     """Return a source-owned nonmembership decision to this exact stock read."""
 
-    def __init__(self, read: _StockSectionRead, decision: _BoundOutsidePermanentSectionProfile):
+    def __init__(self, decision: _BoundOutsidePermanentSectionProfile):
         super().__init__(decision.reason.value)
-        self.read = read
         self.decision = decision
 
 
@@ -146,7 +146,7 @@ def _check_original_boundary(
         raise CheckedPermanentSectionUnavailable("checked_main_original_capture_unavailable")
 
     def outside(reason: OutsidePermanentSectionProfile) -> _OutsideBeforeSelection:
-        return _OutsideBeforeSelection(read, _BoundOutsidePermanentSectionProfile(reason=reason, binding=expected))
+        return _OutsideBeforeSelection(_BoundOutsidePermanentSectionProfile(reason=reason, binding=expected, read=read))
 
     if evaluation.route is TransparentFamilyRouteMembership.OUTSIDE_FAMILY:
         if (
@@ -337,20 +337,22 @@ def _project_checked_permanent_section(
 
 
 def _read_checked_permanent_section(
-    *, request: ReplayXmlRequest, address: LegalAddress,
+    intent: _StockSectionRead,
 ) -> CheckedPermanentSectionProjection | _BoundOutsidePermanentSectionProfile:
-    if not _is_direct_section(address):
+    if not _is_direct_section(intent.address):
         raise CheckedPermanentSectionUnavailable("checked_original_request_binding_unavailable")
-    intent = _StockSectionRead(work_id=request.parent_id, instant=request.as_of, address=address)
+    request = ReplayXmlRequest(
+        parent_id=intent.work_id, mode="legal_pit", as_of=intent.instant, quiet=True, _stock_section_read=intent,
+    )
     try:
-        result = replay_entrypoint._attempt_checked_dated_replay(request=replace(request, _stock_section_read=intent))
+        result = replay_entrypoint._attempt_checked_dated_replay(request=request)
     except _OutsideBeforeSelection as outside:
-        if outside.read is not intent:
+        if outside.decision.read is not intent:
             raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable") from outside
         return outside.decision
     if result is None:
         raise CheckedPermanentSectionUnavailable("checked_permanent_replay_unavailable")
-    projection = _project_checked_permanent_section(result, request=request, address=address)
+    projection = _project_checked_permanent_section(result, request=request, address=intent.address)
     custody = result.products._checked_dated_cut_custody
     if custody is None or custody.stock_section_read is not intent or custody.stock_source_binding is None:
         raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable")
@@ -364,7 +366,9 @@ def _read_checked_permanent_section(
         errors = _check_selected_legal_state_admitted(custody.request, custody.outcome)
         if errors:
             raise CheckedPermanentSectionUnavailable("checked_permanent_cut: " + ", ".join(errors))
-        return _BoundOutsidePermanentSectionProfile(reason=projection, binding=custody.stock_source_binding)
+        return _BoundOutsidePermanentSectionProfile(
+            reason=projection, binding=custody.stock_source_binding, read=intent,
+        )
     if (
         projection.read.request is not custody.request
         or projection.read.selection is not custody.outcome
