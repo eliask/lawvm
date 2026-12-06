@@ -444,8 +444,12 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         genesis_branch_id=_FI_PLANNED_GENESIS_BRANCH_ID,
     )
     if read is not None:
-        from lawvm.finland.checked_permanent_section_read import _check_original_boundary
-        assert expected_binding is not None
+        from lawvm.finland.checked_permanent_section_read import (
+            CheckedPermanentSectionUnavailable,
+            _check_original_boundary,
+        )
+        if expected_binding is None:
+            raise CheckedPermanentSectionUnavailable("checked_original_request_binding_unavailable")
         _check_original_boundary(
             evaluation, source=original_source, expected=expected_binding, context=plan.ctx, read=read,
         )

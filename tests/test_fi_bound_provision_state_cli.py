@@ -727,14 +727,14 @@ def _assert_provision_state_commitment(payload):
     # Independently encode the 0.4 preimage from the received response.
     preimage = {key: payload[key] for key in (
         "schema", "provision_status", "jurisdiction", "statute_id", "query",
-        "resolved_address", "version",
+        "resolved_address",
     )}
-    preimage["lineage"] = {key: payload["lineage"][key] for key in (
+    preimage["version"] = payload.get("version")
+    preimage["lineage"] = None if payload["resolved_address"] is None else {key: payload["lineage"][key] for key in (
         "lineage_status", "address_chain", "migration_event_count_considered",
     )}
-    preimage["content_hash"] = (
-        sha256(payload["text"]["rendered"].encode()).hexdigest() if payload["text"]["available"] else ""
-    )
+    text = payload.get("text")
+    preimage["content_hash"] = sha256(text["rendered"].encode()).hexdigest() if text and text["available"] else ""
     assert payload["hashes"]["content_hash"] == preimage["content_hash"]
     for key in ("expiry", "timeline_broken_at", "timeline_integrity", "materialization_integrity"):
         if key in payload:
@@ -990,6 +990,7 @@ def test_stock_keeps_owned_fixed_term_and_address_answers(monkeypatch, capsys, w
     assert payload["provision_status"] == status
     if status == "address_not_found":
         assert payload["resolved_address"] is payload["source_locator"] is None
+        assert "version" not in payload and "text" not in payload
     elif status == "selected":
         assert " ".join(payload["text"]["rendered"].split()) == _archived_section_wording(work)[section]
     else:
