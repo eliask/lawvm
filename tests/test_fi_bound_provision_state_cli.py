@@ -1832,7 +1832,7 @@ def test_classifier_compares_section_at_checked_cutoff(
     from lawvm.core import timeline
     from lawvm.core.address_closed_legal_state import LegalStateScope
     from lawvm.core.ir_helpers import irnode_to_text
-    from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.core.selected_legal_state_cut import LocusOutcome, MaterializationCompleted, SnapshotRelationKind
     from lawvm.core.source_read_result import SourceReadProduced
     from lawvm.core.tree_ops import remove_at_required
     from lawvm.finland import oracle_classify_impl as classifier
@@ -1935,34 +1935,26 @@ def test_classifier_compares_section_at_checked_cutoff(
 
     if control == "checked_refusal":
         monkeypatch.setattr(TransparentCorpusStore, "read_source", changed_original)
-    read = timeline.materialize_verified_parent_pit_ex
-    reads = []
+    admit = timeline._admit_verified_parent_subject
+    admissions = []
     entered = []
     completed = []
 
-    def observe_read(compiled, original, as_of, **kwargs):
-        result = read(compiled, original, as_of, **kwargs)
-        subject = result.receiving_subject
-        assert subject is not None
-        assert subject.original is original and subject.base is kwargs["base"] is original.base
+    def observe_admission(compiled, original, *, base, label_norm=None):
+        subject = admit(compiled, original, base=base, label_norm=label_norm)
+        assert subject.original is original and subject.base is base is original.base
         assert subject.compiled is compiled
-        assert result.materialization_status == "materialized"
         assert compiled.issues == ()
         assert len(subject.serving_timelines) == len(compiled.timelines) == 26
         assert all(compiled.timelines[address] is row for address, row in subject.serving_timelines.items())
-        issues = [
-            (issue.kind, issue.address.path if issue.address is not None else None, issue.message)
-            for issue in result.issues
-        ]
-        assert [(kind, path) for kind, path, _ in issues] == [
-            ("selected_address_filtered_from_active_set", (("section", "3"), ("subsection", "1"))),
-            ("selected_address_filtered_from_active_set", (("section", "4"), ("subsection", "1"))),
-        ]
-        assert not result.tombstones
-        reads.append(subject)
-        return result
+        admissions.append(subject)
+        return subject
 
-    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", observe_read)
+    def forbid_compatibility_pit(*args, **kwargs):
+        pytest.fail("the checked classifier cutoff ran the compatibility PIT query")
+
+    monkeypatch.setattr(timeline, "_admit_verified_parent_subject", observe_admission)
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", forbid_compatibility_pit)
 
     def observe_replay(request: ReplayXmlRequest) -> ReplayResult:
         assert (request.parent_id, request.as_of) == (work_id, cutoff)
@@ -1982,11 +1974,23 @@ def test_classifier_compares_section_at_checked_cutoff(
         selected_request = products._selected_legal_state_request
         assert isinstance(selection, MaterializationCompleted) and selected_request is not None
         subject = products.verified_parent_receiving_subject
-        (read_subject,) = reads
-        assert subject is read_subject is selected_request.receiving_subject
+        assert len(admissions) == 1, "the checked cutoff must use one admitted parent subject"
+        assert subject is admissions[0] is selected_request.receiving_subject
         assert subject is not None and selected_request.history is subject.compiled
         assert products.required_effect_influence_account is subject.compiled.required_effect_influence_account
         assert selected_request.instant == request.as_of
+        # Complete section snapshots mask these descendants; neither subsection is a vacancy.
+        paths_by_locus = {row.state_locus: row.address.path for row in selection.cut.loci}
+        assert [
+            (relation.kind, paths_by_locus[relation.ancestor_locus], paths_by_locus[relation.descendant_locus])
+            for relation in selection.relations.relations
+        ] == [
+            (SnapshotRelationKind.COMPLETE_ANCESTOR_MASKS_DESCENDANT, (("section", "3"),),
+             (("section", "3"), ("subsection", "1"))),
+            (SnapshotRelationKind.COMPLETE_ANCESTOR_MASKS_DESCENDANT, (("section", "4"),),
+             (("section", "4"), ("subsection", "1"))),
+        ]
+        assert all(row.outcome is not LocusOutcome.VACANT for row in selection.cut.loci)
         assert irnode_to_text(extract_ir_sections(selection.value.body)[key]).split() == expected_text.split()
         account = result.run_account
         assert account is not None and request.strict_profile is not None
@@ -2029,7 +2033,7 @@ def test_classifier_compares_section_at_checked_cutoff(
         )
 
     for site, initial in (("early", "REPLAY_EXTRA"), ("post", "MISSING")):
-        reads.clear()
+        admissions.clear()
         entered.clear()
         completed.clear()
         accepted.clear()
@@ -2067,7 +2071,7 @@ def test_classifier_compares_section_at_checked_cutoff(
               f"entered={entered}; completed={completed}; admitted={accepted}; "
               f"diagnosis_and_oracle_version={observation}; error={observed['error']}")
         assert entered == ([] if no_read else [cutoff])
-        assert len(reads) == len(completed) == (0 if no_read or control == "checked_refusal" else 1)
+        assert len(admissions) == len(completed) == (0 if no_read or control == "checked_refusal" else 1)
         assert accepted == ([cutoff] if control in {"archived", "wrong_text"} else [])
         if control == "foreign_work":
             assert observed["error"] == (
