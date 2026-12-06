@@ -82,6 +82,7 @@ from lawvm.timeline_integrity import (
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
+    from lawvm.finland.checked_permanent_section_read import OutsidePermanentSectionProfile
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
 
 
@@ -2091,7 +2092,7 @@ def _selected_timeline_has_live_content(
 
 def _checked_permanent_section_response(
     *, statute_id: str, work_id: str, provision: str, address: LegalAddress, as_of: str, include_ir: bool,
-) -> dict[str, Any]:
+) -> "dict[str, Any] | OutsidePermanentSectionProfile":
     """Render the bounded stock CLI read from its one checked whole-work attempt."""
     from lawvm.core.selected_legal_state_cut import (
         CheckedPermanentMaterializationRefusal,
@@ -2102,9 +2103,10 @@ def _checked_permanent_section_response(
     from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole
     from lawvm.finland.checked_permanent_section_read import (
         CheckedPermanentSectionUnavailable,
+        OutsidePermanentSectionProfile,
         _read_checked_permanent_section,
     )
-    from lawvm.finland.replay_request import dated_whole_work_replay_request
+    from lawvm.finland.replay_request import ReplayXmlRequest
 
     base = None
     title = ""
@@ -2112,8 +2114,11 @@ def _checked_permanent_section_response(
     committed_locator = None
     try:
         checked = _read_checked_permanent_section(
-            request=dated_whole_work_replay_request(parent_id=work_id, as_of=as_of), address=address,
+            request=ReplayXmlRequest(parent_id=work_id, mode="legal_pit", as_of=as_of, quiet=True),
+            address=address,
         )
+        if isinstance(checked, OutsidePermanentSectionProfile):
+            return checked
         request, outcome = checked.read.request, checked.read.selection
         accepted = _verify_checked_permanent_section_account(
             request, outcome, address=address, output=checked.output, section=checked.section,

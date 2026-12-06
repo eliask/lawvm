@@ -206,6 +206,7 @@ def resolve_provision_state(
         )
 
     from lawvm.finland.ordinary_repeal_read import OrdinaryRepealRead
+    from lawvm.finland.ordinary_repeal_read import PARENT as ORDINARY_REPEAL_PARENT
     from lawvm.finland.statute_id import engine_statute_id
 
     repeal_read = None
@@ -215,13 +216,18 @@ def resolve_provision_state(
         and (address := _parse_addr(provision)) is not None
     ):
         work_id = engine_statute_id(statute_id)
-        from lawvm.finland.checked_permanent_section_read import _supports_checked_permanent_section
+        from lawvm.finland.checked_permanent_section_read import OutsidePermanentSectionProfile
+        from lawvm.finland.replay_entrypoint import supports_checked_dated_whole_work
 
-        if _supports_checked_permanent_section(work_id, address):
-            return _checked_permanent_section_response(
+        # The existing protected amendment and exact repeal policies own their
+        # stock uses, including their disjoint-request and refusal behavior.
+        if work_id != ORDINARY_REPEAL_PARENT and not supports_checked_dated_whole_work(work_id):
+            checked = _checked_permanent_section_response(
                 statute_id=statute_id, work_id=work_id, provision=provision,
                 address=address, as_of=as_of, include_ir=include_ir,
             )
+            if not isinstance(checked, OutsidePermanentSectionProfile):
+                return checked
         if not include_ir:
             intent = OrdinaryRepealRead(address, date.fromisoformat(as_of))
             if intent.names_provision(work_id):

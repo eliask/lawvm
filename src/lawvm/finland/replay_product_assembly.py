@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 from collections.abc import Callable
 
-from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.effect_lifecycle import (
@@ -233,6 +233,7 @@ class ReplayProductAssemblyRequest:
     # receiving cut.  It is not a wire/root field or a serving permit.
     base: IRStatute | None = None
     allow_base_source_corrections: bool | None = None
+    checked_permanent_section_address: LegalAddress | None = None
 
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
@@ -407,6 +408,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             "transparent_family_expected_binding must be "
             "TransparentFamilyAssemblyBinding or None"
         )
+    original_population = _farchive_original_source_capture(corpus=request.corpus, work_id=plan.parent_id)
     evaluation = evaluate_transparent_direct_section_family_assembly(
         work_id=plan.parent_id,
         owned_bytes=plan.ctx.operative_body_xml_bytes,
@@ -415,15 +417,20 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         # Not a second parse: ``plan.ctx.base_ir`` is already that base.
         replay_base=base_ir,
         replay_source=ReplayOriginalSourceCapture(
-            population=_farchive_original_source_capture(
-                corpus=request.corpus,
-                work_id=plan.parent_id,
-            ),
+            population=original_population,
             allow_corrections=request.allow_base_source_corrections,
             application=plan.base_source_correction,
         ),
         genesis_branch_id=_FI_PLANNED_GENESIS_BRANCH_ID,
     )
+    if request.checked_permanent_section_address is not None:
+        from lawvm.finland.checked_permanent_section_read import _check_original_boundary
+
+        _check_original_boundary(
+            evaluation, population=original_population, context=plan.ctx,
+            work_id=request.parent_id, as_of=request.as_of,
+            address=request.checked_permanent_section_address,
+        )
     parent_expected_population = request.signals.parent_source_population
     if parent_expected_population is not None:
         parent_expected_population = replace(

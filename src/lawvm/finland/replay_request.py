@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from collections.abc import Callable
 
 if TYPE_CHECKING:
+    from lawvm.core.ir import LegalAddress
     from lawvm.core.replay_contracts import ReplayCheckpoint
     from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
     from lawvm.core.phase_result import Finding
@@ -158,6 +159,8 @@ class ReplayXmlRequest:
     _ordinary_repeal_read: OrdinaryRepealRead | None = None
     # Dated whole-work read intent, checked against the selected amendment use.
     _dated_whole_work_amendment_policy: bool = False
+    # The stock section reader also needs an original-source decision before selection.
+    _checked_permanent_section_address: "LegalAddress | None" = None
 
 
 def dated_whole_work_replay_request(*, parent_id: str, as_of: str) -> ReplayXmlRequest:
@@ -292,6 +295,7 @@ class ResolvedReplayXmlCall:
     _ordinary_cli_bound_amendment_policy: bool = False
     _ordinary_repeal_read: OrdinaryRepealRead | None = None
     _dated_whole_work_amendment_policy: bool = False
+    _checked_permanent_section_address: "LegalAddress | None" = None
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -368,6 +372,7 @@ def _call_replay_xml_unsuppressed(
         or request.checked_transition_history_input is not None
         or request._parent_source_formula_routes
         or request._ordinary_repeal_read is not None
+        or request._checked_permanent_section_address is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -565,6 +570,7 @@ def resolve_replay_xml_request(
         _ordinary_cli_bound_amendment_policy=request._ordinary_cli_bound_amendment_policy,
         _ordinary_repeal_read=request._ordinary_repeal_read,
         _dated_whole_work_amendment_policy=request._dated_whole_work_amendment_policy,
+        _checked_permanent_section_address=request._checked_permanent_section_address,
         corpus=request.corpus,
         quiet=request.quiet,
         build_full_products=request.build_full_products,
