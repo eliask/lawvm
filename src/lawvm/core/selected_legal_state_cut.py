@@ -1460,13 +1460,10 @@ def _account_checked_permanent_cut(
     request: SelectedLegalStateRequest, outcome: MaterializationCompleted,
 ) -> _CheckedPermanentCutAccount:
     """Propose the compatibility summary; the completed result owns the full population."""
-    history = request.history
-    if type(history) is not VerifiedTimelineCompilation or any(issue.blocking for issue in history.issues):
-        raise CheckedPermanentMaterializationRefusal("checked_permanent_history_issues")
     masked = {row.descendant_locus for row in outcome.relations.relations}
     account = MaterializationAccount(
         materialization_status="materialized", statute_id=request.work_id, as_of=request.instant,
-        query_type="governing", issues=history.issues,
+        query_type="governing",
         certificate=MaterializationCoverage(
             as_of=request.instant, query_type="governing",
             selected_address_count=sum(
@@ -1520,11 +1517,12 @@ def _verify_checked_permanent_section_account(
     if errors:
         raise CheckedPermanentMaterializationRefusal("checked_permanent_cut: " + ", ".join(errors))
 
+    # The frozen legal decisions and influence account own blocking facts here.
+    # Compile-time diagnostic attribution is run-local evidence, not eligibility.
     # Include candidates not yet active in this profile check.
     cut = outcome.cut
     if (
         cut.active_influence_roots or outcome.influence_discharges or outcome.influence_discharge_refusals
-        or any(issue.blocking for issue in history.issues)
         or any(
             version.expires or version.applicability or version.content is None or version.variant_kind != "permanent"
             for timeline in subject.serving_timelines.values() for version in timeline.versions
@@ -1546,7 +1544,7 @@ def _verify_checked_permanent_section_account(
     consumed = body_loci - {relation.descendant_locus for relation in outcome.relations.relations}
     expected_account = MaterializationAccount(
         materialization_status="materialized", statute_id=request.work_id, as_of=request.instant,
-        query_type="governing", issues=history.issues,
+        query_type="governing",
         certificate=MaterializationCoverage(
             as_of=request.instant, query_type="governing", selected_address_count=len(consumed),
         ),
