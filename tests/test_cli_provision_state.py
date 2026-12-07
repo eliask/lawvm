@@ -140,11 +140,11 @@ def _refusal(
 
 def _inject_stock_replay(
     monkeypatch: pytest.MonkeyPatch, *, outcome: Exception | None
-) -> list[object]:
+) -> list[ReplayXmlRequest]:
     """Replace the dated attempt's replay call, keeping its request visible."""
-    requests: list[object] = []
+    requests: list[ReplayXmlRequest] = []
 
-    def replay(*, request: object) -> object:
+    def replay(*, request: ReplayXmlRequest) -> object:
         requests.append(request)
         if outcome is not None:
             raise outcome
@@ -250,9 +250,9 @@ def test_wrapped_parent_refusal_keeps_its_diagnostic_and_attribution(
         detail="synthetic wrapped parent",
     )
     wrapper = TransparentDirectSectionFamilyAssemblyRefusal(evaluation=evaluation)
-    requests: list[object] = []
+    requests: list[ReplayXmlRequest] = []
 
-    def replay(*, request: object) -> Never:
+    def replay(*, request: ReplayXmlRequest) -> Never:
         requests.append(request)
         try:
             raise parent
