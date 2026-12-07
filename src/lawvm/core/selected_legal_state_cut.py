@@ -1447,7 +1447,7 @@ def _withheld_checked_materialization_account(
     )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _CheckedPermanentCutAccount:
     """The account's subject and attempt, separate from value equality."""
 
@@ -1475,7 +1475,7 @@ def _account_checked_permanent_cut(
 
 
 @final
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _VerifiedCheckedSectionMaterialization:
     account: MaterializationAccount
     selection: VersionSelectionResult

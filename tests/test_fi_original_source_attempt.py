@@ -1087,26 +1087,43 @@ def test_official_parent_receiving_subject_is_one_owner_attempt(
     from lawvm.core import timeline
     from lawvm.finland import replay_product_assembly as assembly
 
-    original_materialize = timeline.materialize_verified_parent_pit_ex
-    materialize_calls: list[tuple[object, object]] = []
-
-    def capture_materialize(*args: Any, **kwargs: Any) -> Any:
-        materialize_calls.append((args[0], args[1]))
-        return original_materialize(*args, **kwargs)
+    def forbid_compatibility_pit(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("official parent replay reached the compatibility PIT materializer")
 
     monkeypatch.setattr(
         timeline,
         "materialize_verified_parent_pit_ex",
-        capture_materialize,
+        forbid_compatibility_pit,
+    )
+    original_admit = timeline._admit_verified_parent_subject
+    admissions: list[tuple[Any, Any, Any, Any]] = []
+
+    def capture_admission(compiled: Any, original: Any, **kwargs: Any) -> Any:
+        subject = original_admit(compiled, original, **kwargs)
+        admissions.append((compiled, original, kwargs["base"], subject))
+        return subject
+
+    monkeypatch.setattr(
+        timeline,
+        "_admit_verified_parent_subject",
+        capture_admission,
     )
     original_evaluate = assembly._evaluate_transparent_family_selected_state_admitted
-    captured: list[tuple[object, object]] = []
+    captured: list[tuple[Any, Any, Any, Any, Any]] = []
 
     def capture_evaluation(*args: Any, **kwargs: Any) -> TransparentFamilyAssemblyEvaluation:
         result = original_evaluate(*args, **kwargs)
         request = result.selected_legal_state_request
         assert request is not None
-        captured.append((kwargs["receiving_subject"], request.receiving_subject))
+        captured.append(
+            (
+                kwargs["history"],
+                kwargs["receiving_input"],
+                kwargs["receiving_base"],
+                kwargs["receiving_subject"],
+                request.receiving_subject,
+            )
+        )
         return result
 
     monkeypatch.setattr(
@@ -1122,13 +1139,26 @@ def test_official_parent_receiving_subject_is_one_owner_attempt(
         build_full_products=build_full_products,
         strict_profile=default_finland_strict_profile(),
     )
-    assert len(materialize_calls) == 1
+    assert len(admissions) == 1
     assert len(captured) == 1
-    supplied, selected = captured[0]
-    assert supplied is selected
-    assert result.products.verified_parent_receiving_subject is supplied
-    assert result.products.selected_legal_state_occupancy is not None
-    assert result.products.materialized_timeline_population is not None
+    admitted_compilation, admitted_original, admitted_base, admitted_subject = admissions[0]
+    evaluated_history, evaluated_input, evaluated_base, evaluated_subject, selected_subject = captured[0]
+    assert evaluated_history is admitted_compilation
+    assert evaluated_input is admitted_original
+    assert evaluated_base is admitted_base
+    assert evaluated_subject is admitted_subject
+    assert selected_subject is admitted_subject
+    assert admitted_original.base is admitted_base
+    products = result.products
+    assert products.verified_parent_receiving_subject is admitted_subject
+    final_request = products._selected_legal_state_request
+    assert final_request is not None
+    assert final_request.receiving_subject is admitted_subject
+    assert final_request.history is admitted_subject.compiled
+    assert admitted_subject.compiled is admitted_compilation
+    assert products.selected_legal_state_occupancy is not None
+    assert products.materialized_timeline_population is not None
+    assert (result.timelines is None) is not build_full_products
 
 
 def test_real_fi_public_parent_rejects_forged_base_and_subject(

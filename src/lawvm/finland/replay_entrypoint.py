@@ -11,13 +11,18 @@ from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
 from lawvm.core.selected_legal_state_cut import MaterializationCompleted, SelectedLegalStateRequest
 from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
+
+if TYPE_CHECKING:
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
 from lawvm.core.timeline_results import (
     TimelineParentCompositionDisagreement,
     TimelineParentCompositionReceivingInput,
@@ -1496,6 +1501,30 @@ def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDate
     return _receive_checked_dated_whole_work(result, request=request) if result is not None else None
 
 
+def _is_stock_parent_composition_diagnostic(
+    refusal: (
+        "TransparentDirectSectionFamilyAssemblyRefusal | FinlandParentCompositionReceivingRefusal"
+        " | FinlandParentCompositionReceivingOutcomeRefusal | FinlandParentCompositionProcessAbort"
+    ),
+) -> bool:
+    """Whether this dated-attempt refusal is the stock reader's own diagnostic.
+
+    The stock section reader is a CLI consumer: it must hand the typed parent
+    refusal to the command boundary, which renders its finding and source
+    attribution.  ``TransparentDirectSectionFamilyAssemblyRefusal`` retains the
+    parent refusal as its cause for exactly that formatter.  Other dated callers
+    keep the API's log-and-withhold reading of these refusals.
+    """
+    if isinstance(
+        refusal, (FinlandParentCompositionReceivingRefusal, FinlandParentCompositionReceivingOutcomeRefusal)
+    ):
+        return True
+    return isinstance(
+        refusal.__cause__,
+        (FinlandParentCompositionReceivingRefusal, FinlandParentCompositionReceivingOutcomeRefusal),
+    )
+
+
 def _attempt_checked_dated_replay(*, request: ReplayXmlRequest) -> ReplayResult | None:
     """Run the dated attempt after its consumer has admitted the use."""
     from lawvm.corpus_store import get_corpus_store
@@ -1514,6 +1543,8 @@ def _attempt_checked_dated_replay(*, request: ReplayXmlRequest) -> ReplayResult 
         FinlandParentCompositionReceivingOutcomeRefusal,
         FinlandParentCompositionProcessAbort,
     ) as refusal:
+        if request._stock_section_read is not None and _is_stock_parent_composition_diagnostic(refusal):
+            raise
         logger.info("Finnish dated read withheld for %s at %s: %s", request.parent_id, request.as_of, refusal)
         return None
 

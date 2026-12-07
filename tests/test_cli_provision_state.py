@@ -1,6 +1,7 @@
 """Archive-free provision-state CLI tests at the replay boundary."""
 
 import json
+from types import SimpleNamespace
 from typing import Never
 
 import pytest
@@ -136,6 +137,36 @@ def _refusal(
     )
 
 
+def _inject_stock_replay(
+    monkeypatch: pytest.MonkeyPatch, *, outcome: Exception | None
+) -> list[object]:
+    """Replace the dated attempt's replay call, keeping its request visible."""
+    requests: list[object] = []
+
+    def replay(*, request: object) -> object:
+        requests.append(request)
+        if outcome is not None:
+            raise outcome
+        return None
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", replay)
+    return requests
+
+
+def _assert_stock_request(request: object) -> None:
+    """The CLI probe reached the stock direct-section read, not a fallback."""
+    from lawvm.finland.replay_request import _StockSectionRead
+
+    assert request.parent_id == "2000/1"
+    assert request.mode == "legal_pit"
+    assert request.as_of == "2021-01-01"
+    stock_read = request._stock_section_read
+    assert isinstance(stock_read, _StockSectionRead)
+    assert stock_read.work_id == "2000/1"
+    assert stock_read.instant == "2021-01-01"
+    assert str(stock_read.address) == "section:1"
+
+
 @pytest.mark.usefixtures("dated_read_cli")
 @pytest.mark.parametrize(
     ("code", "path", "attributed"),
@@ -172,14 +203,18 @@ def test_checked_refusal_diagnostic(
     def refuse(**_kwargs: object) -> Never:
         raise refusal
 
-    monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", refuse)
-    with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as programmatic:
-        resolve_provision_state(statute_id="2000/1", provision="section:1", as_of="2021-01-01")
-    assert programmatic.value is refusal
+    with monkeypatch.context() as programmatic_patch:
+        programmatic_patch.setattr("lawvm.provision_state.compile_provision_state_runtime", refuse)
+        with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as programmatic:
+            resolve_provision_state(statute_id="2000/1", provision="section:1", as_of="2021-01-01")
+        assert programmatic.value is refusal
 
+    requests = _inject_stock_replay(monkeypatch, outcome=refusal)
     with pytest.raises(SystemExit) as cli_exit:
         cli.main()
     captured = capsys.readouterr()
+    assert len(requests) == 1
+    _assert_stock_request(requests[0])
     assert cli_exit.value.code == 1
     assert captured.out == ""
     assert "Traceback" not in captured.err
@@ -191,6 +226,93 @@ def test_checked_refusal_diagnostic(
     else:
         assert "2019/20" not in captured.err
         assert "source attribution unavailable" in captured.err.lower()
+
+
+@pytest.mark.usefixtures("dated_read_cli")
+def test_wrapped_parent_refusal_keeps_its_diagnostic_and_attribution(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The transparent-family wrapper carries the parent refusal as its cause."""
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        _declared_binding,
+        _protective_unavailable,
+    )
+
+    parent = _refusal(
+        FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+        "source_terminals[1].terminal_kind",
+    )
+    evaluation = _protective_unavailable(
+        binding=_declared_binding(work_id="2000/1", payload=b"<fixture/>"),
+        reason_code="synthetic_wrapped_parent",
+        detail="synthetic wrapped parent",
+    )
+    wrapper = TransparentDirectSectionFamilyAssemblyRefusal(evaluation=evaluation)
+    requests: list[object] = []
+
+    def replay(*, request: object) -> Never:
+        requests.append(request)
+        try:
+            raise parent
+        except FinlandParentCompositionReceivingOutcomeRefusal as cause:
+            raise wrapper from cause
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", replay)
+    with pytest.raises(SystemExit) as cli_exit:
+        cli.main()
+    captured = capsys.readouterr()
+    assert len(requests) == 1
+    _assert_stock_request(requests[0])
+    assert cli_exit.value.code == 1
+    assert captured.out == ""
+    assert "lawvm provision-state: cannot establish the requested text of 2000/1" in captured.err
+    assert "synthetic_wrapped_parent" in captured.err
+    assert "test refusal" in captured.err
+    assert "2019/20 (rejected)" in captured.err
+
+
+def test_dated_attempt_api_still_withholds_the_parent_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The API's own dated attempt logs and withholds; only the stock reader re-raises."""
+    from lawvm.finland import replay_entrypoint
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    refusal = _refusal(
+        FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+        "source_terminals.source_compilation_history_account.zero_wave_retained_account_count",
+    )
+    requests = _inject_stock_replay(monkeypatch, outcome=refusal)
+    monkeypatch.setattr(
+        "lawvm.corpus_store.get_corpus_store",
+        lambda **_kwargs: SimpleNamespace(close=lambda: None),
+    )
+    request = ReplayXmlRequest(parent_id="2000/1", mode="legal_pit", as_of="2021-01-01", quiet=True)
+    assert replay_entrypoint._attempt_checked_dated_replay(request=request) is None
+    assert len(requests) == 1
+
+
+@pytest.mark.usefixtures("dated_read_cli")
+def test_stock_checked_read_unavailable_still_withholds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unavailable checked read still answers with withheld JSON, without compatibility."""
+    requests = _inject_stock_replay(monkeypatch, outcome=None)
+
+    def never_call_compatibility(**_kwargs: object) -> Never:
+        raise AssertionError("checked unavailable fell back to the compatibility runtime")
+
+    monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", never_call_compatibility)
+    cli.main()
+    captured = capsys.readouterr()
+    assert len(requests) == 1
+    _assert_stock_request(requests[0])
+    payload = json.loads(captured.out)
+    assert payload["text"]["available"] is False
+    assert payload["text"]["rendered"] == ""
+    assert payload["materialization_integrity"]["value_disposition"] == "withheld"
+    assert captured.err == ""
 
 
 @pytest.mark.parametrize(
@@ -255,10 +377,9 @@ def test_successful_dated_read_prints_json(
 def test_unrelated_value_error_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
     failure = ValueError("unrelated replay failure")
 
-    def fail(**_kwargs: object) -> Never:
-        raise failure
-
-    monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", fail)
+    requests = _inject_stock_replay(monkeypatch, outcome=failure)
     with pytest.raises(ValueError) as raised:
         cli.main()
+    assert len(requests) == 1
+    _assert_stock_request(requests[0])
     assert raised.value is failure
