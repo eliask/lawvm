@@ -1503,8 +1503,10 @@ def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDate
 
 def _is_stock_parent_composition_diagnostic(
     refusal: (
-        "TransparentDirectSectionFamilyAssemblyRefusal | FinlandParentCompositionReceivingRefusal"
-        " | FinlandParentCompositionReceivingOutcomeRefusal | FinlandParentCompositionProcessAbort"
+        TransparentDirectSectionFamilyAssemblyRefusal
+        | FinlandParentCompositionReceivingRefusal
+        | FinlandParentCompositionReceivingOutcomeRefusal
+        | FinlandParentCompositionProcessAbort
     ),
 ) -> bool:
     """Whether this dated-attempt refusal is the stock reader's own diagnostic.

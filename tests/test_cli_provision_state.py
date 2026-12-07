@@ -24,6 +24,7 @@ from lawvm.finland.checked_transition_history_ingress_check import (
     adapt_finland_parent_receiving_to_core_input,
 )
 from lawvm.finland.replay_entrypoint import FinlandParentCompositionReceivingOutcomeRefusal
+from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.provision_state import resolve_provision_state
 from lawvm.provision_state_response import build_provision_state_response
 from lawvm.tools import cli
@@ -153,7 +154,7 @@ def _inject_stock_replay(
     return requests
 
 
-def _assert_stock_request(request: object) -> None:
+def _assert_stock_request(request: ReplayXmlRequest) -> None:
     """The CLI probe reached the stock direct-section read, not a fallback."""
     from lawvm.finland.replay_request import _StockSectionRead
 
