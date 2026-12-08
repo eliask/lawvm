@@ -864,27 +864,61 @@ def test_stock_permanent_section_transfers_to_another_archived_enactment(monkeyp
 @pytest.mark.usefixtures("frozen_finlex")
 def test_stock_permanent_section_uses_exact_original_commencement(monkeypatch, capsys):
     from lawvm.finland import replay_product_assembly as assembly
+    from lawvm.tools.certificate_bundle import check_seam_row_state_payload
 
     select_cut = assembly._evaluate_transparent_family_selected_state_admitted
+    capture_original = assembly._farchive_original_source_capture
+    replay = replay_entrypoint._attempt_checked_dated_replay
+    attempts = []
+    captures = []
+
+    def observe_original(**kwargs):
+        population = capture_original(**kwargs)
+        assert population is not None
+        (original,) = (
+            row for query in population.queries for row in query.reads
+            if row.locator == "finlex://sd/2022/368/fin/main.xml"
+        )
+        captures.append(original)
+        return population
+
+    def observe(*, request):
+        attempts.append(request)
+        return replay(request=request)
 
     def require_outside_before_cut(evaluation, *, instant, **kwargs):
         assert instant != "2022-05-31", "pre-commencement attempt required a positive cut"
         return select_cut(evaluation, instant=instant, **kwargs)
 
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", observe)
     with monkeypatch.context() as before:
         before.setattr(assembly, "_evaluate_transparent_family_selected_state_admitted", require_outside_before_cut)
-        # Pre-commencement absence is still compatibility-owned: the checked attempt
-        # stops at `before_checked_original_commencement` before selecting, so the
-        # predecessor guard cannot be installed for this date yet.
-        _dated_section(before, "2022/368", "section:1", "2022-05-31")
+        before.setattr(assembly, "_farchive_original_source_capture", observe_original)
+        _run_cli(before, "provision-state", "2022/368", "--provision", "section:1",
+                 "--as-of", "2022-05-31", "--include-ir")
     absent = json.loads(capsys.readouterr().out)
+    assert [attempt.as_of for attempt in attempts] == ["2022-05-31"]
     assert absent["provision_status"] == "absent"
+    assert absent["resolved_address"]["text"] == "section:1"
+    assert absent["selection"] is absent["source"] is absent["version"] is absent["ir"] is None
+    (original,) = captures
+    assert original.owned_bytes is not None
+    locator = absent["source_locator"]
+    assert absent["source_locator_status"] == "canonical_document_locator"
+    assert locator["document_uri"] == original.locator == "finlex://sd/2022/368/fin/main.xml"
+    assert locator["artifact_digest"] == sha256(original.owned_bytes).hexdigest() == _ALLOWANCE_ORIGINAL_DIGEST
+    assert locator["artifact_digest_algorithm"] == "sha256"
+    assert locator["artifact_kind"] == "base_statute_xml"
+    assert locator["normalization_policy"] == "finlex_statute_document_locator.v1"
+    assert locator["detail"] == {"precision": "document", "hash_role": "excluded_from_derived_state_hash"}
+    assert {"structural_path", "xpath", "char_span", "byte_span", "target_address_authority"}.isdisjoint(locator)
     assert absent["text"] == {"available": False, "rendered": ""}
     assert "materialization_integrity" not in absent
     _assert_provision_state_commitment(absent)
     assert absent["hashes"]["derived_state_hash"] == "f02b2120f83f9354d8faaba15fabcd19945fabc224b971e07ab1d83ddf32a606"
+    check_seam_row_state_payload(absent)
 
-    _poison_provision_state_predecessors(monkeypatch)
     _dated_section(monkeypatch, "2022/368", "section:1", "2022-06-01")
     selected = json.loads(capsys.readouterr().out)
     assert selected["provision_status"] == "selected"
@@ -894,6 +928,162 @@ def test_stock_permanent_section_uses_exact_original_commencement(monkeypatch, c
     assert selected["source_locator"]["detail"]["precision"] == "document_plus_resolved_target_legal_address"
     _assert_provision_state_commitment(selected)
     assert selected["hashes"]["derived_state_hash"] == "265317844c2d55b5bae2374174387fcc850d417bd6218ecca6e23bd3a96dd679"
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_stock_pre_commencement_absence_requires_the_original_address(monkeypatch, capsys):
+    """A direct section the checked original does not establish keeps its own answer."""
+    replay = replay_entrypoint._attempt_checked_dated_replay
+    attempts = []
+    compile_runtime = provision_state._compile_provision_state_runtime
+    compatibility = []
+
+    def observe(*, request):
+        attempts.append(request)
+        return replay(request=request)
+
+    def observe_compatibility(request, **kwargs):
+        compatibility.append(request)
+        return compile_runtime(request, **kwargs)
+
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", observe_compatibility)
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", observe)
+    _dated_section(monkeypatch, "2022/368", "section:99", "2022-05-31")
+    payload = json.loads(capsys.readouterr().out)
+    # The commencement bound is proved, but the checked original has no such
+    # section, so absence for this address is not established here.
+    assert [attempt.as_of for attempt in attempts] == ["2022-05-31"]
+    (compatibility_request,) = compatibility
+    assert compatibility_request.transparent_family_expected_binding.content_digest == _ALLOWANCE_ORIGINAL_DIGEST
+    assert payload["provision_status"] == "address_not_found"
+    assert payload["resolved_address"] is payload["selection"] is None
+    _assert_provision_state_commitment(payload)
+    assert payload["hashes"]["derived_state_hash"] == "db300d69070a0f660662f8cecbd2844234e75bdbf5085f7f0cb1451a1c0aa01f"
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("fault", (
+    "stale-attempt", "other-date", "other-address", "false-unknown", "lost-result", "lost-custody",
+    "other-read-sharing-custody", "substituted-compatibility", "same-origin-base", "commencement",
+    "base-origin", "content_digest", "work_id", "revision_id", "assembly_profile_id",
+))
+def test_stock_commencement_absence_refuses_foreign_evidence(monkeypatch, capsys, fault):
+    """Substitute the producer's returned result after real original admission."""
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.core.address_closed_legal_state import (
+        AddressClosedClosureProduced,
+        AddressClosedForestInput,
+        AttachmentCompleteness,
+        close_address_closed_legal_state,
+    )
+    from lawvm.finland import checked_permanent_section_read as checked_read
+    from lawvm.finland.checked_permanent_section_read import (
+        OutsidePermanentSectionProfile,
+        _BoundOutsidePermanentSectionProfile,
+        _CheckedOriginalCommencementAbsence,
+    )
+    from lawvm.tools.certificate_bundle import check_seam_row_state_payload
+
+    read_checked = checked_read._read_checked_permanent_section
+    withhold = core._withheld_checked_materialization_account
+    refused = []
+    attempts = []
+    donor = None
+    section, day = "section:1", "2022-05-31"
+    donor_query = {
+        "stale-attempt": (section, day), "other-date": (section, "2022-05-30"),
+        "other-address": ("section:2", day), "false-unknown": (section, day),
+    }.get(fault)
+    if fault == "false-unknown":
+        section = "section:99"
+
+    def query(provision, instant):
+        _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", provision,
+                 "--as-of", instant, "--include-ir")
+        return json.loads(capsys.readouterr().out)
+
+    def observe_refusal(**kwargs):
+        assert type(kwargs["refusal"]) is checked_read.CheckedPermanentSectionUnavailable
+        refused.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    def wrong_base(base):
+        value = base.value
+        assert value.title is not None
+        if fault == "false-unknown":
+            body = replace(value.body, children=tuple(
+                replace(node, label="99") if node.label == "1" else node for node in value.body.children
+            ))
+            title = value.title
+        else:
+            body, title = value.body, replace(value.title, text="Substituted test title")
+        closed = close_address_closed_legal_state(AddressClosedForestInput(
+            scope=value.scope, work_reference=value.state.work_reference,
+            expression_reference=value.state.expression_reference, body=body, title=title,
+            attachments=value.attachments, attachment_completeness=AttachmentCompleteness.COMPLETE, documentary=(),
+        ))
+        assert type(closed) is AddressClosedClosureProduced
+        assert closed.value.value_root != value.value_root
+        return replace(base, value=closed.value)  # Keep the asserted origin, change the closed value.
+
+    def alter(intent):
+        nonlocal donor
+        attempts.append(intent)
+        if fault == "other-read-sharing-custody":
+            other = copy(intent)
+            assert other is not intent and other._pre_commencement is intent._pre_commencement
+            return read_checked(other)
+        decision = read_checked(intent)
+        if donor_query is not None and donor is None:
+            assert type(decision) is _CheckedOriginalCommencementAbsence
+            donor = decision
+            return decision
+        if fault == "false-unknown":
+            assert type(decision) is _BoundOutsidePermanentSectionProfile
+            assert decision.reason is OutsidePermanentSectionProfile.ORIGINAL_ADDRESS_NOT_ESTABLISHED
+            assert donor is not None
+            return replace(donor, read=intent, binding=decision.binding, base=wrong_base(donor.base))
+        assert type(decision) is _CheckedOriginalCommencementAbsence
+        if donor is not None:
+            assert donor.binding == decision.binding and donor.base.value.value_root == decision.base.value.value_root
+            if fault == "stale-attempt":
+                return donor
+            return replace(donor, read=intent, binding=decision.binding)
+        if fault == "lost-result":
+            return None
+        if fault == "lost-custody":
+            intent._pre_commencement.decision = None
+            return decision
+        if fault == "substituted-compatibility":
+            return _BoundOutsidePermanentSectionProfile(
+                reason=OutsidePermanentSectionProfile.ORIGINAL_ADDRESS_NOT_ESTABLISHED, binding=decision.binding,
+                read=intent,
+            )
+        if fault == "same-origin-base":
+            return replace(decision, base=wrong_base(decision.base))
+        if fault == "commencement":
+            return replace(decision, commencement="2022-06-02")
+        if fault == "base-origin":
+            return replace(decision, base=replace(decision.base, origin_root="0" * 16))
+        return replace(decision, binding=replace(decision.binding, **{fault: "foreign"}))
+
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(checked_read, "_read_checked_permanent_section", alter)
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    if donor_query is not None:
+        assert query(*donor_query)["provision_status"] == "absent"
+    payload = query(section, day)
+    assert [(str(intent.address), intent.instant) for intent in attempts] == (
+        [donor_query, (section, day)] if donor_query is not None else [(section, day)]
+    )
+    assert refused == ["checked_commencement_absence_evidence_unavailable"]
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["resolved_address"] is payload["version"] is payload["selection"] is payload["ir"] is None
+    assert payload["source_locator"] is None
+    assert payload["text"] == {"available": False, "rendered": ""}
+    assert payload["materialization_integrity"]["value_disposition"] == "withheld"
+    _assert_provision_state_commitment(payload)
+    check_seam_row_state_payload(payload)
 
 
 @pytest.mark.usefixtures("frozen_finlex")
@@ -996,11 +1186,15 @@ def test_stock_early_exits_require_current_source_binding(monkeypatch, capsys, w
 
 
 @pytest.mark.usefixtures("frozen_finlex")
-@pytest.mark.parametrize(("donor_section", "donor_day"), [
-    ("1", "2022-05-30"), ("2", "2022-05-31"),
-], ids=["early-other-date", "early-other-address"])
-def test_stock_compatibility_refuses_borrowed_authorization(monkeypatch, capsys, donor_section, donor_day):
-    section, day = "1", "2022-05-31"
+@pytest.mark.parametrize(("donor_section", "donor_day", "donor_status"), [
+    ("1", "2021-04-16", "selected"), ("2", "2021-04-15", "timeline_unverified"),
+], ids=["other-date", "other-address"])
+def test_stock_compatibility_refuses_borrowed_authorization(
+    monkeypatch, capsys, donor_section, donor_day, donor_status,
+):
+    # The pre-commencement arm answers from its own checked attempt now, so this
+    # guard lives on a still compatibility-served arm: the fixed-term original.
+    work, section, day = "2021/186", "1", "2021-04-15"
     from lawvm.core.ir import LegalAddress
     from lawvm.core import selected_legal_state_cut as core
     from lawvm.finland.checked_permanent_section_read import (
@@ -1014,18 +1208,18 @@ def test_stock_compatibility_refuses_borrowed_authorization(monkeypatch, capsys,
     def capture(**kwargs):
         decision = respond(**kwargs)
         assert isinstance(decision, _BoundOutsidePermanentSectionProfile)
-        assert decision.reason is OutsidePermanentSectionProfile.BEFORE_COMMENCEMENT
+        assert decision.reason is OutsidePermanentSectionProfile.FIXED_TERM_ORIGINAL
         decisions.append(decision)
         # Substitute only after the current attempt also established its own authorization.
         return decisions[0]
 
     def query(section, day):
-        _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", f"section:{section}",
+        _run_cli(monkeypatch, "provision-state", work, "--provision", f"section:{section}",
                  "--as-of", day, "--include-ir")
         return json.loads(capsys.readouterr().out)
 
     monkeypatch.setattr(provision_state, "_checked_permanent_section_response", capture)
-    assert query(donor_section, donor_day)["provision_status"] == "absent"
+    assert query(donor_section, donor_day)["provision_status"] == donor_status
 
     withhold = core._withheld_checked_materialization_account
     refused = []
@@ -1040,7 +1234,7 @@ def test_stock_compatibility_refuses_borrowed_authorization(monkeypatch, capsys,
     donor, current = decisions
     assert donor.binding == current.binding
     assert donor.read is not current.read
-    assert donor.read.work_id == current.read.work_id == "2022/368"
+    assert donor.read.work_id == current.read.work_id == work
     assert donor.read.instant == donor_day and donor.read.address == LegalAddress(path=(("section", donor_section),))
     assert current.read.instant == day and current.read.address == LegalAddress(path=(("section", section),))
     assert payload["query"]["as_of"] == day and payload["query"]["provision"] == f"section:{section}"

@@ -67,7 +67,7 @@ class OutsidePermanentSectionProfile(Enum):
 
     ADDRESS = "not_an_exact_direct_body_section"
     SOURCE_SHAPE = "checked_outside_direct_section_source_family"
-    BEFORE_COMMENCEMENT = "before_checked_original_commencement"
+    ORIGINAL_ADDRESS_NOT_ESTABLISHED = "original_address_not_established_before_commencement"
     FIXED_TERM_ORIGINAL = "checked_fixed_term_original"
     TEMPORARY = "checked_temporary_replacement"
     MIXED_HISTORY = "checked_nonreplacement_history"
@@ -80,11 +80,23 @@ class _BoundOutsidePermanentSectionProfile:
     read: _StockSectionRead
 
 
-class _OutsideBeforeSelection(Exception):
-    """Return a source-owned nonmembership decision to this exact stock read."""
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _CheckedOriginalCommencementAbsence:
+    """The checked original establishes this section, but has yet to commence at the read date."""
 
-    def __init__(self, decision: _BoundOutsidePermanentSectionProfile):
-        super().__init__(decision.reason.value)
+    read: _StockSectionRead
+    binding: TransparentFamilyAssemblyBinding
+    commencement: str
+    base: CheckedBaseLegalState
+    locator: SourceLocator
+
+
+class _CheckedBeforeSelection(Exception):
+    """Carry an already checked terminal out of assembly without selecting a cut."""
+
+    def __init__(self, decision: _BoundOutsidePermanentSectionProfile | _CheckedOriginalCommencementAbsence):
+        super().__init__("checked original boundary decided before selection")
         self.decision = decision
 
 
@@ -113,6 +125,20 @@ def _checked_main_original(
     ):
         raise CheckedPermanentSectionUnavailable("checked_main_original_origin_unavailable")
     return original
+
+
+def _checked_original_document_locator(
+    *, work_id: str, original: "CapturedReadCompartmentAssessment",
+) -> SourceLocator:
+    # The original check admitted this URI and digest from the captured bytes.
+    assert original.locator is not None and original.content_digest is not None
+    return SourceLocator(
+        jurisdiction="fi", artifact_kind="base_statute_xml", statute_id=work_id,
+        source_id=f"finlex:base_statute_xml:{work_id}", document_uri=original.locator,
+        artifact_digest=original.content_digest, artifact_digest_algorithm="sha256",
+        normalization_policy="finlex_statute_document_locator.v1",
+        detail={"precision": "document", "hash_role": "excluded_from_derived_state_hash"},
+    )
 
 
 def _require_source_binding(
@@ -146,8 +172,8 @@ def _check_original_boundary(
     if evaluation._replay_source is not source:
         raise CheckedPermanentSectionUnavailable("checked_main_original_capture_unavailable")
 
-    def outside(reason: OutsidePermanentSectionProfile) -> _OutsideBeforeSelection:
-        return _OutsideBeforeSelection(_BoundOutsidePermanentSectionProfile(reason=reason, binding=expected, read=read))
+    def outside(reason: OutsidePermanentSectionProfile) -> _BoundOutsidePermanentSectionProfile:
+        return _BoundOutsidePermanentSectionProfile(reason=reason, binding=expected, read=read)
 
     if evaluation.route is TransparentFamilyRouteMembership.OUTSIDE_FAMILY:
         if (
@@ -155,7 +181,7 @@ def _check_original_boundary(
             or evaluation.topology_check_violations or evaluation.genesis_check_violations
         ):
             raise CheckedPermanentSectionUnavailable("checked_structural_nonmembership_unavailable")
-        raise outside(OutsidePermanentSectionProfile.SOURCE_SHAPE)
+        raise _CheckedBeforeSelection(outside(OutsidePermanentSectionProfile.SOURCE_SHAPE))
     if evaluation.checked_origin is None:
         raise CheckedPermanentSectionUnavailable(evaluation.reason_code)
     original = _checked_main_original(
@@ -164,6 +190,8 @@ def _check_original_boundary(
     )
     if original.read is not captured[0]:
         raise CheckedPermanentSectionUnavailable("checked_main_original_capture_unavailable")
+    base = evaluation.checked_base_premise
+    assert type(base) is CheckedBaseLegalState  # The original check above admitted this premise.
     origin, planned, crosswalk = (
         evaluation.checked_origin, evaluation.planned_genesis_origin, evaluation.genesis_base_seed_crosswalk,
     )
@@ -182,7 +210,19 @@ def _check_original_boundary(
     if not closure.closed or closure.represented_conditions:
         raise CheckedPermanentSectionUnavailable("checked_permanent_original_unavailable")
     if date.fromisoformat(read.instant) < date.fromisoformat(commencement):
-        raise outside(OutsidePermanentSectionProfile.BEFORE_COMMENCEMENT)
+        # Only an exact section in the checked base supports absence. A miss in
+        # that base authorizes compatibility instead of supplying absence evidence.
+        if resolve(base.value.body, read.address.path) is None:
+            decision = outside(OutsidePermanentSectionProfile.ORIGINAL_ADDRESS_NOT_ESTABLISHED)
+        else:
+            decision = _CheckedOriginalCommencementAbsence(
+                read=read, binding=expected, commencement=commencement, base=base,
+                locator=_checked_original_document_locator(work_id=work_id, original=original),
+            )
+        if read._pre_commencement.decision is not None:
+            raise CheckedPermanentSectionUnavailable("checked_commencement_absence_evidence_unavailable")
+        read._pre_commencement.decision = decision
+        raise _CheckedBeforeSelection(decision)
     expiry_dates = {
         fact.calendar_date for fact in closure.fixed_dates
         if fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY
@@ -197,7 +237,7 @@ def _check_original_boundary(
             raise CheckedPermanentSectionUnavailable("checked_original_fixed_term_scope_unavailable")
         # The validity owner exposes this extraction only after a base-seed
         # receipt on its own replay. Scope admission does not serve the bound.
-        raise outside(OutsidePermanentSectionProfile.FIXED_TERM_ORIGINAL)
+        raise _CheckedBeforeSelection(outside(OutsidePermanentSectionProfile.FIXED_TERM_ORIGINAL))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -329,14 +369,7 @@ def _project_checked_permanent_section(
 
     if (locus.outcome is LocusOutcome.RETAIN_BASE_STATE
         and output.output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED):
-        assert original.content_digest is not None  # The captured digest matched the exact original bytes.
-        locator = SourceLocator(
-            jurisdiction="fi", artifact_kind="base_statute_xml", statute_id=work_id,
-            source_id=f"finlex:base_statute_xml:{work_id}", document_uri=statute_url(work_id),
-            artifact_digest=original.content_digest, artifact_digest_algorithm="sha256",
-            normalization_policy="finlex_statute_document_locator.v1",
-            detail={"precision": "document", "hash_role": "excluded_from_derived_state_hash"},
-        )
+        locator = _checked_original_document_locator(work_id=work_id, original=original)
     elif locus.outcome is LocusOutcome.SELECTED_VERSION and any(write.output is output for write in writes):
         locate = checked_replace_source_locator_provider(result.products, read.run_account.source_read_results)
         locator = locate(address, output.final_version) if locate is not None else None
@@ -349,7 +382,10 @@ def _project_checked_permanent_section(
 
 def _read_checked_permanent_section(
     intent: _StockSectionRead,
-) -> CheckedPermanentSectionProjection | _CheckedPermanentSectionMiss | _BoundOutsidePermanentSectionProfile:
+) -> (
+    CheckedPermanentSectionProjection | _CheckedPermanentSectionMiss | _BoundOutsidePermanentSectionProfile
+    | _CheckedOriginalCommencementAbsence
+):
     if not _is_direct_section(intent.address):
         raise CheckedPermanentSectionUnavailable("checked_original_request_binding_unavailable")
     request = ReplayXmlRequest(
@@ -357,10 +393,10 @@ def _read_checked_permanent_section(
     )
     try:
         result = replay_entrypoint._attempt_checked_dated_replay(request=request)
-    except _OutsideBeforeSelection as outside:
-        if outside.decision.read is not intent:
-            raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable") from outside
-        return outside.decision
+    except _CheckedBeforeSelection as terminal:
+        if isinstance(terminal.decision, _BoundOutsidePermanentSectionProfile) and terminal.decision.read is not intent:
+            raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable") from terminal
+        return terminal.decision
     if result is None:
         raise CheckedPermanentSectionUnavailable("checked_permanent_replay_unavailable")
     projection = _project_checked_permanent_section(result, request=request, address=intent.address)

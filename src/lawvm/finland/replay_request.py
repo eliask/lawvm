@@ -3,7 +3,7 @@
 import contextlib
 import io
 from collections.abc import MutableMapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from inspect import Parameter, signature
 from typing import TYPE_CHECKING, Any, Literal
 from collections.abc import Callable
@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from lawvm.core.phase_result import Finding
     from lawvm.core.stage_result import StageResult
     from lawvm.core.write_receipt import WriteReceipt
+    from lawvm.finland.checked_permanent_section_read import (
+        _BoundOutsidePermanentSectionProfile,
+        _CheckedOriginalCommencementAbsence,
+    )
     from lawvm.finland.ordinary_repeal_read import OrdinaryRepealRead
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
@@ -113,6 +117,14 @@ class ReplayCapturePolicy:
     fi_creation_population: bool = False
 
 
+@dataclass(slots=True)
+class _StockPreCommencementCustody:
+    """The original boundary's terminal for this read, held apart from its return path."""
+
+    decision: "_CheckedOriginalCommencementAbsence | _BoundOutsidePermanentSectionProfile | None" = field(
+        default=None, init=False,
+    )
+
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class _StockSectionRead:
     """The stock section selector, with a fresh identity for each dated attempt."""
@@ -120,6 +132,9 @@ class _StockSectionRead:
     work_id: str
     instant: str
     address: "LegalAddress"
+    _pre_commencement: _StockPreCommencementCustody = field(
+        default_factory=_StockPreCommencementCustody, init=False, repr=False,
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -54,7 +54,7 @@ status tables name its values).
 | status | meaning |
 |---|---|
 | `selected` | A version was resolved AND selected at `as_of`. Full `version`, `text`, `hashes`, `resolved_address` present. |
-| `absent` | Compatibility result: the serving timeline resolves the address but supplies no active version at `as_of`. It is not yet a public claim backed uniformly by the target checked legal-negative-state owner. |
+| `absent` | The serving timeline resolves the address but supplies no active version at `as_of`, or the ordinary Finnish CLI answers a direct-section governing read from the checked original's own commencement when `as_of` precedes it and the checked original establishes the addressed section. The commencement form selects no cut and attempts no materialization, so it emits `selection: null` and no `materialization_integrity` member. It cites the checked original at document precision (§2.4). It is not yet a public claim backed uniformly by the target checked legal-negative-state owner. |
 | `ambiguous_missing_scope` | Address resolved, active candidates differ along a scope dimension (e.g. `territory`) not supplied in the query. `selection.required_dimensions` lists what is missing. |
 | `ambiguous_equal_rank` | Address resolved, but two (or more) active versions tie at equal effective/enacted rank at `as_of` and no owned tie-break applies. **Blocking selection refusal**: `version` is null, `text.available=false`, and the typed equal-rank selection evidence is carried on `selection`. Never a silent order-based pick. |
 | `address_not_found` | No exact and no unique-suffix address match. **Safe failure.** |
@@ -75,6 +75,11 @@ MUST be expected to fail rather than resolve to a different provision.
 `expiry_unverified` is likewise fail-loud: the engine refuses to assert
 either live text or expiry when the stated bound cannot be proven.
 
+The Finnish pre-commencement answer requires the original check's decision
+for the current dated read. Missing or mismatched evidence returns
+`materialization_unverified` without compatibility replay. A checked original
+that does not establish the address may instead authorize a compatibility read.
+
 ### 2.2 `version` payload (present when `status=selected`)
 
 | field | semantics |
@@ -89,8 +94,9 @@ either live text or expiry when the stated bound cannot be proven.
 ### 2.3 Other fields
 
 - `resolved_address` — `{path:[{kind,label}], special, text}` for the resolved
-  timeline. Null on non-resolution. `address_match.mode` is `exact`,
-  `unique_suffix`, or `embedded_descendant_projection`. The last mode is a
+  timeline or, for checked pre-commencement absence, the exact section in the
+  checked original's base. Null on non-resolution. `address_match.mode` is
+  `exact`, `unique_suffix`, or `embedded_descendant_projection`. The last mode is a
   read-only PIT projection: the unique requested node exists in the
   materialized tree but has no root timeline of its own. Its
   `content_derivation` records the selected owning ancestor and latest
@@ -102,7 +108,9 @@ either live text or expiry when the stated bound cannot be proven.
   a compact SHA-256 handle over jurisdiction, statute id, status, address
   chain, and migration count; it is excluded from `derived_state_hash`.
 - `selection` — `{status, required_dimensions, certificate}` explaining the
-  version-selection decision (rail, candidate count, selected dates).
+  version-selection decision (rail, candidate count, selected dates). Null when
+  the route made no selection decision at all (an unresolved address, or the
+  checked pre-commencement form of `absent`).
 - `text` — `{rendered, available}`; `available=false` for tombstone/absent.
 - `engine`, `source`, `source_locator` — provenance; NOT part of the state
   hash (§3). `engine.git_dirty` reports tracked LawVM code/index dirtiness
@@ -134,6 +142,12 @@ The selected full address, intrinsic version root, committed origin and
 effective instant must match exactly one installed write in the same replay.
 The locator carries the URI and SHA-256 of the consumed archive revision.
 This projection omits XPath and spans.
+
+For Finnish checked pre-commencement absence, the locator cites the URI and
+SHA-256 of the original captured in the dated attempt, with
+`artifact_kind="base_statute_xml"`, `detail.precision="document"`, and
+`source_locator_status="canonical_document_locator"`. It establishes document
+provenance, without XPath, spans, or timeline address authority.
 
 For Finland base-statute versions, `source_locator.xpath` MAY contain a
 deterministic Finlex AKN structural XPath candidate derived from the resolved

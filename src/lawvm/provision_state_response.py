@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
     from lawvm.finland.checked_permanent_section_read import (
         _BoundOutsidePermanentSectionProfile,
+        _CheckedOriginalCommencementAbsence,
         _CheckedPermanentSectionMiss,
     )
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
@@ -2123,7 +2124,9 @@ def _checked_permanent_section_response(
     from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole
     from lawvm.finland.checked_permanent_section_read import (
         CheckedPermanentSectionUnavailable,
+        OutsidePermanentSectionProfile,
         _BoundOutsidePermanentSectionProfile,
+        _CheckedOriginalCommencementAbsence,
         _CheckedPermanentSectionMiss,
         _read_checked_permanent_section,
     )
@@ -2131,6 +2134,24 @@ def _checked_permanent_section_response(
     work_id, as_of, address = read.work_id, read.instant, read.address
     try:
         checked = _read_checked_permanent_section(read)
+        admitted = read._pre_commencement.decision
+        # Compare with what assembly retained on this attempt, not with a binding
+        # or base assertion carried by the result under review.
+        if (admitted is None or checked is not admitted or admitted.read is not read) and (
+            admitted is not None
+            or type(checked) is _CheckedOriginalCommencementAbsence
+            or (isinstance(checked, _BoundOutsidePermanentSectionProfile)
+                and checked.reason is OutsidePermanentSectionProfile.ORIGINAL_ADDRESS_NOT_ESTABLISHED)
+        ):
+            return _checked_permanent_section_refusal(
+                statute_id=statute_id, work_id=work_id, provision=provision,
+                address=None, as_of=as_of, include_ir=include_ir,
+                refusal=CheckedPermanentSectionUnavailable("checked_commencement_absence_evidence_unavailable"),
+            )
+        if type(checked) is _CheckedOriginalCommencementAbsence:
+            return _checked_commencement_absence_response(
+                checked, read=read, statute_id=statute_id, provision=provision, include_ir=include_ir,
+            )
         if isinstance(checked, _BoundOutsidePermanentSectionProfile):
             return checked
         if type(checked) is _CheckedPermanentSectionMiss:
@@ -2163,6 +2184,61 @@ def _checked_permanent_section_response(
         title=outcome.value.title.text, base=request.receiving_subject.base,
         source_xml=source_xml, committed_locator=committed_locator,
     )
+
+
+def _checked_commencement_absence_response(
+    absence: "_CheckedOriginalCommencementAbsence",
+    *,
+    read: "_StockSectionRead",
+    statute_id: str,
+    provision: str,
+    include_ir: bool,
+) -> dict[str, Any]:
+    """Project the checked original without a selected cut or materialization."""
+    from lawvm.finland.checked_permanent_section_read import CheckedPermanentSectionUnavailable
+
+    address, as_of = read.address, read.instant
+    title = absence.base.value.title
+    if title is None:
+        raise CheckedPermanentSectionUnavailable("checked_commencement_absence_title_unavailable")
+    include_identity = SPEC_VERSION == DRAFT_SPEC_VERSION
+    query = _query_payload(
+        statute_id=statute_id, provision=provision, as_of=as_of, query_type="governing", territory=None,
+    )
+    lineage = _lineage_payload(
+        jurisdiction="fi", statute_id=statute_id, address=address, migration_events=(), as_of=as_of,
+    )
+    payload: dict[str, Any] = {
+        "schema": SCHEMA,
+        "spec_version": SPEC_VERSION,
+        "jurisdiction": "fi",
+        "statute_id": statute_id,
+        "title": title.text,
+        "provision_status": "absent",
+        "query": query,
+        "resolved_address": _address_wire(address, include_identity=include_identity),
+        "lineage": lineage,
+        "address_match": {
+            "requested": provision,
+            "mode": "exact" if str(address) == provision else "unique_suffix",
+        },
+        "selection": None,
+        "version": None,
+        "hashes": _hash_payload(
+            payload_status="absent", statute_id=statute_id, jurisdiction="fi", query=query,
+            address=address, lineage=lineage, version=None, content_hash="",
+            include_address_identity=include_identity,
+        ),
+        "text": _text_payload(None),
+        "source": None,
+        "source_locator": absence.locator.to_dict(),
+        "source_locator_status": "canonical_document_locator",
+        "engine": _engine_payload(),
+        "base": {"statute_id": read.work_id, "title": title.text},
+    }
+    if include_ir:
+        payload["ir"] = None
+    return payload
 
 
 def _checked_permanent_miss_response(
@@ -2266,15 +2342,32 @@ def _checked_permanent_miss_response(
 
 
 def _checked_permanent_section_refusal(
-    *, statute_id: str, work_id: str, provision: str, address: LegalAddress, as_of: str, include_ir: bool,
+    *, statute_id: str, work_id: str, provision: str, address: LegalAddress | None, as_of: str, include_ir: bool,
     refusal: ValueError,
 ) -> dict[str, Any]:
     from lawvm.core.selected_legal_state_cut import _withheld_checked_materialization_account
 
+    account = _withheld_checked_materialization_account(work_id=work_id, as_of=as_of, refusal=refusal)
+    if address is None:
+        integrity = _bound_materialization_integrity(
+            account, statute_id=statute_id, as_of=as_of, query_type="governing", territory=None,
+            value_disposition="withheld",
+        )
+        payload = _unresolved_response(
+            resolution=AddressResolution(
+                resolution_status="materialization_unverified", requested=provision, materialization_integrity=integrity,
+            ),
+            migration_events=(), relevant_breaks=(), statute_id=statute_id, jurisdiction="fi", title="",
+            as_of=as_of, query_type="governing", territory=None,
+            query=_query_payload(statute_id=statute_id, provision=provision, as_of=as_of, query_type="governing", territory=None),
+            spec_version=SPEC_VERSION,
+        )
+        if include_ir:
+            payload["ir"] = None
+        return payload
     return _render_checked_permanent_section(
         statute_id=statute_id, provision=provision, address=address, as_of=as_of, include_ir=include_ir,
-        account=_withheld_checked_materialization_account(work_id=work_id, as_of=as_of, refusal=refusal),
-        selection=None, disposition="withheld",
+        account=account, selection=None, disposition="withheld",
     )
 
 
