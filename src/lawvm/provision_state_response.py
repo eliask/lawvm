@@ -78,11 +78,15 @@ from lawvm.timeline_integrity import (
     break_governs_as_of,
     break_matches_address,
     sorted_breaks,
+    timeline_breaks_from_findings,
 )
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
-    from lawvm.finland.checked_permanent_section_read import _BoundOutsidePermanentSectionProfile
+    from lawvm.finland.checked_permanent_section_read import (
+        _BoundOutsidePermanentSectionProfile,
+        _CheckedPermanentSectionMiss,
+    )
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
     from lawvm.finland.replay_request import _StockSectionRead
 
@@ -490,92 +494,11 @@ def _build_provision_state_response(
             relevant_breaks = sorted_breaks(
                 (*relevant_breaks, *selection_breaks), include_identity=include_identity,
             )
-        tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(
-            relevant_breaks, as_of, include_identity=include_identity,
+        return _unresolved_response(
+            resolution=resolution, migration_events=migration_events, relevant_breaks=relevant_breaks,
+            statute_id=statute_id, jurisdiction=jurisdiction, query=query, as_of=as_of, query_type=query_type,
+            territory=territory, title=title, spec_version=spec_version, selection_unverified=bool(selection_breaks),
         )
-        mat_integrity = resolution.materialization_integrity
-        mat_wire: dict[str, Any] | None = None
-        if mat_integrity is not None:
-            # Derivation + wire-relation check before status selection and
-            # hash construction; the returned decoded value is the ONE
-            # admitted wire that both the hash and the emission consume.
-            mat_wire = _verify_materialization_projection(
-                mat_integrity.account,
-                mat_integrity.projection,
-                statute_id=statute_id,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-                wire_json=mat_integrity.wire_json,
-            )
-        mat_blocking = mat_integrity is not None and mat_integrity.account.is_degraded
-        if mat_blocking:
-            # A blocking whole-statute materialization makes even
-            # "address_not_found" unprovable: the degraded materialization
-            # could own the very node the query addresses. When BOTH blockers
-            # fire, materialization blocking controls the status and the
-            # timeline-break evidence stays conserved on the payload.
-            status = "materialization_unverified"
-        elif tl_blocking:
-            status = "timeline_unverified"
-        else:
-            status = resolution.resolution_status
-        if tl_block is not None:
-            # Preserve the resolution outcome as data: a blocking break means
-            # even "address_not_found" is unprovable (the breaking amendment
-            # could have created or renumbered the address).
-            tl_block = {**tl_block, "resolution_status": resolution.resolution_status}
-        payload: dict[str, Any] = {
-            "schema": SCHEMA,
-            "spec_version": spec_version,
-            "jurisdiction": jurisdiction,
-            "statute_id": statute_id,
-            "title": title,
-            "provision_status": status,
-            "query": query,
-            "resolved_address": None,
-            "lineage": _lineage_payload(
-                jurisdiction=jurisdiction,
-                statute_id=statute_id,
-                address=None,
-                migration_events=migration_events,
-                as_of=as_of,
-            ),
-            "address_candidates": [
-                _address_wire(candidate, include_identity=include_identity) for candidate in resolution.candidates
-            ],
-            "selection": None,
-            "hashes": _hash_payload(
-                payload_status=status,
-                statute_id=statute_id,
-                jurisdiction=jurisdiction,
-                query=query,
-                address=None,
-                lineage=None,
-                version=None,
-                content_hash="",
-                timeline_broken_at=tl_marker,
-                timeline_integrity=tl_block,
-                materialization_integrity=mat_wire,
-            ),
-            "engine": _engine_payload(),
-            "source_locator": None,
-            "source_locator_status": "unavailable_unresolved_provision",
-        }
-        diagnostic = None if selection_breaks else _address_resolution_diagnostic(resolution)
-        if diagnostic is not None:
-            payload["diagnostic"] = diagnostic
-        if tl_block is not None:
-            payload["timeline_broken_at"] = tl_marker
-            payload["timeline_integrity"] = tl_block
-        if mat_integrity is not None:
-            payload["materialization_integrity"] = mat_wire
-        if mat_blocking or selection_breaks:
-            # A checked disagreement with an unavailable address still
-            # withholds a value, including its text.
-            payload["version"] = None
-            payload["text"] = {"rendered": "", "available": False}
-        return payload
 
     if resolution.timeline is None:
         raise AssertionError("invariant violated: resolution.timeline is not None")
@@ -642,6 +565,102 @@ def _build_provision_state_response(
         required_effect_influence_account=required_effect_influence_account,
         spec_version=spec_version,
     )
+
+
+def _unresolved_response(
+    *,
+    resolution: AddressResolution,
+    migration_events: tuple[MigrationEvent, ...],
+    relevant_breaks: tuple[TimelineBreak, ...],
+    statute_id: str,
+    jurisdiction: str,
+    query: dict[str, Any],
+    as_of: str,
+    query_type: str,
+    territory: str | None,
+    title: str,
+    spec_version: ProvisionStateSpecVersion,
+    selection_unverified: bool = False,
+) -> dict[str, Any]:
+    """Assemble the unresolved envelope from already resolved evidence."""
+    include_identity = spec_version == DRAFT_SPEC_VERSION
+    tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(
+        relevant_breaks, as_of, include_identity=include_identity,
+    )
+    mat_integrity = resolution.materialization_integrity
+    mat_wire: dict[str, Any] | None = None
+    if mat_integrity is not None:
+        # The admitted wire is the same value for both the hash and emission.
+        mat_wire = _verify_materialization_projection(
+            mat_integrity.account,
+            mat_integrity.projection,
+            statute_id=statute_id,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            wire_json=mat_integrity.wire_json,
+        )
+    mat_blocking = mat_integrity is not None and mat_integrity.account.is_degraded
+    if mat_blocking:
+        # A degraded materialization could own the very node the query names.
+        # Materialization controls the status; keep any break evidence too.
+        status = "materialization_unverified"
+    elif tl_blocking:
+        status = "timeline_unverified"
+    else:
+        status = resolution.resolution_status
+    if tl_block is not None and resolution.resolution_status != "materialization_unverified":
+        # Keep an observed resolution outcome even when a break precludes relying on it.
+        tl_block = {**tl_block, "resolution_status": resolution.resolution_status}
+    payload: dict[str, Any] = {
+        "schema": SCHEMA,
+        "spec_version": spec_version,
+        "jurisdiction": jurisdiction,
+        "statute_id": statute_id,
+        "title": title,
+        "provision_status": status,
+        "query": query,
+        "resolved_address": None,
+        "lineage": _lineage_payload(
+            jurisdiction=jurisdiction,
+            statute_id=statute_id,
+            address=None,
+            migration_events=migration_events,
+            as_of=as_of,
+        ),
+        "address_candidates": [
+            _address_wire(candidate, include_identity=include_identity) for candidate in resolution.candidates
+        ],
+        "selection": None,
+        "hashes": _hash_payload(
+            payload_status=status,
+            statute_id=statute_id,
+            jurisdiction=jurisdiction,
+            query=query,
+            address=None,
+            lineage=None,
+            version=None,
+            content_hash="",
+            timeline_broken_at=tl_marker,
+            timeline_integrity=tl_block,
+            materialization_integrity=mat_wire,
+        ),
+        "engine": _engine_payload(),
+        "source_locator": None,
+        "source_locator_status": "unavailable_unresolved_provision",
+    }
+    diagnostic = None if selection_unverified else _address_resolution_diagnostic(resolution)
+    if diagnostic is not None:
+        payload["diagnostic"] = diagnostic
+    if tl_block is not None:
+        payload["timeline_broken_at"] = tl_marker
+        payload["timeline_integrity"] = tl_block
+    if mat_integrity is not None:
+        payload["materialization_integrity"] = mat_wire
+    if mat_blocking or selection_unverified:
+        payload["version"] = None
+        payload["text"] = {"rendered": "", "available": False}
+    return payload
 
 
 def _mask_descendant_selection_by_ancestor_tombstone(
@@ -1639,6 +1658,11 @@ def dump_subject_influence_disposition(
     }
 
 
+def _address_path_has_suffix(address: LegalAddress, target: LegalAddress) -> bool:
+    """Match path steps as in public suffix lookup; distinct occurrences still count separately."""
+    return address.path[-len(target.path) :] == target.path
+
+
 def resolve_address(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     provision: str,
@@ -1675,8 +1699,7 @@ def resolve_address(
             admission_context=admission_context,
             required_effect_influence_account=required_effect_influence_account,
         )
-    suffix = target.path
-    candidates = tuple(address for address in timelines if address.path[-len(suffix) :] == suffix)
+    candidates = tuple(address for address in timelines if _address_path_has_suffix(address, target))
     if len(candidates) == 1:
         address = candidates[0]
         return _guard_resolved_public_selection(
@@ -1893,13 +1916,10 @@ def _resolve_materialized_descendant_for_query(
         return MaterializedDescendantResolution(None, clean_no_value)
     materialized_statute = materialized_result.statute
 
-    target_len = len(target.path)
     materialized_candidates = tuple(
         (address, node)
         for address, node in _iter_statute_nodes_with_address(materialized_statute)
-        if len(address.path) >= target_len
-        and address.path[-target_len:] == target.path
-        and address.root is None
+        if address.root is None and _address_path_has_suffix(address, target)
     )
     if not materialized_candidates:
         return MaterializedDescendantResolution(None, clean_no_value)
@@ -2104,6 +2124,7 @@ def _checked_permanent_section_response(
     from lawvm.finland.checked_permanent_section_read import (
         CheckedPermanentSectionUnavailable,
         _BoundOutsidePermanentSectionProfile,
+        _CheckedPermanentSectionMiss,
         _read_checked_permanent_section,
     )
 
@@ -2112,6 +2133,10 @@ def _checked_permanent_section_response(
         checked = _read_checked_permanent_section(read)
         if isinstance(checked, _BoundOutsidePermanentSectionProfile):
             return checked
+        if type(checked) is _CheckedPermanentSectionMiss:
+            return _checked_permanent_miss_response(
+                checked, read=read, statute_id=statute_id, provision=provision, include_ir=include_ir,
+            )
         request, outcome = checked.read.request, checked.read.selection
         accepted = _verify_checked_permanent_section_account(
             request, outcome, address=address, output=checked.output, section=checked.section,
@@ -2138,6 +2163,106 @@ def _checked_permanent_section_response(
         title=outcome.value.title.text, base=request.receiving_subject.base,
         source_xml=source_xml, committed_locator=committed_locator,
     )
+
+
+def _checked_permanent_miss_response(
+    checked: "_CheckedPermanentSectionMiss", *, read: "_StockSectionRead", statute_id: str, provision: str,
+    include_ir: bool,
+) -> dict[str, Any]:
+    """Prove and render a miss, or withhold it without claiming resolution."""
+    from lawvm.core.address_closed_legal_state import project_address_closed_value_to_ir_statute
+    from lawvm.core.selected_legal_state_cut import (
+        CheckedPermanentMaterializationRefusal,
+        _account_checked_permanent_cut,
+        _verify_checked_permanent_cut_account,
+        _withheld_checked_materialization_account,
+    )
+    from lawvm.finland.checked_permanent_section_read import (
+        CheckedPermanentSectionUnavailable,
+        _is_direct_section,
+        _require_source_binding,
+    )
+    from lawvm.finland.statute_id import engine_statute_id
+    from lawvm.finland.transparent_direct_section_family_assembly import _declared_binding
+
+    custody = checked.custody
+    request, outcome = checked.read.request, checked.read.selection
+    address, as_of = read.address, read.instant
+    resolution = AddressResolution(resolution_status="materialization_unverified", requested=provision)
+    breaks: tuple[TimelineBreak, ...] = ()
+    title = ""
+    try:
+        if (
+            custody.stock_section_read is not read or custody.stock_source_binding is None
+            or custody.request is not request or custody.outcome is not outcome
+            or custody.context is not checked.read.context or custody.original is not checked.read.original
+            or request.work_id != read.work_id or request.instant != as_of
+            or engine_statute_id(statute_id) != read.work_id or _parse_addr(provision) != address
+            or not _is_direct_section(address)
+        ):
+            raise CheckedPermanentSectionUnavailable("checked_permanent_miss_request_binding_unavailable")
+        _require_source_binding(
+            evaluated=custody.stock_source_binding,
+            expected=_declared_binding(work_id=read.work_id, payload=custody.context.operative_body_xml_bytes),
+        )
+        # Window evidence is scoped to the request date. An unknown target
+        # cannot establish disjointness. Coverage is checked separately below.
+        breaks = sorted_breaks(
+            item for item in timeline_breaks_from_findings(checked.read.run_account.findings)
+            if (item.scope != "window" or break_governs_as_of(item, as_of))
+            and (
+                item.scope == "statute" or (item.target_address is None and not item.target_section)
+                or break_matches_address(item, address, unresolved_suffix=True)
+            )
+        )
+        receiving = request.receiving_subject
+        if receiving is None:
+            raise CheckedPermanentSectionUnavailable("checked_permanent_miss_population_unavailable")
+        timelines = receiving.serving_timelines
+        # For this direct selector, a suffix includes an exact match. Check
+        # both populations: a forest node may have no timeline, and a
+        # timeline may name a nonselected node.
+        if any(_address_path_has_suffix(member, address) for member in timelines):
+            raise CheckedPermanentSectionUnavailable("checked_permanent_miss_address_in_timelines")
+        try:
+            statute = project_address_closed_value_to_ir_statute(outcome.value)
+        except (TypeError, ValueError) as exc:
+            raise CheckedPermanentSectionUnavailable("checked_permanent_base_or_assembled_value") from exc
+        if any(
+            _address_path_has_suffix(member, address)
+            for member, _node in _iter_statute_nodes_with_address(statute, preserve_compartment_roots=True)
+        ):
+            raise CheckedPermanentSectionUnavailable("checked_permanent_miss_address_in_forest")
+
+        candidate = _account_checked_permanent_cut(request, outcome)
+        _verify_checked_permanent_cut_account(request, outcome, candidate=candidate)
+        if receiving.original.expected_population.selection_residuals or checked.migration_events:
+            raise CheckedPermanentSectionUnavailable("checked_permanent_miss_evidence_projection_unavailable")
+        resolution = replace(resolution, resolution_status="address_not_found")
+        try:
+            integrity = _bound_materialization_integrity(
+                candidate.account, statute_id=statute_id, as_of=as_of, query_type="governing", territory=None,
+                value_disposition="no_value",
+            )
+        except (TypeError, ValueError) as exc:
+            raise CheckedPermanentSectionUnavailable("checked_permanent_miss_evidence_projection_unavailable") from exc
+        if not breaks:
+            resolution = replace(resolution, suggestions=_nearby_address_suggestions(timelines, address))
+        title = statute.title
+    except (CheckedPermanentSectionUnavailable, CheckedPermanentMaterializationRefusal) as refusal:
+        integrity = _bound_materialization_integrity(
+            _withheld_checked_materialization_account(work_id=read.work_id, as_of=as_of, refusal=refusal),
+            statute_id=statute_id, as_of=as_of, query_type="governing", territory=None, value_disposition="withheld",
+        )
+    payload = _unresolved_response(
+        resolution=replace(resolution, materialization_integrity=integrity), migration_events=(), relevant_breaks=breaks,
+        statute_id=statute_id, jurisdiction="fi", title=title, as_of=as_of, query_type="governing", territory=None,
+        query=_query_payload(statute_id=statute_id, provision=provision, as_of=as_of, query_type="governing", territory=None),
+        spec_version=SPEC_VERSION,
+    )
+    if include_ir and integrity.account.is_degraded:
+        payload["ir"] = None
+    return payload
 
 
 def _checked_permanent_section_refusal(

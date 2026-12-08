@@ -1482,23 +1482,18 @@ class _VerifiedCheckedSectionMaterialization:
     value_disposition: Literal["equal_no_substitution"] = "equal_no_substitution"
 
 
-def _verify_checked_permanent_section_account(
+def _verify_checked_permanent_cut_account(
     request: SelectedLegalStateRequest,
     outcome: MaterializationCompleted,
     *,
-    address: LegalAddress,
-    output: TimelineProducedVersionRow,
-    section: IRNode,
     candidate: _CheckedPermanentCutAccount,
-) -> _VerifiedCheckedSectionMaterialization:
-    """Check the 0.4 projection inside one already admitted dated attempt.
+) -> tuple[VerifiedParentReceivingSubject, set[str | None]]:
+    """Verify coverage of the full admitted base and history, independently of any target.
 
-    The declared denominator is the checked base premise plus every timeline
-    and placed occurrence in the admitted finish. The compatibility certificate
-    summarizes consumed body addresses only; title and masked rows still have
-    checked outcomes. This receiver verifies frozen decisions, never selects.
+    The certificate counts consumed body addresses only; title and masked rows
+    still have checked outcomes. This receiver verifies frozen decisions, never selects.
     """
-    if candidate.request is not request or candidate.outcome is not outcome:
+    if type(candidate) is not _CheckedPermanentCutAccount or candidate.request is not request or candidate.outcome is not outcome:
         raise CheckedPermanentMaterializationRefusal("checked_permanent_account_custody")
     account = candidate.account
     base, history, subject = request.base, request.history, request.receiving_subject
@@ -1552,13 +1547,28 @@ def _verify_checked_permanent_section_account(
     if type(account) is not MaterializationAccount or account != expected_account:
         raise CheckedPermanentMaterializationRefusal("checked_permanent_materialization_account")
 
+    return subject, consumed
+
+
+def _verify_checked_permanent_section_account(
+    request: SelectedLegalStateRequest,
+    outcome: MaterializationCompleted,
+    *,
+    address: LegalAddress,
+    output: TimelineProducedVersionRow,
+    section: IRNode,
+    candidate: _CheckedPermanentCutAccount,
+) -> _VerifiedCheckedSectionMaterialization:
+    """Verify the exact winner and its assembled node for the 0.4 selected response."""
+    subject, consumed = _verify_checked_permanent_cut_account(request, outcome, candidate=candidate)
+    cut = outcome.cut
     rows = [row for row in cut.loci if row.address == address]
     if len(rows) != 1 or rows[0].state_locus not in consumed:
         raise CheckedPermanentMaterializationRefusal("checked_permanent_target_locus")
     row = rows[0]
     selected = [c.output_occurrence_id for c in row.candidates if c.disposition is CandidateDisposition.ELIGIBLE_SELECTED]
     outputs = [
-        member for member in history.finish_bundle.produced_version_population.rows
+        member for member in subject.compiled.finish_bundle.produced_version_population.rows
         if member.output_key.key_root in selected
     ]
     if len(selected) != 1 or len(outputs) != 1 or outputs[0] is not output or output.address != address:
@@ -1571,7 +1581,7 @@ def _verify_checked_permanent_section_account(
     ):
         raise CheckedPermanentMaterializationRefusal("checked_permanent_target_value")
     return _VerifiedCheckedSectionMaterialization(
-        account=account,
+        account=candidate.account,
         selection=VersionSelectionResult(
             selection_status="selected", version=version,
             certificate=VersionSelectionCoverage(

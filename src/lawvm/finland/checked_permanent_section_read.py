@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 from hashlib import sha256
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, final
 
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.selected_legal_state_cut import (
     BaseOriginUnavailable,
     CandidateDisposition,
@@ -40,6 +41,7 @@ from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentFamilyAssemblyEvaluation,
     TransparentFamilyRouteMembership,
     _binding_mismatch_fields,
+    _CheckedDatedCutCustody,
     _declared_binding,
     protected_family_may_compile_private_history,
 )
@@ -53,7 +55,7 @@ if TYPE_CHECKING:
 
 
 class CheckedPermanentSectionUnavailable(ValueError):
-    """The positive projection could not be established; no compatibility permission."""
+    """The checked answer could not be established; no compatibility permission."""
 
 
 def _is_direct_section(address: LegalAddress) -> bool:
@@ -67,7 +69,6 @@ class OutsidePermanentSectionProfile(Enum):
     SOURCE_SHAPE = "checked_outside_direct_section_source_family"
     BEFORE_COMMENCEMENT = "before_checked_original_commencement"
     FIXED_TERM_ORIGINAL = "checked_fixed_term_original"
-    ADDRESS_MISS = "checked_address_not_found"
     TEMPORARY = "checked_temporary_replacement"
     MIXED_HISTORY = "checked_nonreplacement_history"
 
@@ -207,10 +208,20 @@ class CheckedPermanentSectionProjection:
     locator: SourceLocator
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False, eq=False)
+class _CheckedPermanentSectionMiss:
+    """Late unresolved arm of one stock read, pending address and coverage checks."""
+
+    read: replay_entrypoint._CheckedDatedWholeWork
+    custody: _CheckedDatedCutCustody
+    migration_events: tuple[MigrationEvent, ...]
+
+
 def _project_checked_permanent_section(
     result: ReplayResult, *, request: ReplayXmlRequest, address: LegalAddress,
-) -> CheckedPermanentSectionProjection | OutsidePermanentSectionProfile:
-    """Project a named section from the dated-show receiver without selecting again."""
+) -> CheckedPermanentSectionProjection | _CheckedPermanentSectionMiss | OutsidePermanentSectionProfile:
+    """Project a section or offer a late miss from the same dated cut."""
     if not _is_direct_section(address):
         return OutsidePermanentSectionProfile.ADDRESS
 
@@ -230,14 +241,6 @@ def _project_checked_permanent_section(
     receiving = read.request.receiving_subject
     assert receiving is not None  # The dated receiver checked this exact binding.
     loci = [row for row in read.selection.cut.loci if row.address == address]
-    if not loci:
-        from lawvm.provision_state_response import resolve_address
-
-        # Check the full admitted address population, not just selected loci.
-        # A miss is a selector outcome, not a finding of legal absence.
-        resolution = resolve_address(receiving.serving_timelines, str(address))
-        if resolution.resolution_status == "address_not_found" and resolve(read.selection.value.body, address.path) is None:
-            return OutsidePermanentSectionProfile.ADDRESS_MISS
     history = receiving.compiled.history_input
     if type(history) is not TimelineParentCheckedCompositionRelation:
         raise CheckedPermanentSectionUnavailable("checked_replacement_history_unavailable")
@@ -302,6 +305,14 @@ def _project_checked_permanent_section(
         fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY for fact in closure.fixed_dates
     ):
         raise CheckedPermanentSectionUnavailable("checked_permanent_original_unavailable")
+    if not loci and request._stock_section_read is not None:
+        custody = result.products._checked_dated_cut_custody
+        if (
+            custody is None or custody.stock_section_read is not request._stock_section_read
+            or read.run_account.findings is not result.findings
+        ):
+            raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable")
+        return _CheckedPermanentSectionMiss(read=read, custody=custody, migration_events=result.products.migration_events)
     if len(loci) != 1:
         raise CheckedPermanentSectionUnavailable("checked_section_locus_unavailable")
 
@@ -338,7 +349,7 @@ def _project_checked_permanent_section(
 
 def _read_checked_permanent_section(
     intent: _StockSectionRead,
-) -> CheckedPermanentSectionProjection | _BoundOutsidePermanentSectionProfile:
+) -> CheckedPermanentSectionProjection | _CheckedPermanentSectionMiss | _BoundOutsidePermanentSectionProfile:
     if not _is_direct_section(intent.address):
         raise CheckedPermanentSectionUnavailable("checked_original_request_binding_unavailable")
     request = ReplayXmlRequest(

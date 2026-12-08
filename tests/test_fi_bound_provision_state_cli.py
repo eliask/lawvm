@@ -752,16 +752,32 @@ def _assert_provision_state_commitment(payload):
 
 
 def _poison_provision_state_predecessors(monkeypatch: pytest.MonkeyPatch) -> None:
-    def forbid(*args, **kwargs):
-        pytest.fail("stock checked read invoked a predecessor selector")
+    def forbid(name: str):
+        def fail(*args, **kwargs):
+            pytest.fail(f"stock checked read fell through to the predecessor entry point {name}")
 
-    monkeypatch.setattr(provision_state, "compile_provision_state_runtime", forbid)
-    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", forbid)
-    monkeypatch.setattr("lawvm.core.temporal_scheduler.materialize_temporal_write_windows", forbid)
-    monkeypatch.setattr("lawvm.core.timeline._materialize_pit_ex_captured", forbid)
-    monkeypatch.setattr("lawvm.core.timeline._original_timeline_raw_query_population", forbid)
-    monkeypatch.setattr("lawvm.provision_state_response.select_active_version_ex", forbid)
-    monkeypatch.setattr("lawvm.provision_state_response._materialized_payload_version", forbid)
+        return fail
+
+    monkeypatch.setattr(provision_state, "compile_provision_state_runtime", forbid("compile_provision_state_runtime"))
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", forbid("_compile_provision_state_runtime"))
+    monkeypatch.setattr(
+        "lawvm.core.temporal_scheduler.materialize_temporal_write_windows",
+        forbid("materialize_temporal_write_windows"),
+    )
+    monkeypatch.setattr("lawvm.core.timeline._materialize_pit_ex_captured", forbid("_materialize_pit_ex_captured"))
+    monkeypatch.setattr(
+        "lawvm.core.timeline._original_timeline_raw_query_population",
+        forbid("_original_timeline_raw_query_population"),
+    )
+    monkeypatch.setattr("lawvm.provision_state_response.select_active_version_ex", forbid("select_active_version_ex"))
+    monkeypatch.setattr(
+        "lawvm.provision_state_response._materialized_payload_version",
+        forbid("_materialized_payload_version"),
+    )
+    monkeypatch.setattr(
+        "lawvm.provision_state_response.resolve_address_for_query",
+        forbid("resolve_address_for_query"),
+    )
 
 
 @pytest.mark.usefixtures("frozen_finlex")
@@ -857,6 +873,9 @@ def test_stock_permanent_section_uses_exact_original_commencement(monkeypatch, c
 
     with monkeypatch.context() as before:
         before.setattr(assembly, "_evaluate_transparent_family_selected_state_admitted", require_outside_before_cut)
+        # Pre-commencement absence is still compatibility-owned: the checked attempt
+        # stops at `before_checked_original_commencement` before selecting, so the
+        # predecessor guard cannot be installed for this date yet.
         _dated_section(before, "2022/368", "section:1", "2022-05-31")
     absent = json.loads(capsys.readouterr().out)
     assert absent["provision_status"] == "absent"
@@ -977,14 +996,11 @@ def test_stock_early_exits_require_current_source_binding(monkeypatch, capsys, w
 
 
 @pytest.mark.usefixtures("frozen_finlex")
-@pytest.mark.parametrize(("donor_section", "donor_day", "section", "day", "reason", "honest_status"), [
-    ("1", "2022-05-30", "1", "2022-05-31", "BEFORE_COMMENCEMENT", "absent"),
-    ("2", "2022-05-31", "1", "2022-05-31", "BEFORE_COMMENCEMENT", "absent"),
-    ("99", "2023-01-01", "99", "2023-01-01", "ADDRESS_MISS", "address_not_found"),
-], ids=["early-other-date", "early-other-address", "late-equal-inputs"])
-def test_stock_compatibility_refuses_borrowed_authorization(
-    monkeypatch, capsys, donor_section, donor_day, section, day, reason, honest_status,
-):
+@pytest.mark.parametrize(("donor_section", "donor_day"), [
+    ("1", "2022-05-30"), ("2", "2022-05-31"),
+], ids=["early-other-date", "early-other-address"])
+def test_stock_compatibility_refuses_borrowed_authorization(monkeypatch, capsys, donor_section, donor_day):
+    section, day = "1", "2022-05-31"
     from lawvm.core.ir import LegalAddress
     from lawvm.core import selected_legal_state_cut as core
     from lawvm.finland.checked_permanent_section_read import (
@@ -998,7 +1014,7 @@ def test_stock_compatibility_refuses_borrowed_authorization(
     def capture(**kwargs):
         decision = respond(**kwargs)
         assert isinstance(decision, _BoundOutsidePermanentSectionProfile)
-        assert decision.reason is OutsidePermanentSectionProfile[reason]
+        assert decision.reason is OutsidePermanentSectionProfile.BEFORE_COMMENCEMENT
         decisions.append(decision)
         # Substitute only after the current attempt also established its own authorization.
         return decisions[0]
@@ -1009,7 +1025,7 @@ def test_stock_compatibility_refuses_borrowed_authorization(
         return json.loads(capsys.readouterr().out)
 
     monkeypatch.setattr(provision_state, "_checked_permanent_section_response", capture)
-    assert query(donor_section, donor_day)["provision_status"] == honest_status
+    assert query(donor_section, donor_day)["provision_status"] == "absent"
 
     withhold = core._withheld_checked_materialization_account
     refused = []
@@ -1044,9 +1060,8 @@ def test_stock_compatibility_refuses_borrowed_authorization(
 @pytest.mark.parametrize(("work", "section", "day", "status", "commitment"), [
     ("2021/186", "1", "2021-04-15", "selected", "890c325b82632cfc9ed194f487b5cdc44cbc09702afd58fd689895254fa4ee1b"),
     ("2021/186", "1", "2022-06-01", "expired", "5ec39eaad373d5bf85cfd16aa4e738dff815a750fae9b44869b1d4831a571230"),
-    ("2022/368", "99", "2023-01-01", "address_not_found", "496e6dbcf2181041356c7b6eb769423806f349dc13e71ffd65ad794ea7498bbe"),
 ])
-def test_stock_keeps_owned_fixed_term_and_address_answers(monkeypatch, capsys, work, section, day, status, commitment):
+def test_stock_keeps_owned_fixed_term_answers(monkeypatch, capsys, work, section, day, status, commitment):
     compile_runtime = provision_state._compile_provision_state_runtime
     bindings = []
 
@@ -1060,10 +1075,7 @@ def test_stock_keeps_owned_fixed_term_and_address_answers(monkeypatch, capsys, w
     (binding,) = bindings
     assert binding is not None and binding.work_id == work
     assert payload["provision_status"] == status
-    if status == "address_not_found":
-        assert payload["resolved_address"] is payload["source_locator"] is None
-        assert "version" not in payload and "text" not in payload
-    elif status == "selected":
+    if status == "selected":
         assert " ".join(payload["text"]["rendered"].split()) == _archived_section_wording(work)[section]
     else:
         assert payload["valid_until"] == "2021-04-30" and payload["expires"] == "2021-05-01"
@@ -1072,6 +1084,239 @@ def test_stock_keeps_owned_fixed_term_and_address_answers(monkeypatch, capsys, w
         assert payload["text"] == {"available": False, "rendered": ""}
     _assert_provision_state_commitment(payload)
     assert payload["hashes"]["derived_state_hash"] == commitment
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("section", "extra", "commitment"), [
+    ("99", (), "496e6dbcf2181041356c7b6eb769423806f349dc13e71ffd65ad794ea7498bbe"),
+    ("99", ("--include-ir",), "496e6dbcf2181041356c7b6eb769423806f349dc13e71ffd65ad794ea7498bbe"),
+    ("3", (), "63e5cdcbeed9875c5f0e44f32380cfde631d2f3ffd1c02109dd488e29df4d30c"),
+    ("3", ("--include-ir",), "63e5cdcbeed9875c5f0e44f32380cfde631d2f3ffd1c02109dd488e29df4d30c"),
+], ids=["miss", "miss-with-ir-request", "nearby-hints", "nearby-hints-with-ir-request"])
+def test_stock_checked_address_miss_needs_one_attempt(monkeypatch, capsys, section, extra, commitment):
+    replay = replay_entrypoint._attempt_checked_dated_replay
+    attempts = []
+
+    def observe(*, request):
+        attempts.append(request)
+        return replay(request=request)
+
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", observe)
+    _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", f"section:{section}",
+             "--as-of", "2023-01-01", *extra)
+    output = capsys.readouterr()
+    payload = json.loads(output.out)
+    (attempt,) = attempts
+    assert attempt.mode == "legal_pit" and attempt.as_of == "2023-01-01"
+    assert payload["provision_status"] == "address_not_found"
+    assert payload["resolved_address"] is payload["selection"] is payload["source_locator"] is None
+    assert payload["source_locator_status"] == "unavailable_unresolved_provision"
+    assert payload["address_candidates"] == []
+    assert payload["lineage"]["migration_event_count_considered"] == 0
+    assert payload["lineage"]["address_chain"] == []
+    assert {"version", "text", "ir", "timeline_integrity"}.isdisjoint(payload)
+    assert payload["materialization_integrity"] == {
+        "projection_schema": "lawvm.materialization_integrity_projection.v1",
+        "blocking_status": "clean", "coverage_status": "present", "value_disposition": "no_value",
+        "blocking_causes": [], "required_dimensions": [], "ambiguous_addresses": [],
+        "selector_binding": {
+            "statute_id": "statute_id", "as_of": "query.as_of", "query_type": "query.query_type", "territory": "query.territory",
+        },
+    }
+    if section == "3":
+        diagnostic = payload["diagnostic"]
+        assert diagnostic["code"] == "LAWVM_PROVISION_ADDRESS_NOT_FOUND"
+        assert diagnostic["suggestion_status"] == "non_authoritative_query_help_only"
+        assert [row["text"] for row in diagnostic["nearby_address_candidates"]] == [
+            "section:2", "section:2/subsection:1", "section:1", "section:1/subsection:1",
+        ]
+        assert "note: --provision 'section:3' was not found" in output.err
+        assert "help: nearest materialized addresses include: section:2" in output.err
+    else:
+        assert "diagnostic" not in payload and output.err == ""
+    _assert_provision_state_commitment(payload)
+    assert payload["hashes"]["derived_state_hash"] == commitment
+
+
+def _assert_unresolved_checked_miss(payload):
+    from lawvm.tools.certificate_bundle import check_seam_row_state_payload
+
+    assert payload["resolved_address"] is payload["selection"] is payload["source_locator"] is None
+    assert payload["source_locator_status"] == "unavailable_unresolved_provision"
+    assert payload["lineage"]["lineage_status"] == "unresolved_address"
+    assert payload["address_candidates"] == []
+    assert {"address_match", "diagnostic", "content_derivation"}.isdisjoint(payload)
+    assert payload.get("version") is payload.get("ir") is None
+    _assert_provision_state_commitment(payload)
+    check_seam_row_state_payload(payload)
+
+
+def _assert_unresolved_checked_miss_refusal(payload):
+    _assert_unresolved_checked_miss(payload)
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is payload["ir"] is None
+    assert payload["text"] == {"rendered": "", "available": False}
+    integrity = payload["materialization_integrity"]
+    assert integrity["blocking_status"] == "blocking" and integrity["coverage_status"] == "absent"
+    assert integrity["value_disposition"] == "withheld"
+    assert integrity["blocking_causes"] == [{
+        "rule_id": "materialization_missing_coverage_certificate", "scope_kind": "missing_coverage_certificate",
+        "address": None,
+    }]
+
+
+def _with_checked_miss_window(current: ReplayResult, *, target: str | None, start: str, end: str) -> ReplayResult:
+    from lawvm.core.effect_lifecycle import legal_address_wire
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.phase_result import Finding
+    from lawvm.timeline_integrity import DISJOINT_INSERT_KIND
+
+    assert current.run_account is not None
+    address = None if target is None else LegalAddress(path=(("section", target),))
+    findings = (*current.findings, Finding(
+        kind=DISJOINT_INSERT_KIND, role="observation", stage="apply", source_statute="2022/1050",
+        detail={
+            "target_address": legal_address_wire(address), "incoming_effective": start, "incoming_expires": end,
+            "occupant_source_statute": "2022/368", "occupant_effective": end, "rule_id": "temporally_disjoint_twin_insert",
+        },
+    ))
+    return replace(current, findings=findings, run_account=replace(current.run_account, findings=findings))
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("target", "start", "end", "bad_count", "status"), [
+    ("99", "2022-12-01", "2023-02-01", False, "timeline_unverified"),
+    ("99", "2022-12-01", "2023-02-01", True, "materialization_unverified"),
+    ("99", "2024-01-01", "2024-02-01", False, "address_not_found"),
+    ("99", "2024-01-01", "2024-02-01", True, "materialization_unverified"),
+    ("2", "2022-12-01", "2023-02-01", False, "address_not_found"),
+    (None, "2022-12-01", "2023-02-01", False, "timeline_unverified"),
+], ids=["active-verified", "active-failed", "future-verified", "future-failed", "disjoint", "unknown-target"])
+def test_stock_checked_address_miss_window_scope(monkeypatch, capsys, target, start, end, bad_count, status):
+    from lawvm.core import selected_legal_state_cut as core
+
+    replay = replay_entrypoint._attempt_checked_dated_replay
+    account = core._account_checked_permanent_cut
+    verify = core._verify_checked_permanent_cut_account
+    attempts = []
+    checks = []
+
+    def with_window(*, request):
+        attempts.append(request)
+        current = replay(request=request)
+        assert current is not None
+        return _with_checked_miss_window(current, target=target, start=start, end=end)
+
+    def wrong_count(request, outcome):
+        candidate = account(request, outcome)
+        certificate = candidate.account.certificate
+        assert certificate is not None
+        wrong = replace(certificate, selected_address_count=certificate.selected_address_count + 1)
+        return replace(candidate, account=replace(candidate.account, certificate=wrong))
+
+    def observe_check(request, outcome, *, candidate):
+        try:
+            result = verify(request, outcome, candidate=candidate)
+        except core.CheckedPermanentMaterializationRefusal as refusal:
+            checks.append(str(refusal))
+            raise
+        assert not candidate.account.is_degraded and candidate.account.certificate is not None
+        checks.append(candidate.account.certificate.selected_address_count)
+        return result
+
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", with_window)
+    monkeypatch.setattr(core, "_verify_checked_permanent_cut_account", observe_check)
+    if bad_count:
+        monkeypatch.setattr(core, "_account_checked_permanent_cut", wrong_count)
+    _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", "section:99", "--as-of", "2023-01-01", "--include-ir")
+    (attempt,) = attempts
+    assert attempt.mode == "legal_pit" and attempt.as_of == "2023-01-01"
+    assert checks == (["checked_permanent_materialization_account"] if bad_count else [3])
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["provision_status"] == status
+    if bad_count:
+        _assert_unresolved_checked_miss_refusal(payload)
+    else:
+        _assert_unresolved_checked_miss(payload)
+        assert {"version", "text", "ir"}.isdisjoint(payload)
+        integrity = payload["materialization_integrity"]
+        assert (integrity["blocking_status"], integrity["coverage_status"], integrity["value_disposition"]) == (
+            "clean", "present", "no_value",
+        )
+        assert integrity["blocking_causes"] == []
+
+    if start == "2024-01-01" or target == "2":
+        assert {"timeline_broken_at", "timeline_integrity"}.isdisjoint(payload)
+        if not bad_count:
+            assert payload["hashes"]["derived_state_hash"] == "496e6dbcf2181041356c7b6eb769423806f349dc13e71ffd65ad794ea7498bbe"
+        return
+
+    marker = {"amendment_id": "2022/1050", "diagnostic_code": "TEMPORAL.WINDOW_UNMATERIALIZED"}
+    row = {
+        **marker, "scope": "window", "target_unit_kind": "section", "target_section": target or "",
+        "target_chapter": "", "effective": start, "reason": "temporally_disjoint_twin_insert",
+        "window": {
+            "start": start, "end": end, "bounds": "start_inclusive_end_exclusive", "source_statute": "2022/1050",
+            "occupant_source_statute": "2022/368", "occupant_effective": end, "rule_id": "temporally_disjoint_twin_insert",
+        },
+    }
+    assert payload["timeline_broken_at"] == marker
+    expected_integrity = {"timeline_status": "timeline_broken", "blocking": True, "broken_at": row, "breaks": [row]}
+    if not bad_count:
+        expected_integrity["resolution_status"] = "address_not_found"
+    assert payload["timeline_integrity"] == expected_integrity
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("donor_section", "donor_day"), [
+    ("99", "2023-01-01"), ("3", "2023-01-01"), ("99", "2022-12-31"),
+], ids=["equal-selectors", "other-address", "other-date"])
+def test_stock_checked_address_miss_refuses_donor_attempt(monkeypatch, capsys, donor_section, donor_day):
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.finland import checked_permanent_section_read as read
+
+    receive = read._read_checked_permanent_section
+    attempts = []
+    refusals = []
+    withhold = core._withheld_checked_materialization_account
+
+    def capture(intent):
+        miss = receive(intent)
+        assert type(miss) is read._CheckedPermanentSectionMiss
+        attempts.append(miss)
+        return attempts[0]
+
+    def observe_refusal(**kwargs):
+        refusals.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(read, "_read_checked_permanent_section", capture)
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    replay = replay_entrypoint._attempt_checked_dated_replay
+
+    def with_donor_window(*, request):
+        current = replay(request=request)
+        assert current is not None
+        return _with_checked_miss_window(current, target=donor_section, start="2022-12-01", end="2023-02-01")
+
+    with monkeypatch.context() as m:
+        m.setattr(replay_entrypoint, "_attempt_checked_dated_replay", with_donor_window)
+        _dated_section(monkeypatch, "2022/368", f"section:{donor_section}", donor_day)
+    donor_payload = json.loads(capsys.readouterr().out)
+    assert donor_payload["provision_status"] == "timeline_unverified"
+    assert donor_payload["timeline_integrity"]["blocking"] is True
+    _run_cli(monkeypatch, "provision-state", "2022/368", "--provision", "section:99", "--as-of", "2023-01-01", "--include-ir")
+    payload = json.loads(capsys.readouterr().out)
+    donor, current = attempts
+    assert donor.custody.stock_source_binding == current.custody.stock_source_binding
+    assert donor.custody.stock_section_read is not current.custody.stock_section_read
+    assert refusals == ["checked_permanent_miss_request_binding_unavailable"]
+    assert payload["query"]["as_of"] == "2023-01-01" and payload["query"]["provision"] == "section:99"
+    _assert_unresolved_checked_miss_refusal(payload)
+    assert {"timeline_broken_at", "timeline_integrity"}.isdisjoint(payload)
 
 
 @pytest.mark.usefixtures("frozen_finlex")
@@ -1115,6 +1360,9 @@ def test_stock_permanent_section_withholds_unverified_materialization(monkeypatc
         LegalTitleText,
         close_address_closed_legal_state,
     )
+    from lawvm.core.ir import IRNode, LegalAddress
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.tree_ops import with_children
     from lawvm.core.timeline_results import TimelineIssue
     from lawvm.finland import checked_permanent_section_read as read
     from lawvm.finland.replay_request import dated_whole_work_replay_request
@@ -1191,7 +1439,7 @@ def test_stock_permanent_section_withholds_unverified_materialization(monkeypatc
     assert type(wrong_forest) is AddressClosedClosureProduced
     assert wrong_forest.value.body == value.body
     assert wrong_forest.value.value_root != value.value_root
-    def assert_replay_withheld(changed, failed_check, *, section="1"):
+    def assert_replay_withheld(changed, failed_check, *, section="1", refusal: str | None = None):
         def tamper(**kwargs):
             current = replay(**kwargs)
             products = copy(current.products)
@@ -1203,24 +1451,66 @@ def test_stock_permanent_section_withholds_unverified_materialization(monkeypatc
 
         with monkeypatch.context() as m:
             m.setattr(replay_entrypoint, "replay_xml", tamper)
-            assert_withheld(f"checked_permanent_cut: {failed_check}", section)
+            assert_withheld(refusal or f"checked_permanent_cut: {failed_check}", section)
 
     assert_replay_withheld(replace(outcome, cut=omitted), "locus_population")
     assert_replay_withheld(replace(outcome, cut=omitted), "locus_population", section="99")
     assert_replay_withheld(replace(outcome, relations=bad_relation), "relations")
 
-    def with_foreign_exit_binding(**kwargs):
+    # The checked forest can contain a suffix even without an exact cut locus
+    # or a dedicated timeline. Re-close the altered forest rather than supply a
+    # broken checksum as the distinction.
+    assert value.title is not None
+    nested = IRNode(kind=IRNodeKind.CHAPTER, label="19", children=(IRNode(kind=IRNodeKind.SECTION, label="99"),))
+    forest_with_match = close_address_closed_legal_state(AddressClosedForestInput(
+        work_reference=value.state.work_reference, expression_reference=value.state.expression_reference,
+        scope=value.scope, title=value.title, body=with_children(value.body, (*value.body.children, nested)),
+        attachments=value.attachments, attachment_completeness=AttachmentCompleteness.COMPLETE, documentary=(),
+    ))
+    assert type(forest_with_match) is AddressClosedClosureProduced
+    assert_replay_withheld(replace(outcome, value=forest_with_match.value), "", section="99",
+                          refusal="checked_permanent_miss_address_in_forest")
+
+    def with_ambiguous_suffixes(**kwargs):
+        from types import MappingProxyType
+
+        current = replay(**kwargs)
+        subject = current.products.verified_parent_receiving_subject
+        assert subject is not None
+        snapshot = dict(subject.serving_timelines)
+        template = snapshot[LegalAddress(path=(("section", "1"),))]
+        for chapter in ("19", "20"):
+            address = LegalAddress(path=(("chapter", chapter), ("section", "99")))
+            snapshot[address] = replace(template, address=address)
+        object.__setattr__(subject, "serving_timelines", MappingProxyType(snapshot))
+        return current
+
+    with monkeypatch.context() as m:
+        m.setattr(replay_entrypoint, "replay_xml", with_ambiguous_suffixes)
+        assert_withheld("checked_permanent_miss_address_in_timelines", section="99")
+
+    def with_missing_source_read(**kwargs):
+        current = replay(**kwargs)
+        assert current.run_account is not None and current.source_read_results
+        return replace(current, source_read_results=(), run_account=replace(current.run_account, source_read_results=()))
+
+    with monkeypatch.context() as m:
+        m.setattr(replay_entrypoint, "replay_xml", with_missing_source_read)
+        assert_withheld("checked_replace_partition_custody_unavailable", section="99")
+
+    def with_foreign_exit_binding(field, **kwargs):
         current = replay(**kwargs)
         products = copy(current.products)
         current_custody = products._checked_dated_cut_custody
         assert current_custody is not None and current_custody.stock_source_binding is not None
-        binding = replace(current_custody.stock_source_binding, revision_id="rev:equal-bytes:foreign")
+        binding = replace(current_custody.stock_source_binding, **{field: "foreign:equal-bytes"})
         products._checked_dated_cut_custody = replace(current_custody, stock_source_binding=binding)
         return replace(current, products=products)
 
-    with monkeypatch.context() as m:
-        m.setattr(replay_entrypoint, "replay_xml", with_foreign_exit_binding)
-        assert_withheld("binding_profile_or_revision_mismatch: revision_id", section="99")
+    for field in ("revision_id", "assembly_profile_id"):
+        with monkeypatch.context() as m:
+            m.setattr(replay_entrypoint, "replay_xml", lambda field=field, **kw: with_foreign_exit_binding(field, **kw))
+            assert_withheld(f"binding_profile_or_revision_mismatch: {field}", section="99")
 
     # Raw fold attribution differs from failure of the actual assembly relation.
     diagnostic = TimelineIssue(kind="temporal_event_not_matched", message="synthetic unbound attribution")
@@ -1273,6 +1563,7 @@ def test_stock_permanent_section_withholds_unverified_materialization(monkeypatc
 
     monkeypatch.setattr(core, "_account_checked_permanent_cut", wrong_account)
     assert_withheld("checked_permanent_materialization_account")
+    assert_withheld("checked_permanent_materialization_account", section="99")
 
 
 @pytest.mark.usefixtures("frozen_finlex")
