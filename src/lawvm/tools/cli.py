@@ -60,7 +60,7 @@ Subcommands:
     report query                    Query shared evidence-row JSONL reports.
     destructive-repair-ledger       Emit the seeded Tranche 0 destructive-repair family ledger.
     ee-inspect-source               Inspect one EE source act, target filtering, and compiled ops.
-    ee-corpus acquire|curate|current|replayable|stats  Acquire, curate, or show stats for Estonia corpus artifacts.
+    ee-corpus acquire|curate|current|inventory|replayable|stats  Acquire, curate, inventory or show stats for Estonia corpus artifacts.
     export-projections              Export canonical LawVM projections to JSONL/Parquet.
     sql                             Ad-hoc SQL over LawVM projections (DuckDB).
     refs                            Query ReferenceMention cross-statute citations from fi_refs.parquet.
@@ -9570,6 +9570,29 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--db", default="data/ee_riigiteataja.farchive", metavar="PATH", help="Farchive DB path"
     )
     ee_corpus_stats_p.add_argument("--json", action="store_true", help="emit JSON")
+
+    ee_corpus_inventory_p = ee_corpus_sub.add_parser(
+        "inventory",
+        help="report one acquisition-gap disposition per explicitly declared group, day or pair",
+        description=(
+            "Read an explicit manifest of groups, days and pairs from a read-only EE archive and report "
+            "one disposition per declared population, named for the proposition that was checked. A day "
+            "reports matches_declared_collection only when every read offset matches the manifest's day "
+            "collection and the collection declares no offset the read did not produce; that comparison "
+            "does not establish that the writer acquired the pages in one attempt, so it is not "
+            "acquisition custody. A group reports current_members only when every listed revision has "
+            "exact current group-bound act XML. A pair reports source_reads_verified for its exact "
+            "current base, amendment and oracle reads, with comparison_performed=false in JSON: no legal "
+            "text is compared and no agreement or divergence count is produced."
+        ),
+    )
+    ee_corpus_inventory_p.add_argument(
+        "--db", default="data/ee_riigiteataja.farchive", metavar="PATH", help="Farchive DB path (opened read-only)"
+    )
+    ee_corpus_inventory_p.add_argument(
+        "--manifest", required=True, metavar="PATH", help="explicit acquisition manifest JSON"
+    )
+    ee_corpus_inventory_p.add_argument("--json", action="store_true", help="emit JSON")
 
     # --- nz-corpus ---
     nz_corpus_p = sub.add_parser(

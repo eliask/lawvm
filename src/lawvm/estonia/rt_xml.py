@@ -5,6 +5,7 @@ Semantic-owned helpers for parsing RT act XML bytes. HTTP/archive I/O lives in
 """
 import re
 from dataclasses import dataclass, field
+from xml.etree.ElementTree import Element
 
 from lxml import etree
 
@@ -16,6 +17,40 @@ from lawvm.core.xml_parse import parse_corpus_xml
 
 _NS_BASE = "tyviseadus_1_10.02.2010"
 _NS_AMEND = "muutmisseadus_1_10.02.2010"
+RT_API_ACT_NAMESPACE = "Juurakt"
+
+
+@dataclass(frozen=True, slots=True)
+class RTExternalAttachment:
+    """An RT file reference; the XML does not include its contents."""
+
+    attachment_id: str
+    filename: str
+    format: str
+
+
+class RTExternalAttachmentsUnavailable(ValueError):
+    """The XML does not establish a complete source for replay or comparison."""
+
+    def __init__(self, source: str, attachments: tuple[RTExternalAttachment, ...]) -> None:
+        self.attachments = attachments
+        files = ", ".join(f"{a.filename or '(unnamed)'} [id={a.attachment_id or 'unknown'}]" for a in attachments)
+        super().__init__(f"ee_rt_external_attachments_unverified: {source}: {files}")
+
+
+def require_rt_embedded_attachments(root: etree._Element | Element[str], source: str) -> None:
+    """Withhold replay when the observed API XML points to unverified external files."""
+    if root.tag != f"{{{RT_API_ACT_NAMESPACE}}}oigusakt":
+        return
+    attachments = tuple(
+        RTExternalAttachment(
+            node.get("id", ""), node.get("failNimi", ""), node.get("failVorming", ""),
+        )
+        for node in root.iter(f"{{{RT_API_ACT_NAMESPACE}}}fail")
+        if not (node.text or "").strip()
+    )
+    if attachments:
+        raise RTExternalAttachmentsUnavailable(source, attachments)
 
 _RIIGIKOGU_TERM_START_DATES = {
     "XIII": "2015-03-24",

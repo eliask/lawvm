@@ -17,6 +17,10 @@ def _url(revision: str) -> str:
     return f"https://www.riigiteataja.ee/akt/{revision}.xml"
 
 
+def _api_url(revision: str) -> str:
+    return f"https://www.riigiteataja.ee/public-api/api/v1/akt/{revision}/blob-xml"
+
+
 def _replay(
     monkeypatch: pytest.MonkeyPatch,
     archive: Path,
@@ -36,7 +40,7 @@ def _replay(
 def _no_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     attempts: list[str] = []
 
-    def forbidden(url: str, archive: Farchive) -> None:
+    def forbidden(url: str, *_args: object) -> bytes:
         attempts.append(url)
         raise AssertionError(f"unexpected outbound fetch: {url}")
 
@@ -72,6 +76,77 @@ _REF = """<muutmismarge><aktikuupaev>2020-01-01</aktikuupaev><joustumine>2020-01
 <avaldamismarge><aktViide>103</aktViide></avaldamismarge></muutmismarge>"""
 _BASE = _edition("101")
 _NEXT = _edition("102", start="2020-01-02", end="2020-01-04", refs=_REF)
+
+
+def _api_edition(xml: bytes) -> bytes:
+    return xml.replace(b'maarus_1_10.02.2010', b'Juurakt')
+
+
+def test_api_only_body_comparison_binds_edition_and_applicability(monkeypatch, capsys, tmp_path):
+    path = tmp_path / "refreshed.farchive"
+    with Farchive(path) as archive:
+        archive.store(_api_url("101"), _api_edition(_BASE))
+        archive.store(_api_url("102"), _api_edition(_edition("102", start="2020-01-02", end="2020-01-04")))
+    _replay(monkeypatch, path, "101", "10", "102", "2020-01-02")
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["comparison_scope"] == "body_text"
+    assert payload["oracle"]["id"] == "102"
+    assert payload["consistency"]["consistent"] is False
+    assert "Edition 101" in payload["replayed_text"]
+    assert any("Edition 102" in row["oracle_text"] for row in payload["divergences"])
+    with pytest.raises(SystemExit, match="ee_archive_pair_inapplicable_edition"):
+        _replay(monkeypatch, path, "101", "10", "102", "2020-01-05")
+
+
+def test_api_attachment_reference_withholds_comparison(monkeypatch, capsys, tmp_path):
+    path = tmp_path / "refreshed.farchive"
+    base = _api_edition(_BASE)
+    attached = base.replace(
+        b"</sisu>", b'<fail failNimi="appendix.pdf" id="file-101" failVorming="pdf"/></sisu>',
+    )
+    with Farchive(path) as archive:
+        archive.store(_api_url("101"), attached)
+        archive.store(_url("101"), _BASE)
+    with pytest.raises(SystemExit, match=r"ee_rt_external_attachments_unverified: .*appendix\.pdf.*file-101"):
+        _replay(monkeypatch, path, "101", "10", "101", "2020-01-01")
+    assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize("withheld", [False, True])
+def test_held_api_oracle_is_only_available_to_the_explicit_reader(monkeypatch, capsys, tmp_path, withheld):
+    from lawvm.core.bench_contract import BenchStatus
+    from lawvm.tools import ee_bench
+
+    path = tmp_path / "mixed.farchive"
+    oracle = _edition("102", start="2020-01-02", end="2020-01-04", refs=_REF if withheld else "")
+    oracle = oracle.replace(b"Edition 102", b"Edition 101")
+    with Farchive(path) as archive:
+        archive.store(_url("101"), _BASE)
+        archive.store(_api_url("102"), _api_edition(oracle))
+
+    requests = []
+
+    def unavailable(url: str, *_args: object) -> bytes:
+        requests.append(url)
+        raise RuntimeError(f"offline: {url}")
+
+    with monkeypatch.context() as stock:
+        stock.setattr(fetch, "_curl", unavailable)
+        with Farchive(path, readonly=True) as archive:
+            score = ee_bench.ee_bench_unit_result(ee_bench._score_one_pair("10", "101", "102", "", archive))
+    assert requests == [_url("102")]
+    assert score.bench_unit_status is BenchStatus.CRASH
+    assert score.headline_error() is None
+
+    if withheld:
+        with pytest.raises(SystemExit, match=r"ee_archive_pair_missing_source: .*?/akt/103\.xml"):
+            _replay(monkeypatch, path, "101", "10", "102", "2020-01-02")
+        assert not capsys.readouterr().out
+    else:
+        _replay(monkeypatch, path, "101", "10", "102", "2020-01-02")
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["oracle"]["id"] == "102"
+        assert payload["consistency"]["consistent"] is True
 
 
 @pytest.mark.parametrize(

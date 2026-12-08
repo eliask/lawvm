@@ -1028,6 +1028,50 @@ def run_stats(args: "argparse.Namespace") -> None:
             print(f"    {schema}: {count}")
 
 
+def run_inventory(args: "argparse.Namespace") -> None:
+    """Report one disposition per explicitly declared group, day or pair.
+
+    The archive is opened read-only and never observed or stored: this command
+    accounts source evidence, it does not acquire, curate or compare.
+    """
+
+    import json as _json
+
+    from farchive import Farchive
+
+    from lawvm.estonia.corpus_inventory import (
+        EEInventoryManifestError,
+        build_inventory,
+        decode_manifest,
+        inventory_payload,
+        render_inventory,
+    )
+
+    db_path = Path(args.db)
+    manifest_path = Path(args.manifest)
+    if not db_path.exists():
+        print(f"ERROR: archive not found: {db_path}", file=sys.stderr)
+        raise SystemExit(1)
+    if not manifest_path.is_file():
+        print(f"ERROR: manifest not found: {manifest_path}", file=sys.stderr)
+        raise SystemExit(1)
+    data = manifest_path.read_bytes()
+    try:
+        manifest = decode_manifest(data, f"manifest:{manifest_path}", path=str(manifest_path))
+    except EEInventoryManifestError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    archive = Farchive(db_path, readonly=True)
+    try:
+        inventory = build_inventory(archive, manifest, archive_label=str(db_path))
+    finally:
+        archive.close()
+    if getattr(args, "json", False):
+        print(_json.dumps(inventory_payload(inventory), ensure_ascii=False, indent=2))
+        return
+    print(render_inventory(inventory))
+
+
 def main(args: "argparse.Namespace") -> None:
     command = getattr(args, "ee_corpus_command", "")
     if command == "acquire":
@@ -1038,6 +1082,9 @@ def main(args: "argparse.Namespace") -> None:
         return
     if command == "current":
         run_current(args)
+        return
+    if command == "inventory":
+        run_inventory(args)
         return
     if command == "replayable":
         run_replayable(args)

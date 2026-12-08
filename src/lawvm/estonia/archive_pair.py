@@ -1,14 +1,17 @@
 """Source binding for explicit, local Riigi Teataja edition comparisons."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 import sqlite3
 
-from lxml import etree
-
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.estonia.rt_archive import (
+    RTArchiveReader,
+    RTSourceError,
+    act_metadata,
+    read_rt_act,
+)
+from lawvm.estonia.rt_xml import RTExternalAttachmentsUnavailable, require_rt_embedded_attachments
 
 
 class EEArchivePairError(ValueError):
@@ -55,8 +58,8 @@ class BoundArchivePair:
 class ArchiveOnlyRtSources:
     """One attempt's exact archive reads, with no transport or write capability."""
 
-    def __init__(self, get: Callable[[str], bytes | None], *, group: str) -> None:
-        self._get = get
+    def __init__(self, archive: RTArchiveReader, *, group: str) -> None:
+        self._archive = archive
         self._group = group
         self._acts: dict[str, _ArchivedAct] = {}
 
@@ -69,45 +72,34 @@ class ArchiveOnlyRtSources:
         if akt_viide in self._acts:
             return self._acts[akt_viide]
 
-        url = f"https://www.riigiteataja.ee/akt/{akt_viide}.xml"
         try:
-            xml = self._get(url)
+            source = read_rt_act(self._archive, akt_viide)
+        except RTSourceError as exc:
+            raise EEArchivePairError(f"ee_archive_pair_{exc.kind}: {exc.locator}: {exc.detail}") from exc
         except (OSError, sqlite3.Error) as exc:
-            raise EEArchivePairError(f"ee_archive_pair_read_failed: {url}: {exc}") from exc
-        if not xml:
-            raise EEArchivePairError(f"ee_archive_pair_missing_source: {url}")
+            raise EEArchivePairError(f"ee_archive_pair_read_failed: revision {akt_viide}: {exc}") from exc
+        url = source.span.locator
         try:
-            root = parse_corpus_xml(xml)
-        except etree.XMLSyntaxError as exc:
-            raise EEArchivePairError(f"ee_archive_pair_invalid_xml: {url}: {exc}") from exc
-
-        name = etree.QName(root)
-        if name.localname != "oigusakt" or not name.namespace:
-            raise EEArchivePairError(f"ee_archive_pair_invalid_xml: {url}: expected RT oigusakt")
+            require_rt_embedded_attachments(source.value, url)
+        except RTExternalAttachmentsUnavailable as exc:
+            raise EEArchivePairError(str(exc)) from exc
 
         def metadata(path: str) -> str:
-            nodes = root.findall(f"rt:metaandmed/{path}", {"rt": name.namespace})
-            if len(nodes) > 1:
-                raise EEArchivePairError(f"ee_archive_pair_ambiguous_metadata: {url}: {path}")
-            return (nodes[0].text or "").strip() if nodes else ""
+            try:
+                return act_metadata(source.value, url, path)
+            except RTSourceError as exc:
+                raise EEArchivePairError(f"ee_archive_pair_{exc.kind}: {url}: {exc.detail}") from exc
 
-        global_id = metadata("rt:globaalID")
-        citation_id = metadata("rt:avaldamismarge/rt:aktViide")
-        if global_id != akt_viide or citation_id != akt_viide:
-            raise EEArchivePairError(
-                f"ee_archive_pair_revision_mismatch: {url}: globaalID={global_id!r}, aktViide={citation_id!r}"
-            )
-
-        group = metadata("rt:terviktekstiGrupiID")
+        group = metadata("terviktekstiGrupiID")
         edition = None
-        if metadata("rt:tekstiliik") == "terviktekst":
-            start = require_archive_date(metadata("rt:kehtivus/rt:kehtivuseAlgus"), subject=f"{akt_viide} start")
-            last_day = metadata("rt:kehtivus/rt:kehtivuseLopp")
+        if metadata("tekstiliik") == "terviktekst":
+            start = require_archive_date(metadata("kehtivus/kehtivuseAlgus"), subject=f"{akt_viide} start")
+            last_day = metadata("kehtivus/kehtivuseLopp")
             end = require_archive_date(last_day, subject=f"{akt_viide} end") if last_day else None
             if end is not None and end < start:
                 raise EEArchivePairError(f"ee_archive_pair_invalid_interval: {akt_viide}: {start} through {end}")
             edition = _Edition(start, end)
-        act = _ArchivedAct(xml, group, edition)
+        act = _ArchivedAct(source.data, group, edition)
         self._acts[akt_viide] = act
         return act
 

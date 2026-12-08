@@ -1,0 +1,116 @@
+{
+  "redaktsioonid" : [ {
+    "id" : 127032026002,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2026-03-29T21:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 102042025005,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2025-04-04T21:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 103042024003,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2024-04-05T21:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 109032023007,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2023-03-11T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 112032022027,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2022-03-14T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 126012021010,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2021-01-28T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 114022020004,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2020-02-16T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 115032019042,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2019-03-17T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 120032018007,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2018-03-22T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 107042017014,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2017-04-09T21:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 103052016016,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2016-05-05T21:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 129122015013,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2015-12-31T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 126032015020,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2015-03-28T22:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  }, {
+    "id" : 123042014014,
+    "tavatekstAlgus" : null,
+    "kehtivuseAlgus" : "2014-04-25T21:00:00Z",
+    "avaldamiseKuupaev" : null,
+    "kehtivKehtetus" : false,
+    "mitteJoustunud" : false,
+    "onHetkelKehtivKuvada" : false
+  } ],
+  "kehtivRedaktsioon" : 127032026002
+}

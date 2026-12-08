@@ -34,7 +34,7 @@ def main(args: "argparse.Namespace") -> None:
                 result = replay_ee_to_pit(
                     base_id=args.base_id,
                     as_of=args.as_of,
-                    archive=ArchiveOnlyRtSources(archive.get, group=group),
+                    archive=ArchiveOnlyRtSources(archive, group=group),
                     oracle_id=edition,
                     verbose=verbose,
                 )
