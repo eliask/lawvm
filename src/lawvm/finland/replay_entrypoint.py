@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Any, cast
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
-from lawvm.core.selected_legal_state_cut import MaterializationCompleted, SelectedLegalStateRequest
+from lawvm.core.selected_legal_state_cut import (
+    CheckedBaseLegalState,
+    MaterializationCompleted,
+    SelectedLegalStateRequest,
+    selected_legal_state_request_root,
+)
 from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
 
 if TYPE_CHECKING:
@@ -120,7 +125,10 @@ from lawvm.finland.fi_substitutions_occurrence import (
     FI_DRAFT_TARGET_WORK_ID,
 )
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import CheckedFinlandBaseOrigin
-from lawvm.finland.original_enactment_source_completeness.absence import CapturedOriginalAbsenceAssessment
+from lawvm.finland.original_enactment_source_completeness.absence import (
+    CapturedOriginalAbsenceAssessment,
+    CapturedReadCompartmentAssessment,
+)
 from lawvm.finland.replay_products import (
     _receive_installed_checked_replace_writes,
     aggregate_canonical_op_stage,
@@ -1482,6 +1490,7 @@ class _CheckedDatedWholeWork:
     selection: MaterializationCompleted
     context: StatuteContext
     original: CapturedOriginalAbsenceAssessment
+    main_original: CapturedReadCompartmentAssessment
     original_origin: CheckedFinlandBaseOrigin | None
     run_account: FiReplayRunAccount
 
@@ -1583,6 +1592,10 @@ def _receive_checked_dated_whole_work(
 ) -> _CheckedDatedWholeWork | None:
     """Receive the exact checked assembly, not an outcome with merely equal roots."""
     from lawvm.core.address_closed_legal_state import LegalStateScope
+    from lawvm.finland.checked_permanent_section_read import (
+        CheckedPermanentSectionUnavailable,
+        _checked_main_original,
+    )
 
     work_id, as_of = request.parent_id, request.as_of
     products = result.products
@@ -1611,6 +1624,34 @@ def _receive_checked_dated_whole_work(
         or selected_request.instant != as_of
     ):
         return None
+    base = selected_request.base
+    if type(base) is not CheckedBaseLegalState:
+        logger.info(
+            "Finnish dated read withheld for %s at %s: REPLAY.CHECKED_BASE_PREMISE_UNAVAILABLE", work_id, as_of,
+        )
+        return None
+    try:
+        main_original = _checked_main_original(
+            work_id=work_id, payload=custody.context.operative_body_xml_bytes, assessment=custody.original,
+            origin=custody.original_origin, base=base,
+        )
+    except CheckedPermanentSectionUnavailable as refusal:
+        if request._stock_section_read is not None:
+            raise
+        logger.info(
+            "Finnish dated read withheld for %s at %s: REPLAY.CHECKED_BASE_ORIGIN_UNAVAILABLE: %s",
+            work_id, as_of, refusal,
+        )
+        return None
+    # Custody identifies the attempt; the cut must also commit its semantic subject.
+    if (
+        selection.cut.request_root != selected_legal_state_request_root(selected_request)
+        or selection.cut.base_value_root != base.value.value_root
+    ):
+        logger.info(
+            "Finnish dated read withheld for %s at %s: REPLAY.CHECKED_DATED_CUT_SUBJECT_MISMATCH", work_id, as_of,
+        )
+        return None
     # As in show, a required effect can withhold the entire dated work.
     account = products.required_effect_influence_account
     if account is not None:
@@ -1629,7 +1670,8 @@ def _receive_checked_dated_whole_work(
             return None
     return _CheckedDatedWholeWork(
         request=selected_request, selection=selection, context=custody.context,
-        original=custody.original, original_origin=custody.original_origin, run_account=run_account,
+        original=custody.original, main_original=main_original, original_origin=custody.original_origin,
+        run_account=run_account,
     )
 
 

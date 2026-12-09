@@ -1352,7 +1352,6 @@ def _attributed_checked_cutoff(
         or producer.subject.strict_johto_temporal is not True
         or checked.request.work_id != work_id
         or checked.request.instant != cutoff
-        or checked.selection.cut.request_root != selected_legal_state_request_root(checked.request)
         or checked.context.work_identity_binding != binding
         or checked.context.base_xml_bytes != context.base_xml_bytes
         or checked.context.base_body_xml_bytes != context.base_body_xml_bytes

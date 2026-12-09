@@ -270,11 +270,8 @@ def _project_checked_permanent_section(
         raise CheckedPermanentSectionUnavailable("checked_dated_cut_unavailable")
     work_id = read.request.work_id
     origin = read.original_origin
-    original = _checked_main_original(
-        work_id=work_id, payload=read.context.operative_body_xml_bytes, assessment=read.original,
-        origin=origin, base=read.request.base,
-    )
-    assert origin is not None  # The exact base/origin relation was checked above.
+    original = read.main_original
+    assert origin is not None  # The dated receiver checked the exact base/origin relation.
     commencement = checked_commencement(origin)
     if commencement is None or date.fromisoformat(read.request.instant) < date.fromisoformat(commencement):
         raise CheckedPermanentSectionUnavailable("checked_original_commencement_unavailable")

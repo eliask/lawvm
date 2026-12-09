@@ -1,10 +1,9 @@
-"""The Finnish local dated reader's pre-attempt eligibility gate.
+"""The Finnish local dated reader's eligibility and receiving boundaries.
 
-The local dated reader may start a whole-work replay only when the work's
-archived original scope receives. These tests drive that gate through the
-local service (the production consumer), count replay starts at the replay
-entry point, and keep the reviewed work and the incumbent seam values as
-controls.
+The local dated reader may start a whole-work replay only when admitted, and
+may serve text only from that attempt's checked cut. These tests drive both
+boundaries through the local service, with the reviewed work and the incumbent
+seam values as controls.
 
 The corpus-backed tests need the canonical read-only archive. When the archive
 or a named work is absent they skip; a skip is not corpus qualification.
@@ -14,11 +13,27 @@ import hashlib
 import json
 from collections.abc import Mapping
 from contextlib import closing
+from copy import copy
+from dataclasses import replace
 
 import pytest
 
 from lawvm.api.domain import StateQuery, StateResult, to_jsonable
 from lawvm.api.service import LocalService, LocalServiceConfig, WorkNotFoundError
+from lawvm.core.address_closed_legal_state import (
+    AddressClosedClosureProduced,
+    AddressClosedForestInput,
+    AttachmentCompleteness,
+    LegalTitleText,
+    close_address_closed_legal_state,
+)
+from lawvm.core.selected_legal_state_cut import (
+    BaseOriginUnavailable,
+    CheckedBaseLegalState,
+    MaterializationCompleted,
+    selected_legal_state_cut,
+    selected_legal_state_request_root,
+)
 from lawvm.corpus_store import CorpusArchiveMissingError, get_corpus_store
 from lawvm.finland import dated_read_eligibility, replay_entrypoint
 from lawvm.finland.dated_read_eligibility import (
@@ -35,6 +50,7 @@ from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
 )
 from lawvm.finland.replay_entrypoint import supports_checked_dated_whole_work
 from lawvm.finland.replay_request import ReplayXmlRequest
+from lawvm.finland.statute import ReplayResult
 from lawvm.provision_state import resolve_provision_state
 
 
@@ -123,6 +139,16 @@ def test_preceding_day_is_unavailable_and_not_absence(replay_starts: list[object
     assert incumbent["provision_status"] == "absent"
 
 
+def test_unsupported_work_withholds_at_commencement() -> None:
+    if not _corpus_has("2024/481"):
+        pytest.skip("corpus lacks 2024/481")
+    # The archived concluding clause sets commencement on 1 August 2024.
+    result = _state(LocalService(LocalServiceConfig()), statute_id="2024/481", provision="section:1", as_of="2024-08-01")
+    assert result.status == "unavailable"
+    assert _text_block(result)["available"] is False
+    assert _served_text(result) == ""
+
+
 def test_reviewed_work_keeps_its_route_and_needs_no_eligibility(
     replay_starts: list[object],
     monkeypatch: pytest.MonkeyPatch,
@@ -142,6 +168,91 @@ def test_reviewed_work_keeps_its_route_and_needs_no_eligibility(
     assert hashlib.sha256(_served_text(result).encode()).hexdigest().startswith("d7aef828ee7b")
     assert supports_checked_dated_whole_work("2023/127") is True
     assert supports_checked_dated_whole_work("2024/482") is False
+
+
+@pytest.mark.parametrize(
+    "fault,reason",
+    [
+        ("missing-origin", "checked_main_original_origin_unavailable"),
+        ("missing-original-read", "checked_main_original_unavailable"),
+        ("unchecked-base", "REPLAY.CHECKED_BASE_PREMISE_UNAVAILABLE"),
+        ("different-request-base", "REPLAY.CHECKED_DATED_CUT_SUBJECT_MISMATCH"),
+        ("different-cut-base-root", "REPLAY.CHECKED_DATED_CUT_SUBJECT_MISMATCH"),
+        ("different-cut-request-root", "REPLAY.CHECKED_DATED_CUT_SUBJECT_MISMATCH"),
+    ],
+)
+def test_local_service_withholds_inconsistent_dated_cut(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fault: str, reason: str,
+) -> None:
+    if not _corpus_has("2023/127"):
+        pytest.skip("corpus lacks 2023/127")
+    attempt = replay_entrypoint._attempt_checked_dated_replay
+
+    def inconsistent(*, request: ReplayXmlRequest) -> ReplayResult:
+        result = attempt(request=request)
+        assert result is not None
+        products = copy(result.products)
+        custody = products._checked_dated_cut_custody
+        selection = products.selected_legal_state
+        selected_request = products._selected_legal_state_request
+        assert custody is not None and type(selection) is MaterializationCompleted
+        assert selected_request is custody.request
+        base = selected_request.base
+        assert type(base) is CheckedBaseLegalState
+        assert custody.original_origin is not None and custody.original.reads
+        if fault == "missing-origin":
+            custody = replace(custody, original_origin=None)
+        elif fault == "missing-original-read":
+            custody = replace(custody, original=replace(custody.original, reads=()))
+        elif fault == "unchecked-base":
+            unavailable = BaseOriginUnavailable(evidence_root=base.origin_root)
+            selected_request = replace(selected_request, base=unavailable)
+            custody = replace(custody, request=selected_request)
+        elif fault == "different-request-base":
+            # Keep the original origin and capture, and change the request in both
+            # slots. Identity checks alone accept the unchanged cut in this case.
+            changed = close_address_closed_legal_state(AddressClosedForestInput(
+                work_reference=base.value.state.work_reference,
+                expression_reference=base.value.state.expression_reference,
+                scope=base.value.scope,
+                title=LegalTitleText(text="Different title in the base premise"),
+                body=base.value.body,
+                attachments=base.value.attachments,
+                attachment_completeness=AttachmentCompleteness.COMPLETE,
+                documentary=(),
+            ))
+            assert type(changed) is AddressClosedClosureProduced
+            assert changed.value.value_root != base.value.value_root
+            selected_request = replace(selected_request, base=replace(base, value=changed.value))
+            custody = replace(custody, request=selected_request)
+        else:
+            # Vary each commitment independently while retaining a valid cut root.
+            cut = selection.cut
+            request_root, base_value_root = cut.request_root, cut.base_value_root
+            if fault == "different-cut-request-root":
+                request_root = selected_legal_state_request_root(replace(selected_request, instant="2024-07-23"))
+            else:
+                assert fault == "different-cut-base-root"
+                base_value_root = "sha256:" + "0" * 64
+            selection = replace(selection, cut=selected_legal_state_cut(
+                request_root=request_root,
+                base_value_root=base_value_root,
+                loci=cut.loci,
+                active_influence_roots=cut.active_influence_roots,
+            ))
+            custody = replace(custody, outcome=selection)
+        products._selected_legal_state_request = selected_request
+        products.selected_legal_state = selection
+        products._checked_dated_cut_custody = custody
+        return replace(result, products=products)
+
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", inconsistent)
+    caplog.set_level("INFO", logger=replay_entrypoint.__name__)
+    result = _state(LocalService(LocalServiceConfig()), statute_id="2023/127", provision="section:1", as_of="2024-07-22")
+    assert result.status == "unavailable"
+    assert _text_block(result)["available"] is False
+    assert _served_text(result) == ""
+    assert reason in caplog.text
 
 
 def test_scope_withheld_work_starts_no_replay(replay_starts: list[object]) -> None:
