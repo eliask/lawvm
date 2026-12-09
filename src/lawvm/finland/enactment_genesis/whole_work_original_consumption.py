@@ -3543,14 +3543,14 @@ def owned_original_source_universe(work_id: str) -> OriginalEnactmentUniverse | 
     return original_enactment_universe(fi_original_enactment_source_w3a_primary_v0())
 
 
-def compose_owned_whole_work_original(
+def _owned_whole_work_genesis_request(
     *,
     work_id: str,
     payload: bytes,
-    source_universe: OriginalEnactmentUniverse | None = None,
-    plain_direct_section_content_profile_id: str | None = None,
-) -> WholeWorkOriginalConsumption:
-    """Receive one original from owned bytes through the programme join.
+    source_universe: OriginalEnactmentUniverse | None,
+    plain_direct_section_content_profile_id: str | None,
+) -> "FinlandEnactmentGenesisRequest":
+    """Build the one genesis request an owned original is received through.
 
     The work id and bytes are inputs. A universe is a candidate population
     for ``select_original_enactment_sources``. The horizon is original
@@ -3561,6 +3561,9 @@ def compose_owned_whole_work_original(
     does not mint ``FinlandSelectedBaseSourceUse``. This does not register
     a statute and does not mint a checked origin. An unresolved horizon
     does not withhold section consumption.
+
+    This builder is shared by the composition that cites the programme and by
+    the pre-attempt scope receiver below, so both read one request population.
     """
 
     from lawvm.finland.base_source_set import (
@@ -3570,9 +3573,6 @@ def compose_owned_whole_work_original(
         compute_finland_base_source_set,
         make_base_source_set_request,
         make_selected_base_source_use,
-    )
-    from lawvm.finland.enactment_genesis.body_fragment_composition import (
-        compute_finland_body_fragment_composition,
     )
     from lawvm.finland.enactment_genesis.request import (
         FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
@@ -3663,7 +3663,7 @@ def compose_owned_whole_work_original(
             owned_bytes_by_revision={revision_id: payload},
         )
     )
-    genesis_request = make_enactment_genesis_request(
+    return make_enactment_genesis_request(
         tip_pin=_OWNED_ORIGINAL_TIP_PIN,
         base_source_set=base_source_set,
         exact_source_topology=topology,
@@ -3673,7 +3673,65 @@ def compose_owned_whole_work_original(
             else FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
         ),
     )
-    composition = compute_finland_body_fragment_composition(genesis_request)
+
+
+def receive_owned_whole_work_original_scope(
+    *,
+    work_id: str,
+    payload: bytes,
+    source_universe: OriginalEnactmentUniverse | None = None,
+    plain_direct_section_content_profile_id: str | None = None,
+) -> WholeWorkOriginalConsumption:
+    """Receive the owned original's section scope without the programme join.
+
+    ``compose_owned_whole_work_original`` runs the same genesis request through
+    ``compute_finland_body_fragment_composition``, whose original receiver is
+    this same ``consume_whole_work_original`` call. This entry states only what
+    that receiver states about the original: whether every original section is
+    placed and contributed, or the typed reason it withholds.
+
+    The returned receipt therefore carries no source-owned closure, sentence-3
+    observation, programme citation, qualified regime, or checked origin: those
+    are composition products. It is a source-scope admission fact, not the
+    composition receipt, and it mints no cut and no legal answer.
+    """
+    from lawvm.finland.enactment_genesis.compute import (
+        compute_finland_enactment_genesis,
+    )
+
+    request = _owned_whole_work_genesis_request(
+        work_id=work_id,
+        payload=payload,
+        source_universe=source_universe,
+        plain_direct_section_content_profile_id=plain_direct_section_content_profile_id,
+    )
+    return consume_whole_work_original(compute_finland_enactment_genesis(request))
+
+
+def compose_owned_whole_work_original(
+    *,
+    work_id: str,
+    payload: bytes,
+    source_universe: OriginalEnactmentUniverse | None = None,
+    plain_direct_section_content_profile_id: str | None = None,
+) -> WholeWorkOriginalConsumption:
+    """Receive one original from owned bytes through the programme join.
+
+    The section-scope verdict is the one
+    ``receive_owned_whole_work_original_scope`` reports; this entry adds the
+    programme citation and source-owned closure the composition establishes.
+    """
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        compute_finland_body_fragment_composition,
+    )
+
+    request = _owned_whole_work_genesis_request(
+        work_id=work_id,
+        payload=payload,
+        source_universe=source_universe,
+        plain_direct_section_content_profile_id=plain_direct_section_content_profile_id,
+    )
+    composition = compute_finland_body_fragment_composition(request)
     received = composition.whole_work_original
     closure = composition.source_owned_closure
     observation = composition.sentence3_supersession_observation

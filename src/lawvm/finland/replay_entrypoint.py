@@ -1495,8 +1495,36 @@ def compile_checked_dated_whole_work(*, work_id: str, as_of: str) -> Materializa
 
 
 def _read_checked_dated_whole_work(*, request: ReplayXmlRequest) -> _CheckedDatedWholeWork | None:
-    if request.mode != "legal_pit" or not supports_checked_dated_whole_work(request.parent_id):
+    """Attempt one admitted dated whole-work read.
+
+    The reviewed work population keeps its own gate. Every other work must
+    first qualify from its own archived original scope; that decision admits
+    the attempt and never authorizes its value.
+    """
+    if request.mode != "legal_pit":
         return None
+    if not supports_checked_dated_whole_work(request.parent_id):
+        from lawvm.corpus_store import get_corpus_store
+        from lawvm.finland.dated_read_eligibility import (
+            CheckedDatedReadEligibilityDecision,
+            checked_dated_read_eligibility,
+        )
+
+        with closing(get_corpus_store(readonly=True)) as corpus:
+            eligibility = checked_dated_read_eligibility(
+                work_id=request.parent_id,
+                as_of=request.as_of,
+                corpus=corpus,
+            )
+        if eligibility.decision is not CheckedDatedReadEligibilityDecision.ELIGIBLE:
+            logger.info(
+                "Finnish dated read withheld before replay for %s at %s: %s%s",
+                request.parent_id,
+                request.as_of,
+                eligibility.rule_id,
+                "" if eligibility.withhold_reason is None else f" ({eligibility.withhold_reason})",
+            )
+            return None
     result = _attempt_checked_dated_replay(request=request)
     return _receive_checked_dated_whole_work(result, request=request) if result is not None else None
 
