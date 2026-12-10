@@ -120,7 +120,9 @@ def test_bound_cli_selects_amended_section(
     (request,) = process_requests
     assert request.strict_profile is FINLAND_INGESTION_V1
     assert request.amendment_id == "2026/87" and request.replay_mode == "legal_pit"
-    emitted = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
+    assert captured.err == "Replaying 2023/127...\n"
+    emitted = json.loads(captured.out)
     assert emitted["provision_status"] == "selected"
     assert emitted["version"]["effective"] == "2026-01-26"
     assert emitted["resolved_address"]["text"] == section
@@ -177,7 +179,9 @@ def test_bound_cli_withholds_unmatched_installed_write_locator(
 
     monkeypatch.setattr(replay_entrypoint, "_receive_installed_checked_replace_writes", crosswire)
     _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-26")
-    emitted = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
+    assert captured.err == "Replaying 2023/127...\n"
+    emitted = json.loads(captured.out)
     assert emitted["provision_status"] == "selected"
     assert emitted["hashes"]["derived_state_hash"] == _SECTION_4_STATE_HASH
     assert emitted["source"] is None
@@ -199,7 +203,9 @@ def test_bound_cli_keeps_day_before_base_locator(
     (request,) = process_requests
     assert request.strict_profile is FINLAND_INGESTION_V1
     assert request.amendment_id == "2026/87" and request.replay_mode == "legal_pit"
-    emitted = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
+    assert captured.err == "Replaying 2023/127...\n"
+    emitted = json.loads(captured.out)
     assert emitted["provision_status"] == "selected"
     assert emitted["version"]["enacted"] == "2023-01-26"
     assert emitted["source_locator_status"] == "canonical_document_locator"
@@ -216,6 +222,19 @@ def test_bound_cli_keeps_day_before_base_locator(
     _assert_provision_state_commitment(emitted)
     _assert_structured_commitment(emitted)
     assert emitted["hashes"]["derived_state_hash"] == "1b34d520b80f02cee26f94094e4024a1423bcee880d35aac3cae55748f392334"
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_bound_cli_read_without_status_stream_is_silent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _poison_provision_state_predecessors(monkeypatch)
+    payload = resolve_provision_state(
+        statute_id="2023/127", provision="section:4", as_of="2026-01-26",
+        _ordinary_cli_bound_amendment_policy=True,
+    )
+    assert payload["provision_status"] == "selected"
+    assert capsys.readouterr() == ("", "")
 
 
 @pytest.mark.usefixtures("frozen_finlex")
@@ -296,6 +315,7 @@ def test_bound_cli_refuses_changed_source_revision(
     assert refused.value.code == 1
     output = capsys.readouterr()
     assert output.out == ""
+    assert "Replaying 2023/127..." not in output.err
     assert "2023/127 section:4 as of 2026-01-26" in output.err
     assert reason in output.err
     if changed_work == "2026/87":
@@ -909,7 +929,9 @@ def test_bound_cli_withholds_cross_attempt_value_evidence(
 
     monkeypatch.setattr(replay_entrypoint, "replay_xml", crosswire)
     _run_cli(monkeypatch, "provision-state", "2023/127", "--provision", "section:4", "--as-of", "2026-01-26", "--include-ir")
-    payload = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
+    assert "Replaying 2023/127..." not in captured.err
+    payload = json.loads(captured.out)
     if foreign == "output":
         assert len(offered) == 1
     assert payload["provision_status"] == "materialization_unverified"

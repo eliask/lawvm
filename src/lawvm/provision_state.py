@@ -24,6 +24,7 @@ from lawvm.provision_state_response import (
     _build_provision_state_response,
     _checked_permanent_section_refusal,
     _checked_permanent_section_response,
+    _emit_replay_progress,
     _ordinary_checked_section_response,
     _parse_addr,
     build_provision_state_response as build_provision_state_response,
@@ -232,6 +233,7 @@ def resolve_provision_state(
                 statute_id=statute_id, provision=provision,
                 read=_OrdinaryDatedSectionRead(work_id=work_id, instant=as_of, address=address),
                 include_ir=include_ir,
+                status_stream=status_stream,
             )
 
         # Other reads of the reviewed work and the exact repeal use have their
@@ -337,8 +339,7 @@ def _compile_provision_state_runtime(
     )
 
     statute_id = request.parent_id
-    if status_stream is not None:
-        print(f"Replaying {statute_id}...", file=status_stream)
+    _emit_replay_progress(statute_id, status_stream)
     replay_meta: dict[str, Any] = {}
     lo_ops: list[LegalOperation] = []
     master = call_replay_xml(

@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, TYPE_CHECKING, get_args
+from typing import Any, Literal, TextIO, TYPE_CHECKING, get_args
 from collections.abc import Callable, Mapping
 
 from lawvm.corpus_store import statute_url
@@ -245,6 +245,11 @@ def emit_finnish_replay_refusal(args: Any, refusal: ValueError) -> bool:
     else:
         print("Source attribution unavailable for this refusal.", file=sys.stderr)
     return True
+
+
+def _emit_replay_progress(statute_id: str, stream: TextIO | None) -> None:
+    if stream is not None:
+        print(f"Replaying {statute_id}...", file=stream)
 
 
 async def _main(args: Any) -> None:
@@ -2114,6 +2119,7 @@ def _selected_timeline_has_live_content(
 
 def _ordinary_checked_section_response(
     *, statute_id: str, provision: str, read: "_OrdinaryDatedSectionRead", include_ir: bool,
+    status_stream: TextIO | None,
 ) -> dict[str, Any]:
     """Project the reviewed ordinary caller's checked value and optional attribution."""
     from lawvm.core.selected_legal_state_cut import (
@@ -2167,12 +2173,15 @@ def _ordinary_checked_section_response(
     else:
         committed_locator = checked_replace_source_locator_provider(result.products, checked.run_account.source_read_results)
     assert outcome.value.title is not None  # Core checked the retained original title.
-    return _render_checked_permanent_section(
+    payload = _render_checked_permanent_section(
         statute_id=statute_id, provision=provision, address=address, as_of=as_of, include_ir=include_ir,
         account=accepted.account, selection=accepted.selection, disposition=accepted.value_disposition,
         title=outcome.value.title.text, base=subject.base,
         source_xml=source_xml, committed_locator=committed_locator,
     )
+    # Keep checked refusals on the diagnostic path, without a progress line.
+    _emit_replay_progress(statute_id, status_stream)
+    return payload
 
 
 def _checked_permanent_section_response(
