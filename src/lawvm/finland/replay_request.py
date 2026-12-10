@@ -156,7 +156,11 @@ class _OrdinaryDatedSectionRead:
             # The pinned original's §9 commences on this date; earlier queries
             # require a negative-state projection outside this CLI cutover.
             and instant >= "2023-01-31"
-            and address.path in ((("section", "3"),), (("section", "4"),))
+            and (
+                address.path in ((("section", "3"),), (("section", "4"),))
+                # Qualify the retained original at the checked 2026/87 transition.
+                or (instant == "2026-01-26" and address.path == (("section", "1"),))
+            )
             and address == LegalAddress(path=address.path)
         )
 

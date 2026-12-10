@@ -147,6 +147,40 @@ def test_bound_cli_selects_amended_section(
 
 
 @pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("ir_flags", [(), ("--include-ir",)], ids=["text", "ir"])
+def test_bound_cli_selects_retained_section_from_checked_amended_work(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    dated_replay_requests: list[ReplayXmlRequest],
+    ir_flags: tuple[str, ...],
+) -> None:
+    _poison_provision_state_predecessors(monkeypatch)
+    _run_cli(monkeypatch, "provision-state", "2023/127", "--provision", "section:1", "--as-of", "2026-01-26", *ir_flags)
+    (replay,) = dated_replay_requests
+    assert (replay.parent_id, replay.mode, replay.as_of) == ("2023/127", "legal_pit", "2026-01-26")
+    captured = capsys.readouterr()
+    assert captured.err == "Replaying 2023/127...\n"
+    payload = json.loads(captured.out)
+    assert payload["provision_status"] == "selected"
+    assert payload["resolved_address"]["text"] == "section:1"
+    assert payload["version"]["effective"] == "2023-01-31"
+    assert payload["version"]["enacted"] == "2023-01-26"
+    assert payload["text"]["rendered"] == _archived_section_wording("2023/127")["1"]
+    assert payload["materialization_integrity"]["value_disposition"] == "equal_no_substitution"
+    locator = payload["source_locator"]
+    assert locator["document_uri"] == "finlex://sd/2023/127/fin/main.xml"
+    assert locator["artifact_digest"] == "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
+    assert locator["detail"]["source_xml_eid"] == "sec_1"
+    assert locator["byte_span"] == [3843, 5138]
+    _assert_provision_state_commitment(payload)
+    assert payload["hashes"]["derived_state_hash"] == "ce08061f31146e3c6d6af9f865b637dea7a2caf5672a34e195e86befcf209256"
+    if ir_flags:
+        _assert_structured_commitment(payload)
+    else:
+        assert "ir" not in payload
+
+
+@pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize("defect", ["sibling", "duplicate", "missing_read", "changed_revision"])
 def test_bound_cli_withholds_unmatched_installed_write_locator(
     monkeypatch: pytest.MonkeyPatch,
@@ -288,12 +322,15 @@ def test_bound_cli_locates_ordinary_checked_replacement(
 
 
 @pytest.mark.usefixtures("frozen_finlex")
-@pytest.mark.parametrize("changed_work", ["2023/127", "2026/87"], ids=["original", "amendment"])
+@pytest.mark.parametrize(("changed_work", "section"), [
+    ("2023/127", "section:4"), ("2026/87", "section:4"), ("2026/87", "section:1"),
+], ids=["original", "amendment", "amendment-for-retained-section"])
 def test_bound_cli_refuses_changed_source_revision(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     process_requests: list[ProcessAmendmentRequest],
     changed_work: str,
+    section: str,
 ) -> None:
     _poison_provision_state_predecessors(monkeypatch)
     read_source = TransparentCorpusStore._read_source_bytes
@@ -311,12 +348,12 @@ def test_bound_cli_refuses_changed_source_revision(
         else "parent_source_terminal_unresolved:source_terminals[0]"
     )
     with pytest.raises(SystemExit) as refused:
-        _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-26")
+        _run_cli(monkeypatch, "provision-state", "2023/127", "--provision", section, "--as-of", "2026-01-26", "--include-ir")
     assert refused.value.code == 1
     output = capsys.readouterr()
     assert output.out == ""
     assert "Replaying 2023/127..." not in output.err
-    assert "2023/127 section:4 as of 2026-01-26" in output.err
+    assert f"2023/127 {section} as of 2026-01-26" in output.err
     assert reason in output.err
     if changed_work == "2026/87":
         assert "Sources cited by replay checks: 2026/87 (unresolved)" in output.err
@@ -945,6 +982,8 @@ def test_bound_cli_withholds_cross_attempt_value_evidence(
 @pytest.mark.parametrize(("section", "day", "status"), [
     ("section:4", "2023-01-30", "absent"),
     ("section:99", "2026-01-26", "address_not_found"),
+    ("section:1", "2026-01-25", "selected"),
+    ("section:1", "2026-01-27", "selected"),
 ])
 def test_bound_cli_positive_cut_excludes_unqualified_requests(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], section: str, day: str, status: str,
