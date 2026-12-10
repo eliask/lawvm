@@ -137,6 +137,30 @@ class _StockSectionRead:
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class _OrdinaryDatedSectionRead:
+    """One ordinary CLI selector, carried to the checked cut as attempt identity."""
+
+    work_id: str
+    instant: str
+    address: "LegalAddress"
+
+    @staticmethod
+    def covers(work_id: str, instant: str, address: "LegalAddress") -> bool:
+        """The positive whole-section relation qualified for ordinary provision-state."""
+        from lawvm.core.ir import LegalAddress
+        from lawvm.finland.compiler_source_selection.requirement import FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
+
+        return (
+            work_id == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id
+            # The pinned original's §9 commences on this date; earlier queries
+            # require a negative-state projection outside this CLI cutover.
+            and instant >= "2023-01-31"
+            and address.path in ((("section", "3"),), (("section", "4"),))
+            and address == LegalAddress(path=address.path)
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class ReplayXmlRequest:
     """Semantic/control inputs for replaying one Finnish statute."""
@@ -183,6 +207,8 @@ class ReplayXmlRequest:
     _ordinary_repeal_read: OrdinaryRepealRead | None = None
     # Dated whole-work read intent, checked against the selected amendment use.
     _dated_whole_work_amendment_policy: bool = False
+    # Dated provision-state intent; only the reviewed amendment-use check grants a profile.
+    _ordinary_dated_section_read: _OrdinaryDatedSectionRead | None = None
     # The stock section reader also needs an original-source decision before selection.
     _stock_section_read: _StockSectionRead | None = None
 
@@ -319,6 +345,7 @@ class ResolvedReplayXmlCall:
     _ordinary_cli_bound_amendment_policy: bool = False
     _ordinary_repeal_read: OrdinaryRepealRead | None = None
     _dated_whole_work_amendment_policy: bool = False
+    _ordinary_dated_section_read: _OrdinaryDatedSectionRead | None = None
     _stock_section_read: _StockSectionRead | None = None
 
 
@@ -595,6 +622,7 @@ def resolve_replay_xml_request(
         _ordinary_cli_bound_amendment_policy=request._ordinary_cli_bound_amendment_policy,
         _ordinary_repeal_read=request._ordinary_repeal_read,
         _dated_whole_work_amendment_policy=request._dated_whole_work_amendment_policy,
+        _ordinary_dated_section_read=request._ordinary_dated_section_read,
         _stock_section_read=request._stock_section_read,
         corpus=request.corpus,
         quiet=request.quiet,

@@ -89,7 +89,7 @@ if TYPE_CHECKING:
         _CheckedPermanentSectionMiss,
     )
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
-    from lawvm.finland.replay_request import _StockSectionRead
+    from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead
 
 
 SCHEMA = "lawvm.provision_state.v1"
@@ -2109,6 +2109,69 @@ def _selected_timeline_has_live_content(
         as_of=as_of,
         query_type=query_type,
         territory=territory,
+    )
+
+
+def _ordinary_checked_section_response(
+    *, statute_id: str, provision: str, read: "_OrdinaryDatedSectionRead", include_ir: bool,
+) -> dict[str, Any]:
+    """Project the reviewed ordinary caller's checked value and optional attribution."""
+    from lawvm.core.selected_legal_state_cut import (
+        CheckedPermanentMaterializationRefusal,
+        _account_checked_permanent_cut,
+        _verify_checked_permanent_section_account,
+    )
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole
+    from lawvm.finland.checked_permanent_section_read import (
+        CheckedPermanentSectionUnavailable,
+        _checked_section_winner,
+    )
+    from lawvm.finland.replay_entrypoint import _attempt_checked_dated_replay, _receive_checked_dated_whole_work
+    from lawvm.finland.replay_products import checked_replace_source_locator_provider
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    work_id, as_of, address = read.work_id, read.instant, read.address
+    request = ReplayXmlRequest(
+        parent_id=work_id, mode="legal_pit", as_of=as_of, quiet=True,
+        _ordinary_cli_bound_amendment_policy=True, _ordinary_dated_section_read=read,
+    )
+    try:
+        result = _attempt_checked_dated_replay(request=request)
+        checked = _receive_checked_dated_whole_work(result, request=request) if result is not None else None
+        if checked is None or result is None:
+            raise CheckedPermanentSectionUnavailable("checked_dated_cut_unavailable")
+        selected_request, outcome = checked.request, checked.selection
+        subject = selected_request.receiving_subject
+        assert subject is not None  # The dated receiver checked the exact history binding.
+        loci = [row for row in outcome.cut.loci if row.address == address]
+        section, output = _checked_section_winner(
+            loci, subject.compiled.finish_bundle.produced_version_population.rows, outcome.value.body,
+        )
+        accepted = _verify_checked_permanent_section_account(
+            selected_request, outcome, address=address, output=output, section=section,
+            candidate=_account_checked_permanent_cut(selected_request, outcome),
+        )
+    except (CheckedPermanentSectionUnavailable, CheckedPermanentMaterializationRefusal) as refusal:
+        return _checked_permanent_section_refusal(
+            statute_id=statute_id, work_id=work_id, provision=provision,
+            address=address, as_of=as_of, include_ir=include_ir, refusal=refusal,
+        )
+
+    # Attribution derives from this attempt's captured original or installed write.
+    # Its unavailability does not contradict the separately verified value.
+    source_xml = None
+    committed_locator = None
+    if output.output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED:
+        def source_xml(source_work: str) -> bytes | None:
+            return checked.main_original.owned_bytes if source_work == work_id else None
+    else:
+        committed_locator = checked_replace_source_locator_provider(result.products, checked.run_account.source_read_results)
+    assert outcome.value.title is not None  # Core checked the retained original title.
+    return _render_checked_permanent_section(
+        statute_id=statute_id, provision=provision, address=address, as_of=as_of, include_ir=include_ir,
+        account=accepted.account, selection=accepted.selection, disposition=accepted.value_disposition,
+        title=outcome.value.title.text, base=subject.base,
+        source_xml=source_xml, committed_locator=committed_locator,
     )
 
 

@@ -132,7 +132,7 @@ if TYPE_CHECKING:
         OriginalSourceScopeRequest,
     )
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
-    from lawvm.finland.replay_request import _StockSectionRead
+    from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead
     from lawvm.finland.statute import StatuteContext
 
 
@@ -361,6 +361,7 @@ class _CheckedDatedCutCustody:
     context: "StatuteContext"
     original: "CapturedOriginalAbsenceAssessment"
     original_origin: "CheckedFinlandBaseOrigin | None"
+    ordinary_dated_section_read: "_OrdinaryDatedSectionRead | None" = None
     stock_section_read: "_StockSectionRead | None" = None
     stock_source_binding: TransparentFamilyAssemblyBinding | None = None
 

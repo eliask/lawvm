@@ -120,7 +120,7 @@ if TYPE_CHECKING:
         GenesisBaseSeedLocusCrosswalk,
         GenesisBaseSeedProjectionReceipt,
     )
-    from lawvm.finland.replay_request import _StockSectionRead
+    from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead
     from lawvm.finland.statute import StatuteContext
 
 
@@ -236,6 +236,7 @@ class ReplayProductAssemblyRequest:
     # receiving cut.  It is not a wire/root field or a serving permit.
     base: IRStatute | None = None
     allow_base_source_corrections: bool | None = None
+    ordinary_dated_section_read: "_OrdinaryDatedSectionRead | None" = None
     stock_section_read: "_StockSectionRead | None" = None
 
 
@@ -727,6 +728,8 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         dated_custody = evaluation._checked_dated_cut_custody
         if read is not None and dated_custody is not None:
             dated_custody = replace(dated_custody, stock_section_read=read, stock_source_binding=expected_binding)
+        if request.ordinary_dated_section_read is not None and dated_custody is not None:
+            dated_custody = replace(dated_custody, ordinary_dated_section_read=request.ordinary_dated_section_read)
         if (
             private_products is not None
             and evaluation.selected_legal_state_present
@@ -864,6 +867,10 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             served_products._checked_original_fixed_term_expiry = checked_original_expiry
             return served_products
     refuse_protected_transparent_family_assembly(evaluation)
+    if request.ordinary_dated_section_read is not None:
+        from lawvm.finland.checked_permanent_section_read import CheckedPermanentSectionUnavailable
+
+        raise CheckedPermanentSectionUnavailable(evaluation.reason_code)
     parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
     parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []
     try:

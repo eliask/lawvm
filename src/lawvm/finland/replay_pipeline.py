@@ -2102,6 +2102,7 @@ def execute_replay_plan(
     retain_history_composition_process_evidence: bool = False,
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = (),
     _ordinary_cli_bound_amendment_policy: bool = False,
+    _ordinary_dated_amendment_policy: bool = False,
     _dated_whole_work_amendment_policy: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
@@ -3059,8 +3060,8 @@ def execute_replay_plan(
         )
         amendment_strict_profile = strict_profile
         provision_cli = (
-            _ordinary_cli_bound_amendment_policy
-            and plan.replay_mode == "official_consolidation"
+            (_ordinary_cli_bound_amendment_policy and plan.replay_mode == "official_consolidation")
+            or (_ordinary_dated_amendment_policy and plan.replay_mode == "legal_pit")
         )
         dated_whole_work_read = (
             _dated_whole_work_amendment_policy and plan.replay_mode == "legal_pit"

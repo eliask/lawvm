@@ -77,6 +77,19 @@ def process_requests(monkeypatch: pytest.MonkeyPatch) -> list[ProcessAmendmentRe
     return requests
 
 
+@pytest.fixture
+def dated_replay_requests(monkeypatch: pytest.MonkeyPatch) -> list[ReplayXmlRequest]:
+    calls: list[ReplayXmlRequest] = []
+    replay = replay_entrypoint.replay_xml
+
+    def observe(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        calls.append(request)
+        return replay(request=request, sinks=sinks)
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", observe)
+    return calls
+
+
 def _dated_section(monkeypatch: pytest.MonkeyPatch, statute: str, section: str, date: str) -> None:
     monkeypatch.setattr(
         "sys.argv", ["lawvm", "provision-state", statute, "--provision", section, "--as-of", date],
@@ -96,17 +109,24 @@ def test_bound_cli_selects_amended_section(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     process_requests: list[ProcessAmendmentRequest],
+    dated_replay_requests: list[ReplayXmlRequest],
     section: str,
     state_hash: str,
 ) -> None:
-    _dated_section(monkeypatch, "2023/127", section, "2026-01-26")
+    _poison_provision_state_predecessors(monkeypatch)
+    _run_cli(monkeypatch, "provision-state", "2023/127", "--provision", section, "--as-of", "2026-01-26", "--include-ir")
+    (replay,) = dated_replay_requests
+    assert (replay.parent_id, replay.mode, replay.as_of) == ("2023/127", "legal_pit", "2026-01-26")
     (request,) = process_requests
     assert request.strict_profile is FINLAND_INGESTION_V1
-    assert request.amendment_id == "2026/87"
+    assert request.amendment_id == "2026/87" and request.replay_mode == "legal_pit"
     emitted = json.loads(capsys.readouterr().out)
     assert emitted["provision_status"] == "selected"
     assert emitted["version"]["effective"] == "2026-01-26"
     assert emitted["resolved_address"]["text"] == section
+    assert " ".join(emitted["text"]["rendered"].split()) == _archived_section_wording("2026/87")[section[-1]]
+    _assert_provision_state_commitment(emitted)
+    _assert_structured_commitment(emitted)
     if section == "section:4":
         text = emitted["text"]["rendered"]
         assert "enintään 25 prosenttia" in text and "1384/2022" not in text
@@ -131,6 +151,7 @@ def test_bound_cli_withholds_unmatched_installed_write_locator(
     capsys: pytest.CaptureFixture[str],
     defect: str,
 ) -> None:
+    _poison_provision_state_predecessors(monkeypatch)
     receive = replay_entrypoint._receive_installed_checked_replace_writes
 
     def crosswire(receiving, parent_check, source_reads):
@@ -168,8 +189,16 @@ def test_bound_cli_withholds_unmatched_installed_write_locator(
 def test_bound_cli_keeps_day_before_base_locator(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+    dated_replay_requests: list[ReplayXmlRequest],
 ) -> None:
-    _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-25")
+    _poison_provision_state_predecessors(monkeypatch)
+    _run_cli(monkeypatch, "provision-state", "2023/127", "--provision", "section:4", "--as-of", "2026-01-25", "--include-ir")
+    (replay,) = dated_replay_requests
+    assert (replay.parent_id, replay.mode, replay.as_of) == ("2023/127", "legal_pit", "2026-01-25")
+    (request,) = process_requests
+    assert request.strict_profile is FINLAND_INGESTION_V1
+    assert request.amendment_id == "2026/87" and request.replay_mode == "legal_pit"
     emitted = json.loads(capsys.readouterr().out)
     assert emitted["provision_status"] == "selected"
     assert emitted["version"]["enacted"] == "2023-01-26"
@@ -179,6 +208,14 @@ def test_bound_cli_keeps_day_before_base_locator(
     assert locator["artifact_kind"] == "base_statute_xml"
     assert locator["byte_span"] == [6863, 7921]
     assert " ".join(emitted["text"]["rendered"].split()) == _archived_section_wording("2023/127")["4"]
+    with closing(get_corpus_store(readonly=True)) as store:
+        raw = store.read_source("2023/127")
+    assert raw is not None and sha256(raw).hexdigest() == locator["artifact_digest"]
+    start, end = locator["byte_span"]
+    assert ElementTree.fromstring(raw[start:end]).get("eId") == "sec_4"
+    _assert_provision_state_commitment(emitted)
+    _assert_structured_commitment(emitted)
+    assert emitted["hashes"]["derived_state_hash"] == "1b34d520b80f02cee26f94094e4024a1423bcee880d35aac3cae55748f392334"
 
 
 @pytest.mark.usefixtures("frozen_finlex")
@@ -239,6 +276,7 @@ def test_bound_cli_refuses_changed_source_revision(
     process_requests: list[ProcessAmendmentRequest],
     changed_work: str,
 ) -> None:
+    _poison_provision_state_predecessors(monkeypatch)
     read_source = TransparentCorpusStore._read_source_bytes
 
     def read_changed(self: TransparentCorpusStore, sid: str, lang: str = "fin") -> bytes | None:
@@ -751,10 +789,15 @@ def _assert_provision_state_commitment(payload):
     assert sha256(encoded).hexdigest() == payload["hashes"]["derived_state_hash"]
 
 
+def _assert_structured_commitment(payload):
+    preimage = json.dumps(payload["ir"], ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode()
+    assert sha256(preimage).hexdigest() == payload["hashes"]["structured_content_hash"]
+
+
 def _poison_provision_state_predecessors(monkeypatch: pytest.MonkeyPatch) -> None:
     def forbid(name: str):
         def fail(*args, **kwargs):
-            pytest.fail(f"stock checked read fell through to the predecessor entry point {name}")
+            pytest.fail(f"checked read fell through to the predecessor entry point {name}")
 
         return fail
 
@@ -774,10 +817,122 @@ def _poison_provision_state_predecessors(monkeypatch: pytest.MonkeyPatch) -> Non
         "lawvm.provision_state_response._materialized_payload_version",
         forbid("_materialized_payload_version"),
     )
+    monkeypatch.setattr("lawvm.provision_state_response.materialize_pit_ex", forbid("materialize_pit_ex"))
     monkeypatch.setattr(
         "lawvm.provision_state_response.resolve_address_for_query",
         forbid("resolve_address_for_query"),
     )
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_ordinary_checked_profile_does_not_authorize_unprofiled_replay(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        _run_cli(monkeypatch, "replay", "2023/127", "--as-of", "2026-01-26", "--json")
+    assert refused.value.code == 1
+    emitted = capsys.readouterr()
+    assert emitted.out == ""
+    assert "parent_source_terminal_unresolved:source_terminals[0]" in emitted.err
+    assert "Sources cited by replay checks: 2026/87 (unresolved)" in emitted.err
+    (request,) = process_requests
+    assert request.amendment_id == "2026/87" and request.replay_mode == "legal_pit"
+    assert request.strict_profile is None
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_bound_cli_profile_does_not_replace_an_explicit_override(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    process_requests: list[ProcessAmendmentRequest],
+) -> None:
+    _poison_provision_state_predecessors(monkeypatch)
+    replay = replay_entrypoint.replay_xml
+
+    def override(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        assert request._ordinary_dated_section_read is not None
+        return replay(request=replace(request, strict_profile=FINLAND_DATED_WHOLE_WORK_SHOW_V1), sinks=sinks)
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", override)
+    _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-26")
+    (request,) = process_requests
+    assert request.strict_profile is FINLAND_DATED_WHOLE_WORK_SHOW_V1
+    emitted = json.loads(capsys.readouterr().out)
+    assert emitted["provision_status"] == "materialization_unverified"
+    assert emitted["version"] is emitted["selection"] is emitted["source_locator"] is None
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("foreign", ["attempt", "cut", "history", "output"])
+def test_bound_cli_withholds_cross_attempt_value_evidence(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], foreign: str,
+) -> None:
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
+    from lawvm.finland import checked_permanent_section_read as sections
+
+    _poison_provision_state_predecessors(monkeypatch)
+    replay = replay_entrypoint.replay_xml
+    winner = sections._checked_section_winner
+    foreign_outputs: tuple[TimelineProducedVersionRow, ...] = ()
+    offered: list[TimelineProducedVersionRow] = []
+
+    def crosswire(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        nonlocal foreign_outputs
+        intent = request._ordinary_dated_section_read
+        assert intent is not None
+        current = replay(request=request, sinks=sinks)
+        other = replay(request=replace(request, _ordinary_dated_section_read=replace(intent)), sinks=sinks)
+        current_cut, other_cut = current.products.selected_legal_state, other.products.selected_legal_state
+        assert current_cut is not None and current_cut.cut is not None and other_cut is not None
+        assert other_cut.cut is not None and current_cut.cut.cut_root == other_cut.cut.cut_root
+        assert current_cut is not other_cut
+        if foreign == "attempt":
+            return other
+        if foreign == "cut":
+            return replace(current, products=replace(current.products, selected_legal_state=other_cut))
+        other_history = other.products.verified_parent_receiving_subject
+        assert other_history is not None and other_history is not current.products.verified_parent_receiving_subject
+        if foreign == "history":
+            return replace(current, products=replace(current.products, verified_parent_receiving_subject=other_history))
+        foreign_outputs = other_history.compiled.finish_bundle.produced_version_population.rows
+        return current
+
+    def offer_other_output(loci, outputs, body):
+        section, local = winner(loci, outputs, body)
+        (output,) = (row for row in foreign_outputs if row.output_key == local.output_key)
+        assert output is not local
+        offered.append(output)
+        return section, output
+
+    if foreign == "output":
+        monkeypatch.setattr(sections, "_checked_section_winner", offer_other_output)
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", crosswire)
+    _run_cli(monkeypatch, "provision-state", "2023/127", "--provision", "section:4", "--as-of", "2026-01-26", "--include-ir")
+    payload = json.loads(capsys.readouterr().out)
+    if foreign == "output":
+        assert len(offered) == 1
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is payload["selection"] is payload["source_locator"] is payload["ir"] is None
+    assert payload["text"] == {"available": False, "rendered": ""}
+    assert payload["materialization_integrity"]["value_disposition"] == "withheld"
+    _assert_provision_state_commitment(payload)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("section", "day", "status"), [
+    ("section:4", "2023-01-30", "absent"),
+    ("section:99", "2026-01-26", "address_not_found"),
+])
+def test_bound_cli_positive_cut_excludes_unqualified_requests(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], section: str, day: str, status: str,
+) -> None:
+    def forbid_positive_read(**kwargs):
+        pytest.fail("a request outside the reviewed positive section scope entered the checked route")
+
+    monkeypatch.setattr(provision_state, "_ordinary_checked_section_response", forbid_positive_read)
+    _dated_section(monkeypatch, "2023/127", section, day)
+    assert json.loads(capsys.readouterr().out)["provision_status"] == status
 
 
 @pytest.mark.usefixtures("frozen_finlex")

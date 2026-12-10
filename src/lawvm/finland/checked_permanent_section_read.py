@@ -13,6 +13,7 @@ from lawvm.core.selected_legal_state_cut import (
     BaseOriginUnavailable,
     CandidateDisposition,
     CheckedBaseLegalState,
+    CutLocus,
     LocusOutcome,
     _check_selected_legal_state_admitted,
 )
@@ -258,6 +259,21 @@ class _CheckedPermanentSectionMiss:
     migration_events: tuple[MigrationEvent, ...]
 
 
+def _checked_section_winner(
+    loci: list[CutLocus], outputs: tuple[TimelineProducedVersionRow, ...], body: IRNode,
+) -> tuple[IRNode, TimelineProducedVersionRow]:
+    """Retrieve the cut's output and node for the independent Core check."""
+    if len(loci) != 1:
+        raise CheckedPermanentSectionUnavailable("checked_section_locus_unavailable")
+    winner_ids = [row.output_occurrence_id for row in loci[0].candidates
+                  if row.disposition is CandidateDisposition.ELIGIBLE_SELECTED]
+    winners = [row for row in outputs if row.output_key.key_root in winner_ids]
+    section = resolve(body, loci[0].address.path)
+    if len(winner_ids) != 1 or len(winners) != 1 or section is None:
+        raise CheckedPermanentSectionUnavailable("checked_section_winner_unavailable")
+    return section, winners[0]
+
+
 def _project_checked_permanent_section(
     result: ReplayResult, *, request: ReplayXmlRequest, address: LegalAddress,
 ) -> CheckedPermanentSectionProjection | _CheckedPermanentSectionMiss | OutsidePermanentSectionProfile:
@@ -350,17 +366,8 @@ def _project_checked_permanent_section(
         ):
             raise CheckedPermanentSectionUnavailable("checked_permanent_read_custody_unavailable")
         return _CheckedPermanentSectionMiss(read=read, custody=custody, migration_events=result.products.migration_events)
-    if len(loci) != 1:
-        raise CheckedPermanentSectionUnavailable("checked_section_locus_unavailable")
-
-    locus = loci[0]
-    winner_ids = {row.output_occurrence_id for row in locus.candidates
-                  if row.disposition is CandidateDisposition.ELIGIBLE_SELECTED}
-    winners = [row for row in outputs if row.output_key.key_root in winner_ids]
-    section = resolve(read.selection.value.body, address.path)
-    if len(winner_ids) != 1 or len(winners) != 1 or section is None:
-        raise CheckedPermanentSectionUnavailable("checked_section_winner_unavailable")
-    output = winners[0]
+    section, output = _checked_section_winner(loci, outputs, read.selection.value.body)
+    (locus,) = loci
     if output.address != address or output.final_version.content != section:
         raise CheckedPermanentSectionUnavailable("checked_section_winner_disagrees_with_body")
 

@@ -24,6 +24,7 @@ from lawvm.provision_state_response import (
     _build_provision_state_response,
     _checked_permanent_section_refusal,
     _checked_permanent_section_response,
+    _ordinary_checked_section_response,
     _parse_addr,
     build_provision_state_response as build_provision_state_response,
     invalid_query_payload,
@@ -224,10 +225,17 @@ def resolve_provision_state(
             _is_direct_section,
         )
         from lawvm.finland.replay_entrypoint import supports_checked_dated_whole_work
-        from lawvm.finland.replay_request import _StockSectionRead
+        from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead
 
-        # The existing protected amendment and exact repeal policies own their
-        # stock uses, including their disjoint-request and refusal behavior.
+        if str(address) == provision and _OrdinaryDatedSectionRead.covers(work_id, as_of, address):
+            return _ordinary_checked_section_response(
+                statute_id=statute_id, provision=provision,
+                read=_OrdinaryDatedSectionRead(work_id=work_id, instant=as_of, address=address),
+                include_ir=include_ir,
+            )
+
+        # Other reads of the reviewed work and the exact repeal use have their
+        # own compatibility policies, outside stock section admission.
         if (
             _is_direct_section(address) and work_id != ORDINARY_REPEAL_PARENT
             and not supports_checked_dated_whole_work(work_id)

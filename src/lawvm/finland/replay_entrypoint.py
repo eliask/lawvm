@@ -599,6 +599,19 @@ def replay_xml(
             else None
         )
 
+        ordinary_dated_read = replay_call._ordinary_dated_section_read
+        if not (
+            ordinary_dated_read is not None
+            and replay_call._ordinary_cli_bound_amendment_policy
+            and not replay_call._dated_whole_work_amendment_policy
+            and replay_call._stock_section_read is None and replay_call._ordinary_repeal_read is None
+            and mode == "legal_pit" and as_of and build_full_products and not stop_before
+            and strict_profile is None and expression_lane is None and oracle_selector is None
+            and ordinary_dated_read.work_id == parent_id and ordinary_dated_read.instant == as_of
+            and ordinary_dated_read.covers(parent_id, as_of, ordinary_dated_read.address)
+        ):
+            ordinary_dated_read = None
+
         try:
             replay_fold_state = execute_replay_plan(
                 plan,
@@ -618,6 +631,7 @@ def replay_xml(
                     and not as_of
                     and not stop_before
                 ),
+                _ordinary_dated_amendment_policy=ordinary_dated_read is not None,
                 _dated_whole_work_amendment_policy=(
                     replay_call._dated_whole_work_amendment_policy
                     and mode == "legal_pit"
@@ -731,6 +745,7 @@ def replay_xml(
                     parent_composition_receiving_input=(
                         signals.parent_receiving_input
                     ),
+                    ordinary_dated_section_read=ordinary_dated_read,
                     stock_section_read=replay_call._stock_section_read,
                     transparent_family_expected_binding=(
                         replay_call.transparent_family_expected_binding
@@ -1582,6 +1597,12 @@ def _attempt_checked_dated_replay(*, request: ReplayXmlRequest) -> ReplayResult 
         FinlandParentCompositionReceivingOutcomeRefusal,
         FinlandParentCompositionProcessAbort,
     ) as refusal:
+        if request._ordinary_dated_section_read is not None and isinstance(refusal, (
+            TransparentDirectSectionFamilyAssemblyRefusal,
+            FinlandParentCompositionReceivingRefusal,
+            FinlandParentCompositionReceivingOutcomeRefusal,
+        )):
+            raise
         if request._stock_section_read is not None and _is_stock_parent_composition_diagnostic(refusal):
             raise
         logger.info("Finnish dated read withheld for %s at %s: %s", request.parent_id, request.as_of, refusal)
@@ -1607,6 +1628,7 @@ def _receive_checked_dated_whole_work(
     if (
         type(selection) is not MaterializationCompleted
         or custody is None
+        or custody.ordinary_dated_section_read is not request._ordinary_dated_section_read
         or custody.outcome is not selection
         or custody.request is not selected_request
         or custody.context is not result.ctx
