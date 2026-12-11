@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
     from lawvm.finland.transparent_direct_section_family_assembly import (
+        _CheckedDatedCutCustody,
         TransparentFamilyAssemblyBinding,
     )
 
@@ -147,6 +148,13 @@ def _covers_fixed_term_section(work_id: str, instant: str, address: "LegalAddres
     )
 
 
+@dataclass(slots=True)
+class _ConditionedOriginalCustody:
+    """The producer's completed cut, held apart from the replay return."""
+
+    cut: "_CheckedDatedCutCustody | None" = field(default=None, init=False)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class _OrdinaryDatedSectionRead:
     """One ordinary CLI selector, carried to the checked cut as attempt identity."""
@@ -154,6 +162,9 @@ class _OrdinaryDatedSectionRead:
     work_id: str
     instant: str
     address: "LegalAddress"
+    _conditioned_original: _ConditionedOriginalCustody = field(
+        default_factory=_ConditionedOriginalCustody, init=False, repr=False,
+    )
 
     @property
     def requires_fixed_term_proof(self) -> bool:

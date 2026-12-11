@@ -504,13 +504,14 @@ def _require_checked_conditioned_original(
     """
     origin, receiving = read.original_origin, read.request.receiving_subject
     assert origin is not None and receiving is not None  # The dated receiver checked both.
-    custody = result.products._checked_dated_cut_custody
-    receipt = result.products.genesis_base_seed_projection_receipt
+    custody = intent._conditioned_original.cut
     if (
-        custody is None or custody.ordinary_dated_section_read is not intent
-        or receipt is None or receipt is not custody.original_condition_receipt
-        or receipt.input_account_root != receiving.compiled.input_account.account_root
+        custody is None or custody is not result.products._checked_dated_cut_custody
+        or custody.request is not read.request or custody.outcome is not read.selection
     ):
+        raise CheckedPermanentSectionUnavailable("checked_condition_genesis_custody_unavailable")
+    receipt = custody.original_condition_receipt
+    if receipt is None or receipt is not result.products.genesis_base_seed_projection_receipt:
         raise CheckedPermanentSectionUnavailable("checked_condition_genesis_custody_unavailable")
     crosswalk = receipt._condition_crosswalk
     account = crosswalk._condition_account if crosswalk is not None else None

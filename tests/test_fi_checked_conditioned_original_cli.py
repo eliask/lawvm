@@ -76,6 +76,7 @@ def test_conditioned_original_matches_compatibility_without_using_it(
     intent = request._ordinary_dated_section_read
     custody = result.products._checked_dated_cut_custody
     assert intent is not None and custody is not None and custody.ordinary_dated_section_read is intent
+    assert intent._conditioned_original.cut is custody
     assert (intent.work_id, intent.instant, intent.address) == (_WORK, _DATE, _SECTION)
     receipt, origin = custody.original_condition_receipt, custody.original_origin
     assert receipt is result.products.genesis_base_seed_projection_receipt and receipt is not None
@@ -118,25 +119,29 @@ def test_conditioned_original_matches_compatibility_without_using_it(
 
 def _assert_withheld(capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
-    assert captured.err == ""
     payload = loads(captured.out)
     assert payload["provision_status"] == "materialization_unverified"
     assert payload["version"] is payload["selection"] is payload["source_locator"] is payload["ir"] is None
     assert payload["text"] == {"available": False, "rendered": ""}
     assert payload["materialization_integrity"]["value_disposition"] == "withheld"
+    assert captured.err == ""
     _assert_provision_state_commitment(payload)
 
 
 @pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize(("attack", "reason"), [
-    ("missing", "checked_condition_population_unavailable"),
-    ("span", "checked_condition_wording_scope_unavailable"),
-    ("revision", "checked_condition_revision_unavailable"),
+    ("missing", "checked_condition_genesis_custody_unavailable"),
+    ("span", "checked_condition_genesis_custody_unavailable"),
+    ("revision", "checked_condition_genesis_custody_unavailable"),
     ("foreign_receipt", "checked_condition_genesis_custody_unavailable"),
-    ("origin", "checked_condition_origin_custody_unavailable"),
+    ("detached_receipt", "checked_condition_genesis_custody_unavailable"),
+    ("foreign_condition_account", "checked_condition_genesis_custody_unavailable"),
+    ("detached_cut", "checked_condition_genesis_custody_unavailable"),
+    ("missing_producer_custody", "checked_condition_genesis_custody_unavailable"),
+    ("origin", "checked_condition_genesis_custody_unavailable"),
     ("selector", "checked_dated_cut_unavailable"),
     ("winner", "checked_permanent_target_occurrence"),
-    ("expiry", "checked_condition_population_unavailable"),
+    ("expiry", "checked_condition_genesis_custody_unavailable"),
 ])
 def test_conditioned_original_withholds_unbound_or_material_evidence(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], attack: str, reason: str,
@@ -157,13 +162,21 @@ def test_conditioned_original_withholds_unbound_or_material_evidence(
         products = result.products
         custody, receipt = products._checked_dated_cut_custody, products.genesis_base_seed_projection_receipt
         assert custody is not None and receipt is not None and receipt._condition_crosswalk is not None
+        if attack == "missing_producer_custody":
+            intent = request._ordinary_dated_section_read
+            assert intent is not None and intent._conditioned_original.cut is custody
+            intent._conditioned_original.cut = None
+            return result
         if attack == "selector":
             intent = custody.ordinary_dated_section_read
             assert intent is not None
             custody = replace(custody, ordinary_dated_section_read=replace(intent, address=LegalAddress(path=(("section", "1"),))))
             return replace(result, products=replace(products, _checked_dated_cut_custody=custody))
         if attack == "foreign_receipt":
-            donor = replay(request=request, sinks=sinks).products.genesis_base_seed_projection_receipt
+            intent = request._ordinary_dated_section_read
+            assert intent is not None
+            donor_request = replace(request, _ordinary_dated_section_read=replace(intent))
+            donor = replay(request=donor_request, sinks=sinks).products.genesis_base_seed_projection_receipt
             assert donor is not None and donor is not receipt and donor.receipt_root == receipt.receipt_root
             return replace(result, products=replace(products, genesis_base_seed_projection_receipt=donor))
         if attack == "origin":
@@ -173,6 +186,20 @@ def test_conditioned_original_withholds_unbound_or_material_evidence(
             return replace(result, products=replace(products, _checked_dated_cut_custody=custody))
         if attack == "winner":
             return result
+        if attack == "detached_receipt":
+            detached = replace(receipt)
+            assert detached is not receipt and detached.receipt_root == receipt.receipt_root
+            return replace(result, products=replace(
+                products, genesis_base_seed_projection_receipt=detached,
+                _checked_dated_cut_custody=replace(custody, original_condition_receipt=detached),
+            ))
+        if attack == "detached_cut":
+            detached = replace(custody.outcome)
+            assert detached is not custody.outcome and detached.cut is custody.outcome.cut
+            return replace(result, products=replace(
+                products, selected_legal_state=detached,
+                _checked_dated_cut_custody=replace(custody, outcome=detached),
+            ))
         crosswalk = receipt._condition_crosswalk
         account = crosswalk._condition_account
         assert account is not None
@@ -180,7 +207,16 @@ def test_conditioned_original_withholds_unbound_or_material_evidence(
         assert condition is not None
         witness = condition.source_owned_closure.represented_conditions[-1].evidence_root
         (row,) = [r for r in account.atom_dispositions if r.witness_root == witness]
-        if attack == "missing":
+        if attack == "foreign_condition_account":
+            intent = request._ordinary_dated_section_read
+            assert intent is not None
+            donor_request = replace(request, _ordinary_dated_section_read=replace(intent))
+            donor = replay(request=donor_request, sinks=sinks).products.genesis_base_seed_projection_receipt
+            assert donor is not None and donor._condition_crosswalk is not None
+            foreign_account = donor._condition_crosswalk._condition_account
+            assert foreign_account is not None and foreign_account is not account and foreign_account == account
+            account = foreign_account
+        elif attack == "missing":
             account = replace(account, atom_dispositions=tuple(r for r in account.atom_dispositions if r is not row))
         elif attack == "span":
             account = replace(account, atom_dispositions=tuple(

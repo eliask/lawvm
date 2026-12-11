@@ -1317,7 +1317,6 @@ def _evaluate_transparent_family_selected_state_admitted(
             _CheckedDatedCutCustody(
                 request=request, outcome=outcome, context=dated_context, original=original,
                 original_origin=evaluation.checked_origin,
-                original_condition_receipt=evaluation.genesis_base_seed_projection_receipt,
             )
             if parent_receiving and type(outcome) is MaterializationCompleted
             and dated_context is not None and original is not None

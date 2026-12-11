@@ -654,13 +654,14 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 )
             ) from exc
         checked_original_expiry: "FixedTermExtraction | None" = None
+        checked_seed_receipt: "GenesisBaseSeedProjectionReceipt | None" = None
         if private_history:
             if planned_genesis_origin is not None:
                 if base_seed_crosswalk is None:
                     raise RuntimeError(
                         "planned genesis origin has no base-seed crosswalk"
                     )
-                receipt = _planned_genesis_base_seed_projection_receipt(
+                checked_seed_receipt = _planned_genesis_base_seed_projection_receipt(
                     base=base_ir,
                     ctx=plan.ctx,
                     statute_id=plan.parent_id,
@@ -670,7 +671,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 )
                 evaluation = replace(
                     evaluation,
-                    genesis_base_seed_projection_receipt=receipt,
+                    genesis_base_seed_projection_receipt=checked_seed_receipt,
                 )
                 # The source evaluation already prepared this existing
                 # extraction from the same origin and crosswalk. Runtime sees
@@ -681,7 +682,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 if private_products is not None:
                     private_products = replace(
                         private_products,
-                        genesis_base_seed_projection_receipt=receipt,
+                        genesis_base_seed_projection_receipt=checked_seed_receipt,
                     )
             receiving_input = (
                 private_parent_receiving_inputs[0]
@@ -728,10 +729,12 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         dated_custody = evaluation._checked_dated_cut_custody
         if read is not None and dated_custody is not None:
             dated_custody = replace(dated_custody, stock_section_read=read, stock_source_binding=expected_binding)
-        if request.ordinary_dated_section_read is not None and dated_custody is not None:
+        ordinary_read = request.ordinary_dated_section_read
+        if ordinary_read is not None and dated_custody is not None:
             dated_custody = replace(
-                dated_custody, ordinary_dated_section_read=request.ordinary_dated_section_read,
+                dated_custody, ordinary_dated_section_read=ordinary_read,
                 original_fixed_term_expiry=checked_original_expiry,
+                original_condition_receipt=checked_seed_receipt if ordinary_read.requires_conditioned_original_proof else None,
             )
         if (
             private_products is not None
@@ -868,6 +871,15 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 )
             )
             served_products._checked_original_fixed_term_expiry = checked_original_expiry
+            if ordinary_read is not None and dated_custody is not None and dated_custody.original_condition_receipt is not None:
+                # The cut checker used the very history checked against the seed
+                # receipt above. Retain the joined result on the original selector
+                # before the replay return can be reassembled by a caller.
+                if ordinary_read._conditioned_original.cut is not None:
+                    from lawvm.finland.checked_permanent_section_read import CheckedPermanentSectionUnavailable
+
+                    raise CheckedPermanentSectionUnavailable("checked_condition_genesis_custody_unavailable")
+                ordinary_read._conditioned_original.cut = dated_custody
             return served_products
     refuse_protected_transparent_family_assembly(evaluation)
     if request.ordinary_dated_section_read is not None:
