@@ -148,6 +148,23 @@ def _covers_fixed_term_section(work_id: str, instant: str, address: "LegalAddres
     )
 
 
+def _covers_conditioned_original_section(
+    work_id: str, instant: str, address: "LegalAddress",
+) -> bool:
+    """The one 2023/127 section 2 wording read qualified on its producing cut.
+
+    Admission, not applicability: the same exact selector that requires the
+    conditioned-original proof is the one the ordinary CLI may route to the
+    checked receiver. Any other instant, address or selector form stays on the
+    compatibility route.
+    """
+    from lawvm.core.ir import LegalAddress
+
+    return (
+        work_id == "2023/127" and instant == "2023-02-01"
+        and address == LegalAddress(path=(("section", "2"),))
+    )
+
 @dataclass(slots=True)
 class _ConditionedOriginalCustody:
     """The producer's completed cut, held apart from the replay return."""
@@ -172,31 +189,32 @@ class _OrdinaryDatedSectionRead:
 
     @property
     def requires_conditioned_original_proof(self) -> bool:
-        """The exact conditioned-original qualification, separate from CLI admission."""
-        from lawvm.core.ir import LegalAddress
+        """Whether this selector's wording is checked on its producing cut."""
 
-        return (
-            self.work_id == "2023/127" and self.instant == "2023-02-01"
-            and self.address == LegalAddress(path=(("section", "2"),))
-        )
+        return _covers_conditioned_original_section(self.work_id, self.instant, self.address)
 
     @staticmethod
     def covers(work_id: str, instant: str, address: "LegalAddress") -> bool:
         """The positive whole-section relation qualified for ordinary provision-state."""
+
         from lawvm.core.ir import LegalAddress
         from lawvm.finland.compiler_source_selection.requirement import FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
 
-        return _covers_fixed_term_section(work_id, instant, address) or (
-            work_id == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id
-            # The pinned original's §9 commences on this date; earlier queries
-            # require a negative-state projection outside this CLI cutover.
-            and instant >= "2023-01-31"
-            and (
-                address.path in ((("section", "3"),), (("section", "4"),))
-                # Qualify the retained original at the checked 2026/87 transition.
-                or (instant == "2026-01-26" and address.path == (("section", "1"),))
+        return (
+            _covers_fixed_term_section(work_id, instant, address)
+            or _covers_conditioned_original_section(work_id, instant, address)
+            or (
+                work_id == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id
+                # The pinned original's §9 commences on this date; earlier queries
+                # require a negative-state projection outside this CLI cutover.
+                and instant >= "2023-01-31"
+                and (
+                    address.path in ((("section", "3"),), (("section", "4"),))
+                    # Qualify the retained original at the checked 2026/87 transition.
+                    or (instant == "2026-01-26" and address.path == (("section", "1"),))
+                )
+                and address == LegalAddress(path=address.path)
             )
-            and address == LegalAddress(path=address.path)
         )
 
 

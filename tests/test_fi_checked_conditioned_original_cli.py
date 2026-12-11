@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from lawvm import provision_state_response
+from lawvm import provision_state, provision_state_response
 from lawvm.core.ir import IRStatute, LegalAddress
 from lawvm.core.timeline_results import VerifiedTimelineCompilation
 from lawvm.finland import checked_permanent_section_read as sections
@@ -40,15 +40,12 @@ _WORK = "2023/127"
 _DATE = "2023-02-01"
 _SECTION = LegalAddress(path=(("section", "2"),))
 _ARGS = ("provision-state", _WORK, "--provision", "section:2", "--as-of", _DATE)
-
-
-def _exercise_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
-    covers = _OrdinaryDatedSectionRead.covers
-    monkeypatch.setattr(
-        _OrdinaryDatedSectionRead, "covers",
-        staticmethod(lambda w, t, a: (w, t, a) == (_WORK, _DATE, _SECTION) or covers(w, t, a)),
-    )
-    _poison_provision_state_predecessors(monkeypatch)
+_WORDING = (
+    "2 § Korvausalueet Luonnonhaittakorvausta myönnetään eräiden maaseudun kehittämisen "
+    "korvauksien, suorien viljelijätukien ja maa- ja puutarhatalouden kansallisten tukien "
+    "korvaus- ja tukialueista ja niiden saaristoksi luettavista osa-alueista annetun "
+    "valtioneuvoston asetuksen (1379/2022) liitteessä 1 tarkoitetuilla tukialueilla AB ja C."
+)
 
 
 def _count_checked_attempts(monkeypatch: pytest.MonkeyPatch) -> list[ReplayXmlRequest]:
@@ -194,19 +191,12 @@ def _preset_custody_slot(intent: _OrdinaryDatedSectionRead, value: object) -> No
 
 @pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize("include_ir", [False, True])
-def test_conditioned_original_matches_compatibility_without_using_it(
+def test_ordinary_dispatch_routes_the_qualified_wording_to_one_checked_attempt(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], include_ir: bool,
 ) -> None:
     args = (*_ARGS, "--include-ir") if include_ir else _ARGS
-    with monkeypatch.context() as dispatch:
-        compatibility_attempts = _count_checked_attempts(dispatch)
-        _run_cli(dispatch, *args)
-        # Ordinary dispatch still answers this selector from compatibility.
-        assert compatibility_attempts == []
-    expected = loads(capsys.readouterr().out)
-    assert expected["hashes"]["derived_state_hash"] == "1ed57ecc74d8e314a33f7269fba7e217a57a51890182a8e476c5a4acb1035d93"
-
-    _exercise_candidate(monkeypatch)
+    _poison_provision_state_predecessors(monkeypatch)
+    checked = _count_checked_attempts(monkeypatch)
     seeded = _instrument_seed_receipt(monkeypatch)
     replay = replay_entrypoint.replay_xml
     attempts: list[tuple[ReplayXmlRequest, ReplayResult]] = []
@@ -220,13 +210,30 @@ def test_conditioned_original_matches_compatibility_without_using_it(
     _run_cli(monkeypatch, *args)
     actual = loads(capsys.readouterr().out)
     assert actual["provision_status"] == "selected"
-    for key in ("query", "resolved_address", "text", "ir", "version", "selection", "lineage", "hashes", "source_locator"):
-        assert actual.get(key) == expected.get(key), key
+    assert actual["text"] == {"available": True, "rendered": _WORDING}
+    assert actual["version"] == {
+        "applicability": [], "content_state": "live", "effective": "2023-01-31",
+        "enacted": "2023-01-26", "expires": "", "variant_kind": "permanent",
+    }
+    locator = actual["source_locator"]
+    assert (
+        locator["document_uri"], locator["artifact_kind"], locator["artifact_digest"],
+        locator["byte_span"], locator["char_span"], locator["detail"]["source_xml_eid"],
+    ) == (
+        "finlex://sd/2023/127/fin/main.xml", "base_statute_xml",
+        "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39",
+        [5155, 5811], [5114, 5762], "sec_2",
+    )
+    assert actual["materialization_integrity"]["value_disposition"] == "equal_no_substitution"
+    assert actual["hashes"]["derived_state_hash"] == "1ed57ecc74d8e314a33f7269fba7e217a57a51890182a8e476c5a4acb1035d93"
     _assert_provision_state_commitment(actual)
     if include_ir:
         _assert_structured_commitment(actual)
 
     ((request, result),) = attempts
+    (attempt_request,) = checked
+    assert attempt_request._ordinary_dated_section_read is request._ordinary_dated_section_read
+    assert (request.parent_id, request.as_of, request.mode) == (_WORK, _DATE, "legal_pit")
     intent = request._ordinary_dated_section_read
     custody = result.products._checked_dated_cut_custody
     assert intent is not None and custody is not None and custody.ordinary_dated_section_read is intent
@@ -301,7 +308,7 @@ def _assert_withheld(capsys: pytest.CaptureFixture[str]) -> None:
 def test_conditioned_original_refuses_reassembled_receipt_or_cut(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], attack: str, reason: str,
 ) -> None:
-    _exercise_candidate(monkeypatch)
+    _poison_provision_state_predecessors(monkeypatch)
     observed = _record_refusals(monkeypatch)
     replay = replay_entrypoint.replay_xml
 
@@ -390,7 +397,7 @@ def test_conditioned_original_withholds_defective_producer_custody(
     The receipt and the cut are the producer's own objects, so the identity gate admits
     them and the intended condition guard decides.
     """
-    _exercise_candidate(monkeypatch)
+    _poison_provision_state_predecessors(monkeypatch)
     seeded = _instrument_seed_receipt(monkeypatch, _producer_defect(attack))
     identity = _observe_receiver_identity(monkeypatch)
     observed = _record_refusals(monkeypatch)
@@ -413,7 +420,7 @@ def test_conditioned_original_refuses_caller_written_custody(
     present before that assignment makes the producer refuse, and clearing it after the
     return fails the receiver's identity check. Neither write is a production path.
     """
-    _exercise_candidate(monkeypatch)
+    _poison_provision_state_predecessors(monkeypatch)
     observed = _record_refusals(monkeypatch)
     replay = replay_entrypoint.replay_xml
 
@@ -447,3 +454,52 @@ def test_conditioned_original_scope_cannot_authorize_actual_replacement(
     monkeypatch.setattr(_OrdinaryDatedSectionRead, "requires_conditioned_original_proof", property(lambda _: True))
     _run_cli(monkeypatch, *args)
     _assert_withheld(capsys)
+
+
+@pytest.mark.parametrize(("work", "instant", "path", "covered", "conditioned"), [
+    ("2023/127", "2023-02-01", (("section", "2"),), True, True),
+    ("2023/127", "2023-01-31", (("section", "2"),), False, False),
+    ("2023/127", "2023-02-02", (("section", "2"),), False, False),
+    ("2023/127", "2023-02-01", (("section", "2"), ("subsection", "1")), False, False),
+    ("2023/127", "2023-02-01", (("chapter", "1"), ("section", "2")), False, False),
+    ("2023/127", "2023-02-01", (("section", "3"),), True, False),
+    ("2023/127", "2026-01-26", (("section", "1"),), True, False),
+    ("2023/127", "2026-01-26", (("section", "2"),), False, False),
+    ("2021/186", "2021-04-15", (("section", "1"),), True, False),
+    ("2021/186", "2021-04-16", (("section", "1"),), False, False),
+])
+def test_ordinary_admission_is_the_one_conditioned_selector(
+    work: str, instant: str, path: tuple[tuple[str, str], ...], covered: bool, conditioned: bool,
+) -> None:
+    address = LegalAddress(path=path)
+    read = _OrdinaryDatedSectionRead(work_id=work, instant=instant, address=address)
+    assert _OrdinaryDatedSectionRead.covers(work, instant, address) is covered
+    assert read.requires_conditioned_original_proof is conditioned
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("provision", "instant", "same_wording"), [
+    ("section:2", "2023-02-02", True),
+    ("section:2/subsection:1", "2023-02-01", False),
+])
+def test_nearby_date_and_nested_selector_keep_the_compatibility_route(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    provision: str, instant: str, same_wording: bool,
+) -> None:
+    """Only the one qualified selector leaves the compatibility replay."""
+    checked = _count_checked_attempts(monkeypatch)
+    compat: list[str] = []
+    build_runtime = provision_state._compile_provision_state_runtime
+
+    def observe(*args, **kwargs):
+        compat.append("_compile_provision_state_runtime")
+        return build_runtime(*args, **kwargs)
+
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", observe)
+    _run_cli(monkeypatch, "provision-state", _WORK, "--provision", provision, "--as-of", instant)
+    payload = loads(capsys.readouterr().out)
+    assert checked == []
+    assert compat == ["_compile_provision_state_runtime"]
+    assert payload["provision_status"] == "selected"
+    if same_wording:
+        assert payload["text"] == {"available": True, "rendered": _WORDING}
