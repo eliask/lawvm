@@ -1,7 +1,7 @@
 """Console controls for the maintained checked Finnish batch route.
 
 The archive cases skip without local Finlex and its current amendment index.
-The route switch is test-local; the producer, receiver and Core checks are real.
+The console uses its ordinary dispatch; checked cases use the real replay producer.
 """
 
 import json
@@ -20,9 +20,11 @@ from lawvm.core.ir import LegalAddress
 from lawvm.finland import amendment_index, checked_reconcile_batch as batch_read
 from lawvm.finland import checked_permanent_section_read as section_read
 from lawvm.finland import replay_entrypoint as replay
+from lawvm.finland import replay_pipeline
 from lawvm.finland.enactment_genesis import whole_work_original_consumption as original
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, dated_whole_work_replay_request
 from lawvm.finland.statute import ReplayResult
+from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.tools import reconcile
 
 _WORK = "2023/127"
@@ -67,11 +69,6 @@ def frozen_finlex(monkeypatch: pytest.MonkeyPatch):
     assert (_metadata(path), _metadata(index)) == metadata
 
 
-@pytest.fixture
-def checked_route(monkeypatch: pytest.MonkeyPatch, frozen_finlex):
-    monkeypatch.setattr(reconcile, "_use_checked_reconcile_batch", lambda: True)
-
-
 def _observe_replays(
     monkeypatch: pytest.MonkeyPatch, *,
     alter_request: Callable[[ReplayXmlRequest], ReplayXmlRequest] | None = None,
@@ -98,7 +95,7 @@ def _poison_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(provision_state, name, forbidden)
 
 
-def _expect_no_rows(monkeypatch: pytest.MonkeyPatch, capsys, diagnostic: str, *, selectors=_SELECTORS):
+def _expect_no_rows(monkeypatch: pytest.MonkeyPatch, capsys, diagnostic: str):
     def no_core(*args, **kwargs):
         pytest.fail("reconcile called Core for a refused batch")
 
@@ -109,7 +106,7 @@ def _expect_no_rows(monkeypatch: pytest.MonkeyPatch, capsys, diagnostic: str, *,
     monkeypatch.setattr(batch_read, "_verify_checked_permanent_section_account", no_core)
     monkeypatch.setattr(provision_state_response, "_render_checked_permanent_section", no_render)
     with pytest.raises(SystemExit) as failure:
-        _run_cli(monkeypatch, date=_DATES[0], selectors=selectors)
+        _run_cli(monkeypatch, date=_DATES[0])
     assert failure.value.code == 1
     refusal = failure.value.__context__
     assert isinstance(refusal, batch_read.CheckedReconcileBatchUnavailable)
@@ -121,13 +118,19 @@ def _expect_no_rows(monkeypatch: pytest.MonkeyPatch, capsys, diagnostic: str, *,
 
 
 def _run_cli(monkeypatch: pytest.MonkeyPatch, *, date: str, work: str = _WORK,
-             selectors: tuple[str, str] = _SELECTORS, query_type: str = "governing") -> None:
-    monkeypatch.setattr("sys.argv", ["lawvm", "reconcile", work, selectors[0], "--also", selectors[1],
-                                    "--as-of", date, "--query-type", query_type, "--json"])
+             selectors: tuple[str, ...] = _SELECTORS, query_type: str = "governing",
+             at_amendment: str | None = None) -> None:
+    primary, *also = selectors
+    args = ["lawvm", "reconcile", work, primary, "--as-of", date, "--query-type", query_type, "--json"]
+    for selector in also:
+        args.extend(("--also", selector))
+    if at_amendment is not None:
+        args.extend(("--at-amendment", at_amendment))
+    monkeypatch.setattr("sys.argv", args)
     runtime_frame_reserve.cli_main()
 
 
-@pytest.mark.usefixtures("checked_route")
+@pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize(("date", "selectors", "labels"), [
     (_DATES[0], _SELECTORS, ["3", "4"]),
     (_DATES[1], _SELECTORS, ["3", "4"]),
@@ -136,6 +139,34 @@ def _run_cli(monkeypatch: pytest.MonkeyPatch, *, date: str, work: str = _WORK,
 def test_checked_batch_from_one_dated_attempt(monkeypatch, capsys, date, selectors, labels):
     calls = _observe_replays(monkeypatch)
     _poison_compatibility(monkeypatch)
+    admitted_uses: list[tuple[str, str]] = []
+    verified = []
+    rendered = []
+    match_use = replay_pipeline._matches_reviewed_primary_amendment_use
+    verify = batch_read._verify_checked_permanent_section_account
+    render = provision_state_response._render_checked_permanent_section
+
+    @wraps(match_use)
+    def observe_use(plan, amendment_id, slot, handoff):
+        accepted = match_use(plan, amendment_id, slot, handoff)
+        if accepted:
+            admitted_uses.append((amendment_id, plan.parent_id))
+        return accepted
+
+    @wraps(verify)
+    def observe_verification(*args, **kwargs):
+        member = verify(*args, **kwargs)
+        verified.append((kwargs["address"], member))
+        return member
+
+    @wraps(render)
+    def observe_render(**kwargs):
+        rendered.append((kwargs["address"], kwargs["account"], kwargs["selection"]))
+        return render(**kwargs)
+
+    monkeypatch.setattr(replay_pipeline, "_matches_reviewed_primary_amendment_use", observe_use)
+    monkeypatch.setattr(batch_read, "_verify_checked_permanent_section_account", observe_verification)
+    monkeypatch.setattr(provision_state_response, "_render_checked_permanent_section", observe_render)
     _run_cli(monkeypatch, date=date, selectors=selectors)
     visible = capsys.readouterr()
     batch = json.loads(visible.out)["reconcile_batch"]
@@ -149,11 +180,15 @@ def test_checked_batch_from_one_dated_attempt(monkeypatch, capsys, date, selecto
     assert (request.parent_id, request.mode, request.as_of) == (_WORK, "legal_pit", date)
     assert not request._ordinary_cli_bound_amendment_policy and request._ordinary_dated_section_read is None
     assert request._dated_whole_work_amendment_policy
+    assert admitted_uses == [("2026/87", _WORK)]
+    assert [address for address, _ in verified] == [LegalAddress(path=(("section", label),)) for label in labels]
+    for (address, proof), (rendered_address, account, selection) in zip(verified, rendered, strict=True):
+        assert rendered_address == address and account is proof.account and selection is proof.selection
     print(date, len(calls), [(row["selector"], row["verdict"], row["agree_ratio"]) for row in rows],
           len(visible.out.encode()), sha256(visible.out.encode()).hexdigest())
 
 
-@pytest.mark.usefixtures("checked_route")
+@pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize("replacement", ["section:8", None], ids=["substitution", "omission"])
 def test_checked_batch_refuses_changed_producer_population(monkeypatch, capsys, replacement):
     def alter(request: ReplayXmlRequest) -> ReplayXmlRequest:
@@ -182,7 +217,7 @@ def _completed_batch_donor() -> ReplayResult:
     return donor
 
 
-@pytest.mark.usefixtures("checked_route")
+@pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize("receipt_only", [False, True], ids=["entire-attempt", "receipt-only"])
 def test_checked_batch_refuses_equal_root_foreign_attempt(monkeypatch, capsys, receipt_only):
     donor = _completed_batch_donor()
@@ -202,7 +237,7 @@ def test_checked_batch_refuses_equal_root_foreign_attempt(monkeypatch, capsys, r
     assert len(calls) == 1
 
 
-@pytest.mark.usefixtures("checked_route")
+@pytest.mark.usefixtures("frozen_finlex")
 def test_checked_batch_refuses_mixed_attempt_custody(monkeypatch, capsys):
     donor = _completed_batch_donor()
 
@@ -233,7 +268,7 @@ def test_checked_batch_refuses_mixed_attempt_custody(monkeypatch, capsys):
     assert len(calls) == 1
 
 
-@pytest.mark.usefixtures("checked_route")
+@pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize("remove_receipt", [False, True], ids=["account-copy", "missing-receipt"])
 def test_checked_batch_refuses_detached_receipt(monkeypatch, capsys, remove_receipt):
     def detach(result: ReplayResult) -> ReplayResult:
@@ -250,16 +285,62 @@ def test_checked_batch_refuses_detached_receipt(monkeypatch, capsys, remove_rece
     assert len(calls) == 1
 
 
-@pytest.mark.usefixtures("checked_route")
-def test_unplaced_selector_cannot_start_batch_replay(monkeypatch, capsys):
+@pytest.mark.usefixtures("frozen_finlex")
+def test_selected_batch_refuses_changed_original(monkeypatch, capsys):
+    read_source = TransparentCorpusStore.read_source
+
+    @wraps(read_source)
+    def changed_original(self, sid):
+        payload = read_source(self, sid)
+        if sid == _WORK:
+            assert payload is not None
+            return payload + b"\n"
+        return payload
+
+    monkeypatch.setattr(TransparentCorpusStore, "read_source", changed_original)
     calls = _observe_replays(monkeypatch)
     _poison_compatibility(monkeypatch)
-    _expect_no_rows(monkeypatch, capsys, "reconcile_batch_selector_original_placement: section:99",
-                    selectors=("section:3", "section:99"))
+    _expect_no_rows(monkeypatch, capsys, f"reconcile_batch_original_revision: {_WORK}")
     assert calls == []
 
 
-@pytest.mark.usefixtures("checked_route")
+@pytest.mark.usefixtures("frozen_finlex")
+def test_unplaced_selector_cannot_start_batch_replay(monkeypatch):
+    calls = _observe_replays(monkeypatch)
+    # Unqualified requests cannot enter this reader via ordinary dispatch.
+    with pytest.raises(batch_read.CheckedReconcileBatchUnavailable, match=r"reconcile_batch_selector_original_placement: section:99"):
+        batch_read._read_checked_reconcile_batch(work_id=_WORK, as_of=_DATES[0], selectors=("section:3", "section:99"))
+    assert calls == []
+
+
+@pytest.mark.parametrize(("work", "date", "selectors", "query_type", "at_amendment"), [
+    (_WORK, _DATES[0], _SELECTORS[::-1], "governing", None),
+    (_WORK, "2023-02-03", _SELECTORS, "governing", None),
+    ("2024/716", _DATES[0], _SELECTORS, "governing", None),
+    (_WORK, _DATES[0], ("section:3", "section:4/subsection:1"), "governing", None),
+    (_WORK, _DATES[0], ("section:3", "section:3"), "governing", None),
+    (_WORK, _DATES[0], (*_SELECTORS, "section:5"), "governing", None),
+    (_WORK, _DATES[0], _SELECTORS, "in_force", None),
+    (_WORK, _DATES[0], _SELECTORS, "governing", "2026/87"),
+    (_WORK, _DATES[0], _SELECTORS, "governing", ""),
+], ids=["reverse-feb-01", "other-date", "other-work", "deep", "repeated", "surplus",
+        "in-force", "amendment-targeted", "explicit-empty-amendment"])
+def test_unqualified_requests_reach_compatibility(monkeypatch, capsys, work, date, selectors, query_type, at_amendment):
+    def checked(*args, **kwargs):
+        pytest.fail("unqualified batch reached the checked reader")
+
+    def compatibility(**kwargs):
+        assert kwargs == dict(statute_id=work, selectors=selectors, as_of=date, query_type=query_type,
+                              jurisdiction="fi", at_amendment=at_amendment or "")
+        return ()
+
+    monkeypatch.setattr(reconcile, "_reconcile_checked_provisions", checked)
+    monkeypatch.setattr(reconcile, "reconcile_provisions", compatibility)
+    _run_cli(monkeypatch, work=work, date=date, selectors=selectors, query_type=query_type, at_amendment=at_amendment)
+    assert json.loads(capsys.readouterr().out)["reconcile_batch"]["results"] == []
+
+
+@pytest.mark.usefixtures("frozen_finlex")
 def test_in_force_control_uses_existing_route(monkeypatch, capsys):
     calls = _observe_replays(monkeypatch)
     _run_cli(monkeypatch, work="2021/186", date="2021-04-15", selectors=("section:1", "section:2"),

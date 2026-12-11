@@ -460,9 +460,14 @@ def reconcile_provisions(
     )
 
 
-def _use_checked_reconcile_batch() -> bool:
-    """Private route choice pending independent qualification."""
-    return False
+# Exact-source qualification for the checked retained-original batch read.
+# Replace this table with typed direct-body placement in the admitted original
+# revision and checked admission evidence for the work, instant, and complete
+# ordered address population under the retained-base profile.
+_CHECKED_RECONCILE_BATCHES = {
+    ("2023/127", "2023-02-01"): (("section:3", "section:4"),),
+    ("2023/127", "2023-02-02"): (("section:3", "section:4"), ("section:4", "section:3")),
+}
 
 
 def _reconcile_checked_provisions(
@@ -675,8 +680,12 @@ def main(args: Any) -> None:
 
     selectors = (selector, *also_selectors)
     if len(selectors) > 1:
-        at_amendment = getattr(args, "at_amendment", "") or ""
-        if query_type == "governing" and not at_amendment and _use_checked_reconcile_batch():
+        at_amendment = getattr(args, "at_amendment", None)
+        if (
+            query_type == "governing"
+            and at_amendment is None
+            and selectors in _CHECKED_RECONCILE_BATCHES.get((args.statute_id, as_of), ())
+        ):
             from lawvm.finland.checked_reconcile_batch import CheckedReconcileBatchUnavailable
 
             try:
@@ -691,7 +700,7 @@ def main(args: Any) -> None:
                 as_of=as_of,
                 query_type=query_type,
                 jurisdiction=jurisdiction,
-                at_amendment=at_amendment,
+                at_amendment=at_amendment or "",
             )
         if getattr(args, "json", False):
             print(
