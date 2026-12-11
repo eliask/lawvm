@@ -6,7 +6,13 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 462,
+    "module_count": 461,
+    "post_snapshot_removals": {
+      "lawvm.finland.official_he_proposal_source_policy": {
+        "reason": "The retired source-projection adapter has no live coverage row. The count excludes it, and the pinned artifact preserves its historical row.",
+        "removed_on": "2026-12-11"
+      }
+    },
     "post_snapshot_cold_additions": {
       "lawvm.finland.selected_legal_state_projection": {
         "reason": "Added 2026-11-15 as the public selected-value projection owner shared by replay_products and the CLI. replay-all does not call the projection; the tools layer does.",
@@ -1423,11 +1429,6 @@
     },
     "lawvm.finland.normalize_fallback_heuristic_census": {
       "stmts": 91,
-      "exec": 0,
-      "pct": 0.0
-    },
-    "lawvm.finland.official_he_proposal_source_policy": {
-      "stmts": 412,
       "exec": 0,
       "pct": 0.0
     },

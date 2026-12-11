@@ -9,8 +9,8 @@ import pytest
     "reader",
     [
         "he_slice", "parse_compare", "amendment", "producer", "scan",
-        "attachments", "he_units", "he_context", "statute_context",
-        "he_reading", "appendix", "statute_universe",
+        "attachments", "he_units", "he_reading", "appendix",
+        "statute_universe",
     ],
 )
 def test_source_inspection_refuses_missing_archive_without_creating_it(
@@ -46,14 +46,6 @@ def test_source_inspection_refuses_missing_archive_without_creating_it(
             from lawvm.tools.fi_he_ir_corpus import enumerate_he_units
 
             enumerate_he_units(path)
-        elif reader == "he_context":
-            from lawvm.tools.fi_he_cross_repo_publish import corpus_pairing_context
-
-            corpus_pairing_context(path)
-        elif reader == "statute_context":
-            from lawvm.tools.fi_statute_cross_repo_publish import corpus_pairing_context
-
-            corpus_pairing_context(path)
         elif reader == "he_reading":
             from lawvm.tools.fi_he_ir_compare import he_pdf_reading_text
 

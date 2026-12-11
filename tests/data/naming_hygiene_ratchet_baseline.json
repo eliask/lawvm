@@ -139,7 +139,7 @@
     "src/lawvm/us_federal/table3.py": 3,
     "src/lawvm/us_federal/temporal_overlays.py": 5
   },
-  "certified_symbol_count": 107,
+  "certified_symbol_count": 104,
   "certified_symbols": [
     "CERTIFICATE_ROOT_PROFILE",
     "CERTIFICATE_SCHEMA",
@@ -215,9 +215,6 @@
     "certification_status_for_row",
     "certification_statuses",
     "certification_trust_anchor",
-    "certified",
-    "certified_loci",
-    "certified_occurrence_scopes",
     "certified_tree_transition_root",
     "certified_tree_transitions_from_receipt",
     "certifies_untriggered",

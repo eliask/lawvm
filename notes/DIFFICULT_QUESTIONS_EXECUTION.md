@@ -22,9 +22,9 @@ unresolved reasons (`no_independent_reference`, `within_source_contradiction`).
 
 Three concrete gaps were closed while doing the evaluation:
 
-1. `fi-he-source-authorize` makes both official-HE input policies production-live. It recomputes
-   substrate manifestation identity, rejects unknown JSON shape, and emits only a
-   `effect_execution_authorization=false` source-use report.
+1. The retired source-use command made both official HE input policies available in production.
+   It recomputed the substrate manifestation identity, rejected unknown JSON shapes, and
+   reported source use with `effect_execution_authorization=false`.
 2. The stronger internal HE operation proof is now durable in a separate LawVM-owned operation
    overlay. Every native `ReferenceExact` yields exactly one no-payload-text, no-replay claim; the
 3. The architecture leak ledger was reconciled with landed code instead of continuing to present

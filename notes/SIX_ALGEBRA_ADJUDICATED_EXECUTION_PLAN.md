@@ -1001,8 +1001,7 @@ The queue above was written before the first real verticals ran. The live
 snapshot was first evaluated at integration head `6a9f65e75` and recorded by
 documentation commit `131789547`. Those coordinates remain historical
 evidence, not dispatch identities. The rows below are refreshed when their
-production owner changes; the later bounded continuation is recorded in
-`SIX_ALGEBRA_UNBLOCK_EXECUTION_PLAN_2026-08-12.md`.
+production owner changes.
 
 | Task | Live state | Evidence / next safe move |
 |---|---|---|

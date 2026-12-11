@@ -276,7 +276,6 @@ the architecture, keep it explanatory.
 - [ACCIDENTAL_COMPLEXITY_O1_RETAINED_OFFLINE_OWNERS_ACCOUNT_2026-08-12.md](ACCIDENTAL_COMPLEXITY_O1_RETAINED_OFFLINE_OWNERS_ACCOUNT_2026-08-12.md) — O1 retained-owner account; bounds remaining offline audit, migration, coverage, confirmation, benchmark, fault, and spec-catalog surfaces with machine-enforced stop/bank/parity/deletion triggers
 - [ACCIDENTAL_COMPLEXITY_O1_CACHE_LIFECYCLE_ACCOUNT_2026-08-12.md](ACCIDENTAL_COMPLEXITY_O1_CACHE_LIFECYCLE_ACCOUNT_2026-08-12.md) — O1 cache-rent account; inventories FI/NZ/API lifecycle and performance-artifact caches with explicit invalidation/parity gates and no unmeasured optimization claim
 - [ACCIDENTAL_COMPLEXITY_O1_CROSS_FRONTEND_FORMAL_FRONTIERS_ACCOUNT_2026-08-12.md](ACCIDENTAL_COMPLEXITY_O1_CROSS_FRONTEND_FORMAL_FRONTIERS_ACCOUNT_2026-08-12.md) — O1 cross-frontend account; bounds EE/EU/NZ/SE formal, acquisition, guard, replayability, attribution, and assumption frontiers with typed owners and deletion triggers
-- [ACCIDENTAL_COMPLEXITY_PROGRAMME_FINAL_AUDIT_2026-08-12.md](ACCIDENTAL_COMPLEXITY_PROGRAMME_FINAL_AUDIT_2026-08-12.md) — descriptive programme-wide reconciliation; records current ledger counts, tranche/terminal-criterion status, qualification residuals, branch audit, and explicit next deletion/parity triggers without claiming completion
 - [ACCIDENTAL_COMPLEXITY_F1_FI_WHOLE_SECTION_REPLACE_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F1_FI_WHOLE_SECTION_REPLACE_ACCOUNT_2026-08-11.md) — descriptive F1 reconnaissance; bounds the exact FI whole-section replacement population and records the typed-owner/compatibility-writer frontier without authorizing replay cutover
 - [ACCIDENTAL_COMPLEXITY_F2_FI_SUBSECTION_REPLACE_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F2_FI_SUBSECTION_REPLACE_ACCOUNT_2026-08-11.md) — descriptive F2 reconnaissance; bounds ordinary FI whole-subsection replacement and keeps sparse, recovery, migration, temporal, and compatibility frontiers explicit
 - [ACCIDENTAL_COMPLEXITY_F3_FI_ITEM_REPLACE_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F3_FI_ITEM_REPLACE_ACCOUNT_2026-08-11.md) — descriptive F3 reconnaissance; bounds ordinary FI item replacement and keeps subitem, intro, sparse, recovery, migration, and compatibility frontiers explicit
@@ -329,19 +328,6 @@ in parallel, but shared semantic owners retain one serialized writer.
   packets, merge/review gates, and the conditional AF stop boundary. It
   authorizes reversible internal work only; public schema, durable identity,
   source policy, and authority decisions remain owner-gated.
-
-- [SIX_ALGEBRA_UNBLOCK_EXECUTION_PLAN_2026-08-12.md](SIX_ALGEBRA_UNBLOCK_EXECUTION_PLAN_2026-08-12.md) —
-  live-repository unblock supplement selecting the conditional two-member FI
-  `2026/87` operation vertical, pinning its contextual-anchor/source-history/
-  candidate/apply prerequisites, retaining the `2022/526` subset stop, and
-  providing exact Luna/Sol dispatch, test, commit, and deletion gates.
-
-- [SIX_ALGEBRA_REMAINING_IMPLEMENTATION_PLAN_2026-08-12.md](SIX_ALGEBRA_REMAINING_IMPLEMENTATION_PLAN_2026-08-12.md) —
-  adjudicated execution overlay after the bounded FI operation vertical, FS0,
-  CNF0, public-claim foundations, and STORE0; records the exact bounded
-  qualification, separates the legacy A3 and dossier propositions, and gives
-  dependency-ordered owner, falsifier, stop/bank, agent, test, commit, and
-  active-branch integration gates for every remaining or blocked lane.
 
 - [FI_A3_LEGACY_CONSUMER_IDENTITY_INVENTORY_2026-08-12.md](FI_A3_LEGACY_CONSUMER_IDENTITY_INVENTORY_2026-08-12.md) —
   R1 pinned inventory and freeze artifact for legacy FI source-group consumers,

@@ -119,8 +119,8 @@ overlay makes durable.)
 A LawVM-owned sidecar, NOT the wire bundle. `operation_claims` is carried on the per-HE
 census/report object the runner already builds (`tools/fi_he_op_census.py` /
 `tools/fi_he_assessment_bundle.py`), serialized to its own canonical-JSON file
-(`he_<n>_<year>_operation_overlay.json`) alongside — never inside — the assessment bundle. This keeps the seam byte-for-byte unchanged and
-guarantees the overlay is not mistaken for a wire artifact.
+(`he_<n>_<year>_operation_overlay.json`) alongside — never inside — the assessment bundle. This keeps the seam byte-for-byte unchanged and guarantees the overlay is not
+mistaken for a wire artifact.
 
 ## 7. Relation to the wire cell and K-22A (explicit)
 

@@ -3554,6 +3554,10 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tests/fi_conformance_corpus/", ("finland_sources",)),
     ("src/lawvm/finland/", ("finland",)),
     ("src/lawvm/japan/", ("japan",)),
+    (
+        "tests/fixtures/he_candidate_frontier_sources/",
+        ("finland_sources",),
+    ),
     # Neutral two-level PDF→IR ingest machinery (Track A move). Its tests did NOT
     # move (the finland compat shim keeps their imports working), so a change to
     # ingest source must trigger those tests — which live in BOTH the finland
@@ -4629,8 +4633,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_compile_projection",
         "core_discipline_gates",
     ),
-    # #21 golden AssessmentBundle fixture (consumed by test_he_assessment_bundle_golden.py +
-    
+    # #21 golden AssessmentBundle fixture (consumed by test_he_assessment_bundle_golden.py).
     "tests/fixtures/he_assessment_bundle_golden.json": ("finland_sources",),
     "tests/data/ctsf_gate_residual_baseline.json": ("tools_ctsf_gate",),
     "tests/data/ctsf_gate_ee_residual_baseline.json": ("tools_ctsf_gate",),
