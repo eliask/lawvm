@@ -1534,13 +1534,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_he_payload_adjudicate_fail_loud.py",
         "test_fi_he_rx_audit_packet_fail_loud.py",
         # Integration-M1 producer: HE PDF↔XML proposed-op disposition adapter emits a
-        
+        # lawvm.assessment_bundle/v1 (total universe + per-op disposition census).
         "test_he_disposition_adapter.py",
         # FI statute disposition adapter: only malformed reference XML is contained;
         # every other lowering defect propagates.
         "test_statute_disposition_adapter.py",
         "test_fi_he_operation_claim_overlay.py",
-        
+        # #21 wire-conformance GOLDEN: a synthetic lawvm.assessment_bundle/v1 pinned to
         # tests/fixtures/he_assessment_bundle_golden.json (the cross-repo validation consumes it).
         "test_he_assessment_bundle_golden.py",
         # #53b wire-projection LOCK: the HE RX wire cells are declared_pdf_unicode_mapping /
@@ -3111,6 +3111,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_public_leaf_influence.py",
         "test_read_provision.py",
         "test_reconcile.py",
+        # The maintained checked reconcile-batch CLI admission controls
+        # (console route, receipt/custody binding, refusal population).
+        "test_fi_reconcile_batch_admission.py",
         "test_explain_snippet.py",
         "test_fi_reconcile_sweep.py",
         "test_fi_reconcile_sweep_fail_loud.py",
@@ -3892,6 +3895,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/assessment_bundle.py": ("evidence_claims", "finland_sources"),
     "src/lawvm/core/projection_loss/__init__.py": ("evidence_claims",),
     "src/lawvm/core/projection_loss/receipt.py": ("evidence_claims",),
+    "src/lawvm/core/projection_loss/reason_projection.py": ("evidence_claims",),
     "src/lawvm/core/exact_node_replace_check/__init__.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_check/carriers.py": ("core_compile_projection",),
     "src/lawvm/core/exact_node_replace_check/check.py": ("core_compile_projection",),

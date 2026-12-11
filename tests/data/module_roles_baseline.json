@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 111,
-    "live": 1747,
+    "live": 1748,
     "test_only_live": 85
   },
   "replay_counts": {
     "exercised": 239,
-    "cold": 415,
-    "in_scope": 654
+    "cold": 416,
+    "in_scope": 655
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -240,6 +240,7 @@
     "lawvm.finland.bench_run_manifest",
     "lawvm.finland.canonical_actor_registry",
     "lawvm.finland.canonical_budget_line_registry",
+    "lawvm.finland.checked_reconcile_batch",
     "lawvm.finland.checked_transition_history_ingress",
     "lawvm.finland.checked_transition_history_ingress_check",
     "lawvm.finland.cited_scope_artifact",
@@ -887,6 +888,7 @@
     "lawvm.finland.canonical_budget_line_registry": false,
     "lawvm.finland.chapter_seed": true,
     "lawvm.finland.chapter_seed_targets": true,
+    "lawvm.finland.checked_reconcile_batch": false,
     "lawvm.finland.checked_transition_history_ingress": false,
     "lawvm.finland.checked_transition_history_ingress_check": false,
     "lawvm.finland.citation_routing": true,
