@@ -3097,6 +3097,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_provision_state.py",
         "test_cli_provision_state.py",
         "test_fi_bound_provision_state_cli.py",
+        "test_fi_checked_conditioned_original_cli.py",
         "test_fi_parse_view.py",
         "test_fi_refs_view.py",
         "test_bill_analysis.py",
