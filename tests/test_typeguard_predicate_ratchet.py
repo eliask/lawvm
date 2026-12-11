@@ -76,6 +76,14 @@ class TestTypeGuardCurtain:
         )
 
     def test_overclaimed_mapping_is_banked_debt(self) -> None:
+        """Every live OVERCLAIMED_MAPPING_VALUE site in the tree is banked debt.
+
+        The debt class is witnessed synthetically, not by a live site:
+        ``test_new_overclaimed_mapping_fails_with_debt_label`` requires an
+        unbanked overclaim to fail and ``test_banked_overclaim_is_accepted``
+        requires the same record to pass once its key is banked. A live
+        overclaim need not exist, so this node only checks the ones that do.
+        """
         records, _residuals = _cached_scan_tree(_REPO_ROOT)
         overclaimed = overclaimed_mapping_hits(records)
         baseline = load_baseline(_BASELINE_PATH)
@@ -86,10 +94,26 @@ class TestTypeGuardCurtain:
             assert rec.bank_key in banked, (
                 f"overclaimed mapping {rec.bank_key} must be banked debt"
             )
-        # At least the known _is_int_mapping witness remains classified.
-        assert any(
-            r.name == "_is_int_mapping" for r in overclaimed
-        ), "expected _is_int_mapping as OVERCLAIMED_MAPPING_VALUE debt"
+
+    def test_banked_overclaim_is_accepted(self) -> None:
+        """Positive bank control: the overclaim class passes only as banked debt."""
+        src = (
+            "from collections.abc import Mapping\n"
+            "from typing import TypeGuard\n"
+            "def _is_int_map(value: object) -> TypeGuard[Mapping[str, int]]:\n"
+            "    return isinstance(value, Mapping)\n"
+        )
+        records, residual = scan_source(
+            rel_path="src/lawvm/core/synthetic.py", text=src
+        )
+        assert residual is None
+        hits = overclaimed_mapping_hits(records)
+        assert [hit.bank_key for hit in hits] == [
+            "src/lawvm/core/synthetic.py:_is_int_map"
+        ]
+        evaluate_against_baseline(
+            records, [], {"banked_sites": [hits[0].bank_key]}
+        )
 
     def test_new_unbanked_site_fails(self) -> None:
         records = [

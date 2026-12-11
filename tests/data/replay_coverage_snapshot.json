@@ -9,7 +9,7 @@
     "module_count": 461,
     "post_snapshot_removals": {
       "lawvm.finland.official_he_proposal_source_policy": {
-        "reason": "The retired source-projection adapter has no live coverage row. The count excludes it, and the pinned artifact preserves its historical row.",
+        "reason": "Module deleted 2026-12-11 with the downstream assessment bridge removal. Its row in the pinned artifact was dropped here so module_count matches the live coverage rows; the pinned artifact still contains it.",
         "removed_on": "2026-12-11"
       }
     },
@@ -148,6 +148,31 @@
         "reason": "Added 2026-11-29: admission control pairs for the FI CTSF wording elisions; test-only consumer (admission-gate tests), never on the replay path.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-11-29"
+      },
+      "lawvm.finland.ordinary_repeal_read": {
+        "reason": "Added 2026-12-05 with the archived section 2 repeal read binding (84ec4aa). Live: replay_entrypoint imports require_checked_repeal at module scope, and replay_request and provision_state name the typed read and its PARENT. Whether replay-all executes it is unmeasured until the documented heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-12-05"
+      },
+      "lawvm.finland.checked_permanent_section_read": {
+        "reason": "Added 2026-12-06 with the dated-cut binding for permanent section projections (23cd6a3). Live: checked_reconcile_batch, replay_entrypoint and replay_product_assembly import the checked permanent section read. Whether replay-all executes it is unmeasured until the documented heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-12-06"
+      },
+      "lawvm.finland.dated_read_eligibility": {
+        "reason": "Added 2026-12-09 with the archived-original-scope admission rule for dated whole-work attempts (373a8e1). Live: replay_entrypoint imports the dated read eligibility predicate. Whether replay-all executes it is unmeasured until the documented heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-12-09"
+      },
+      "lawvm.finland.assessment_reason_projection": {
+        "reason": "Added 2026-12-11 by the reviewed Finnish assessment ownership repair (b92c9c6e) as the Finland-owned declared reason projection that replaces the vendor bridge. Live: assessment_bundle_wire binds the declaration and both assessment adapters reach that wire. Whether replay-all executes it is unmeasured until the documented heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-12-11"
+      },
+      "lawvm.finland.assessment_bundle_wire": {
+        "reason": "Added 2026-12-11 by the reviewed Finnish assessment ownership repair (cfe9352e) as the Finland owner of the v1 assessment envelope emitter and shape checker. Live: he_disposition_adapter and statute_disposition_adapter import it. The seam is a payload-text projection, not a replay path; whether replay-all executes it is unmeasured until the documented heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-12-11"
       }
     },
     "post_snapshot_targeted_additions": {
