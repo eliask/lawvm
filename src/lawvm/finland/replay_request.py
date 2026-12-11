@@ -193,6 +193,18 @@ class _OrdinaryDatedSectionRead:
 
         return _covers_conditioned_original_section(self.work_id, self.instant, self.address)
 
+    @property
+    def requires_literal_cli_id(self) -> bool:
+        """Whether ordinary admission needs the caller's own year-major id.
+
+        Both exact qualifiers are keyed on the work id, which admission derives by
+        normalization. A spelling that only normalizes to that id therefore reaches
+        them without naming them, so it stays on its parent compatibility route.
+        The checked producer still runs on the normalized work id.
+        """
+
+        return self.requires_fixed_term_proof or self.requires_conditioned_original_proof
+
     @staticmethod
     def covers(work_id: str, instant: str, address: "LegalAddress") -> bool:
         """The positive whole-section relation qualified for ordinary provision-state."""

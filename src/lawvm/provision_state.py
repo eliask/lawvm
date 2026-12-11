@@ -230,7 +230,9 @@ def resolve_provision_state(
 
         if str(address) == provision and _OrdinaryDatedSectionRead.covers(work_id, as_of, address):
             read = _OrdinaryDatedSectionRead(work_id=work_id, instant=as_of, address=address)
-            if not read.requires_fixed_term_proof or statute_id == work_id:
+            # The exact qualifiers are reached by the caller's own literal id; a
+            # spelling that only normalizes to it keeps its parent compatibility route.
+            if not read.requires_literal_cli_id or statute_id == work_id:
                 return _ordinary_checked_section_response(
                     statute_id=statute_id, provision=provision, read=read,
                     include_ir=include_ir, status_stream=status_stream,

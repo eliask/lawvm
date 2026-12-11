@@ -503,3 +503,64 @@ def test_nearby_date_and_nested_selector_keep_the_compatibility_route(
     assert payload["provision_status"] == "selected"
     if same_wording:
         assert payload["text"] == {"available": True, "rendered": _WORDING}
+
+
+def _record_route(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[object]]:
+    """Observe which route answered, without changing what that route does."""
+    observed: dict[str, list[object]] = {"conditioned": [], "compat": []}
+    attempt = replay_entrypoint._attempt_checked_dated_replay
+
+    def attempt_checked(*, request: ReplayXmlRequest) -> ReplayResult | None:
+        observed["conditioned"].append("_attempt_checked_dated_replay")
+        return attempt(request=request)
+
+    receive = sections._require_checked_conditioned_original
+
+    def require_conditioned(*args, **kwargs):
+        observed["conditioned"].append("_require_checked_conditioned_original")
+        return receive(*args, **kwargs)
+
+    build_runtime = provision_state._compile_provision_state_runtime
+
+    def compile_compatibility(request: ReplayXmlRequest, **kwargs):
+        observed["compat"].append((request.parent_id, request.mode, request.as_of))
+        return build_runtime(request, **kwargs)
+
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", attempt_checked)
+    monkeypatch.setattr(sections, "_require_checked_conditioned_original", require_conditioned)
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", compile_compatibility)
+    return observed
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("statute_id", "spelling"), [
+    (" 2023/127 ", "padded"),
+    ("2023/ 127", "component-spaced"),
+], ids=["padded", "component-spaced"])
+@pytest.mark.parametrize("include_ir", [False, True], ids=["text", "ir"])
+def test_nonliteral_id_spelling_keeps_the_parent_compatibility_route(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    statute_id: str, spelling: str, include_ir: bool,
+) -> None:
+    """Only the caller's own year-major id selects the conditioned-original route.
+
+    Both spellings normalize to the same work id, so the work id alone cannot decide
+    admission: the parent answers them from its undated compatibility replay on the
+    caller's own spelling, and that is the route they keep. The route is observed,
+    not inferred from equal output.
+    """
+    observed = _record_route(monkeypatch)
+    ir_flags = ("--include-ir",) if include_ir else ()
+    _run_cli(
+        monkeypatch, "provision-state", statute_id,
+        "--provision", "section:2", "--as-of", _DATE, *ir_flags,
+    )
+    captured = capsys.readouterr()
+    assert observed["conditioned"] == []
+    assert observed["compat"] == [(statute_id, "official_consolidation", "")]
+    assert captured.err == f"Replaying {statute_id}...\n"
+    payload = loads(captured.out)
+    assert payload["provision_status"] == "selected"
+    assert payload["text"] == {"available": True, "rendered": _WORDING}
+    assert payload["source_locator"]["document_uri"] == "finlex://sd/2023/127/fin/main.xml"
+    assert ("ir" in payload) is include_ir
