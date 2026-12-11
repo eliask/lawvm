@@ -1,5 +1,6 @@
 """Frozen-archive receiver qualification before ordinary CLI admission."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from json import loads
 from xml.etree import ElementTree
@@ -10,6 +11,7 @@ from lawvm import provision_state_response
 from lawvm.core.ir import LegalAddress
 from lawvm.finland import checked_permanent_section_read as sections
 from lawvm.finland import replay_entrypoint
+from lawvm.finland import replay_product_assembly as assembly
 from lawvm.finland.enactment_genesis.body_fragment_composition import FragmentTemporalClaimKind
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     TEMPORAL_APPLICABILITY_POPULATION,
@@ -43,17 +45,130 @@ def _exercise_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
     _poison_provision_state_predecessors(monkeypatch)
 
 
+def _count_checked_attempts(monkeypatch: pytest.MonkeyPatch) -> list[ReplayXmlRequest]:
+    attempt = replay_entrypoint._attempt_checked_dated_replay
+    calls: list[ReplayXmlRequest] = []
+
+    def observe(*, request: ReplayXmlRequest) -> ReplayResult | None:
+        calls.append(request)
+        return attempt(request=request)
+
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", observe)
+    return calls
+
+
+def _record_refusals(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    refusal = provision_state_response._checked_permanent_section_refusal
+    observed: list[str] = []
+
+    def record(**kwargs):
+        observed.append(str(kwargs["refusal"]))
+        return refusal(**kwargs)
+
+    monkeypatch.setattr(provision_state_response, "_checked_permanent_section_refusal", record)
+    return observed
+
+
+def _observe_receiver_identity(monkeypatch: pytest.MonkeyPatch) -> list[tuple[bool, bool]]:
+    """Watch the producer's own custody reach the receiver before it decides anything."""
+    replay = replay_entrypoint.replay_xml
+    seen: list[tuple[bool, bool]] = []
+
+    def observe(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        result = replay(request=request, sinks=sinks)
+        custody = result.products._checked_dated_cut_custody
+        intent = request._ordinary_dated_section_read
+        assert custody is not None and intent is not None
+        seen.append((
+            result.products.genesis_base_seed_projection_receipt is custody.original_condition_receipt,
+            intent._conditioned_original.cut is custody,
+        ))
+        return result
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", observe)
+    return seen
+
+
+def _instrument_seed_receipt(
+    monkeypatch: pytest.MonkeyPatch, defect: Callable[[object], object] | None = None,
+) -> list[dict[str, object]]:
+    """Drive the producer's own seed-receipt seam, so a defect belongs to the producer."""
+    produce = assembly._planned_genesis_base_seed_projection_receipt
+    calls: list[dict[str, object]] = []
+
+    def build(**kwargs):
+        receipt = produce(**kwargs)
+        planted = receipt if defect is None else defect(receipt)
+        calls.append({"call": kwargs, "receipt": receipt, "planted": planted})
+        return planted
+
+    monkeypatch.setattr(assembly, "_planned_genesis_base_seed_projection_receipt", build)
+    return calls
+
+
+def _conditioned_account_parts(receipt):
+    """The producer's admitted condition account and the condition witness row."""
+    crosswalk = receipt._condition_crosswalk
+    assert crosswalk is not None
+    origin, account = crosswalk._condition_origin, crosswalk._condition_account
+    assert origin is not None and account is not None
+    witness = origin.source_owned_closure.represented_conditions[-1].evidence_root
+    (row,) = [
+        candidate for candidate in account.atom_dispositions
+        if candidate.relation_id == TEMPORAL_APPLICABILITY_POPULATION and candidate.witness_root == witness
+    ]
+    return crosswalk, origin, account, row
+
+
+def _producer_defect(attack: str) -> Callable[[object], object]:
+    """The reviewed custody defects, built where the producer builds the receipt."""
+
+    def apply(receipt):
+        crosswalk, origin, account, row = _conditioned_account_parts(receipt)
+        if attack == "origin":
+            # Same roots: only the in-process origin operand is a different object.
+            return replace(receipt, _condition_crosswalk=replace(crosswalk, _condition_origin=replace(origin)))
+        if attack == "missing":
+            account = replace(
+                account,
+                atom_dispositions=tuple(r for r in account.atom_dispositions if r is not row),
+            )
+        elif attack == "span":
+            account = replace(account, atom_dispositions=tuple(
+                replace(r, consumed_span_end=1) if r is row else r for r in account.atom_dispositions
+            ))
+        elif attack == "revision":
+            account = replace(account, coverage_atoms=tuple(
+                replace(atom, revision_id="rev:foreign") if atom.atom_id == row.atom_id else atom
+                for atom in account.coverage_atoms
+            ))
+        elif attack == "expiry":
+            (temporal, *rest) = account.temporal_occurrences
+            expiry = replace(temporal, expression_kind=TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_EXPIRY)
+            account = replace(account, temporal_occurrences=(expiry, *rest))
+        else:
+            raise AssertionError(attack)
+        return replace(receipt, _condition_crosswalk=replace(crosswalk, _condition_account=account))
+
+    return apply
+
+
 @pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize("include_ir", [False, True])
 def test_conditioned_original_matches_compatibility_without_using_it(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], include_ir: bool,
 ) -> None:
     args = (*_ARGS, "--include-ir") if include_ir else _ARGS
-    _run_cli(monkeypatch, *args)
+    with monkeypatch.context() as dispatch:
+        compatibility_attempts = _count_checked_attempts(dispatch)
+        _run_cli(dispatch, *args)
+        # Ordinary dispatch still answers this selector from compatibility.
+        assert compatibility_attempts == []
     expected = loads(capsys.readouterr().out)
     assert expected["hashes"]["derived_state_hash"] == "1ed57ecc74d8e314a33f7269fba7e217a57a51890182a8e476c5a4acb1035d93"
 
     _exercise_candidate(monkeypatch)
+    seeded = _instrument_seed_receipt(monkeypatch)
     replay = replay_entrypoint.replay_xml
     attempts: list[tuple[ReplayXmlRequest, ReplayResult]] = []
 
@@ -81,6 +196,13 @@ def test_conditioned_original_matches_compatibility_without_using_it(
     receipt, origin = custody.original_condition_receipt, custody.original_origin
     assert receipt is result.products.genesis_base_seed_projection_receipt and receipt is not None
     assert origin is not None and receipt._condition_crosswalk is not None
+    (seed,) = seeded
+    subject = result.products.verified_parent_receiving_subject
+    assert seed["receipt"] is receipt
+    # The producer joins its receipt to the receiving account: it built that base seed
+    # from the very compilation the receiver admitted.
+    assert subject is not None and seed["call"]["history"] is subject.compiled
+    assert receipt.input_account_root == subject.compiled.input_account.account_root
     account = receipt._condition_crosswalk._condition_account
     assert account is not None
     (capture,) = [row for row in custody.original.reads if row.locator == actual["source_locator"]["document_uri"]]
@@ -130,43 +252,25 @@ def _assert_withheld(capsys: pytest.CaptureFixture[str]) -> None:
 
 @pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize(("attack", "reason"), [
-    ("missing", "checked_condition_genesis_custody_unavailable"),
-    ("span", "checked_condition_genesis_custody_unavailable"),
-    ("revision", "checked_condition_genesis_custody_unavailable"),
     ("foreign_receipt", "checked_condition_genesis_custody_unavailable"),
     ("detached_receipt", "checked_condition_genesis_custody_unavailable"),
     ("foreign_condition_account", "checked_condition_genesis_custody_unavailable"),
     ("detached_cut", "checked_condition_genesis_custody_unavailable"),
-    ("missing_producer_custody", "checked_condition_genesis_custody_unavailable"),
-    ("origin", "checked_condition_genesis_custody_unavailable"),
     ("selector", "checked_dated_cut_unavailable"),
     ("winner", "checked_permanent_target_occurrence"),
-    ("expiry", "checked_condition_genesis_custody_unavailable"),
 ])
-def test_conditioned_original_withholds_unbound_or_material_evidence(
+def test_conditioned_original_refuses_reassembled_receipt_or_cut(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], attack: str, reason: str,
 ) -> None:
     _exercise_candidate(monkeypatch)
+    observed = _record_refusals(monkeypatch)
     replay = replay_entrypoint.replay_xml
-    refusal = provision_state_response._checked_permanent_section_refusal
-    observed: list[str] = []
-
-    def record_refusal(**kwargs):
-        observed.append(str(kwargs["refusal"]))
-        return refusal(**kwargs)
-
-    monkeypatch.setattr(provision_state_response, "_checked_permanent_section_refusal", record_refusal)
 
     def crosswire(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
         result = replay(request=request, sinks=sinks)
         products = result.products
         custody, receipt = products._checked_dated_cut_custody, products.genesis_base_seed_projection_receipt
         assert custody is not None and receipt is not None and receipt._condition_crosswalk is not None
-        if attack == "missing_producer_custody":
-            intent = request._ordinary_dated_section_read
-            assert intent is not None and intent._conditioned_original.cut is custody
-            intent._conditioned_original.cut = None
-            return result
         if attack == "selector":
             intent = custody.ordinary_dated_section_read
             assert intent is not None
@@ -179,11 +283,6 @@ def test_conditioned_original_withholds_unbound_or_material_evidence(
             donor = replay(request=donor_request, sinks=sinks).products.genesis_base_seed_projection_receipt
             assert donor is not None and donor is not receipt and donor.receipt_root == receipt.receipt_root
             return replace(result, products=replace(products, genesis_base_seed_projection_receipt=donor))
-        if attack == "origin":
-            origin = custody.original_origin
-            assert origin is not None
-            custody = replace(custody, original_origin=replace(origin))
-            return replace(result, products=replace(products, _checked_dated_cut_custody=custody))
         if attack == "winner":
             return result
         if attack == "detached_receipt":
@@ -203,10 +302,6 @@ def test_conditioned_original_withholds_unbound_or_material_evidence(
         crosswalk = receipt._condition_crosswalk
         account = crosswalk._condition_account
         assert account is not None
-        condition = custody.original_origin
-        assert condition is not None
-        witness = condition.source_owned_closure.represented_conditions[-1].evidence_root
-        (row,) = [r for r in account.atom_dispositions if r.witness_root == witness]
         if attack == "foreign_condition_account":
             intent = request._ordinary_dated_section_read
             assert intent is not None
@@ -216,23 +311,8 @@ def test_conditioned_original_withholds_unbound_or_material_evidence(
             foreign_account = donor._condition_crosswalk._condition_account
             assert foreign_account is not None and foreign_account is not account and foreign_account == account
             account = foreign_account
-        elif attack == "missing":
-            account = replace(account, atom_dispositions=tuple(r for r in account.atom_dispositions if r is not row))
-        elif attack == "span":
-            account = replace(account, atom_dispositions=tuple(
-                replace(r, consumed_span_end=1) if r is row else r for r in account.atom_dispositions
-            ))
-        elif attack == "expiry":
-            # Both custody slots refer to the same account. The added expiry
-            # still contradicts the admitted original's temporal facts.
-            (temporal, *rest) = account.temporal_occurrences
-            expiry = replace(temporal, expression_kind=TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_EXPIRY)
-            account = replace(account, temporal_occurrences=(expiry, *rest))
         else:
-            account = replace(account, coverage_atoms=tuple(
-                replace(atom, revision_id="rev:foreign") if atom.atom_id == row.atom_id else atom
-                for atom in account.coverage_atoms
-            ))
+            raise AssertionError(attack)
         receipt = replace(receipt, _condition_crosswalk=replace(crosswalk, _condition_account=account))
         return replace(result, products=replace(
             products, genesis_base_seed_projection_receipt=receipt,
@@ -253,6 +333,66 @@ def test_conditioned_original_withholds_unbound_or_material_evidence(
     _run_cli(monkeypatch, *_ARGS, "--include-ir")
     _assert_withheld(capsys)
     assert observed == [reason]
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("attack", "reason"), [
+    ("missing", "checked_condition_population_unavailable"),
+    ("span", "checked_condition_wording_scope_unavailable"),
+    ("revision", "checked_condition_revision_unavailable"),
+    ("origin", "checked_condition_origin_custody_unavailable"),
+    ("expiry", "checked_condition_population_unavailable"),
+])
+def test_conditioned_original_withholds_defective_producer_custody(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], attack: str, reason: str,
+) -> None:
+    """The reviewed defects are in the producer's receipt, not in the return path.
+
+    The receipt and the cut are the producer's own objects, so the identity gate admits
+    them and the intended condition guard decides.
+    """
+    _exercise_candidate(monkeypatch)
+    seeded = _instrument_seed_receipt(monkeypatch, _producer_defect(attack))
+    identity = _observe_receiver_identity(monkeypatch)
+    observed = _record_refusals(monkeypatch)
+    _run_cli(monkeypatch, *_ARGS, "--include-ir")
+    _assert_withheld(capsys)
+    assert observed == [reason]
+    (seed,) = seeded
+    assert seed["planted"] is not seed["receipt"]
+    assert identity == [(True, True)]
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("write", ["preset", "cleared"])
+def test_conditioned_original_refuses_caller_written_custody(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], write: str,
+) -> None:
+    """No caller-written value in the mutable custody slot authorizes a cut.
+
+    The slot is written once, by the producer, from its own checked assembly: a value
+    present before that assignment makes the producer refuse, and clearing it after the
+    return fails the receiver's identity check. Neither write is a production path.
+    """
+    _exercise_candidate(monkeypatch)
+    observed = _record_refusals(monkeypatch)
+    replay = replay_entrypoint.replay_xml
+
+    def crosswire(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> ReplayResult:
+        intent = request._ordinary_dated_section_read
+        assert intent is not None
+        if write == "preset":
+            intent._conditioned_original.cut = object()
+            return replay(request=request, sinks=sinks)
+        result = replay(request=request, sinks=sinks)
+        assert intent._conditioned_original.cut is result.products._checked_dated_cut_custody
+        intent._conditioned_original.cut = None
+        return result
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", crosswire)
+    _run_cli(monkeypatch, *_ARGS, "--include-ir")
+    _assert_withheld(capsys)
+    assert observed == ["checked_condition_genesis_custody_unavailable"]
 
 
 @pytest.mark.usefixtures("frozen_finlex")
