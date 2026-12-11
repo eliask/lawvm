@@ -1,4 +1,4 @@
-'The FI STATUTE assessment adapter — enumerate the complete PDF↔XML section universe, emit the bundle.\n\nThe statute analogue of :mod:`lawvm.finland.he_disposition_adapter` . It re-implements no equivalence:\n\n  * SOURCE (candidate) — the PDF reading lowered through the INDEPENDENT statute-spine lowerer\n    (:func:`lawvm.finland.statute_pdf_source_lowering.lower_pdf_statute_sections`): pdfium text layer\n    → Phase-0 spine recogniser → per-section occurrences. NEVER touches XML.\n  * REFERENCE — the official statute XML lowered through :func:`lawvm.finland.xml_ir.fi_xml_to_ir_node`\n    (libxml2/lxml) → per-section occurrences.\n  * MATCHED-cell resolution — a STRICT byte-identity comparison of the two independently-serialized\n    section bodies: ``ReferenceExact`` ONLY when the pdfium-read body is byte-identical to the\n    lxml-read body (the sole reliance-grade case, an EMPTY fired receipt), else a typed\n    ``Unresolved(CONTENT_DIFFERENCE)``. No substitution toward the reference — the source reading is\n    bound as the candidate claim and the reference reading as the (disjoint-lineage) reference claim.\n\nRegistering the spine-lowerer class is deferred future work, surfaced in the note.)\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI statute lowering + the\nmatched-cell resolver.\n'
+'The FI STATUTE assessment adapter — enumerate the complete PDF↔XML section universe, emit the bundle.\n\nThe statute analogue of :mod:`lawvm.finland.he_disposition_adapter` . It ORCHESTRATES the\ntwo DISJOINT-lineage lowerings into a TOTAL per-section disposition account and emits a\nschema-conformant ``lawvm.assessment_bundle/v1`` whose HEADLINE is a per-section DISPOSITION\ncensus — NOT a %-exact. It re-implements no equivalence:\n\n  * SOURCE (candidate) — the PDF reading lowered through the INDEPENDENT statute-spine lowerer\n    (:func:`lawvm.finland.statute_pdf_source_lowering.lower_pdf_statute_sections`): pdfium text layer\n    → Phase-0 spine recogniser → per-section occurrences. NEVER touches XML.\n  * REFERENCE — the official statute XML lowered through :func:`lawvm.finland.xml_ir.fi_xml_to_ir_node`\n    (libxml2/lxml) → per-section occurrences.\n  * MATCHED-cell resolution — a STRICT byte-identity comparison of the two independently-serialized\n    section bodies: ``ReferenceExact`` ONLY when the pdfium-read body is byte-identical to the\n    lxml-read body (the sole reliance-grade case, an EMPTY fired receipt), else a typed\n    ``Unresolved(CONTENT_DIFFERENCE)``. No substitution toward the reference — the source reading is\n    bound as the candidate claim and the reference reading as the (disjoint-lineage) reference claim.\n\nRegistering the spine-lowerer class is deferred future work, surfaced in the note.)\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI statute lowering + the\nmatched-cell resolver.\n'
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -24,6 +24,7 @@ from lawvm.core.source_document.disposition import (
     UnresolvedReason,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
 from lawvm.finland.statute_pdf_source_lowering import (
     LOWERING_ID as SOURCE_LOWERING_ID,
     SECTION_ACTION,
@@ -228,6 +229,7 @@ def assess_statute_sections(inputs: StatuteAssessmentInputs) -> StatuteDispositi
 
     bundle = build_assessment_bundle(
         account,
+        reason_projection=ASSESSMENT_V1_REASON_PROJECTION,
         producer_id=PRODUCER_ID,
         consumer_profile_id=CONSUMER_PROFILE_ID,
         policy_id=POLICY_ID,

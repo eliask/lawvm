@@ -1,4 +1,45 @@
-'\n\nSo the account here enumerates the COMPLETE set of\ncomparison units UP FRONT (:func:`assess_universe`): every source occurrence and every\nreference occurrence, each with a stable side-local id, classified as\nmatched / kind_mismatch / source_only / reference_only / duplicate, and each mapped to\nEXACTLY ONE terminal :class:`~lawvm.core.source_document.disposition.Disposition`. No unit is\ndropped by an overlap gate, and the matched-cell resolver is total (it returns a typed\ndisposition, never raises for a data condition), so the universe stays TOTAL and the census sums\nto ``|universe|``.\n\nDOMAIN NEUTRALITY\n-----------------\nThis module carries NO jurisdiction vocabulary and imports nothing from the jurisdiction\nfrontends. It takes generic op-occurrences and a caller-supplied matched-cell resolver, and it\nemits the document-general wire (unit, dimension, claim, evidence, equivalence spec, dependency\nsignature, disposition, census). The FI-specific lowering + promotion lives in the Finland HE\ndisposition adapter (``finland/he_disposition_adapter.py``), which calls THIS.\n'
+"""Jurisdiction-agnostic assessment-bundle accounting + the canonical wire emitter.
+
+WHAT THIS IS (the producer side of boundary (b))
+------------------------------------------------
+LawVM PRODUCES a legal comparison; the consumer validates/seals it. The seam is a versioned
+canonical-JSON ``AssessmentBundle`` (``lawvm.assessment_bundle/v1``). LawVM does NOT
+import the consumer at runtime — this module EMITS canonical JSON whose 18 top-level fields +
+row shapes mirror the schema the consumer's validator reconstructs. A test-only
+cross-validation against the real validator is deferred ; this module is the
+producer's own, consumer-library-free re-derivation of the wire shape plus a LOCAL structural
+check.
+
+THE REASON VOCABULARY IS DECLARED BY THE PRODUCER'S CONSUMER, NOT OWNED HERE
+---------------------------------------------------------------------------
+LawVM's ``UnresolvedReason`` vocabulary is richer than any one consumer's. Each disposition
+ledger row therefore carries a ``reason`` token from a caller-supplied
+:class:`~lawvm.core.projection_loss.reason_projection.ReasonProjection`: the emitting boundary
+declares which target vocabulary its consumer accepts and which LawVM reasons that vocabulary
+cannot state exactly (those mint a projection-loss receipt at emission). This module carries no
+consumer vocabulary and no consumer schema of its own.
+
+THE LOAD-BEARING COMPLETENESS PROOF (why the producer enumerates the universe)
+------------------------------------------------------------------------------
+The consumer can only close the universe the producer DECLARES — it cannot discover a
+comparison unit the producer omitted. So the account here enumerates the COMPLETE set of
+comparison units UP FRONT (:func:`assess_universe`): every source occurrence and every
+reference occurrence, each with a stable side-local id, classified as
+matched / kind_mismatch / source_only / reference_only / duplicate, and each mapped to
+EXACTLY ONE terminal :class:`~lawvm.core.source_document.disposition.Disposition`. No unit is
+dropped by an overlap gate, and the matched-cell resolver is total (it returns a typed
+disposition, never raises for a data condition), so the universe stays TOTAL and the census sums
+to ``|universe|``.
+
+DOMAIN NEUTRALITY
+-----------------
+This module carries NO jurisdiction vocabulary and imports nothing from the jurisdiction
+frontends. It takes generic op-occurrences, a caller-supplied matched-cell resolver and the
+declared reason projection, and it emits the document-general wire (unit, dimension, claim,
+evidence, equivalence spec, dependency signature, disposition, census). The FI-specific
+lowering + promotion lives in the Finland HE disposition adapter
+(``finland/he_disposition_adapter.py``), which calls THIS.
+"""
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -7,10 +48,7 @@ from typing import Final, TypeGuard
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.projection_loss import (
     ProjectionLossReceipt,
-    assert_lossy_projection_conserved,
-    reason_projection_loss,
-    iter_reason_projection_losses,
-    projection_loss_receipts_root,
+    ReasonProjection,
 )
 from lawvm.core.source_document.disposition import (
     Disposition,
@@ -33,14 +71,13 @@ __all__ = [
     "UnitRecord",
     "UniverseAccount",
     "assess_universe",
-    "reason_projection",
-    "assert_reason_projection_conserved",
     "build_assessment_bundle",
     "structural_check",
     "AssessmentBundleShapeError",
 ]
 
-
+#: The frozen assessment-bundle protocol version this emitter targets (the CONSUMER's envelope
+#: schema — a separate contract from the reason-token projection :class:`ReasonProjection`).
 SCHEMA_ID: Final[str] = "lawvm.assessment_bundle/v1"
 
 #: The exact, closed set of 18 top-level fields a v1 bundle carries (mirrors
@@ -147,70 +184,9 @@ REFERENCE_ENGINE_LINEAGE_CLASSES: Final[tuple[str, ...]] = (
 )
 
 # --------------------------------------------------------------------------- #
-
+# The universe account exposes its reasons; a declared projection owns the     #
+# receipt each collapsed reason owes.                                          #
 # --------------------------------------------------------------------------- #
-#
-
-# INDEPENDENT_PATH_UNAVAILABLE / EQUIVALENCE_MASKING_RISK / INDEPENDENT_APPLY_DISAGREEMENT /
-# WITHIN_SOURCE_CONTRADICTION / OWNERSHIP_CONFLICT / POSITION_UNVERIFIED / EMPTY_NO_CLAIM /
-
-
-
-# the module report as a schema-fidelity gap — the PRECISE lawvm reason survives in the
-# lawvm-native headline census (:meth:`UniverseAccount.lawvm_census`), never fabricated away.
-_ASSESSMENT_REASON: Final[Mapping[str, str]] = {
-    UnresolvedReason.WITNESS_DISAGREEMENT.value: "witness_disagreement",
-    UnresolvedReason.SOURCE_AMBIGUOUS.value: "source_ambiguous",
-    UnresolvedReason.SOURCE_SEMANTIC_SPLIT.value: "source_semantic_split",
-    UnresolvedReason.CONTENT_DIFFERENCE.value: "content_difference",
-    UnresolvedReason.CENSUS_INCOMPLETE.value: "census_incomplete",
-    UnresolvedReason.OUT_OF_CALIBRATION_DOMAIN.value: "out_of_calibration_domain",
-    UnresolvedReason.CALIBRATION_INSUFFICIENT.value: "calibration_insufficient",
-    
-    # unlike the lossy mappings below, no vocabulary collapse occurs.
-    UnresolvedReason.NO_INDEPENDENT_REFERENCE.value: "no_independent_reference",
-    UnresolvedReason.HUMAN_REQUIRED.value: "human_required",
-    
-    UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE.value: "no_verifying_evidence",
-    UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT.value: "witness_disagreement",
-    UnresolvedReason.EQUIVALENCE_MASKING_RISK.value: "content_difference",
-    UnresolvedReason.WITHIN_SOURCE_CONTRADICTION.value: "source_ambiguous",
-    UnresolvedReason.OWNERSHIP_CONFLICT.value: "source_ambiguous",
-    UnresolvedReason.POSITION_UNVERIFIED.value: "no_verifying_evidence",
-    UnresolvedReason.EMPTY_NO_CLAIM.value: "no_verifying_evidence",
-}
-
-
-def reason_projection(reason: UnresolvedReason) -> str:
-    '\n    Lossy collapses are conserved by :func:`reason_projection_loss`:\n    the precise LawVM reason remains recoverable via the retained locator and\n    :meth:`UniverseAccount.lawvm_census`.  Projecting a lossy member without a\n    receipt is refused by :func:`assert_reason_projection_conserved`.\n    '
-    try:
-        target = _ASSESSMENT_REASON[reason.value]
-    except KeyError as exc:  # pragma: no cover - closed enum, defensive
-        raise AssessmentBundleShapeError(
-            f"no assessment reason mapping for LawVM reason {reason.value!r}"
-        ) from exc
-    receipt = reason_projection_loss(reason.value)
-    if receipt is not None:
-        assert_lossy_projection_conserved(
-            claimed_lossy=True,
-            receipts=(receipt,),
-            subject_locator=receipt.retained_exact_source_locator,
-        )
-    return target
-
-
-def assert_reason_projection_conserved(
-    reason: UnresolvedReason,
-) -> ProjectionLossReceipt | None:
-    ''
-
-    receipt = reason_projection_loss(reason.value)
-    assert_lossy_projection_conserved(
-        claimed_lossy=receipt is not None,
-        receipts=() if receipt is None else (receipt,),
-        subject_locator=f"lawvm.unresolved_reason:{reason.value}",
-    )
-    return receipt
 
 
 # --------------------------------------------------------------------------- #
@@ -297,20 +273,26 @@ class UniverseAccount:
             out[k] = (out[k] if k in out else 0) + 1
         return out
 
-    def projection_loss_receipts(self) -> tuple[ProjectionLossReceipt, ...]:
-        ''
+    def unresolved_reasons(self) -> tuple[UnresolvedReason, ...]:
+        """The precise LawVM reason of every ``Unresolved`` unit, in unit order."""
 
-        reasons: list[str] = []
-        for unit in self.units:
-            disposition = unit.disposition
-            if isinstance(disposition, Unresolved):
-                reasons.append(disposition.reason.value)
-        return iter_reason_projection_losses(reasons)
+        return tuple(
+            unit.disposition.reason
+            for unit in self.units
+            if isinstance(unit.disposition, Unresolved)
+        )
 
-    def projection_loss_receipts_root(self) -> str:
+    def projection_loss_receipts(
+        self, projection: ReasonProjection
+    ) -> tuple[ProjectionLossReceipt, ...]:
+        """Projection-loss receipts the declared reason projection owes for this account."""
+
+        return projection.receipts(self.unresolved_reasons())
+
+    def projection_loss_receipts_root(self, projection: ReasonProjection) -> str:
         """Permutation-stable root over :meth:`projection_loss_receipts`."""
 
-        return projection_loss_receipts_root(self.projection_loss_receipts())
+        return projection.receipts_root(self.unresolved_reasons())
 
 
 def _group_by_key(
@@ -532,6 +514,7 @@ def _claim_row(
 def build_assessment_bundle(
     account: UniverseAccount,
     *,
+    reason_projection: ReasonProjection,
     producer_id: str,
     consumer_profile_id: str,
     policy_id: str,
@@ -544,7 +527,34 @@ def build_assessment_bundle(
     candidate_grounding_component_hex: str,
     reference_grounding_component_hex: str,
 ) -> Mapping[str, JsonValue]:
-    "\n    Every field is populated FAITHFULLY to the hardened schema the downstream assessment consumer's validator\n    reconstructs , or HONESTLY MINIMAL where lawvm cannot yet produce a value\n    (``audit_facts`` empty pre-#22; no ``corroborated`` cell; ``alignment_evidence`` empty — op-key\n    alignment is implicit in the shared match key). The two dependency signatures carry\n    ``ENGINE_LINEAGE`` components (the only axis the downstream assessment consumer's reference-independence predicate\n    compares); the source vs reference engine-class sets must be NON-EMPTY and DISJOINT, so a\n    matched byte-identical cell mints a real (lineage-independent) ReferenceExact.\n\n    FAIL-CLOSED per ``reference_exact`` cell (reliance-critical): a cell is emitted as\n    ``reference_exact`` ONLY when it can carry BOTH independent claim values (candidate + reference\n    present AND byte-equal — the validator PERFORMS this equality itself) AND the source/reference\n    engine lineages are non-empty and disjoint. A cell that cannot is DOWNGRADED to a typed\n    ``Unresolved(CENSUS_INCOMPLETE)`` in the wire — never a ``reference_exact`` the validator would\n    refuse (``REFERENCE_VALUE_MISMATCH`` / ``MISSING_ENGINE_LINEAGE`` / ``SHARED_LINEAGE``).\n\n    ``view_requirements`` is the NON-EMPTY exact-only view: one ``reference_exact``-basis\n    requirement per emitted ``reference_exact`` cell (empty ``view_requirements`` is rejected by\n    the downstream assessment consumer's accepted-basis evaluator). With no ``reference_exact`` cell the view names the\n    first unit and is necessarily UNSATISFIED (fail-closed non-sealable), never silently absent.\n    "
+    """Emit the 18-field ``lawvm.assessment_bundle/v1`` record from a total universe account.
+
+    ``reason_projection`` is the DECLARED projection of LawVM's reason vocabulary onto the
+    vocabulary this bundle's consumer accepts; every ``unresolved`` ledger row carries one of its
+    tokens, and a collapsed reason is refused unless the projection conserves it with a receipt.
+    The caller (the emitting boundary) owns that declaration; this module owns no reason
+    vocabulary.
+
+    Every field is populated FAITHFULLY to the hardened schema the consumer's validator
+    reconstructs , or HONESTLY MINIMAL where lawvm cannot yet produce a value
+    (``audit_facts`` empty pre-#22; no ``corroborated`` cell; ``alignment_evidence`` empty — op-key
+    alignment is implicit in the shared match key). The two dependency signatures carry
+    ``ENGINE_LINEAGE`` components (the only axis the downstream assessment consumer's reference-independence predicate
+    compares); the source vs reference engine-class sets must be NON-EMPTY and DISJOINT, so a
+    matched byte-identical cell mints a real (lineage-independent) ReferenceExact.
+
+    FAIL-CLOSED per ``reference_exact`` cell (reliance-critical): a cell is emitted as
+    ``reference_exact`` ONLY when it can carry BOTH independent claim values (candidate + reference
+    present AND byte-equal — the validator PERFORMS this equality itself) AND the source/reference
+    engine lineages are non-empty and disjoint. A cell that cannot is DOWNGRADED to a typed
+    ``Unresolved(CENSUS_INCOMPLETE)`` in the wire — never a ``reference_exact`` the validator would
+    refuse (``REFERENCE_VALUE_MISMATCH`` / ``MISSING_ENGINE_LINEAGE`` / ``SHARED_LINEAGE``).
+
+    ``view_requirements`` is the NON-EMPTY exact-only view: one ``reference_exact``-basis
+    requirement per emitted ``reference_exact`` cell (empty ``view_requirements`` is rejected by
+    the downstream assessment consumer's accepted-basis evaluator). With no ``reference_exact`` cell the view names the
+    first unit and is necessarily UNSATISFIED (fail-closed non-sealable), never silently absent.
+    """
     unit_universe: list[dict[str, JsonValue]] = []
     candidate_claims: list[dict[str, JsonValue]] = []
     reference_claims: list[dict[str, JsonValue]] = []
@@ -647,7 +657,7 @@ def build_assessment_bundle(
                     "dimension": _DIMENSION_UNICODE_CODEPOINTS,
                     "disposition": {
                         "variant": "unresolved",
-                        "reason": reason_projection(disp.reason),
+                        "reason": reason_projection.project(disp.reason),
                     },
                 }
             )
@@ -661,7 +671,9 @@ def build_assessment_bundle(
                     "dimension": _DIMENSION_UNICODE_CODEPOINTS,
                     "disposition": {
                         "variant": "unresolved",
-                        "reason": reason_projection(UnresolvedReason.CENSUS_INCOMPLETE),
+                        "reason": reason_projection.project(
+                            UnresolvedReason.CENSUS_INCOMPLETE
+                        ),
                     },
                 }
             )

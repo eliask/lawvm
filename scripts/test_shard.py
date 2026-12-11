@@ -1981,6 +1981,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_public_claim_lifecycle.py",
         "test_artifact_lifecycle.py",
         "test_projection_loss.py",
+        "test_assessment_reason_export_boundary.py",
         "test_durable_op_failure_and_resource_budget.py",
         "test_public_claim_surface.py",
         "test_public_claim_typed_boundary.py",

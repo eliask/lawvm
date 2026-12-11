@@ -28,7 +28,6 @@ from lawvm.core.assessment_bundle import (
     assess_universe,
     build_assessment_bundle,
     canonical_json,
-    reason_projection,
     structural_check,
 )
 from lawvm.core.source_document.disposition import (
@@ -44,6 +43,7 @@ from lawvm.finland.he_disposition_adapter import (
     _make_resolver,
     assess_he_operations,
 )
+from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
 from lawvm.finland.he_independent_lowering import (
     lower_xml_reference_independently,
 )
@@ -95,6 +95,7 @@ def _rx_resolver(source_occ: Occurrence, reference_occ: Occurrence) -> MatchedOu
 def _emit(account):
     return build_assessment_bundle(
         account,
+        reason_projection=ASSESSMENT_V1_REASON_PROJECTION,
         producer_id=PRODUCER_ID,
         consumer_profile_id=CONSUMER_PROFILE_ID,
         policy_id=POLICY_ID,
@@ -482,19 +483,98 @@ class TestBundleEmission:
 
 
 class TestReasonTranslation:
+    """The producer's DECLARED reason projection is the only reason vocabulary the wire speaks."""
+
     def test_lawvm_only_reasons_map_to_nearest_assessment_tokens(self) -> None:
         
-        assert reason_projection(UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE) == "no_verifying_evidence"
-        assert reason_projection(UnresolvedReason.EQUIVALENCE_MASKING_RISK) == "content_difference"
-        assert reason_projection(UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT) == "witness_disagreement"
-        assert reason_projection(UnresolvedReason.WITHIN_SOURCE_CONTRADICTION) == "source_ambiguous"
+        projection = ASSESSMENT_V1_REASON_PROJECTION
+        assert projection.token(
+            UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+        ) == "no_verifying_evidence"
+        assert projection.token(UnresolvedReason.EQUIVALENCE_MASKING_RISK) == "content_difference"
+        assert projection.token(
+            UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT
+        ) == "witness_disagreement"
+        assert projection.token(UnresolvedReason.WITHIN_SOURCE_CONTRADICTION) == "source_ambiguous"
         
-        assert reason_projection(UnresolvedReason.CONTENT_DIFFERENCE) == "content_difference"
-        assert reason_projection(UnresolvedReason.CENSUS_INCOMPLETE) == "census_incomplete"
+        assert projection.token(UnresolvedReason.CONTENT_DIFFERENCE) == "content_difference"
+        assert projection.token(UnresolvedReason.CENSUS_INCOMPLETE) == "census_incomplete"
 
     def test_every_lawvm_reason_has_a_mapping(self) -> None:
         for reason in UnresolvedReason:
-            assert isinstance(reason_projection(reason), str)
+            assert isinstance(ASSESSMENT_V1_REASON_PROJECTION.token(reason), str)
+
+    def test_collapsed_members_are_exactly_the_documented_v1_gaps(self) -> None:
+        # The declaration and the token table must agree in both directions: a member whose token
+        # differs from the LawVM token owes a receipt, and nothing else does.
+        projection = ASSESSMENT_V1_REASON_PROJECTION
+        assert projection.collapsed == frozenset(
+            {
+                UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE.value,
+                UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT.value,
+                UnresolvedReason.EQUIVALENCE_MASKING_RISK.value,
+                UnresolvedReason.WITHIN_SOURCE_CONTRADICTION.value,
+                UnresolvedReason.OWNERSHIP_CONFLICT.value,
+                UnresolvedReason.POSITION_UNVERIFIED.value,
+                UnresolvedReason.EMPTY_NO_CLAIM.value,
+            }
+        )
+        for reason in UnresolvedReason:
+            collapses = reason.value in projection.collapsed
+            assert (projection.receipt(reason) is not None) is collapses
+
+    def test_lossy_emission_carries_the_wire_token_and_its_receipt(self) -> None:
+        # Production path: a matched cell the FI resolver could not re-derive through a SECOND
+        # independent lowering comes back Unresolved(INDEPENDENT_PATH_UNAVAILABLE); the wire can only
+        # say the honest nearest v1 token, and the collapse is conserved on the account's projection.
+        def _independent_path_unavailable(s: Occurrence, _r: Occurrence) -> MatchedOutcome:
+            return MatchedOutcome(
+                disposition=Unresolved(
+                    reason=UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE,
+                    required_action="second_independent_lowering",
+                ),
+            )
+
+        account = assess_universe(
+            [_occ("source", "s0", "5", "replace", _BODY5)],
+            [_occ("reference", "r0", "5", "replace", _BODY5)],
+            resolve_matched=_independent_path_unavailable,
+            source_lowering_id="s",
+            reference_lowering_id="r",
+        )
+        bundle = _emit(account)
+        (row,) = bundle["disposition_ledger"]
+        assert row["disposition"] == {
+            "variant": "unresolved",
+            "reason": "no_verifying_evidence",
+        }
+        # The precise LawVM reason survives on the receipt and in the lawvm-native census, never
+        # fabricated into an exact v1 member.
+        assert account.lawvm_census() == {
+            "unresolved:independent_path_unavailable": 1
+        }
+        (receipt,) = account.projection_loss_receipts(ASSESSMENT_V1_REASON_PROJECTION)
+        assert receipt.collapsed_distinctions[0].source_value == (
+            UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE.value
+        )
+        assert receipt.collapsed_distinctions[0].target_value == "no_verifying_evidence"
+        assert receipt.target_schema == "lawvm.unresolved_reason.v1"
+        assert receipt.authorizes_mutation is False
+
+    def test_exact_wire_reasons_owe_no_projection_loss_receipt(self) -> None:
+        # source_only -> witness_disagreement and reference_only -> census_incomplete are exact v1
+        # members, so the account owes no receipt for them.
+        account = assess_universe(
+            [_occ("source", "s0", "9", "insert", "b")],
+            [_occ("reference", "r0", "11", "repeal", None)],
+            resolve_matched=_rx_resolver,
+            source_lowering_id="s",
+            reference_lowering_id="r",
+        )
+        bundle = _emit(account)
+        reasons = sorted(row["disposition"]["reason"] for row in bundle["disposition_ledger"])
+        assert reasons == ["census_incomplete", "witness_disagreement"]
+        assert account.projection_loss_receipts(ASSESSMENT_V1_REASON_PROJECTION) == ()
 
 
 # --------------------------------------------------------------------------- #

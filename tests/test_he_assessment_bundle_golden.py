@@ -1,4 +1,28 @@
-'\nThis module hand-builds a SMALL, SYNTHETIC HE-style op universe (NO real HE text — real HE is\n#25, so the golden raises no provenance question) that exercises EVERY disposition + coverage\n\nThe synthetic universe (one bundle) covers the six required cases:\n\n  * ``unit:5``  — a byte-IDENTICAL independent match           → **reference_exact** (the ACCEPTED cell);\n  * ``unit:7``  — a matched PAYLOAD-DIFF                        → Unresolved(content_difference);\n  * ``unit:9``  — a SOURCE-ONLY op                             → Unresolved(witness_disagreement);\n  * ``unit:11`` — a REFERENCE-ONLY op                          → Unresolved(census_incomplete);\n  * ``unit:13`` — a DUPLICATE/ambiguous source locus (poisoned)→ Unresolved(ownership_conflict) ×2;\n  * ``enumeration:reference`` — a BLOCKING incomplete reference lane → Unresolved(census_incomplete).\n\nTHE EXACT REGISTERED LINEAGE CLASS STRINGS (so cross-validation is deterministic):\n\n  * SOURCE (candidate) ENGINE_LINEAGE: ``engine:pdfium_text_layer`` + ``engine:clause_parser_lowerer``\n  * REFERENCE            ENGINE_LINEAGE: ``engine:lxml_libxml2_xml_parse`` + ``engine:akn_lowerer``\n\nBoth sets are non-empty and DISJOINT, so the sole matched byte-identical cell mints a real\nlineage-independent ``ReferenceExact``; both claim values are carried and byte-equal, the spec is\nSTRICT (empty materiality scope), and the cited comparator carries an EMPTY fired-difference\nreceipt — the only reliance-grade case. The exact-only ``view_requirements`` names exactly the\none ``reference_exact`` cell, so a hardened validator ACCEPTS + SEALS that cell and REFUSES every\nnegative.\n'
+"""Golden assessment-bundle conformance fixture.
+
+The producer emits a synthetic HE operation census. The local structural check
+and field assertions verify the canonical bundle pinned in GOLDEN_PATH.
+
+The synthetic universe (one bundle) covers the six required cases:
+
+  * ``unit:5``  — a byte-IDENTICAL independent match           → **reference_exact** (the ACCEPTED cell);
+  * ``unit:7``  — a matched PAYLOAD-DIFF                        → Unresolved(content_difference);
+  * ``unit:9``  — a SOURCE-ONLY op                             → Unresolved(witness_disagreement);
+  * ``unit:11`` — a REFERENCE-ONLY op                          → Unresolved(census_incomplete);
+  * ``unit:13`` — a DUPLICATE/ambiguous source locus (poisoned)→ Unresolved(ownership_conflict) ×2;
+  * ``enumeration:reference`` — a BLOCKING incomplete reference lane → Unresolved(census_incomplete).
+
+THE EXACT REGISTERED LINEAGE CLASS STRINGS:
+
+  * SOURCE (candidate) ENGINE_LINEAGE: ``engine:pdfium_text_layer`` + ``engine:clause_parser_lowerer``
+  * REFERENCE            ENGINE_LINEAGE: ``engine:lxml_libxml2_xml_parse`` + ``engine:akn_lowerer``
+
+Both sets are non-empty and DISJOINT, so the sole matched byte-identical cell mints a real
+lineage-independent ``ReferenceExact``; both claim values are carried and byte-equal, the spec is
+STRICT (empty materiality scope), and the cited comparator carries an EMPTY fired-difference
+receipt — the only reliance-grade case. The exact-only ``view_requirements`` names exactly the
+one ``reference_exact`` cell.
+"""
 import hashlib
 import json
 from pathlib import Path
@@ -20,8 +44,9 @@ from lawvm.core.source_document.disposition import (
     Unresolved,
     UnresolvedReason,
 )
+from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
 
-
+#: Committed golden for the public producer.
 GOLDEN_PATH = Path(__file__).parent / "fixtures" / "he_assessment_bundle_golden.json"
 
 #: Synthetic (non-HE) producer identity — a golden, never a real submission.
@@ -114,6 +139,9 @@ def build_golden_bundle() -> dict:
     )
     bundle = build_assessment_bundle(
         account,
+        # The emitting boundary declares the reason vocabulary its consumer accepts; this golden
+        # pins the same projection the FI producer uses.
+        reason_projection=ASSESSMENT_V1_REASON_PROJECTION,
         producer_id=_PRODUCER_ID,
         consumer_profile_id=_CONSUMER_PROFILE_ID,
         policy_id=_POLICY_ID,
@@ -211,7 +239,7 @@ class TestPositiveCellIsRelianceGrade:
         }
         cand = sigs[rx["candidate_dependency_signature_ref"]]
         ref = sigs[rx["reference_dependency_signature_ref"]]
-        
+        # the registered class strings for each lane.
         assert cand == ["engine:pdfium_text_layer", "engine:clause_parser_lowerer"]
         assert ref == ["engine:lxml_libxml2_xml_parse", "engine:akn_lowerer"]
         # non-empty + disjoint (a real reference-independence, never a shared/empty lineage).
