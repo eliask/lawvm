@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from lawvm.core.phase_result import Finding
     from lawvm.core.stage_result import StageResult
     from lawvm.core.write_receipt import WriteReceipt
+    from lawvm.finland.checked_reconcile_batch import _ReconcileBatchRead
     from lawvm.finland.checked_permanent_section_read import (
         _BoundOutsidePermanentSectionProfile,
         _CheckedOriginalCommencementAbsence,
@@ -228,6 +229,8 @@ class ReplayXmlRequest:
     _ordinary_dated_section_read: _OrdinaryDatedSectionRead | None = None
     # The stock section reader also needs an original-source decision before selection.
     _stock_section_read: _StockSectionRead | None = None
+    # Receipt-only binding, consumed by replay_xml when it returns a completed cut.
+    _reconcile_batch_read: "_ReconcileBatchRead | None" = field(default=None, repr=False, compare=False)
 
 
 def dated_whole_work_replay_request(*, parent_id: str, as_of: str) -> ReplayXmlRequest:

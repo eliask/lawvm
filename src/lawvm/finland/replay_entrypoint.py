@@ -1277,6 +1277,17 @@ def replay_xml(
                 transition_artifact_residuals_capture,
                 destination_name="fi_transition_artifact_residuals_out",
             )
+        batch_read = request._reconcile_batch_read
+        if batch_read is not None and replay_call._dated_whole_work_amendment_policy:
+            from lawvm.finland.checked_reconcile_batch import _ReconcileBatchReceipt
+
+            custody = result.products._checked_dated_cut_custody
+            if custody is not None and result.run_account is not None:
+                result.products._checked_dated_cut_custody = replace(
+                    custody, reconcile_batch_receipt=_ReconcileBatchReceipt(
+                        read=batch_read, run_account=result.run_account,
+                    ),
+                )
         replay_result_exported = True
         return result
     finally:

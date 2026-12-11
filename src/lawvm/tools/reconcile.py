@@ -314,23 +314,7 @@ def reconcile_provision(
             f"{runtime.statute_id!r} does not match requested statute_id {statute_id!r}"
         )
 
-    # The oracle consolidated resolver segments whole <section> elements, not
-    # momentit. So reconcile compares at SECTION granularity on both sides. When
-    # the caller addressed a momentti/kohta we resolve the section and flag the
-    # comparison scope rather than silently reporting a false 'presence' diff
-    # (the oracle simply cannot address below the section).
-    sub = has_subprovision(selector)
     section_locator = section_scope_locator(selector)
-    locator = to_locator_string(selector)
-    scope = "section"
-    scope_note: str | None = None
-    if sub:
-        scope = "section_for_subprovision"
-        scope_note = (
-            f"selector {selector!r} addresses below the section; oracle-L1 is "
-            f"section-granular, so reconcile compares at section scope "
-            f"({section_locator})."
-        )
 
     if runtime is None:
         from lawvm.provision_state import resolve_provision_state
@@ -353,6 +337,29 @@ def reconcile_provision(
             query_type=query_type,
             territory=None,
             include_ir=False,
+        )
+
+    return _compare_provision(
+        payload, statute_id=statute_id, selector=selector, section_locator=section_locator,
+        as_of=as_of, query_type=query_type, at_amendment=at_amendment,
+    )
+
+
+def _compare_provision(
+    payload: dict[str, Any], *, statute_id: str, selector: str, section_locator: str,
+    as_of: str, query_type: str, at_amendment: str = "",
+) -> ReconcileResult:
+    # The oracle segments whole sections, not momentit. Report the comparison
+    # scope instead of classifying a subprovision query as a presence mismatch.
+    locator = to_locator_string(selector)
+    scope = "section"
+    scope_note: str | None = None
+    if has_subprovision(selector):
+        scope = "section_for_subprovision"
+        scope_note = (
+            f"selector {selector!r} addresses below the section; oracle-L1 is "
+            f"section-granular, so reconcile compares at section scope "
+            f"({section_locator})."
         )
     replay_status = payload.get("provision_status", "")
     text_block = payload.get("text") or {}
@@ -451,6 +458,42 @@ def reconcile_provisions(
         )
         for selector in selectors
     )
+
+
+def _use_checked_reconcile_batch() -> bool:
+    """Private route choice pending independent qualification."""
+    return False
+
+
+def _reconcile_checked_provisions(
+    *, statute_id: str, selectors: tuple[str, ...], as_of: str,
+) -> tuple[ReconcileResult, ...]:
+    from lawvm.finland.checked_reconcile_batch import _read_checked_reconcile_batch
+    from lawvm.provision_state_response import _render_checked_permanent_section
+
+    batch = _read_checked_reconcile_batch(work_id=statute_id, as_of=as_of, selectors=selectors)
+    checked = batch.whole_work
+    request = checked.request
+    title = checked.selection.value.title
+    subject = request.receiving_subject
+    assert title is not None and subject is not None  # Verified by the Core permanent-section check.
+
+    def source_xml(work_id: str) -> bytes | None:
+        return checked.main_original.owned_bytes if work_id == request.work_id else None
+
+    results = []
+    for row in batch.sections:
+        member, accepted = row.selector, row.materialization
+        payload = _render_checked_permanent_section(
+            statute_id=request.work_id, provision=member.selector, address=member.address, as_of=request.instant,
+            include_ir=False, account=accepted.account, selection=accepted.selection,
+            disposition=accepted.value_disposition, title=title.text, base=subject.base, source_xml=source_xml,
+        )
+        results.append(_compare_provision(
+            payload, statute_id=request.work_id, selector=member.selector, section_locator=member.selector,
+            as_of=request.instant, query_type="governing",
+        ))
+    return tuple(results)
 
 
 def _result_to_jsonable(r: ReconcileResult) -> dict[str, Any]:
@@ -632,14 +675,24 @@ def main(args: Any) -> None:
 
     selectors = (selector, *also_selectors)
     if len(selectors) > 1:
-        results = reconcile_provisions(
-            statute_id=args.statute_id,
-            selectors=selectors,
-            as_of=as_of,
-            query_type=query_type,
-            jurisdiction=jurisdiction,
-            at_amendment=getattr(args, "at_amendment", "") or "",
-        )
+        at_amendment = getattr(args, "at_amendment", "") or ""
+        if query_type == "governing" and not at_amendment and _use_checked_reconcile_batch():
+            from lawvm.finland.checked_reconcile_batch import CheckedReconcileBatchUnavailable
+
+            try:
+                results = _reconcile_checked_provisions(statute_id=args.statute_id, selectors=selectors, as_of=as_of)
+            except CheckedReconcileBatchUnavailable as refusal:
+                print(f"ERROR: {refusal}", file=sys.stderr)
+                raise SystemExit(1) from None
+        else:
+            results = reconcile_provisions(
+                statute_id=args.statute_id,
+                selectors=selectors,
+                as_of=as_of,
+                query_type=query_type,
+                jurisdiction=jurisdiction,
+                at_amendment=at_amendment,
+            )
         if getattr(args, "json", False):
             print(
                 json.dumps(

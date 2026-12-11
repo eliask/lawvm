@@ -132,6 +132,7 @@ if TYPE_CHECKING:
         OriginalSourceScopeRequest,
     )
     from lawvm.finland.fixed_term_expiry import FixedTermExtraction
+    from lawvm.finland.checked_reconcile_batch import _ReconcileBatchReceipt
     from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead
     from lawvm.finland.statute import StatuteContext
 
@@ -365,6 +366,7 @@ class _CheckedDatedCutCustody:
     original_fixed_term_expiry: "FixedTermExtraction | None" = None
     stock_section_read: "_StockSectionRead | None" = None
     stock_source_binding: TransparentFamilyAssemblyBinding | None = None
+    reconcile_batch_receipt: "_ReconcileBatchReceipt | None" = None
 
 
 class TransparentDirectSectionFamilyAssemblyRefusal(ValueError):
