@@ -137,6 +137,15 @@ class _StockSectionRead:
     )
 
 
+def _covers_fixed_term_section(work_id: str, instant: str, address: "LegalAddress") -> bool:
+    from lawvm.core.ir import LegalAddress
+
+    return (
+        work_id == "2021/186" and instant == "2021-04-15"
+        and address == LegalAddress(path=(("section", "1"),))
+    )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class _OrdinaryDatedSectionRead:
     """One ordinary CLI selector, carried to the checked cut as attempt identity."""
@@ -145,13 +154,17 @@ class _OrdinaryDatedSectionRead:
     instant: str
     address: "LegalAddress"
 
+    @property
+    def requires_fixed_term_proof(self) -> bool:
+        return _covers_fixed_term_section(self.work_id, self.instant, self.address)
+
     @staticmethod
     def covers(work_id: str, instant: str, address: "LegalAddress") -> bool:
         """The positive whole-section relation qualified for ordinary provision-state."""
         from lawvm.core.ir import LegalAddress
         from lawvm.finland.compiler_source_selection.requirement import FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
 
-        return (
+        return _covers_fixed_term_section(work_id, instant, address) or (
             work_id == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id
             # The pinned original's §9 commences on this date; earlier queries
             # require a negative-state projection outside this CLI cutover.

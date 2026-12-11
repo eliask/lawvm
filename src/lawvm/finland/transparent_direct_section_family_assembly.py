@@ -362,6 +362,7 @@ class _CheckedDatedCutCustody:
     original: "CapturedOriginalAbsenceAssessment"
     original_origin: "CheckedFinlandBaseOrigin | None"
     ordinary_dated_section_read: "_OrdinaryDatedSectionRead | None" = None
+    original_fixed_term_expiry: "FixedTermExtraction | None" = None
     stock_section_read: "_StockSectionRead | None" = None
     stock_source_binding: TransparentFamilyAssemblyBinding | None = None
 

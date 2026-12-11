@@ -729,7 +729,10 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         if read is not None and dated_custody is not None:
             dated_custody = replace(dated_custody, stock_section_read=read, stock_source_binding=expected_binding)
         if request.ordinary_dated_section_read is not None and dated_custody is not None:
-            dated_custody = replace(dated_custody, ordinary_dated_section_read=request.ordinary_dated_section_read)
+            dated_custody = replace(
+                dated_custody, ordinary_dated_section_read=request.ordinary_dated_section_read,
+                original_fixed_term_expiry=checked_original_expiry,
+            )
         if (
             private_products is not None
             and evaluation.selected_legal_state_present

@@ -1597,11 +1597,15 @@ def _attempt_checked_dated_replay(*, request: ReplayXmlRequest) -> ReplayResult 
         FinlandParentCompositionReceivingOutcomeRefusal,
         FinlandParentCompositionProcessAbort,
     ) as refusal:
-        if request._ordinary_dated_section_read is not None and isinstance(refusal, (
-            TransparentDirectSectionFamilyAssemblyRefusal,
-            FinlandParentCompositionReceivingRefusal,
-            FinlandParentCompositionReceivingOutcomeRefusal,
-        )):
+        ordinary_read = request._ordinary_dated_section_read
+        if (
+            ordinary_read is not None and not ordinary_read.requires_fixed_term_proof
+            and isinstance(refusal, (
+                TransparentDirectSectionFamilyAssemblyRefusal,
+                FinlandParentCompositionReceivingRefusal,
+                FinlandParentCompositionReceivingOutcomeRefusal,
+            ))
+        ):
             raise
         if request._stock_section_read is not None and _is_stock_parent_composition_diagnostic(refusal):
             raise
@@ -1616,6 +1620,7 @@ def _receive_checked_dated_whole_work(
     from lawvm.finland.checked_permanent_section_read import (
         CheckedPermanentSectionUnavailable,
         _checked_main_original,
+        _require_checked_fixed_term_section,
     )
 
     work_id, as_of = request.parent_id, request.as_of
@@ -1690,11 +1695,15 @@ def _receive_checked_dated_whole_work(
         )
         if influence.activation is not TimelineInfluenceActivation.INACTIVE:
             return None
-    return _CheckedDatedWholeWork(
+    checked = _CheckedDatedWholeWork(
         request=selected_request, selection=selection, context=custody.context,
         original=custody.original, main_original=main_original, original_origin=custody.original_origin,
         run_account=run_account,
     )
+    ordinary_read = request._ordinary_dated_section_read
+    if ordinary_read is not None and ordinary_read.requires_fixed_term_proof:
+        _require_checked_fixed_term_section(checked, result=result, custody=custody)
+    return checked
 
 
 def _oracle_selector_info(

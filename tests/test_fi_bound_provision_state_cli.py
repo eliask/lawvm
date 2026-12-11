@@ -1403,14 +1403,15 @@ def test_stock_early_exits_require_current_source_binding(monkeypatch, capsys, w
 
 @pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize(("donor_section", "donor_day", "donor_status"), [
-    ("1", "2021-04-16", "selected"), ("2", "2021-04-15", "timeline_unverified"),
+    ("1", "2021-04-16", "selected"), ("2", "2021-04-14", "timeline_unverified"),
 ], ids=["other-date", "other-address"])
 def test_stock_compatibility_refuses_borrowed_authorization(
     monkeypatch, capsys, donor_section, donor_day, donor_status,
 ):
-    # The pre-commencement arm answers from its own checked attempt now, so this
-    # guard lives on a still compatibility-served arm: the fixed-term original.
-    work, section, day = "2021/186", "1", "2021-04-15"
+    # The qualified 2021-04-15 read answers from its own checked attempt now, so this
+    # guard lives on a still compatibility-served arm: the fixed-term original on its
+    # adjacent in-term dates.
+    work, section, day = "2021/186", "1", "2021-04-14"
     from lawvm.core.ir import LegalAddress
     from lawvm.core import selected_legal_state_cut as core
     from lawvm.finland.checked_permanent_section_read import (
@@ -1433,6 +1434,9 @@ def test_stock_compatibility_refuses_borrowed_authorization(
         _run_cli(monkeypatch, "provision-state", work, "--provision", f"section:{section}",
                  "--as-of", day, "--include-ir")
         return json.loads(capsys.readouterr().out)
+
+    served = query(section, day)
+    assert served["provision_status"] == "selected" and served["text"]["available"]
 
     monkeypatch.setattr(provision_state, "_checked_permanent_section_response", capture)
     assert query(donor_section, donor_day)["provision_status"] == donor_status
@@ -1466,9 +1470,231 @@ def test_stock_compatibility_refuses_borrowed_authorization(
     _assert_provision_state_commitment(payload)
 
 
+_FIXED_TERM_ORIGINAL = "2b2d7c6dccad582c7532a2a5af2529601d150456e2a216714dd8e06a6d933958"
+_FIXED_TERM_AMENDMENT = "4d07eeb203510c57edf10ed99d432cad8c56bc1d9bfb68f9f0c668b09fd09b13"
+_FIXED_TERM_CLI = ("provision-state", "2021/186", "--provision", "section:1", "--as-of", "2021-04-15")
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("ir_flags", [(), ("--include-ir",)], ids=["text", "ir"])
+def test_dated_fixed_term_retains_original_after_checked_replacements(
+    monkeypatch, capsys, process_requests, ir_flags,
+):
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole
+    from lawvm.core.timeline_results import TimelineParentCheckedCompositionRelation
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    replay = replay_entrypoint._attempt_checked_dated_replay
+    verify = core._verify_checked_permanent_section_account
+    attempts = []
+    verified = []
+
+    def capture(*, request):
+        result = replay(request=request)
+        attempts.append(result)
+        return result
+
+    def observe(request, outcome, **kwargs):
+        accepted = verify(request, outcome, **kwargs)
+        verified.append((request, outcome, kwargs["output"], accepted.selection.version))
+        return accepted
+
+    _poison_provision_state_predecessors(monkeypatch)
+    monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", capture)
+    monkeypatch.setattr(core, "_verify_checked_permanent_section_account", observe)
+    _run_cli(monkeypatch, *_FIXED_TERM_CLI, *ir_flags)
+    captured = capsys.readouterr()
+    assert captured.err == "Replaying 2021/186...\n"
+    payload = json.loads(captured.out)
+    assert payload["provision_status"] == "selected"
+    assert payload["version"]["effective"] == "2021-03-11"
+    assert payload["version"]["enacted"] == "2021-03-05"
+    assert payload["text"]["rendered"] == _archived_section_wording("2021/186")["1"]
+
+    locator = payload["source_locator"]
+    assert locator["document_uri"] == "finlex://sd/2021/186/fin/main.xml"
+    assert locator["artifact_kind"] == "base_statute_xml"
+    assert locator["artifact_digest"] == _FIXED_TERM_ORIGINAL
+    assert locator["detail"]["source_xml_eid"] == "sec_1"
+    assert locator["byte_span"] == [3874, 4300] and locator["char_span"] == [3851, 4266]
+    with closing(get_corpus_store(readonly=True)) as store:
+        original = store.read_locator(locator["document_uri"])
+        amendment = store.read_locator("finlex://sd/2021/194/fin/main.xml")
+        assert original == store.read_source("2021/186") and amendment == store.read_source("2021/194")
+    assert original is not None and sha256(original).hexdigest() == _FIXED_TERM_ORIGINAL
+    assert amendment is not None and sha256(amendment).hexdigest() == _FIXED_TERM_AMENDMENT
+    assert ElementTree.fromstring(original[3874:4300]).get("eId") == "sec_1"
+    _assert_provision_state_commitment(payload)
+    assert payload["hashes"]["derived_state_hash"] == "890c325b82632cfc9ed194f487b5cdc44cbc09702afd58fd689895254fa4ee1b"
+    assert payload["hashes"]["structured_content_hash"] == "6195f58b5163a39520f64bd7d9d9fec9f01f40590274596839bf5e88e8c10dd1"
+    assert payload["lineage"]["fingerprint"] == "98f531adf8cb1a3606382eb33f36ff39e9020aaedb054e566d16daf37e53e653"
+    if ir_flags:
+        _assert_structured_commitment(payload)
+    else:
+        assert "ir" not in payload
+
+    (attempt,) = attempts
+    (process_request,) = process_requests
+    assert process_request.amendment_id == "2021/194" and process_request.strict_profile is None
+    ((request, outcome, retained, version),) = verified
+    products = attempt.products
+    assert request is products._selected_legal_state_request and outcome is products.selected_legal_state
+    receiving = products.verified_parent_receiving_subject
+    assert receiving is not None and receiving is request.receiving_subject and receiving.compiled is request.history
+    assert outcome.cut.base_value_root == "sha256:ad5041d71f2f8e8cad10207b451684a0dff695c3119d57ffc24b504e14a67c71"
+    expiry = products._checked_original_fixed_term_expiry
+    custody = products._checked_dated_cut_custody
+    assert custody is not None and expiry is not None and expiry is custody.original_fixed_term_expiry
+    (bound,) = expiry.bounds
+    assert (bound.effective, bound.valid_until) == ("2021-03-11", "2021-04-30")
+    assert retained.output_role is TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+    assert retained.output_key.key_root == "sha256:0217a82f07f11d392169dbff11a5fb4b65b4b1f3d349311394d801bc8df8d23e"
+    assert retained.final_version is version
+    outputs = receiving.compiled.finish_bundle.produced_version_population.rows
+    assert any(row is retained for row in outputs)
+
+    writes = products._installed_checked_replace_writes
+    assert isinstance(writes, tuple) and len(writes) == 2
+    (read,) = attempt.source_read_results
+    history = receiving.compiled.history_input
+    assert isinstance(history, TimelineParentCheckedCompositionRelation)
+    assert history.expected_population.expected_population_root == (
+        "sha256:f20892fdf5b2aabf6fb46015188fbe41a1eb2c48c67540fc68a38bb503cf4ed0"
+    )
+    (wave,) = history.composition.waves
+    assert {id(write.terminal) for write in writes} == {id(terminal) for terminal in wave.account.member_terminals}
+    body = extract_ir_sections(outcome.value.body)
+    wording = _archived_section_wording("2021/194")
+    for number, write in zip(("2", "3"), sorted(writes, key=lambda row: str(row.output.address)), strict=True):
+        assert write.source_read is read
+        assert write.source_occurrence.source_revision_id == f"sha256:{_FIXED_TERM_AMENDMENT}"
+        assert write.terminal.transition_instant == "2021-03-11"
+        assert str(write.output.address) == f"section:{number}"
+        assert any(row is write.output for row in outputs)
+        assert " ".join(irnode_to_text(body[f"section:{number}"]).split()) == wording[number]
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("fault", "reason"), [
+    ("missing-history", "checked_dated_cut_unavailable"),
+    ("foreign-history", "checked_dated_cut_unavailable"),
+    ("missing-write", "checked_replace_write_population_unavailable"),
+    ("missing-validity", "checked_fixed_term_validity_unavailable"),
+    ("invalid-validity", "checked_fixed_term_validity_unavailable"),
+])
+def test_dated_fixed_term_withholds_incomplete_or_foreign_proof(monkeypatch, capsys, fault, reason):
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.finland import replay_product_assembly as assembly
+
+    replay = replay_entrypoint._attempt_checked_dated_replay
+    evaluate = assembly.evaluate_transparent_direct_section_family_assembly
+    withhold = core._withheld_checked_materialization_account
+    refusals = []
+
+    def alter_replay(*, request):
+        result = replay(request=request)
+        assert result is not None and type(result.products.selected_legal_state) is core.MaterializationCompleted
+        if fault == "missing-write":
+            writes = result.products._installed_checked_replace_writes
+            assert isinstance(writes, tuple) and len(writes) == 2
+            result.products._installed_checked_replace_writes = writes[:1]
+            return result
+        foreign = None
+        if fault == "foreign-history":
+            donor = replay(request=replace(request, _ordinary_dated_section_read=replace(request._ordinary_dated_section_read)))
+            assert donor is not None
+            foreign = donor.products.verified_parent_receiving_subject
+            own = result.products.verified_parent_receiving_subject
+            assert own is not None and foreign is not None and foreign is not own
+            assert foreign.compiled.input_account.account_root == own.compiled.input_account.account_root
+        return replace(result, products=replace(result.products, verified_parent_receiving_subject=foreign))
+
+    def alter_validity(**kwargs):
+        result = evaluate(**kwargs)
+        valid = result.checked_original_fixed_term_expiry
+        assert valid is not None
+        (bound,) = valid.bounds
+        # Put the query beyond the forged end while keeping the original section live.
+        changed = replace(bound, valid_until="2021-04-14", expires_on="2021-04-15")
+        return replace(result, checked_original_fixed_term_expiry=(
+            None if fault == "missing-validity" else replace(valid, bounds=(changed,))
+        ))
+
+    def observe_refusal(**kwargs):
+        refusals.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    _poison_provision_state_predecessors(monkeypatch)
+    if fault.endswith("validity"):
+        monkeypatch.setattr(assembly, "evaluate_transparent_direct_section_family_assembly", alter_validity)
+    else:
+        monkeypatch.setattr(replay_entrypoint, "_attempt_checked_dated_replay", alter_replay)
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    _run_cli(monkeypatch, *_FIXED_TERM_CLI, "--include-ir")
+    assert refusals == [reason]
+    _assert_fixed_term_withheld(capsys.readouterr())
+
+
+def _assert_fixed_term_withheld(captured):
+    assert captured.err == ""
+    payload = json.loads(captured.out)
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["version"] is payload["ir"] is payload["source_locator"] is payload["selection"] is None
+    assert payload["text"] == {"available": False, "rendered": ""}
+    assert payload["materialization_integrity"]["coverage_status"] == "absent"
+    _assert_provision_state_commitment(payload)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(("fault", "reason"), [
+    ("2021/186", "checked_dated_cut_unavailable"),
+    ("2021/194", "checked_fixed_term_amendment_revision_unavailable"),
+    ("original-pin", "checked_fixed_term_original_revision_unavailable"),
+], ids=["original-bytes", "amendment-bytes", "original-pin"])
+def test_dated_fixed_term_withholds_changed_source_revision(monkeypatch, capsys, fault, reason):
+    from farchive import Farchive
+
+    from lawvm.core import selected_legal_state_cut as core
+    from lawvm.finland import checked_permanent_section_read as receiver
+    from lawvm.finland.archive_store import statute_url
+
+    read_source = Farchive.get
+    locator = statute_url(fault) if fault != "original-pin" else None
+    withhold = core._withheld_checked_materialization_account
+    changed = []
+    refusals = []
+
+    def read_changed(self, url):
+        data = read_source(self, url)
+        if data is not None and url == locator:
+            changed.append(url)
+            # The source meaning is unchanged; only the raw revision has moved.
+            return data + b"\n<!-- changed revision -->\n"
+        return data
+
+    def observe_refusal(**kwargs):
+        refusals.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    _poison_provision_state_predecessors(monkeypatch)
+    if locator is None:
+        # The changed original bytes are refused upstream. Perturb the expected
+        # revision as a separate fault to reach the pin check with a completed cut.
+        monkeypatch.setattr(receiver, "_FIXED_TERM_ORIGINAL_DIGEST", "0" * 64)
+    else:
+        monkeypatch.setattr(Farchive, "get", read_changed)
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    _run_cli(monkeypatch, *_FIXED_TERM_CLI, "--include-ir")
+    assert locator is None or changed
+    assert refusals == [reason]
+    _assert_fixed_term_withheld(capsys.readouterr())
+
+
 @pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize(("work", "section", "day", "status", "commitment"), [
-    ("2021/186", "1", "2021-04-15", "selected", "890c325b82632cfc9ed194f487b5cdc44cbc09702afd58fd689895254fa4ee1b"),
+    ("2021/186", "1", "2021-04-14", "selected", "671c1f084bd1b6e25519c41d4ad9b286e3322a38def8f761d4b6ecef06888ca1"),
     ("2021/186", "1", "2022-06-01", "expired", "5ec39eaad373d5bf85cfd16aa4e738dff815a750fae9b44869b1d4831a571230"),
 ])
 def test_stock_keeps_owned_fixed_term_answers(monkeypatch, capsys, work, section, day, status, commitment):
@@ -1751,7 +1977,7 @@ def test_stock_fixed_term_exit_requires_its_owned_expiry(monkeypatch, capsys):
     monkeypatch.setattr(assembly, "evaluate_transparent_direct_section_family_assembly", without_owned_expiry)
     monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
     _run_cli(monkeypatch, "provision-state", "2021/186", "--provision", "section:1",
-             "--as-of", "2021-04-15", "--include-ir")
+             "--as-of", "2021-04-14", "--include-ir")
     payload = json.loads(capsys.readouterr().out)
     assert payload["provision_status"] == "materialization_unverified"
     assert payload["version"] is payload["ir"] is payload["source_locator"] is None

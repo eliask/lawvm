@@ -18,6 +18,7 @@ from lawvm.core.selected_legal_state_cut import (
     _check_selected_legal_state_admitted,
 )
 from lawvm.core.source_locator import SourceLocator
+from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.timeline_occurrence import (
     CommittedContributionVersionProducer,
     TimelineProducedVersionOutputRole,
@@ -36,7 +37,7 @@ from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
 from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionAgreement
 from lawvm.finland.replay_products import checked_replace_source_locator_provider
 from lawvm.finland.replay_request import ReplayXmlRequest, _StockSectionRead
-from lawvm.finland.statute import ReplayResult, StatuteContext
+from lawvm.finland.statute import FiReplayRunStatus, ReplayResult, StatuteContext
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentFamilyAssemblyBinding,
     TransparentFamilyAssemblyEvaluation,
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
         CapturedReadCompartmentAssessment,
         ReplayOriginalSourceCapture,
     )
+    from lawvm.finland.replay_products import _InstalledCheckedReplaceWrite
 
 
 class CheckedPermanentSectionUnavailable(ValueError):
@@ -274,26 +276,12 @@ def _checked_section_winner(
     return section, winners[0]
 
 
-def _project_checked_permanent_section(
-    result: ReplayResult, *, request: ReplayXmlRequest, address: LegalAddress,
-) -> CheckedPermanentSectionProjection | _CheckedPermanentSectionMiss | OutsidePermanentSectionProfile:
-    """Project a section or offer a late miss from the same dated cut."""
-    if not _is_direct_section(address):
-        return OutsidePermanentSectionProfile.ADDRESS
-
-    read = replay_entrypoint._receive_checked_dated_whole_work(result, request=request)
-    if read is None:
-        raise CheckedPermanentSectionUnavailable("checked_dated_cut_unavailable")
-    work_id = read.request.work_id
-    origin = read.original_origin
-    original = read.main_original
-    assert origin is not None  # The dated receiver checked the exact base/origin relation.
-    commencement = checked_commencement(origin)
-    if commencement is None or date.fromisoformat(read.request.instant) < date.fromisoformat(commencement):
-        raise CheckedPermanentSectionUnavailable("checked_original_commencement_unavailable")
+def _receive_checked_replacement_writes(
+    read: replay_entrypoint._CheckedDatedWholeWork, *, result: ReplayResult,
+) -> "tuple[_InstalledCheckedReplaceWrite, ...] | OutsidePermanentSectionProfile":
+    """Receive the complete installed Replace population from this dated attempt."""
     receiving = read.request.receiving_subject
     assert receiving is not None  # The dated receiver checked this exact binding.
-    loci = [row for row in read.selection.cut.loci if row.address == address]
     history = receiving.compiled.history_input
     if type(history) is not TimelineParentCheckedCompositionRelation:
         raise CheckedPermanentSectionUnavailable("checked_replacement_history_unavailable")
@@ -353,6 +341,105 @@ def _project_checked_permanent_section(
     ):
         raise CheckedPermanentSectionUnavailable("checked_permanent_version_unavailable")
 
+    return writes
+
+
+_FIXED_TERM_ORIGINAL_DIGEST = "2b2d7c6dccad582c7532a2a5af2529601d150456e2a216714dd8e06a6d933958"
+
+
+def _require_checked_fixed_term_section(
+    read: replay_entrypoint._CheckedDatedWholeWork, *, result: ReplayResult, custody: _CheckedDatedCutCustody,
+) -> None:
+    """Qualify the one archived 2021/186 in-term selector before rendering.
+
+    This is exact-source qualification, not a fixed-term read profile. Replace
+    the pins when the checked reader can prove the governing validity and full
+    history for the requested instant without them.
+    """
+    amendment_digest = "4d07eeb203510c57edf10ed99d432cad8c56bc1d9bfb68f9f0c668b09fd09b13"
+    if read.main_original.content_digest != _FIXED_TERM_ORIGINAL_DIGEST:
+        raise CheckedPermanentSectionUnavailable("checked_fixed_term_original_revision_unavailable")
+
+    origin = read.original_origin
+    receiving = read.request.receiving_subject
+    assert origin is not None and receiving is not None  # Bound by the dated receiver.
+    expiry = custody.original_fixed_term_expiry
+    receipt = result.products.genesis_base_seed_projection_receipt
+    work_id = read.request.work_id
+    if (
+        expiry is None or expiry is not result.products._checked_original_fixed_term_expiry
+        or receipt is None or receipt.base_statute_id != work_id
+        or receipt.input_account_root != receiving.compiled.input_account.account_root
+        or expiry.statute_id != work_id or expiry.diagnostics or len(expiry.bounds) != 1
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_fixed_term_validity_unavailable")
+    (bound,) = expiry.bounds
+    if (
+        bound.statute_id != work_id or bound.scope != "whole_statute"
+        or bound.source_provision != LegalAddress(path=(("section", "4"),))
+        or bound.effective != "2021-03-11" or bound.effective != checked_commencement(origin)
+        or bound.valid_until != "2021-04-30" or bound.expires_on != "2021-05-01"
+        or not bound.effective <= read.request.instant <= bound.valid_until
+        or bound.bound_kind != "stated_expiry" or bound.earlier_termination_possible
+        or origin.source_owned_closure.represented_conditions
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_fixed_term_validity_unavailable")
+
+    population = receiving.original.expected_population
+    source_reads = read.run_account.source_read_results
+    if (
+        read.run_account.status is not FiReplayRunStatus.COMPLETE
+        or population.selection_residuals
+        or tuple(slot.source_work_id for slot in population.source_slots) != ("2021/194",)
+        or len(source_reads) != 1
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_fixed_term_history_population_unavailable")
+    (source,) = source_reads
+    if (
+        source.claim.request_id != "2021/194" or source.claim.locator != statute_url("2021/194")
+        or type(source.value) is not SourceReadProduced
+        or sha256(source.value.data).hexdigest() != amendment_digest
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_fixed_term_amendment_revision_unavailable")
+    writes = _receive_checked_replacement_writes(read, result=result)
+    if (
+        not isinstance(writes, tuple) or len(writes) != 2
+        or {write.output.address for write in writes} != {
+            LegalAddress(path=(("section", "2"),)), LegalAddress(path=(("section", "3"),)),
+        }
+        or any(
+            write.terminal.transition_instant != bound.effective
+            or write.source_occurrence.source_revision_id != f"sha256:{amendment_digest}"
+            for write in writes
+        )
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_fixed_term_history_population_unavailable")
+
+
+def _project_checked_permanent_section(
+    result: ReplayResult, *, request: ReplayXmlRequest, address: LegalAddress,
+) -> CheckedPermanentSectionProjection | _CheckedPermanentSectionMiss | OutsidePermanentSectionProfile:
+    """Project a section or offer a late miss from the same dated cut."""
+    if not _is_direct_section(address):
+        return OutsidePermanentSectionProfile.ADDRESS
+
+    read = replay_entrypoint._receive_checked_dated_whole_work(result, request=request)
+    if read is None:
+        raise CheckedPermanentSectionUnavailable("checked_dated_cut_unavailable")
+    work_id = read.request.work_id
+    origin = read.original_origin
+    original = read.main_original
+    assert origin is not None  # The dated receiver checked the exact base/origin relation.
+    commencement = checked_commencement(origin)
+    if commencement is None or date.fromisoformat(read.request.instant) < date.fromisoformat(commencement):
+        raise CheckedPermanentSectionUnavailable("checked_original_commencement_unavailable")
+    receiving = read.request.receiving_subject
+    assert receiving is not None  # The dated receiver checked this exact binding.
+    loci = [row for row in read.selection.cut.loci if row.address == address]
+    writes = _receive_checked_replacement_writes(read, result=result)
+    if isinstance(writes, OutsidePermanentSectionProfile):
+        return writes
+    outputs = receiving.compiled.finish_bundle.produced_version_population.rows
     closure = origin.source_owned_closure
     if not closure.closed or closure.represented_conditions or any(
         fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY for fact in closure.fixed_dates

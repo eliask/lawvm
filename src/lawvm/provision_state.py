@@ -229,12 +229,12 @@ def resolve_provision_state(
         from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead
 
         if str(address) == provision and _OrdinaryDatedSectionRead.covers(work_id, as_of, address):
-            return _ordinary_checked_section_response(
-                statute_id=statute_id, provision=provision,
-                read=_OrdinaryDatedSectionRead(work_id=work_id, instant=as_of, address=address),
-                include_ir=include_ir,
-                status_stream=status_stream,
-            )
+            read = _OrdinaryDatedSectionRead(work_id=work_id, instant=as_of, address=address)
+            if not read.requires_fixed_term_proof or statute_id == work_id:
+                return _ordinary_checked_section_response(
+                    statute_id=statute_id, provision=provision, read=read,
+                    include_ir=include_ir, status_stream=status_stream,
+                )
 
         # Other reads of the reviewed work and the exact repeal use have their
         # own compatibility policies, outside stock section admission.
