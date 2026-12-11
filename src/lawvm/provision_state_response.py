@@ -2131,6 +2131,7 @@ def _ordinary_checked_section_response(
     from lawvm.finland.checked_permanent_section_read import (
         CheckedPermanentSectionUnavailable,
         _checked_section_winner,
+        _require_checked_conditioned_original,
     )
     from lawvm.finland.replay_entrypoint import _attempt_checked_dated_replay, _receive_checked_dated_whole_work
     from lawvm.finland.replay_products import checked_replace_source_locator_provider
@@ -2157,6 +2158,9 @@ def _ordinary_checked_section_response(
             selected_request, outcome, address=address, output=output, section=section,
             candidate=_account_checked_permanent_cut(selected_request, outcome),
         )
+        if read.requires_conditioned_original_proof:
+            (locus,) = loci  # The winner lookup and Core verified this exact locus.
+            _require_checked_conditioned_original(checked, result=result, intent=read, locus=locus, output=output)
     except (CheckedPermanentSectionUnavailable, CheckedPermanentMaterializationRefusal) as refusal:
         return _checked_permanent_section_refusal(
             statute_id=statute_id, work_id=work_id, provision=provision,

@@ -20,6 +20,7 @@ from lawvm.core.selected_legal_state_cut import (
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.timeline_occurrence import (
+    BaseVersionProducer,
     CommittedContributionVersionProducer,
     TimelineProducedVersionOutputRole,
     TimelineProducedVersionRow,
@@ -29,12 +30,26 @@ from lawvm.core.tree_ops import resolve
 from lawvm.finland import replay_entrypoint
 from lawvm.finland.archive_store import statute_url
 from lawvm.finland.corrigendum import BaseSourceCorrectionDisposition
-from lawvm.finland.enactment_genesis.body_fragment_composition import FragmentTemporalClaimKind
+from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    FragmentTemporalClaimKind,
+    _source_owned_closure_from_account,
+)
+from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+    TEMPORAL_APPLICABILITY_POPULATION,
+    AtomDispositionKind,
+    CoverageChannel,
+    FragmentProgrammeClaimAccount,
+    SpanDispositionTerminal,
+)
+from lawvm.finland.enactment_genesis.operative_source_construction import (
+    FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1,
+)
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
     CheckedFinlandBaseOrigin,
     checked_commencement,
 )
 from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionAgreement
+from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION, TerminalId
 from lawvm.finland.replay_products import checked_replace_source_locator_provider
 from lawvm.finland.replay_request import ReplayXmlRequest, _StockSectionRead
 from lawvm.finland.statute import FiReplayRunStatus, ReplayResult, StatuteContext
@@ -55,6 +70,7 @@ if TYPE_CHECKING:
         ReplayOriginalSourceCapture,
     )
     from lawvm.finland.replay_products import _InstalledCheckedReplaceWrite
+    from lawvm.finland.replay_request import _OrdinaryDatedSectionRead
 
 
 class CheckedPermanentSectionUnavailable(ValueError):
@@ -414,6 +430,137 @@ def _require_checked_fixed_term_section(
         )
     ):
         raise CheckedPermanentSectionUnavailable("checked_fixed_term_history_population_unavailable")
+
+
+def _require_original_wording_conditions(
+    origin: CheckedFinlandBaseOrigin, account: FragmentProgrammeClaimAccount,
+) -> None:
+    """Consume only scope conclusions already checked by the source owners.
+
+    The tail's regulated-action validity has no calendar bounds and applies
+    to the actions named there. The four operative conditions govern payment
+    and eligibility, including the unresolved Commission proviso. Their
+    temporal disposition is only about published text state, not entitlement.
+    """
+    closure = origin.source_owned_closure
+    if (
+        not closure.closed or not closure.represented_conditions
+        or any(fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY for fact in closure.fixed_dates)
+        or account.work_id != origin.work_id
+        or _source_owned_closure_from_account(account, profile_read=True) != closure
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_condition_population_unavailable")
+
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    evidence = {fact.evidence_root for fact in closure.represented_conditions}
+    dispositions = tuple(
+        row for row in account.atom_dispositions
+        if row.relation_id == TEMPORAL_APPLICABILITY_POPULATION and row.witness_root in evidence
+    )
+    if len(dispositions) != len(evidence) or len({row.atom_id for row in dispositions}) != len(evidence):
+        raise CheckedPermanentSectionUnavailable("checked_condition_population_unavailable")
+    for row in dispositions:
+        atom = atoms.get(row.atom_id)
+        if atom is None or atom.revision_id != origin.source_regime.revision_id:
+            raise CheckedPermanentSectionUnavailable("checked_condition_revision_unavailable")
+        if row.retained_classification == RETAINED_REGULATED_ACTION_CONDITION:
+            span = account.span_supersession
+            covers = (
+                atom.channel is CoverageChannel.ELEMENT_TAIL
+                and row.disposition is AtomDispositionKind.RELATION_SPAN_ACCOUNTED and span is not None
+                and span.atom_id == atom.atom_id and span.relation_id == row.relation_id
+                and span.retained_classification == row.retained_classification
+                and span.terminal_id == TerminalId.T_RAV_CHECKED
+                and 0 <= span.start < span.end <= atom.text_length
+                and row.consumed_span_start is None and row.consumed_span_end is None
+                and any(
+                    record.atom_id == atom.atom_id and record.relation_id == row.relation_id
+                    and record.start == span.start and record.end == span.end
+                    and record.grammar_id == span.grammar_id
+                    and record.retained_classification == row.retained_classification
+                    and record.terminal is SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED and not record.blocks_relation
+                    for record in account.span_disposition_records
+                )
+            )
+        else:
+            covers = (
+                atom.channel is CoverageChannel.ELEMENT_TEXT
+                and row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+                and row.irrelevance_rule_id == FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1
+                and (row.consumed_span_start, row.consumed_span_end) == (0, atom.text_length)
+            )
+        if not covers:
+            raise CheckedPermanentSectionUnavailable("checked_condition_wording_scope_unavailable")
+
+
+def _require_checked_conditioned_original(
+    read: replay_entrypoint._CheckedDatedWholeWork, *, result: ReplayResult, intent: "_OrdinaryDatedSectionRead",
+    locus: CutLocus, output: TimelineProducedVersionRow,
+) -> None:
+    """Qualify a retained genesis occurrence after Core verifies the exact cut.
+
+    This is exact-source qualification. Replace the bounded read when the
+    general original-applicability owner can prove wording independence.
+    """
+    origin, receiving = read.original_origin, read.request.receiving_subject
+    assert origin is not None and receiving is not None  # The dated receiver checked both.
+    custody = result.products._checked_dated_cut_custody
+    receipt = result.products.genesis_base_seed_projection_receipt
+    if (
+        custody is None or custody.ordinary_dated_section_read is not intent
+        or receipt is None or receipt is not custody.original_condition_receipt
+        or receipt.input_account_root != receiving.compiled.input_account.account_root
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_condition_genesis_custody_unavailable")
+    crosswalk = receipt._condition_crosswalk
+    account = crosswalk._condition_account if crosswalk is not None else None
+    if crosswalk is None or type(account) is not FragmentProgrammeClaimAccount:
+        raise CheckedPermanentSectionUnavailable("checked_condition_population_unavailable")
+    if crosswalk._condition_origin is not origin:
+        raise CheckedPermanentSectionUnavailable("checked_condition_origin_custody_unavailable")
+    _require_original_wording_conditions(origin, account)
+
+    version, producer = output.final_version, output.producer
+    if (
+        locus.outcome is not LocusOutcome.RETAIN_BASE_STATE
+        or output.output_role is not TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED
+        or type(producer) is not BaseVersionProducer
+        or producer.base_occurrence_root not in receipt.seeded_occurrence_roots
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_condition_retained_genesis_winner_unavailable")
+    commencement = checked_commencement(origin)
+    if (
+        commencement is None or version.effective != commencement or commencement > intent.instant
+        or version.variant_kind != "permanent" or version.expires or version.applicability
+        or not any(binding.base_seed_address == intent.address and binding.wave_instant == commencement
+                   for binding in crosswalk.bindings)
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_condition_genesis_effective_unavailable")
+
+    # The checked composition owns history completeness for this read. The run
+    # summary also covers the compatibility PIT projection, which is not an input.
+    history = receiving.compiled.history_input
+    population = receiving.original.expected_population
+    if (
+        type(history) is not TimelineParentCheckedCompositionRelation
+        or population.selection_residuals or read.selection.cut.active_influence_roots
+        or Counter(source.claim.request_id for source in read.run_account.source_read_results)
+        != Counter(slot.source_work_id for slot in population.source_slots)
+        or any(type(source.value) is not SourceReadProduced for source in read.run_account.source_read_results)
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_condition_history_unavailable")
+    composition = history.composition
+    if (
+        composition.sibling_source_negative is not None
+        or any(interval.operation_occurrence_roots or interval.migration_event_occurrence_roots
+               or interval.temporal_event_occurrence_roots for interval in composition.ordinary_intervals)
+        or any(
+            type(member) is not TimelineCommittedVersionInput or member.source_expiry
+            or member.resolved_target_path[:1] == intent.address.path or not member.resolved_target_path
+            for wave in composition.waves for member in wave.account.member_terminals
+        )
+    ):
+        raise CheckedPermanentSectionUnavailable("checked_condition_history_dependency_unavailable")
 
 
 def _project_checked_permanent_section(

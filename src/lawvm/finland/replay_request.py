@@ -159,6 +159,16 @@ class _OrdinaryDatedSectionRead:
     def requires_fixed_term_proof(self) -> bool:
         return _covers_fixed_term_section(self.work_id, self.instant, self.address)
 
+    @property
+    def requires_conditioned_original_proof(self) -> bool:
+        """The exact conditioned-original qualification, separate from CLI admission."""
+        from lawvm.core.ir import LegalAddress
+
+        return (
+            self.work_id == "2023/127" and self.instant == "2023-02-01"
+            and self.address == LegalAddress(path=(("section", "2"),))
+        )
+
     @staticmethod
     def covers(work_id: str, instant: str, address: "LegalAddress") -> bool:
         """The positive whole-section relation qualified for ordinary provision-state."""

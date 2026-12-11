@@ -2617,6 +2617,9 @@ class GenesisBaseSeedLocusCrosswalk:
     base_statute_id: str
     base_seed_address_root: str
     bindings: tuple[GenesisBaseSeedLocusBinding, ...]
+    # In-process operands for the conditioned wording receiver; not root fields.
+    _condition_origin: CheckedFinlandBaseOrigin | None = field(default=None, repr=False, compare=False)
+    _condition_account: "FragmentProgrammeClaimAccount | None" = field(default=None, repr=False, compare=False)
     crosswalk_root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -2682,6 +2685,9 @@ def build_finland_genesis_base_seed_crosswalk(
         raise TypeError("crosswalk requires the checked original origin")
     if type(fpcp_account) is not FragmentProgrammeClaimAccount:
         raise TypeError("crosswalk requires the exact FCPS account")
+    conditioned = bool(checked_origin.source_owned_closure.represented_conditions)
+    if conditioned and (composition.fpcp is None or composition.fpcp.account is not fpcp_account):
+        raise ValueError("conditioned crosswalk requires this source composition's FCPS account")
     if not check_finland_base_origin(
         source_scope_request,
         composition,
@@ -2827,6 +2833,8 @@ def build_finland_genesis_base_seed_crosswalk(
             rows,
         ),
         bindings=tuple(bindings),
+        _condition_origin=checked_origin if conditioned else None,
+        _condition_account=fpcp_account if conditioned else None,
     )
 
 
@@ -2950,6 +2958,12 @@ def check_finland_genesis_base_seed_crosswalk(
         raise ValueError("crosswalk base statute differs from the checked origin")
 
     violations: list[str] = []
+    if checked_origin.source_owned_closure.represented_conditions and (
+        composition.fpcp is None or composition.fpcp.account is not fpcp_account
+        or crosswalk._condition_account is not fpcp_account
+        or crosswalk._condition_origin is not checked_origin
+    ):
+        violations.append("condition_account_custody_mismatch")
     if origin.programme_reference_root != checked_origin.programme.reference_root:
         violations.append("programme_reference_mismatch")
     if checked_origin.programme.fpcp_account_root != fpcp_account.account_root:
@@ -3250,6 +3264,7 @@ class GenesisBaseSeedProjectionReceipt:
     seeded_occurrence_roots: tuple[str, ...]
     seed_status: str
     residuals_root: str
+    _condition_crosswalk: GenesisBaseSeedLocusCrosswalk | None = field(default=None, repr=False, compare=False)
     receipt_root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -3357,6 +3372,7 @@ def build_finland_genesis_base_seed_projection_receipt(
         seeded_occurrence_roots=base_seed_account.seeded_occurrence_roots,
         seed_status=base_seed_account.seed_status,
         residuals_root=residuals_root,
+        _condition_crosswalk=crosswalk if crosswalk._condition_account is not None else None,
     )
 
 
@@ -3386,6 +3402,8 @@ def check_finland_genesis_base_seed_projection_receipt(
         )
 
     violations: list[str] = []
+    if crosswalk._condition_account is not None and receipt._condition_crosswalk is not crosswalk:
+        violations.append("condition_crosswalk_custody_mismatch")
     if receipt.origin_root != crosswalk.origin_root:
         violations.append("receipt_origin_root_mismatch")
     if receipt.crosswalk_root != crosswalk.crosswalk_root:
