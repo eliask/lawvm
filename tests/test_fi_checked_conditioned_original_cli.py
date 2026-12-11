@@ -3,12 +3,14 @@
 from collections.abc import Callable
 from dataclasses import replace
 from json import loads
+from typing import NamedTuple
 from xml.etree import ElementTree
 
 import pytest
 
 from lawvm import provision_state_response
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRStatute, LegalAddress
+from lawvm.core.timeline_results import VerifiedTimelineCompilation
 from lawvm.finland import checked_permanent_section_read as sections
 from lawvm.finland import replay_entrypoint
 from lawvm.finland import replay_product_assembly as assembly
@@ -19,8 +21,12 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     CoverageChannel,
     TemporalExpressionKind,
 )
+from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+    GenesisBaseSeedLocusCrosswalk,
+    GenesisBaseSeedProjectionReceipt,
+)
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, _OrdinaryDatedSectionRead
-from lawvm.finland.statute import ReplayResult
+from lawvm.finland.statute import ReplayResult, StatuteContext
 from lawvm.substrate.roots import leaf_hash
 from tests.test_fi_bound_provision_state_cli import (
     _assert_provision_state_commitment,
@@ -89,21 +95,45 @@ def _observe_receiver_identity(monkeypatch: pytest.MonkeyPatch) -> list[tuple[bo
     return seen
 
 
+class _SeedBuild(NamedTuple):
+    """One producer seed build: the history operand it was handed, its receipt, the planted value."""
+
+    history: VerifiedTimelineCompilation
+    receipt: GenesisBaseSeedProjectionReceipt
+    planted: object
+
+
 def _instrument_seed_receipt(
-    monkeypatch: pytest.MonkeyPatch, defect: Callable[[object], object] | None = None,
-) -> list[dict[str, object]]:
+    monkeypatch: pytest.MonkeyPatch,
+    defect: Callable[[GenesisBaseSeedProjectionReceipt], object] | None = None,
+) -> list[_SeedBuild]:
     """Drive the producer's own seed-receipt seam, so a defect belongs to the producer."""
     produce = assembly._planned_genesis_base_seed_projection_receipt
-    calls: list[dict[str, object]] = []
+    builds: list[_SeedBuild] = []
 
-    def build(**kwargs):
-        receipt = produce(**kwargs)
+    def build(
+        *,
+        base: IRStatute,
+        ctx: StatuteContext,
+        statute_id: str,
+        base_date: str,
+        crosswalk: GenesisBaseSeedLocusCrosswalk,
+        history: VerifiedTimelineCompilation,
+    ) -> object:
+        receipt = produce(
+            base=base,
+            ctx=ctx,
+            statute_id=statute_id,
+            base_date=base_date,
+            crosswalk=crosswalk,
+            history=history,
+        )
         planted = receipt if defect is None else defect(receipt)
-        calls.append({"call": kwargs, "receipt": receipt, "planted": planted})
+        builds.append(_SeedBuild(history=history, receipt=receipt, planted=planted))
         return planted
 
     monkeypatch.setattr(assembly, "_planned_genesis_base_seed_projection_receipt", build)
-    return calls
+    return builds
 
 
 def _conditioned_account_parts(receipt):
@@ -153,6 +183,15 @@ def _producer_defect(attack: str) -> Callable[[object], object]:
     return apply
 
 
+def _preset_custody_slot(intent: _OrdinaryDatedSectionRead, value: object) -> None:
+    """The test's write seam into the producer's custody slot, ahead of the producer's write.
+
+    The arm covers a slot already holding something the producer never put there, so the
+    value reaches the slot without being one its annotation admits.
+    """
+    object.__setattr__(intent._conditioned_original, "cut", value)
+
+
 @pytest.mark.usefixtures("frozen_finlex")
 @pytest.mark.parametrize("include_ir", [False, True])
 def test_conditioned_original_matches_compatibility_without_using_it(
@@ -198,10 +237,10 @@ def test_conditioned_original_matches_compatibility_without_using_it(
     assert origin is not None and receipt._condition_crosswalk is not None
     (seed,) = seeded
     subject = result.products.verified_parent_receiving_subject
-    assert seed["receipt"] is receipt
+    assert seed.receipt is receipt
     # The producer joins its receipt to the receiving account: it built that base seed
     # from the very compilation the receiver admitted.
-    assert subject is not None and seed["call"]["history"] is subject.compiled
+    assert subject is not None and seed.history is subject.compiled
     assert receipt.input_account_root == subject.compiled.input_account.account_root
     account = receipt._condition_crosswalk._condition_account
     assert account is not None
@@ -359,7 +398,7 @@ def test_conditioned_original_withholds_defective_producer_custody(
     _assert_withheld(capsys)
     assert observed == [reason]
     (seed,) = seeded
-    assert seed["planted"] is not seed["receipt"]
+    assert seed.planted is not seed.receipt
     assert identity == [(True, True)]
 
 
@@ -382,7 +421,7 @@ def test_conditioned_original_refuses_caller_written_custody(
         intent = request._ordinary_dated_section_read
         assert intent is not None
         if write == "preset":
-            intent._conditioned_original.cut = object()
+            _preset_custody_slot(intent, object())
             return replay(request=request, sinks=sinks)
         result = replay(request=request, sinks=sinks)
         assert intent._conditioned_original.cut is result.products._checked_dated_cut_custody
