@@ -38,6 +38,7 @@ from lawvm.finland.replay_request import dated_whole_work_replay_request
 if TYPE_CHECKING:
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.statute import FiReplayRunAccount, ReplayResult
+    from lawvm.finland.transparent_direct_section_family_assembly import _CheckedDatedCutCustody
 
 # Body occurrence in the exact owned revision above; the original receiver
 # supplies each section's placement, including the transparent wrapper join.
@@ -69,10 +70,11 @@ class _ReconcileBatchRead:
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False, eq=False)
 class _ReconcileBatchReceipt:
-    """The replay producer's join of the batch to its completed run account."""
+    """The producer's exact batch binding, returned account and checked cut custody."""
 
     read: _ReconcileBatchRead
     run_account: "FiReplayRunAccount"
+    cut_custody: "_CheckedDatedCutCustody"
 
 
 @final
@@ -117,14 +119,15 @@ def _receive_reconcile_batch(
     result: "ReplayResult", *, request: "ReplayXmlRequest",
 ) -> _CheckedReconcileBatch:
     binding = request._reconcile_batch_read
-    custody = result.products._checked_dated_cut_custody
-    receipt = custody.reconcile_batch_receipt if custody is not None else None
+    receipt = result._reconcile_batch_receipt
     if binding is None or receipt is None or receipt.run_account is not result.run_account:
         raise CheckedReconcileBatchUnavailable("reconcile_batch_receipt_detached")
     if receipt.read is not binding:
         if receipt.read.selectors != binding.selectors:
             raise CheckedReconcileBatchUnavailable("reconcile_batch_selector_population")
         raise CheckedReconcileBatchUnavailable("reconcile_batch_foreign_attempt")
+    if receipt.cut_custody is not result.products._checked_dated_cut_custody:
+        raise CheckedReconcileBatchUnavailable("reconcile_batch_cut_custody_mismatch")
     checked = replay_entrypoint._receive_checked_dated_whole_work(result, request=request)
     if checked is None:
         raise CheckedReconcileBatchUnavailable("reconcile_batch_checked_cut")

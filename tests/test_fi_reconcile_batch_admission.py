@@ -99,17 +99,25 @@ def _poison_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _expect_no_rows(monkeypatch: pytest.MonkeyPatch, capsys, diagnostic: str, *, selectors=_SELECTORS):
-    def forbidden(*args, **kwargs):
+    def no_core(*args, **kwargs):
+        pytest.fail("reconcile called Core for a refused batch")
+
+    def no_render(*args, **kwargs):
         pytest.fail("reconcile rendered a provision from a refused batch")
 
-    monkeypatch.setattr(provision_state_response, "_render_checked_permanent_section", forbidden)
+    monkeypatch.setattr(batch_read, "_account_checked_permanent_cut", no_core)
+    monkeypatch.setattr(batch_read, "_verify_checked_permanent_section_account", no_core)
+    monkeypatch.setattr(provision_state_response, "_render_checked_permanent_section", no_render)
     with pytest.raises(SystemExit) as failure:
         _run_cli(monkeypatch, date=_DATES[0], selectors=selectors)
     assert failure.value.code == 1
+    refusal = failure.value.__context__
+    assert isinstance(refusal, batch_read.CheckedReconcileBatchUnavailable)
+    assert str(refusal) == diagnostic
     visible = capsys.readouterr()
     assert visible.out == ""
-    assert diagnostic in visible.err
-    print(diagnostic, "exit 1, no rows")
+    assert f"ERROR: {diagnostic}" in visible.err.splitlines()
+    print(diagnostic, "exit 1, empty stdout, no Core or render calls")
 
 
 def _run_cli(monkeypatch: pytest.MonkeyPatch, *, date: str, work: str = _WORK,
@@ -163,8 +171,7 @@ def test_checked_batch_refuses_changed_producer_population(monkeypatch, capsys, 
     assert len(calls) == 1
 
 
-@pytest.mark.usefixtures("checked_route")
-def test_checked_batch_refuses_equal_root_foreign_attempt(monkeypatch, capsys):
+def _completed_batch_donor() -> ReplayResult:
     date = _DATES[0]
     with closing(corpus_store.get_corpus_store(readonly=True)) as corpus:
         binding = batch_read._bind_reconcile_batch(work_id=_WORK, as_of=date, selectors=_SELECTORS,
@@ -172,26 +179,67 @@ def test_checked_batch_refuses_equal_root_foreign_attempt(monkeypatch, capsys):
     request = replace(dated_whole_work_replay_request(parent_id=_WORK, as_of=date), _reconcile_batch_read=binding)
     donor = replay._attempt_checked_dated_replay(request=request)
     assert donor is not None
+    return donor
 
+
+@pytest.mark.usefixtures("checked_route")
+@pytest.mark.parametrize("receipt_only", [False, True], ids=["entire-attempt", "receipt-only"])
+def test_checked_batch_refuses_equal_root_foreign_attempt(monkeypatch, capsys, receipt_only):
+    donor = _completed_batch_donor()
     def substitute(result: ReplayResult) -> ReplayResult:
         current, foreign = (value.products._checked_dated_cut_custody for value in (result, donor))
         assert current is not None and foreign is not None and current is not foreign
         assert current.outcome.cut.cut_root == foreign.outcome.cut.cut_root
         assert current.outcome.value.value_root == foreign.outcome.value.value_root
-        assert foreign.reconcile_batch_receipt is not None
-        assert foreign.reconcile_batch_receipt.run_account is donor.run_account
-        return donor
+        receipt = donor._reconcile_batch_receipt
+        assert receipt is not None and receipt.run_account is donor.run_account
+        return replace(result, _reconcile_batch_receipt=receipt) if receipt_only else donor
 
     calls = _observe_replays(monkeypatch, alter_result=substitute)
     _poison_compatibility(monkeypatch)
-    _expect_no_rows(monkeypatch, capsys, "reconcile_batch_foreign_attempt")
+    diagnostic = "reconcile_batch_receipt_detached" if receipt_only else "reconcile_batch_foreign_attempt"
+    _expect_no_rows(monkeypatch, capsys, diagnostic)
     assert len(calls) == 1
 
 
 @pytest.mark.usefixtures("checked_route")
-def test_checked_batch_refuses_detached_receipt(monkeypatch, capsys):
+def test_checked_batch_refuses_mixed_attempt_custody(monkeypatch, capsys):
+    donor = _completed_batch_donor()
+
+    def cross(result: ReplayResult) -> ReplayResult:
+        current = result.products._checked_dated_cut_custody
+        foreign = donor.products._checked_dated_cut_custody
+        assert current is not None and foreign is not None and current is not foreign
+        assert current.outcome is not foreign.outcome and current.request is not foreign.request
+        assert current.outcome.cut.cut_root == foreign.outcome.cut.cut_root
+        assert current.outcome.value.value_root == foreign.outcome.value.value_root
+        receipt = result._reconcile_batch_receipt
+        assert receipt is not None and receipt.run_account is result.run_account
+        assert receipt.read is calls[0]._reconcile_batch_read and receipt.cut_custody is current
+        assert result.run_account is not donor.run_account
+        assert result.ctx is not donor.ctx
+        # Keep the live receipt/account/source reads together. Deliver the
+        # donor's intact context and cut package alongside that genuine receipt.
+        return replace(
+            donor,
+            _reconcile_batch_receipt=receipt,
+            run_account=result.run_account,
+            source_read_results=result.source_read_results,
+        )
+
+    calls = _observe_replays(monkeypatch, alter_result=cross)
+    _poison_compatibility(monkeypatch)
+    _expect_no_rows(monkeypatch, capsys, "reconcile_batch_cut_custody_mismatch")
+    assert len(calls) == 1
+
+
+@pytest.mark.usefixtures("checked_route")
+@pytest.mark.parametrize("remove_receipt", [False, True], ids=["account-copy", "missing-receipt"])
+def test_checked_batch_refuses_detached_receipt(monkeypatch, capsys, remove_receipt):
     def detach(result: ReplayResult) -> ReplayResult:
         assert result.run_account is not None
+        if remove_receipt:
+            return replace(result, _reconcile_batch_receipt=None)
         # All cut, binding and source-read objects survive. Detach just the
         # account the genuine producer receipt names from the delivered attempt.
         return replace(result, run_account=replace(result.run_account))

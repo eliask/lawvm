@@ -1283,9 +1283,9 @@ def replay_xml(
 
             custody = result.products._checked_dated_cut_custody
             if custody is not None and result.run_account is not None:
-                result.products._checked_dated_cut_custody = replace(
-                    custody, reconcile_batch_receipt=_ReconcileBatchReceipt(
-                        read=batch_read, run_account=result.run_account,
+                result = replace(
+                    result, _reconcile_batch_receipt=_ReconcileBatchReceipt(
+                        read=batch_read, run_account=result.run_account, cut_custody=custody,
                     ),
                 )
         replay_result_exported = True

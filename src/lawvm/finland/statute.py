@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from lawvm.finland.source_history_qualification import (
         FiReplaySourceHistoryQualification,
     )
+    from lawvm.finland.checked_reconcile_batch import _ReconcileBatchReceipt
     from lawvm.finland.expression_lane import FinlandExpressionSourcePair
     from lawvm.finland.replay_products import ReplayProducts
     from lawvm.replay_adjudication import SourceAdjudication
@@ -1473,6 +1474,10 @@ class ReplayResult:
     compile_dossier: "CompileDossier | None" = field(default=None, repr=False)
     oracle_selector_info: OracleSelectorInfo | None = field(default=None, repr=False)
     write_receipts: tuple[WriteReceipt, ...] = field(default_factory=tuple, repr=False)
+    # In-process producer custody, separate from the replay's value and account roots.
+    _reconcile_batch_receipt: "_ReconcileBatchReceipt | None" = field(
+        default=None, repr=False, compare=False, kw_only=True,
+    )
 
     # ------------------------------------------------------------------
     # Convenience accessors — mirror old XMLStatute / _MasterAdapter API
