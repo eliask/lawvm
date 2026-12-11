@@ -1,4 +1,4 @@
-'The FI STATUTE assessment adapter — enumerate the complete PDF↔XML section universe, emit the bundle.\n\nThe statute analogue of :mod:`lawvm.finland.he_disposition_adapter` . It ORCHESTRATES the\ntwo DISJOINT-lineage lowerings into a TOTAL per-section disposition account and emits a\nschema-conformant ``lawvm.assessment_bundle/v1`` whose HEADLINE is a per-section DISPOSITION\ncensus — NOT a %-exact. It re-implements no equivalence:\n\n  * SOURCE (candidate) — the PDF reading lowered through the INDEPENDENT statute-spine lowerer\n    (:func:`lawvm.finland.statute_pdf_source_lowering.lower_pdf_statute_sections`): pdfium text layer\n    → Phase-0 spine recogniser → per-section occurrences. NEVER touches XML.\n  * REFERENCE — the official statute XML lowered through :func:`lawvm.finland.xml_ir.fi_xml_to_ir_node`\n    (libxml2/lxml) → per-section occurrences.\n  * MATCHED-cell resolution — a STRICT byte-identity comparison of the two independently-serialized\n    section bodies: ``ReferenceExact`` ONLY when the pdfium-read body is byte-identical to the\n    lxml-read body (the sole reliance-grade case, an EMPTY fired receipt), else a typed\n    ``Unresolved(CONTENT_DIFFERENCE)``. No substitution toward the reference — the source reading is\n    bound as the candidate claim and the reference reading as the (disjoint-lineage) reference claim.\n\nRegistering the spine-lowerer class is deferred future work, surfaced in the note.)\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI statute lowering + the\nmatched-cell resolver.\n'
+'The FI STATUTE assessment adapter — enumerate the complete PDF↔XML section universe, emit the bundle.\n\nThe statute analogue of :mod:`lawvm.finland.he_disposition_adapter` . It ORCHESTRATES the\ntwo DISJOINT-lineage lowerings into a TOTAL per-section disposition account and emits a\nv1 assessment bundle whose headline is a per-section disposition\ncensus — NOT a %-exact. It re-implements no equivalence:\n\n  * SOURCE (candidate) — the PDF reading lowered through the INDEPENDENT statute-spine lowerer\n    (:func:`lawvm.finland.statute_pdf_source_lowering.lower_pdf_statute_sections`): pdfium text layer\n    → Phase-0 spine recogniser → per-section occurrences. NEVER touches XML.\n  * REFERENCE — the official statute XML lowered through :func:`lawvm.finland.xml_ir.fi_xml_to_ir_node`\n    (libxml2/lxml) → per-section occurrences.\n  * MATCHED-cell resolution — a STRICT byte-identity comparison of the two independently-serialized\n    section bodies: ``ReferenceExact`` ONLY when the pdfium-read body is byte-identical to the\n    lxml-read body (the sole reliance-grade case, an EMPTY fired receipt), else a typed\n    ``Unresolved(CONTENT_DIFFERENCE)``. No substitution toward the reference — the source reading is\n    bound as the candidate claim and the reference reading as the (disjoint-lineage) reference claim.\n\nRegistering the spine-lowerer class is deferred future work, surfaced in the note.)\n\nCore owns the universe account. :mod:`lawvm.finland.assessment_bundle_wire` owns\nthe consumer envelope and its structural check.\n'
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -7,26 +7,24 @@ from pathlib import Path
 from lxml import etree
 
 from lawvm.core.assessment_bundle import (
-    ENGINE_LINEAGE_KIND,
     MatchedOutcome,
     Occurrence,
     UniverseAccount,
     assess_universe,
-    build_assessment_bundle,
-    canonical_json,
-    structural_check,
 )
 from lawvm.core.ir import IRNode
-from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_document.disposition import (
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.finland import assessment_bundle_wire as wire
 from lawvm.finland.helpers import _fi_label_postprocessor
-from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
 from lawvm.finland.statute_pdf_source_lowering import (
     LOWERING_ID as SOURCE_LOWERING_ID,
+)
+from lawvm.finland.statute_pdf_source_lowering import (
     SECTION_ACTION,
     iter_sections,
     lower_pdf_statute_sections,
@@ -112,7 +110,7 @@ class StatuteDispositionReport:
         return sum(1 for u in self.account.units if isinstance(u.disposition, ReferenceExact))
 
     def canonical_json(self) -> str:
-        return canonical_json(self.bundle)
+        return wire.canonical_json(self.bundle)
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,20 +225,19 @@ def assess_statute_sections(inputs: StatuteAssessmentInputs) -> StatuteDispositi
         extra_units=src_universe.sentinels,
     )
 
-    bundle = build_assessment_bundle(
+    bundle = wire.build_assessment_bundle(
         account,
-        reason_projection=ASSESSMENT_V1_REASON_PROJECTION,
         producer_id=PRODUCER_ID,
         consumer_profile_id=CONSUMER_PROFILE_ID,
         policy_id=POLICY_ID,
         source_package_refs=inputs.source_package_refs,
         source_signature_ref=_SOURCE_SIGNATURE_REF,
         source_signature_components=[
-            (ENGINE_LINEAGE_KIND, cls) for cls in STATUTE_SOURCE_ENGINE_LINEAGE_CLASSES
+            (wire.ENGINE_LINEAGE_KIND, cls) for cls in STATUTE_SOURCE_ENGINE_LINEAGE_CLASSES
         ],
         reference_signature_ref=_REFERENCE_SIGNATURE_REF,
         reference_signature_components=[
-            (ENGINE_LINEAGE_KIND, cls) for cls in STATUTE_REFERENCE_ENGINE_LINEAGE_CLASSES
+            (wire.ENGINE_LINEAGE_KIND, cls) for cls in STATUTE_REFERENCE_ENGINE_LINEAGE_CLASSES
         ],
         equivalence_implementation_digest=EQUIVALENCE_IMPL_DIGEST,
         candidate_grounding_component_hex=hashlib.sha256(
@@ -248,7 +245,7 @@ def assess_statute_sections(inputs: StatuteAssessmentInputs) -> StatuteDispositi
         ).hexdigest(),
         reference_grounding_component_hex=hashlib.sha256(inputs.xml_bytes).hexdigest(),
     )
-    structural_check(bundle)
+    wire.structural_check(bundle)
     return StatuteDispositionReport(statute_id=statute_id, account=account, bundle=bundle)
 
 

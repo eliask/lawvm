@@ -2,7 +2,7 @@
 
 Two layers:
 
-* the jurisdiction-neutral account + emitter (:mod:`lawvm.core.assessment_bundle`), driven with
+* the Core account and Finland wire emitter, driven with
   an INJECTED resolver so every classification path (matched / source-only / reference-only /
   kind-mismatch / duplicate / propagated resolver defect) and every wire-shape invariant is
   exercised hermetically;
@@ -16,6 +16,16 @@ import json
 import pytest
 
 from lawvm.core.assessment_bundle import (
+    MatchedOutcome,
+    Occurrence,
+    assess_universe,
+)
+from lawvm.core.source_document.disposition import (
+    ReferenceExact,
+    Unresolved,
+    UnresolvedReason,
+)
+from lawvm.finland.assessment_bundle_wire import (
     ENGINE_LINEAGE_KIND,
     REFERENCE_ENGINE_LINEAGE_CLASSES,
     REQUIRED_FIELDS,
@@ -23,18 +33,11 @@ from lawvm.core.assessment_bundle import (
     SOURCE_ENGINE_LINEAGE_CLASSES,
     STRICT_EQUIVALENCE_SPEC_REF,
     AssessmentBundleShapeError,
-    MatchedOutcome,
-    Occurrence,
-    assess_universe,
     build_assessment_bundle,
     canonical_json,
     structural_check,
 )
-from lawvm.core.source_document.disposition import (
-    ReferenceExact,
-    Unresolved,
-    UnresolvedReason,
-)
+from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
 from lawvm.finland.he_disposition_adapter import (
     CONSUMER_PROFILE_ID,
     POLICY_ID,
@@ -43,7 +46,6 @@ from lawvm.finland.he_disposition_adapter import (
     _make_resolver,
     assess_he_operations,
 )
-from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
 from lawvm.finland.he_independent_lowering import (
     lower_xml_reference_independently,
 )
@@ -95,7 +97,6 @@ def _rx_resolver(source_occ: Occurrence, reference_occ: Occurrence) -> MatchedOu
 def _emit(account):
     return build_assessment_bundle(
         account,
-        reason_projection=ASSESSMENT_V1_REASON_PROJECTION,
         producer_id=PRODUCER_ID,
         consumer_profile_id=CONSUMER_PROFILE_ID,
         policy_id=POLICY_ID,

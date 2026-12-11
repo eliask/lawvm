@@ -221,7 +221,7 @@ def test_discovered_rx_cells_are_frozen_and_reliance_grade(_census) -> None:
 
 
 def test_emit_dir_reemits_per_statute_bundles(tmp_path) -> None:
-    from lawvm.core.assessment_bundle import structural_check
+    from lawvm.finland.assessment_bundle_wire import structural_check
     from lawvm.tools.fi_statute_ir_census import assess_slice
 
     out_dir = tmp_path / "bundles"

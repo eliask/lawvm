@@ -987,6 +987,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_anchor_manifest_fail_loud.py",
         "test_ee_bench_fail_loud.py",
         "test_ee_corpus_fail_loud.py",
+        "test_ee_corpus_inventory.py",
+        "test_ee_rt_discovery.py",
+        "test_ee_source_acquisition.py",
         "test_ee_frontier_fail_loud.py",
         "test_ee_self_consistency_fail_loud.py",
     ),
@@ -1758,6 +1761,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_cited_scope_artifact.py",
         "test_fi_exact_node_replace_seal.py",
         "test_fi_replay_metadata.py",
+        "test_fi_appendix_insertion_refusal.py",
     ),
     "finland_replay_grafter": (
         "test_fi_grafter_fallback.py",
@@ -1792,6 +1796,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_parameter_update_numeric.py",
         "test_fi_replay_all_fail_loud.py",
         "test_fi_replay_cli_selected_legal_state.py",
+        "test_fi_dated_read_eligibility.py",
         # Real PIT consumer regression for whole-section true removals and
         # their surviving replacement timeline.
         "test_fi_true_section_removal_pit.py",
@@ -3331,8 +3336,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_tool_fail_loud_carriers.py",
         "test_fi_audit_scripts.py",
         "test_ci_shards.py",
-        "test_agent_run.py",
-        "test_agent_context.py",
         "test_critical_path_frontier.py",
         "test_review_delta.py",
         "test_fi_failures.py",
@@ -3895,6 +3898,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/public_claim_surface.py": ("evidence_claims",),
     "src/lawvm/core/public_schema_ratification.py": ("evidence_claims",),
     "src/lawvm/core/assessment_bundle.py": ("evidence_claims", "finland_sources"),
+    "src/lawvm/finland/assessment_bundle_wire.py": ("evidence_claims", "finland_sources"),
     "src/lawvm/core/projection_loss/__init__.py": ("evidence_claims",),
     "src/lawvm/core/projection_loss/receipt.py": ("evidence_claims",),
     "src/lawvm/core/projection_loss/reason_projection.py": ("evidence_claims",),

@@ -1,0 +1,715 @@
+"""Finland's shared v1 assessment wire declaration and producer-side checker.
+
+HE and statute assessment both project a LawVM universe account into this
+consumer envelope. The version, fields, row vocabulary and validation rules
+are wire policy; the native account and loss-receipt mechanics belong to Core.
+"""
+
+import json
+from collections.abc import Mapping, Sequence
+from typing import Final
+
+from lawvm.core.assessment_bundle import Occurrence, UniverseAccount
+from lawvm.core.source_document.disposition import ReferenceExact, Unresolved, UnresolvedReason
+from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
+from lawvm.substrate.canonical_json import JsonValue
+
+__all__ = [
+    "SCHEMA_ID",
+    "REQUIRED_FIELDS",
+    "STRICT_EQUIVALENCE_SPEC_REF",
+    "ENGINE_LINEAGE_KIND",
+    "SOURCE_ENGINE_LINEAGE_CLASSES",
+    "REFERENCE_ENGINE_LINEAGE_CLASSES",
+    "REFERENCE_EXACT_BASIS",
+    "build_assessment_bundle",
+    "canonical_json",
+    "structural_check",
+    "AssessmentBundleShapeError",
+]
+
+
+#: The frozen assessment-bundle protocol version this emitter targets (the CONSUMER's envelope
+#: schema — a separate contract from the reason-token projection :class:`ReasonProjection`).
+SCHEMA_ID: Final[str] = "lawvm.assessment_bundle/v1"
+
+#: The exact, closed set of 18 top-level fields a v1 bundle carries (mirrors
+
+REQUIRED_FIELDS: Final[tuple[str, ...]] = (
+    "schema_id",
+    "producer_id",
+    "consumer_profile_id",
+    "source_package_refs",
+    "unit_universe",
+    "universe_enumeration_receipts",
+    "candidate_claims",
+    "reference_claims",
+    "dependency_signatures",
+    "equivalence_specs",
+    "comparison_evidence",
+    "alignment_evidence",
+    "coverage_receipts",
+    "disposition_ledger",
+    "disposition_census",
+    "audit_facts",
+    "policy_id",
+    "view_requirements",
+)
+
+_ARRAY_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "source_package_refs",
+        "unit_universe",
+        "universe_enumeration_receipts",
+        "candidate_claims",
+        "reference_claims",
+        "dependency_signatures",
+        "equivalence_specs",
+        "comparison_evidence",
+        "alignment_evidence",
+        "coverage_receipts",
+        "disposition_ledger",
+        "audit_facts",
+        "view_requirements",
+    }
+)
+_OBJECT_FIELDS: Final[frozenset[str]] = frozenset({"disposition_census"})
+_STRING_FIELDS: Final[frozenset[str]] = frozenset(
+    {"schema_id", "producer_id", "consumer_profile_id", "policy_id"}
+)
+
+#: The single STRICT (empty-materiality-scope) byte-identity equivalence spec every unit's
+#: relation is declared under. Only a byte-identical comparison (an EMPTY fired-difference
+#: receipt) certifies ReferenceExact under it — the sole reliance-grade case.
+STRICT_EQUIVALENCE_SPEC_REF: Final[str] = "spec:strict_byte_identity"
+
+
+#: unicode codepoint content (a born-digital PDF text-layer reading vs the XML reference).
+_DIMENSION_UNICODE_CODEPOINTS: Final[str] = "unicode_codepoints"
+
+
+#: DECLARED PDF-unicode mapping (the pdfium text layer), not a source-native or vision claim.
+_CLAIM_FAMILY: Final[str] = "declared_pdf_unicode_mapping"
+
+
+#: package) the reading was derived from. A claim MUST carry ≥1 grounding component (the hardened
+#: validator refuses an ungrounded claim), and an op-body reading is grounded in its source artifact.
+_GROUNDING_KIND_ARTIFACT: Final[str] = "artifact"
+
+
+#: ``accepted_bases`` member of every view requirement this producer declares (the reliance-grade
+#: view is exact-or-nothing; a ``Corroborated`` cell never satisfies an exact-only requirement).
+REFERENCE_EXACT_BASIS: Final[str] = "reference_exact"
+
+
+
+#: on. A ``ReferenceExact``'s reference-independence is asserted on this axis ONLY (both lanes
+#: must consume the same source occurrence, so INPUT_REPRESENTATION is necessarily shared).
+ENGINE_LINEAGE_KIND: Final[str] = "engine_lineage"
+
+#: The EXACT registered ``ENGINE_LINEAGE`` class strings the born-digital HE SOURCE lane declares,
+
+
+#: pdfium text-layer extraction (``engine:pdfium_text_layer``) followed by the shared clause-parser
+#: lowerer (``engine:clause_parser_lowerer``). DISJOINT from the reference lane's classes, so a
+#: byte-identical matched cell mints a real (lineage-independent) ``ReferenceExact``.
+SOURCE_ENGINE_LINEAGE_CLASSES: Final[tuple[str, ...]] = (
+    "engine:pdfium_text_layer",
+    "engine:clause_parser_lowerer",
+)
+
+#: The EXACT registered ``ENGINE_LINEAGE`` class strings the XML/AKN REFERENCE lane declares: a
+#: libxml2/lxml XML parse (``engine:lxml_libxml2_xml_parse``) followed by an INDEPENDENT AKN
+#: lowerer (``engine:akn_lowerer``). DISJOINT from :data:`SOURCE_ENGINE_LINEAGE_CLASSES` by
+#: construction — were a lowerer shared, the two lanes would collide on that class and the
+#: independence gate would (correctly) refuse the ``ReferenceExact``.
+REFERENCE_ENGINE_LINEAGE_CLASSES: Final[tuple[str, ...]] = (
+    "engine:lxml_libxml2_xml_parse",
+    "engine:akn_lowerer",
+)
+
+def _codepoints(text: str) -> list[int]:
+    return [ord(c) for c in text]
+
+
+def _claim_row(
+    claim_ref: str, unit_id: str, content: str, grounding_component_hex: str
+) -> dict[str, JsonValue]:
+    """A CODEPOINT_SEQUENCE claim over a unit's op-body content (a document-general reading claim).
+
+    Grounded in AT LEAST ONE source component (the artifact the reading was derived from,
+    ``grounding_component_hex``) — a claim with no grounding is refused by the hardened validator
+    (``a claim must be grounded in at least one source component``). The candidate claim grounds in
+    the SOURCE (PDF) artifact, the reference claim in the REFERENCE (XML) artifact.
+    """
+    return {
+        "claim_ref": claim_ref,
+        "claim_kind": "codepoint_sequence",
+        "value": {"kind": "codepoint_sequence", "codepoints": _codepoints(content)},
+        "subject_dimension": _DIMENSION_UNICODE_CODEPOINTS,
+        "subject_locus": unit_id,
+        "grounding": [{"component_kind": _GROUNDING_KIND_ARTIFACT, "ref_hex": grounding_component_hex}],
+    }
+
+
+def build_assessment_bundle(
+    account: UniverseAccount,
+    *,
+    producer_id: str,
+    consumer_profile_id: str,
+    policy_id: str,
+    source_package_refs: Sequence[str],
+    source_signature_ref: str,
+    source_signature_components: Sequence[tuple[str, str]],
+    reference_signature_ref: str,
+    reference_signature_components: Sequence[tuple[str, str]],
+    equivalence_implementation_digest: str,
+    candidate_grounding_component_hex: str,
+    reference_grounding_component_hex: str,
+) -> Mapping[str, JsonValue]:
+    """Emit the 18-field ``lawvm.assessment_bundle/v1`` record from a total universe account.
+
+    Unresolved reasons use Finland's v1 reason declaration.
+
+    Every field is populated FAITHFULLY to the hardened schema the consumer's validator
+    reconstructs , or HONESTLY MINIMAL where lawvm cannot yet produce a value
+    (``audit_facts`` empty pre-#22; no ``corroborated`` cell; ``alignment_evidence`` empty — op-key
+    alignment is implicit in the shared match key). The two dependency signatures carry
+    ``ENGINE_LINEAGE`` components (the only axis the downstream assessment consumer's reference-independence predicate
+    compares); the source vs reference engine-class sets must be NON-EMPTY and DISJOINT, so a
+    matched byte-identical cell mints a real (lineage-independent) ReferenceExact.
+
+    FAIL-CLOSED per ``reference_exact`` cell (reliance-critical): a cell is emitted as
+    ``reference_exact`` ONLY when it can carry BOTH independent claim values (candidate + reference
+    present AND byte-equal — the validator PERFORMS this equality itself) AND the source/reference
+    engine lineages are non-empty and disjoint. A cell that cannot is DOWNGRADED to a typed
+    ``Unresolved(CENSUS_INCOMPLETE)`` in the wire — never a ``reference_exact`` the validator would
+    refuse (``REFERENCE_VALUE_MISMATCH`` / ``MISSING_ENGINE_LINEAGE`` / ``SHARED_LINEAGE``).
+
+    ``view_requirements`` is the NON-EMPTY exact-only view: one ``reference_exact``-basis
+    requirement per emitted ``reference_exact`` cell (empty ``view_requirements`` is rejected by
+    the downstream assessment consumer's accepted-basis evaluator). With no ``reference_exact`` cell the view names the
+    first unit and is necessarily UNSATISFIED (fail-closed non-sealable), never silently absent.
+    """
+    unit_universe: list[dict[str, JsonValue]] = []
+    candidate_claims: list[dict[str, JsonValue]] = []
+    reference_claims: list[dict[str, JsonValue]] = []
+    comparison_evidence: list[dict[str, JsonValue]] = []
+    disposition_ledger: list[dict[str, JsonValue]] = []
+    reference_exact_units: list[str] = []
+
+    # (hole #1) The engine-lineage class sets the ReferenceExact independence rests on. They must be
+    # NON-EMPTY and DISJOINT for ANY reference_exact to be emittable; otherwise every matched cell
+    # fails closed to Unresolved (a shared/empty lineage cannot certify independence).
+    source_engine_classes = frozenset(
+        v for k, v in source_signature_components if k == ENGINE_LINEAGE_KIND
+    )
+    reference_engine_classes = frozenset(
+        v for k, v in reference_signature_components if k == ENGINE_LINEAGE_KIND
+    )
+    lineage_independent = bool(source_engine_classes) and bool(
+        reference_engine_classes
+    ) and not (source_engine_classes & reference_engine_classes)
+
+    # A reading claim MUST be grounded in a non-empty source-component id (the hardened validator
+    # refuses an ungrounded claim). Fail-closed at emit time rather than shipping a refused claim.
+    if not candidate_grounding_component_hex or not reference_grounding_component_hex:
+        raise AssessmentBundleShapeError(
+            "candidate/reference grounding component hex must be non-empty (a claim must be "
+            "grounded in at least one source component)"
+        )
+
+    for u in account.units:
+        unit_universe.append(
+            {
+                "unit": u.unit_id,
+                "dimension": _DIMENSION_UNICODE_CODEPOINTS,
+                "claim_family": _CLAIM_FAMILY,
+                "equivalence_spec_ref": STRICT_EQUIVALENCE_SPEC_REF,
+            }
+        )
+        disp = u.disposition
+        # (hole #2) A reference_exact is emittable ONLY if it can carry BOTH independent claim
+        # values and they are byte-equal (the validator re-performs this equality; a producer may
+        # not assert an exactness its own submitted values contradict).
+        rx_emittable = (
+            isinstance(disp, ReferenceExact)
+            and lineage_independent
+            and u.candidate_payload is not None
+            and u.reference_payload is not None
+            and u.candidate_payload == u.reference_payload
+        )
+        if rx_emittable:
+            if u.candidate_payload is None:
+                raise ValueError(
+                    "reference-exact emission requires a candidate payload"
+                )
+            if u.reference_payload is None:
+                raise ValueError(
+                    "reference-exact emission requires a reference payload"
+                )
+            cand_ref = f"cand:{u.unit_id}"
+            ref_ref = f"ref:{u.unit_id}"
+            ev_ref = f"ev:{u.unit_id}"
+            candidate_claims.append(
+                _claim_row(cand_ref, u.unit_id, u.candidate_payload, candidate_grounding_component_hex)
+            )
+            reference_claims.append(
+                _claim_row(ref_ref, u.unit_id, u.reference_payload, reference_grounding_component_hex)
+            )
+            comparison_evidence.append(
+                {
+                    "evidence_ref": ev_ref,
+                    "candidate_claim_ref": cand_ref,
+                    "dependency_signature_ref": source_signature_ref,
+                    "polarity": "supports",
+                    "evidence_kind": "exact_match",
+                    "equivalence_spec_ref": STRICT_EQUIVALENCE_SPEC_REF,
+                    "observation_ids": [],
+                    "measurements": {},
+                    # EMPTY iff byte-identical (the sole ReferenceExact-eligible case).
+                    "fired_difference_classes": list(u.fired_difference_classes),
+                }
+            )
+            disposition_ledger.append(
+                {
+                    "unit": u.unit_id,
+                    "dimension": _DIMENSION_UNICODE_CODEPOINTS,
+                    "disposition": {
+                        "variant": "reference_exact",
+                        "reference_claim_ref": ref_ref,
+                        "equivalence_spec_ref": STRICT_EQUIVALENCE_SPEC_REF,
+                        "comparison_evidence_refs": [ev_ref],
+                        "candidate_dependency_signature_ref": source_signature_ref,
+                        "reference_dependency_signature_ref": reference_signature_ref,
+                    },
+                }
+            )
+            reference_exact_units.append(u.unit_id)
+        elif isinstance(disp, Unresolved):
+            disposition_ledger.append(
+                {
+                    "unit": u.unit_id,
+                    "dimension": _DIMENSION_UNICODE_CODEPOINTS,
+                    "disposition": {
+                        "variant": "unresolved",
+                        "reason": ASSESSMENT_V1_REASON_PROJECTION.project(disp.reason),
+                    },
+                }
+            )
+        elif isinstance(disp, ReferenceExact):
+            # A genuine ReferenceExact the wire could NOT carry as reliance-grade (missing/unequal
+            # values or a non-disjoint lineage): FAIL CLOSED to a typed Unresolved, never a
+            # reference_exact the validator would refuse.
+            disposition_ledger.append(
+                {
+                    "unit": u.unit_id,
+                    "dimension": _DIMENSION_UNICODE_CODEPOINTS,
+                    "disposition": {
+                        "variant": "unresolved",
+                        "reason": ASSESSMENT_V1_REASON_PROJECTION.project(
+                            UnresolvedReason.CENSUS_INCOMPLETE
+                        ),
+                    },
+                }
+            )
+        else:  # pragma: no cover - defensive: the local union is only ReferenceExact | Unresolved
+            # No local Corroborated exists , so this arm is unreachable; it stays as a fail-closed guard against any future
+            # non-emittable disposition type.
+            raise AssessmentBundleShapeError(
+                f"unit {u.unit_id!r} carries a non-emittable disposition {type(disp).__name__} "
+                "(schema v1 emits only reference_exact / unresolved)"
+            )
+
+    equivalence_specs = [
+        {
+            "spec_ref": STRICT_EQUIVALENCE_SPEC_REF,
+            "rule_set": [],
+            "implementation_digest": equivalence_implementation_digest,
+            "parameters": {},
+            "unicode_dependencies": {},
+            # STRICT: an empty materiality scope — no inert (folded) and no material class, so
+            # only RAW byte identity certifies (a fold firing => non-empty receipt => not exact).
+            "materiality_scope": {"inert_classes": [], "material_classes": []},
+        }
+    ]
+    dependency_signatures = [
+        {
+            "signature_ref": source_signature_ref,
+            "signature_kind": "source_reading_lineage",
+            "components": [{"kind": k, "value": v} for k, v in source_signature_components],
+        },
+        {
+            "signature_ref": reference_signature_ref,
+            "signature_kind": "reference_reading_lineage",
+            "components": [{"kind": k, "value": v} for k, v in reference_signature_components],
+        },
+    ]
+
+    census = _derive_census(disposition_ledger)
+    view_requirements = _exact_only_view_requirements(reference_exact_units, unit_universe)
+
+    bundle: dict[str, JsonValue] = {
+        "schema_id": SCHEMA_ID,
+        "producer_id": producer_id,
+        "consumer_profile_id": consumer_profile_id,
+        "source_package_refs": list(source_package_refs),
+        "unit_universe": unit_universe,
+        "universe_enumeration_receipts": _enumeration_receipts(account),
+        "candidate_claims": candidate_claims,
+        "reference_claims": reference_claims,
+        "dependency_signatures": dependency_signatures,
+        "equivalence_specs": equivalence_specs,
+        "comparison_evidence": comparison_evidence,
+        "alignment_evidence": [],
+        "coverage_receipts": _coverage_receipts(account),
+        "disposition_ledger": disposition_ledger,
+        "disposition_census": census,
+        "audit_facts": [],
+        "policy_id": policy_id,
+        "view_requirements": view_requirements,
+    }
+    return bundle
+
+
+def _exact_only_view_requirements(
+    reference_exact_units: Sequence[str], unit_universe: Sequence[Mapping[str, JsonValue]]
+) -> list[dict[str, JsonValue]]:
+    """The NON-EMPTY exact-only view: one ``reference_exact``-basis requirement per RX cell.
+
+    Empty ``view_requirements`` is rejected by the downstream assessment consumer's accepted-basis evaluator (a view must
+    state ≥1 requirement), so this is never ``[]`` over a non-empty universe. With no
+    ``reference_exact`` cell the view names the first unit (deterministic, sorted) with an exact-only
+    basis — necessarily UNSATISFIED (that cell is ``Unresolved``), i.e. a fail-closed non-sealable
+    view rather than a silently-absent one. Over a genuinely empty universe there is nothing to
+    view, so the list stays empty (a degenerate no-op bundle).
+    """
+    if reference_exact_units:
+        units = list(reference_exact_units)
+    elif unit_universe:
+        units = [min(str(row["unit"]) for row in unit_universe)]
+    else:
+        return []
+    return [
+        {
+            "unit": unit_id,
+            "dimension": _DIMENSION_UNICODE_CODEPOINTS,
+            "accepted_bases": [REFERENCE_EXACT_BASIS],
+        }
+        for unit_id in units
+    ]
+
+
+def _enumeration_receipts(account: UniverseAccount) -> list[dict[str, JsonValue]]:
+    """One replayable receipt per side: the lowering id + the ORDERED occurrence enumeration.
+
+    Makes the enumeration replayable (the downstream assessment consumer can only close the universe the producer
+    declares; a receipt records EXACTLY the ordered occurrences the producer enumerated on each
+    side, so a re-run is checkable and an omission is visible).
+    """
+    def _side(occs: tuple[Occurrence, ...], lowering_id: str, name: str) -> dict[str, JsonValue]:
+        return {
+            "side": name,
+            "lowering_id": lowering_id,
+            "occurrence_count": len(occs),
+            "occurrences": [
+                {
+                    "local_id": o.local_id,
+                    "match_key": o.match_key,
+                    "action": o.action,
+                    "has_payload": o.payload is not None,
+                }
+                for o in occs
+            ],
+        }
+
+    return [
+        _side(account.source_occurrences, account.source_lowering_id, "source"),
+        _side(account.reference_occurrences, account.reference_lowering_id, "reference"),
+    ]
+
+
+def _coverage_receipts(account: UniverseAccount) -> list[dict[str, JsonValue]]:
+    """A single totality receipt: the class tally + the per-side enumeration-completeness verdict.
+
+    ``enumeration_complete`` is the AND of both lanes' completeness; ``blocking_incomplete_enumeration``
+    is its negation. A failed reference lane (``reference_enumeration_complete == False``) makes this
+    receipt BLOCKING — the universe is NOT a clean total — so it can never present as an
+    empty-success "total" that looks complete (soundness hole #5). ``source_enumeration_complete``
+    is always ``True``: an account exists only if the source lowering returned (a source lowering
+    failure raises instead of producing an account).
+    """
+    by_class: dict[str, int] = {}
+    for u in account.units:
+        by_class[u.classification] = (
+            by_class[u.classification] if u.classification in by_class else 0
+        ) + 1
+    complete = account.reference_enumeration_complete
+    return [
+        {
+            "receipt_kind": "universe_totality",
+            "unit_count": len(account.units),
+            "source_occurrence_count": len(account.source_occurrences),
+            "reference_occurrence_count": len(account.reference_occurrences),
+            "units_by_classification": dict(sorted(by_class.items())),
+            "source_enumeration_complete": True,
+            "reference_enumeration_complete": account.reference_enumeration_complete,
+            "enumeration_complete": complete,
+            "blocking_incomplete_enumeration": not complete,
+        }
+    ]
+
+
+def _derive_census(ledger: Sequence[Mapping[str, JsonValue]]) -> Mapping[str, JsonValue]:
+    ''
+    by_class: dict[str, int] = {}
+    by_reason: dict[str, int] = {}
+    for row in ledger:
+        disp_raw = row["disposition"]
+        if not isinstance(disp_raw, Mapping):
+            raise AssessmentBundleShapeError("ledger row missing disposition object")
+        disp = disp_raw
+        variant = str(disp["variant"])
+        by_class[variant] = (by_class[variant] if variant in by_class else 0) + 1
+        if variant == "unresolved":
+            reason = str(disp["reason"])
+            by_reason[reason] = (by_reason[reason] if reason in by_reason else 0) + 1
+    return {"by_class": by_class, "by_reason": by_reason}
+
+
+# --------------------------------------------------------------------------- #
+
+# --------------------------------------------------------------------------- #
+
+
+class AssessmentBundleShapeError(ValueError):
+    """A locally-detected structural non-conformance of an emitted bundle (fail-closed)."""
+
+
+def canonical_json(bundle: Mapping[str, JsonValue]) -> str:
+    """Deterministic canonical JSON (sorted keys, UTF-8, compact) — byte-stable across runs."""
+    return json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def structural_check(bundle: Mapping[str, JsonValue]) -> None:
+    """A lightweight LOCAL check that ``bundle`` conforms to the v1 field + row shape.
+
+    Mirrors what the downstream assessment consumer's validator would enforce structurally (18 exact fields, field
+    container types, row shapes, graph closure of refs, and a census that re-derives from the
+    ledger) WITHOUT importing the downstream assessment consumer. Deferred to #25: the real typed reconstruction +
+    lineage/strict-spec proofs. Raises :class:`AssessmentBundleShapeError` on any violation.
+    """
+    keys = set(bundle)
+    missing = set(REQUIRED_FIELDS) - keys
+    extra = keys - set(REQUIRED_FIELDS)
+    if missing:
+        raise AssessmentBundleShapeError(f"missing field(s): {sorted(missing)}")
+    if extra:
+        raise AssessmentBundleShapeError(f"unknown field(s): {sorted(extra)}")
+    if bundle["schema_id"] != SCHEMA_ID:
+        raise AssessmentBundleShapeError(f"schema_id must be {SCHEMA_ID!r}")
+    for name in _STRING_FIELDS:
+        if not isinstance(bundle[name], str):
+            raise AssessmentBundleShapeError(f"field {name!r} must be a string")
+    for name in _ARRAY_FIELDS:
+        if not isinstance(bundle[name], list):
+            raise AssessmentBundleShapeError(f"field {name!r} must be a JSON array")
+    for name in _OBJECT_FIELDS:
+        if not isinstance(bundle[name], Mapping):
+            raise AssessmentBundleShapeError(f"field {name!r} must be a JSON object")
+
+    spec_refs = {_req_str(s, "spec_ref", "equivalence_specs") for s in _rows(bundle, "equivalence_specs")}
+    sig_components: dict[str, frozenset[str]] = {}
+    for s in _rows(bundle, "dependency_signatures"):
+        ref = _req_str(s, "signature_ref", "dependency_signatures")
+        comps = s.get("components")
+        if not isinstance(comps, list):
+            raise AssessmentBundleShapeError("dependency_signatures.components must be an array")
+        engine_values: set[str] = set()
+        for c in comps:
+            if not isinstance(c, Mapping):
+                continue
+            crow = c
+            if crow.get("kind") == ENGINE_LINEAGE_KIND:
+                engine_values.add(_req_str(crow, "value", "dependency_signatures.components"))
+        sig_components[ref] = frozenset(engine_values)
+    sig_refs = set(sig_components)
+    for namespace in ("candidate_claims", "reference_claims"):
+        for c in _rows(bundle, namespace):
+            grounding = c.get("grounding")
+            if not isinstance(grounding, list) or not grounding:
+                raise AssessmentBundleShapeError(
+                    f"{namespace}: a claim must be grounded in >=1 source component"
+                )
+            for g in grounding:
+                if not isinstance(g, Mapping):
+                    raise AssessmentBundleShapeError(f"{namespace}: grounding entry must be an object")
+                _req_str(g, "component_kind", f"{namespace}.grounding")
+                _req_str(g, "ref_hex", f"{namespace}.grounding")
+    cand_value: dict[str, JsonValue] = {
+        _req_str(c, "claim_ref", "candidate_claims"): c.get("value") for c in _rows(bundle, "candidate_claims")
+    }
+    ref_value: dict[str, JsonValue] = {
+        _req_str(c, "claim_ref", "reference_claims"): c.get("value") for c in _rows(bundle, "reference_claims")
+    }
+    cand_refs = set(cand_value)
+    ref_refs = set(ref_value)
+    ev_rows = _rows(bundle, "comparison_evidence")
+    ev_refs = {_req_str(e, "evidence_ref", "comparison_evidence") for e in ev_rows}
+    ev_candidate: dict[str, str] = {}
+
+    for e in ev_rows:
+        cand_ref = _req_str(e, "candidate_claim_ref", "comparison_evidence")
+        if cand_ref not in cand_refs:
+            raise AssessmentBundleShapeError("comparison_evidence.candidate_claim_ref does not resolve")
+        ev_candidate[_req_str(e, "evidence_ref", "comparison_evidence")] = cand_ref
+        if _req_str(e, "dependency_signature_ref", "comparison_evidence") not in sig_refs:
+            raise AssessmentBundleShapeError("comparison_evidence.dependency_signature_ref does not resolve")
+        if "fired_difference_classes" not in e:
+            raise AssessmentBundleShapeError("comparison_evidence row missing fired_difference_classes receipt")
+
+    universe_keys: set[tuple[str, str]] = set()
+    for row in _rows(bundle, "unit_universe"):
+        unit = _req_str(row, "unit", "unit_universe")
+        dim = _req_str(row, "dimension", "unit_universe")
+        _req_str(row, "claim_family", "unit_universe")
+        if _req_str(row, "equivalence_spec_ref", "unit_universe") not in spec_refs:
+            raise AssessmentBundleShapeError("unit_universe.equivalence_spec_ref does not resolve")
+        cell = (unit, dim)
+        if cell in universe_keys:
+            raise AssessmentBundleShapeError(f"duplicate universe cell {cell}")
+        universe_keys.add(cell)
+
+    ledger_cells: set[tuple[str, str]] = set()
+    for row in _rows(bundle, "disposition_ledger"):
+        unit = _req_str(row, "unit", "disposition_ledger")
+        dim = _req_str(row, "dimension", "disposition_ledger")
+        cell = (unit, dim)
+        if cell not in universe_keys:
+            raise AssessmentBundleShapeError(f"ledger cell {cell} is OUTSIDE the declared universe")
+        if cell in ledger_cells:
+            raise AssessmentBundleShapeError(f"duplicate ledger cell {cell}")
+        ledger_cells.add(cell)
+        disp_raw = row.get("disposition")
+        if not isinstance(disp_raw, Mapping):
+            raise AssessmentBundleShapeError("ledger row missing disposition object")
+        disp = disp_raw
+        variant = disp.get("variant")
+        if variant == "reference_exact":
+            reference_claim_ref = _req_str(disp, "reference_claim_ref", "disposition")
+            if reference_claim_ref not in ref_refs:
+                raise AssessmentBundleShapeError("reference_exact.reference_claim_ref does not resolve")
+            if _req_str(disp, "equivalence_spec_ref", "disposition") not in spec_refs:
+                raise AssessmentBundleShapeError("reference_exact.equivalence_spec_ref does not resolve")
+            ev_cited = disp.get("comparison_evidence_refs")
+            if not isinstance(ev_cited, list) or not ev_cited:
+                raise AssessmentBundleShapeError("reference_exact must cite >=1 comparison evidence")
+            candidate_refs_cited: set[str] = set()
+            for r in ev_cited:
+                if r not in ev_refs:
+                    raise AssessmentBundleShapeError("reference_exact.comparison_evidence_ref does not resolve")
+                candidate_refs_cited.add(ev_candidate[str(r)])
+            # (hole #2) mirror the validator-PERFORMED equality: the ONE cited candidate value must
+            # be byte-equal to the disposition's reference value (a producer cannot assert an
+            # exactness its own submitted claim values contradict — REFERENCE_VALUE_MISMATCH).
+            if len(candidate_refs_cited) != 1:
+                raise AssessmentBundleShapeError(
+                    "reference_exact cites comparators naming != 1 distinct candidate claim"
+                )
+            (candidate_ref,) = tuple(candidate_refs_cited)
+            if cand_value[candidate_ref] != ref_value[reference_claim_ref]:
+                raise AssessmentBundleShapeError(
+                    "reference_exact candidate claim value != reference claim value "
+                    "(would be refused REFERENCE_VALUE_MISMATCH)"
+                )
+            cand_sig = _req_str(disp, "candidate_dependency_signature_ref", "disposition")
+            ref_sig = _req_str(disp, "reference_dependency_signature_ref", "disposition")
+            for name, k in (("candidate", cand_sig), ("reference", ref_sig)):
+                if k not in sig_refs:
+                    raise AssessmentBundleShapeError(
+                        f"reference_exact.{name}_dependency_signature_ref does not resolve"
+                    )
+            # (hole #1) mirror the reference-independence gate: BOTH engine-lineage sets non-empty
+            # and DISJOINT (an empty/shared engine lineage is refused MISSING/SHARED_LINEAGE).
+            cand_engines = sig_components[cand_sig]
+            ref_engines = sig_components[ref_sig]
+            if not cand_engines or not ref_engines:
+                raise AssessmentBundleShapeError(
+                    "reference_exact rests on an EMPTY engine lineage (would be refused "
+                    "MISSING_ENGINE_LINEAGE)"
+                )
+            if cand_engines & ref_engines:
+                raise AssessmentBundleShapeError(
+                    "reference_exact candidate/reference share engine-lineage class(es) "
+                    f"{sorted(cand_engines & ref_engines)} (would be refused SHARED_LINEAGE)"
+                )
+        elif variant == "unresolved":
+            _req_str(disp, "reason", "disposition")
+        else:
+            raise AssessmentBundleShapeError(f"unknown/unsupported disposition variant {variant!r}")
+
+    if ledger_cells != universe_keys:
+        raise AssessmentBundleShapeError(
+            "ledger does not assign exactly one disposition to every universe cell "
+            f"(missing {sorted(universe_keys - ledger_cells)})"
+        )
+
+    declared_raw = bundle["disposition_census"]
+    if not isinstance(declared_raw, Mapping):
+        raise AssessmentBundleShapeError("disposition_census must be a JSON object")
+    declared = declared_raw
+    rederived = _derive_census(_rows(bundle, "disposition_ledger"))
+    declared_by_class = declared["by_class"] if "by_class" in declared else {}
+    declared_by_reason = declared["by_reason"] if "by_reason" in declared else {}
+    if (
+        not isinstance(declared_by_class, Mapping)
+        or not isinstance(declared_by_reason, Mapping)
+        or dict(declared_by_class) != rederived["by_class"]
+        or dict(declared_by_reason) != rederived["by_reason"]
+    ):
+        raise AssessmentBundleShapeError(
+            "declared disposition_census disagrees with the census re-derived from the ledger"
+        )
+
+    # (hole #3) view_requirements: NON-EMPTY over a non-empty universe (an empty view is rejected by
+    
+    view_rows = _rows(bundle, "view_requirements")
+    if universe_keys and not view_rows:
+        raise AssessmentBundleShapeError(
+            "view_requirements is empty over a non-empty universe (an empty view is rejected)"
+        )
+    for row in view_rows:
+        unit = _req_str(row, "unit", "view_requirements")
+        dim = _req_str(row, "dimension", "view_requirements")
+        if (unit, dim) not in universe_keys:
+            raise AssessmentBundleShapeError(
+                f"view_requirements names cell ({unit!r}, {dim!r}) outside the declared universe"
+            )
+        bases = row.get("accepted_bases")
+        if not isinstance(bases, list) or not bases or any(not isinstance(b, str) for b in bases):
+            raise AssessmentBundleShapeError(
+                "view_requirements.accepted_bases must be a non-empty array of basis strings"
+            )
+        if list(bases) != [REFERENCE_EXACT_BASIS]:
+            raise AssessmentBundleShapeError(
+                f"view_requirements.accepted_bases must be exact-only [{REFERENCE_EXACT_BASIS!r}]"
+            )
+
+
+def _rows(bundle: Mapping[str, JsonValue], name: str) -> list[Mapping[str, JsonValue]]:
+    value = bundle[name]
+    if not isinstance(value, list):
+        raise AssessmentBundleShapeError(f"field {name!r} must be an array")
+    out: list[Mapping[str, JsonValue]] = []
+    for i, row in enumerate(value):
+        if not isinstance(row, Mapping):
+            raise AssessmentBundleShapeError(f"{name}[{i}] must be an object")
+        out.append(row)
+    return out
+
+
+def _req_str(row: Mapping[str, JsonValue], key: str, ctx: str) -> str:
+    value = row.get(key)
+    if not isinstance(value, str) or not value:
+        raise AssessmentBundleShapeError(f"{ctx}: field {key!r} must be a non-empty string")
+    return value

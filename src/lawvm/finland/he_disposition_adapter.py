@@ -1,27 +1,21 @@
-'The FI HE assessment adapter — enumerate the complete PDF↔XML op universe, emit the bundle.\n\nThis is the Integration-M1 PRODUCER . It ORCHESTRATES the existing HE reading,\ncomparison, and two-independent-paths promotion machinery into a TOTAL per-op disposition\naccount and emits a schema-conformant ``lawvm.assessment_bundle/v1`` whose HEADLINE is a\nper-op DISPOSITION census — NOT a %-exact. It re-implements no equivalence and no promotion:\n\n  * SOURCE (candidate) enumeration — the PDF reading lowered through the SHARED clause parser\n    (:func:`lawvm.finland.he_branch_parser._parse_one_clause` off ``extract_enacting_clause_spans``),\n    the same pdfium-text + ``_parse_one_clause`` path the production comparator uses.\n  * REFERENCE enumeration — the trusted XML lowered through :func:`parse_he_branch` (the COMPLETE\n    answer-key op set, so the universe is total). Certification independence is NOT taken from\n    this shared-parser reference: it comes from a SECOND, genuinely independent AKN lowering\n    (:func:`lawvm.finland.he_independent_lowering.lower_xml_reference_independently`).\n  * MATCHED-cell resolution — :func:`lawvm.finland.he_independent_lowering.independent_promotion`,\n    which mints ``ReferenceExact`` ONLY under typed lineage-disjointness (PDF source vs\n    independent AKN reference) + op-tuple equality + an EMPTY masking-fold set (only a\n    byte-identical payload certifies). Shared-parser-only agreement is NEVER certified — it is a\n    typed ``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)``.\n\nThis shared enumeration lineage does NOT taint certification: a ``ReferenceExact``\nis gated on the SECOND, provably-disjoint AKN reference lineage, and shared-parser-only\nagreement yields ``INDEPENDENT_PATH_UNAVAILABLE``. Enumeration-for-completeness and\ncertification-under-independence are deliberately separate lanes (Sol §4.1).\n\nUNIVERSAL ENUMERATION — no candidate silently dropped\n----------------------------------------------------------------\nThe op universe must be a TOTAL denominator: every op/clause candidate the lowering DETECTS but\ncannot turn into a comparable op enters the account as a typed terminal ``Unresolved`` SENTINEL,\nnever a silent drop. :func:`lower_source_universe` / :func:`lower_reference_universe` route each\nsuch candidate — an enacting-clause span that lowered to NO op (an unsupported construction), an\nop whose structural target could not be resolved (a targetless op, via\n:func:`lawvm.tools.fi_he_ir_compare.partition_branch_ops` instead of the drop-silently\n``flatten_branch_ops``) — into an ``Unresolved(CENSUS_INCOMPLETE)`` unit passed to\n:func:`assess_universe` as ``extra_units``. An UNSUPPORTED AKN construction on the certification\npath is NOT a new unit (that would double-count the shared-parser reference op that already exists\nin the universe); it manifests on its matched/reference unit as\n``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)`` — a typed terminal state, not a silent absence. A\nlegitimately non-amending HE (no enacting clause on either witness, no sentinel) has an empty\nuniverse; a "text existed but produced no op" coverage gap now surfaces as a sentinel, so it can\nnever masquerade as that empty-success.\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI HE lowering + the\nmatched-cell resolver, plus the reason-token projection its consumer profile accepts\n(:data:`lawvm.finland.assessment_reason_projection.ASSESSMENT_V1_REASON_PROJECTION`) — the\nshared emitter owns no consumer vocabulary.\n'
+'The FI HE assessment adapter — enumerate the complete PDF↔XML op universe, emit the bundle.\n\nThis is the Integration-M1 PRODUCER . It ORCHESTRATES the existing HE reading,\ncomparison, and two-independent-paths promotion machinery into a TOTAL per-op disposition\naccount and emits a v1 assessment bundle whose headline is a\nper-op DISPOSITION census — NOT a %-exact. It re-implements no equivalence and no promotion:\n\n  * SOURCE (candidate) enumeration — the PDF reading lowered through the SHARED clause parser\n    (:func:`lawvm.finland.he_branch_parser._parse_one_clause` off ``extract_enacting_clause_spans``),\n    the same pdfium-text + ``_parse_one_clause`` path the production comparator uses.\n  * REFERENCE enumeration — the trusted XML lowered through :func:`parse_he_branch` (the COMPLETE\n    answer-key op set, so the universe is total). Certification independence is NOT taken from\n    this shared-parser reference: it comes from a SECOND, genuinely independent AKN lowering\n    (:func:`lawvm.finland.he_independent_lowering.lower_xml_reference_independently`).\n  * MATCHED-cell resolution — :func:`lawvm.finland.he_independent_lowering.independent_promotion`,\n    which mints ``ReferenceExact`` ONLY under typed lineage-disjointness (PDF source vs\n    independent AKN reference) + op-tuple equality + an EMPTY masking-fold set (only a\n    byte-identical payload certifies). Shared-parser-only agreement is NEVER certified — it is a\n    typed ``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)``.\n\nThis shared enumeration lineage does NOT taint certification: a ``ReferenceExact``\nis gated on the SECOND, provably-disjoint AKN reference lineage, and shared-parser-only\nagreement yields ``INDEPENDENT_PATH_UNAVAILABLE``. Enumeration-for-completeness and\ncertification-under-independence are deliberately separate lanes (Sol §4.1).\n\nUNIVERSAL ENUMERATION — no candidate silently dropped\n----------------------------------------------------------------\nThe op universe must be a TOTAL denominator: every op/clause candidate the lowering DETECTS but\ncannot turn into a comparable op enters the account as a typed terminal ``Unresolved`` SENTINEL,\nnever a silent drop. :func:`lower_source_universe` / :func:`lower_reference_universe` route each\nsuch candidate — an enacting-clause span that lowered to NO op (an unsupported construction), an\nop whose structural target could not be resolved (a targetless op, via\n:func:`lawvm.tools.fi_he_ir_compare.partition_branch_ops` instead of the drop-silently\n``flatten_branch_ops``) — into an ``Unresolved(CENSUS_INCOMPLETE)`` unit passed to\n:func:`assess_universe` as ``extra_units``. An UNSUPPORTED AKN construction on the certification\npath is NOT a new unit (that would double-count the shared-parser reference op that already exists\nin the universe); it manifests on its matched/reference unit as\n``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)`` — a typed terminal state, not a silent absence. A\nlegitimately non-amending HE (no enacting clause on either witness, no sentinel) has an empty\nuniverse; a "text existed but produced no op" coverage gap now surfaces as a sentinel, so it can\nnever masquerade as that empty-success.\n\nCore owns the universe account. :mod:`lawvm.finland.assessment_bundle_wire` owns\nthe consumer envelope and its structural check.\n'
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from lawvm.core.assessment_bundle import (
-    ENGINE_LINEAGE_KIND,
-    REFERENCE_ENGINE_LINEAGE_CLASSES,
-    SOURCE_ENGINE_LINEAGE_CLASSES,
     MatchedOutcome,
     Occurrence,
     UnitRecord,
     UniverseAccount,
     assess_universe,
-    build_assessment_bundle,
-    canonical_json,
-    structural_check,
 )
 from lawvm.core.source_document.disposition import (
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
 )
-from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
+from lawvm.finland import assessment_bundle_wire as wire
 from lawvm.finland.he_branch_parser import (
     BranchParseRecovery,
     BranchProposedOp,
@@ -127,7 +121,7 @@ class HEOpDispositionReport:
         return (100.0 * self.reference_exact_count / n) if n else 0.0
 
     def canonical_json(self) -> str:
-        return canonical_json(self.bundle)
+        return wire.canonical_json(self.bundle)
 
     def operation_overlay_json(self) -> str:
         """The separate LawVM-owned full-operation sidecar; never the wire bundle."""
@@ -437,9 +431,8 @@ def assess_he_operations(inputs: HEAssessmentInputs) -> HEOpDispositionReport:
         extra_units=(*src_universe.sentinels, *ref_universe.sentinels),
     )
 
-    bundle = build_assessment_bundle(
+    bundle = wire.build_assessment_bundle(
         account,
-        reason_projection=ASSESSMENT_V1_REASON_PROJECTION,
         producer_id=PRODUCER_ID,
         consumer_profile_id=CONSUMER_PROFILE_ID,
         policy_id=POLICY_ID,
@@ -449,13 +442,13 @@ def assess_he_operations(inputs: HEAssessmentInputs) -> HEOpDispositionReport:
         # lane (pdfium text layer + shared clause-parser lowerer). Disjoint from the reference
         # lane's classes, so a byte-identical matched cell mints a real ReferenceExact.
         source_signature_components=[
-            (ENGINE_LINEAGE_KIND, cls) for cls in SOURCE_ENGINE_LINEAGE_CLASSES
+            (wire.ENGINE_LINEAGE_KIND, cls) for cls in wire.SOURCE_ENGINE_LINEAGE_CLASSES
         ],
         reference_signature_ref="sig:reference_akn_independent",
         # The registered ENGINE_LINEAGE classes for the XML/AKN REFERENCE lane (lxml/libxml2 parse
         # + independent AKN lowerer).
         reference_signature_components=[
-            (ENGINE_LINEAGE_KIND, cls) for cls in REFERENCE_ENGINE_LINEAGE_CLASSES
+            (wire.ENGINE_LINEAGE_KIND, cls) for cls in wire.REFERENCE_ENGINE_LINEAGE_CLASSES
         ],
         equivalence_implementation_digest=(
             f"strict_byte_identity:{NON_MASKING_FOLD_SET_FINGERPRINT}:"
@@ -470,7 +463,7 @@ def assess_he_operations(inputs: HEAssessmentInputs) -> HEOpDispositionReport:
         ).hexdigest(),
         reference_grounding_component_hex=hashlib.sha256(inputs.xml_bytes).hexdigest(),
     )
-    structural_check(bundle)
+    wire.structural_check(bundle)
     claims = operation_overlays(account.units)
     if len(claims) != sum(
         1 for unit in account.units if isinstance(unit.disposition, ReferenceExact)

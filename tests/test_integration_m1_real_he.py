@@ -1,4 +1,38 @@
-'Integration-M1 PRODUCER run on ONE real born-digital HE .\n\nRuns the REAL production pipeline on **HE 1/2023 vp** (luonnonsuojelulaki amendment — a\nborn-digital HE with a full AKN twin) straight from ``data/fi_government_proposal.farchive``:\n\n  * loads the PDF + XML BYTES from the farchive and FREEZES their sha256 (committed as expected\n    constants — a hash is not the bytes, so no real HE text is committed);\n  * extracts the PDF reading through the PRODUCTION reader\n    (:func:`lawvm.tools.fi_he_ir_compare.he_pdf_reading_text`) and lowers the XML/AKN reference\n    independently;\n  * proves POISONED-REFERENCE INVARIANCE — removing/corrupting the reference leaves the frozen\n    SOURCE occurrence enumeration byte-identical (source enumeration is reference-independent);\n  * INDEPENDENTLY re-enumerates the reference population by a SECOND path (a direct lxml section\n    count over the XML ``statuteProvisionsWrapper``) and cross-checks the adapter\'s universe\n    covers every declared section — the load-bearing completeness check;\n    asserts the structural invariants (totality, one terminal disposition per cell, RX shape),\n    writes the bundle to a runtime temp path, and prints the disposition-census HEADLINE;\n  * FREEZES the expected census counts so drift is caught.\n\nHONESTY : the observed census on this real HE is **R=0 / C=0 / U=3**. C=0 is mandatory\n(v1 refuses Corroborated). R=0 is a VALID #25: it proves the integration + an honest census, NOT\na reliance-positive RX (only ≥1 validated RX would claim that). Most cells Unresolved on a first\nreal HE is EXPECTED and healthy — nothing here is tuned to manufacture an RX. HE 1/2023\'s single\nenacting clause is coordinated multi-verb ("muutetaan … 67 §:n 1 momentti ja 137 §:n 1 momentin\nkohta 20 ja lisätään 137 §:n 1 momenttiin uudet kohdat 21–23"); under the task-#40 span segmentation\nthe independent lowerer now DOES lower it (§67 → replace, §137 → typed ``ambiguous_span_segmentation``\nbecause both the replace and insert spans name it), but every source op here is SUB-SECTION granular\n(momentti / kohta), so the whole-section independent op has no clean-section counterpart and all three\nmatched cells stay ``independent_path_unavailable`` — R=0 is unchanged by #40 (only the ``lowerer_id``\nre-keys ``@b1``→``@b2``).\n\nSkipped cleanly when the farchive is absent (fresh-clone CI stays green), like the other\nfarchive-dependent regression tests.\n'
+"""Integration-M1 PRODUCER run on ONE real born-digital HE .
+
+Runs the REAL production pipeline on **HE 1/2023 vp** (luonnonsuojelulaki amendment — a
+born-digital HE with a full AKN twin) straight from ``data/fi_government_proposal.farchive``:
+
+  * loads the PDF + XML BYTES from the farchive and FREEZES their sha256 (committed as expected
+    constants — a hash is not the bytes, so no real HE text is committed);
+  * extracts the PDF reading through the PRODUCTION reader
+    (:func:`lawvm.tools.fi_he_ir_compare.he_pdf_reading_text`) and lowers the XML/AKN reference
+    independently;
+  * proves POISONED-REFERENCE INVARIANCE — removing/corrupting the reference leaves the frozen
+    SOURCE occurrence enumeration byte-identical (source enumeration is reference-independent);
+  * INDEPENDENTLY re-enumerates the reference population by a SECOND path (a direct lxml section
+    count over the XML ``statuteProvisionsWrapper``) and cross-checks the adapter's universe
+    covers every declared section — the load-bearing completeness check;
+  * runs :func:`assess_he_operations`, emits the canonical-JSON ``lawvm.assessment_bundle/v1``,
+    asserts the structural invariants (totality, one terminal disposition per cell, RX shape),
+    writes the bundle to a runtime temp path, and prints the disposition-census HEADLINE;
+  * FREEZES the expected census counts so drift is caught.
+
+HONESTY : the observed census on this real HE is **R=0 / C=0 / U=3**. C=0 is mandatory
+(v1 refuses Corroborated). R=0 is a VALID #25: it proves the integration + an honest census, NOT
+a reliance-positive RX (only ≥1 validated RX would claim that). Most cells Unresolved on a first
+real HE is EXPECTED and healthy — nothing here is tuned to manufacture an RX. HE 1/2023's single
+enacting clause is coordinated multi-verb ("muutetaan … 67 §:n 1 momentti ja 137 §:n 1 momentin
+kohta 20 ja lisätään 137 §:n 1 momenttiin uudet kohdat 21–23"); under the task-#40 span segmentation
+the independent lowerer now DOES lower it (§67 → replace, §137 → typed ``ambiguous_span_segmentation``
+because both the replace and insert spans name it), but every source op here is SUB-SECTION granular
+(momentti / kohta), so the whole-section independent op has no clean-section counterpart and all three
+matched cells stay ``independent_path_unavailable`` — R=0 is unchanged by #40 (only the ``lowerer_id``
+re-keys ``@b1``→``@b2``).
+
+Skipped cleanly when the farchive is absent (fresh-clone CI stays green), like the other
+farchive-dependent regression tests.
+"""
 import json
 
 import pytest
@@ -134,7 +168,7 @@ def test_production_census_headline_is_frozen_and_honest(_run, capsys) -> None:
         f"(R+0+U = {r + 0 + unresolved} = N={n})"
     )
     print(f"  lawvm-native census: {report.lawvm_census}")
-    print(f"  wire by_reason: {by_reason}")
+    print(f"  projected by_reason: {by_reason}")
 
     # Frozen honest census — drift is caught.
     assert n == _EXPECTED_N
@@ -159,8 +193,8 @@ def test_production_census_headline_is_frozen_and_honest(_run, capsys) -> None:
 
 
 def test_universe_is_total_one_terminal_disposition_per_cell(_run) -> None:
-    from lawvm.core.assessment_bundle import structural_check
     from lawvm.core.source_document.disposition import census_key
+    from lawvm.finland.assessment_bundle_wire import structural_check
 
     report, _identity = _run
     bundle = report.bundle
@@ -191,7 +225,7 @@ def test_universe_is_total_one_terminal_disposition_per_cell(_run) -> None:
 
 
 def test_reference_exact_cells_are_reliance_grade_or_absent(_run) -> None:
-    from lawvm.core.assessment_bundle import STRICT_EQUIVALENCE_SPEC_REF
+    from lawvm.finland.assessment_bundle_wire import STRICT_EQUIVALENCE_SPEC_REF
 
     report, _identity = _run
     bundle = report.bundle
@@ -339,7 +373,7 @@ def test_frozen_toolchain_identities_are_recorded(_run) -> None:
 
 
 def test_reemit_bundle_to_caller_path_is_identical(_run, tmp_path) -> None:
-    from lawvm.core.assessment_bundle import canonical_json, structural_check
+    from lawvm.finland.assessment_bundle_wire import canonical_json, structural_check
     from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
 
     report, _identity = _run

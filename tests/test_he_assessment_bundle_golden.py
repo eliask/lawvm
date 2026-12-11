@@ -28,23 +28,24 @@ import json
 from pathlib import Path
 
 from lawvm.core.assessment_bundle import (
-    ENGINE_LINEAGE_KIND,
-    REFERENCE_ENGINE_LINEAGE_CLASSES,
-    SOURCE_ENGINE_LINEAGE_CLASSES,
-    STRICT_EQUIVALENCE_SPEC_REF,
     MatchedOutcome,
     Occurrence,
     assess_universe,
-    build_assessment_bundle,
-    canonical_json,
-    structural_check,
 )
 from lawvm.core.source_document.disposition import (
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
 )
-from lawvm.finland.assessment_reason_projection import ASSESSMENT_V1_REASON_PROJECTION
+from lawvm.finland.assessment_bundle_wire import (
+    ENGINE_LINEAGE_KIND,
+    REFERENCE_ENGINE_LINEAGE_CLASSES,
+    SOURCE_ENGINE_LINEAGE_CLASSES,
+    STRICT_EQUIVALENCE_SPEC_REF,
+    build_assessment_bundle,
+    canonical_json,
+    structural_check,
+)
 
 #: Committed golden for the public producer.
 GOLDEN_PATH = Path(__file__).parent / "fixtures" / "he_assessment_bundle_golden.json"
@@ -141,7 +142,6 @@ def build_golden_bundle() -> dict:
         account,
         # The emitting boundary declares the reason vocabulary its consumer accepts; this golden
         # pins the same projection the FI producer uses.
-        reason_projection=ASSESSMENT_V1_REASON_PROJECTION,
         producer_id=_PRODUCER_ID,
         consumer_profile_id=_CONSUMER_PROFILE_ID,
         policy_id=_POLICY_ID,
@@ -187,7 +187,7 @@ class TestGoldenFixture:
         assert emitted == committed, (
             "golden fixture drift: regenerate the committed fixture with "
             "`uv run python -c \"from tests.test_he_assessment_bundle_golden import "
-            "build_golden_bundle, GOLDEN_PATH; from lawvm.core.assessment_bundle import "
+            "build_golden_bundle, GOLDEN_PATH; from lawvm.finland.assessment_bundle_wire import "
             "canonical_json; GOLDEN_PATH.write_text(canonical_json(build_golden_bundle()), "
             "encoding='utf-8')\"` and review the diff before committing"
         )

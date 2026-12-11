@@ -1,4 +1,59 @@
-'Sequence-A UNIVERSAL HE op-equivalence disposition census over a FROZEN slice (task #37).\n\nThis is the reproducible, anti-benchmaxxing census that formalizes "verified disposition with an\nhonestly-typed tail" for HE PDF↔XML proposed-op equivalence. It ranges over a PRE-DECLARED,\nOBJECTIVE slice — every 2023 government proposal (HE) for which the farchive holds BOTH main.pdf and\nmain.xml (:mod:`lawvm.finland.he_op_equivalence_slice`) — and asserts:\n\n  * MANIFEST INTEGRITY: the frozen slice is EXACTLY the objective criterion\'s output over the live\n    farchive (re-derived by :func:`enumerate_slice_from_farchive`), so it provably was not\n    cherry-picked toward any REFERENCE_EXACT count.\n  * ASSESSED STRATUM (task #38): born-digital is a CLASSIFICATION, not a filter — every paired\n    member is classified into a source stratum and stays in the denominator regardless of stratum.\n  * UNIVERSAL DENOMINATOR (task #38): every op/clause candidate the lowering DETECTS but cannot\n    turn into a comparable op enters the universe as a typed ``Unresolved(CENSUS_INCOMPLETE)``\n    SENTINEL — no candidate is silently dropped from N.\n    reliance-grade — and the lawvm-native account census) is frozen COUNT-for-COUNT, so any drift is\n    caught. The headline is the CENSUS (R / C=0 / U by reason), never an RX percentage.\n  * C = 0 is MANDATORY: v1 refuses Corroborated; no cell carries it.\n  * RELIANCE-GRADE RX: every emitted REFERENCE_EXACT cell is re-proven genuine — registered disjoint\n    lineage, byte-identity payload, the strict spec, an empty fired receipt — and the DISCOVERED\n    reliance-positives are recorded by locus + source sha256 (loci + hashes, NEVER payload text).\n\nHONEST SHAPE (task #40 — independent lowerer covers COORDINATED MULTI-VERB enacting clauses): over the\nwhole 2023 slice the census is **REFERENCE_EXACT (reliance-grade) = 44 / CORROBORATED = 0 / UNRESOLVED\n= 1184 (N = 1228)**. This is the #39 census (RX=20 wire / 21 native) with the independent AKN lowerer\nGENERALIZED (:mod:`lawvm.finland.he_independent_lowering`, ``LOWERING_ID`` bumped ``@b1``→``@b2``): a\ncoordinated enacting clause ("muutetaan A:n 5 § … ja lisätään A:han uusi 6 § …") is now SEGMENTED into\nverb-governed spans and each span lowered INDEPENDENTLY, instead of the whole bill collapsing to a\n``mixed_or_no_verb`` residual with NO independent op. This does NOT touch the op-occurrence UNIVERSE\n(the shared-parser enumeration is unchanged), so N, S, R, P, E, the sentinel shapes and the stratum\nare all IDENTICAL to #39 — the segmentation only re-derives the INDEPENDENT reference op that the\nmatched-cell promotion consumes. Where a multi-verb bill\'s per-span whole-section target now byte-\nmatches the source op under the strict (empty-fold) relation with disjoint lineage, an\n``independent_path_unavailable`` cell is DISCOVERED to be a reliance-grade ReferenceExact: wire RX\n20→44 (+24), native RX 21→61 (+40; 17 fail CLOSED to ``census_incomplete`` on the wire).\n``independent_path_unavailable`` (wire ``no_verifying_evidence``) 1022→951 absorbs the flip; the newly\nlowered but NON-matching per-span cells surface HONESTLY as ``equivalence_masking_risk`` (wire\n``content_difference``) 10→29 and ``independent_apply_disagreement`` (wire ``witness_disagreement``)\n4→16 — never a silent promotion. The ALL-20 pre-#39 RX are PRESERVED exactly (same structural address\n+ source hashes); every new RX is a legitimately DISCOVERED multi-verb reliance-positive, byte-equal\nwith a disjoint lineage and an empty receipt — nothing was tuned toward any unit. The ~96% Unresolved\ntail remains the EXPECTED honest shape: the independent AKN path is whole-section-granular, so\nsub-section (momentti / kohta) targets and genuinely ambiguous coordination legitimately cannot be\ncorroborated. (The 12 non-``mod`` RX carry their ``~insert-destination`` family marker in the reported\nunit_locus — no cosmetic projection back to the bare address.)\n\nNOTE (denominator direction): the earlier #39 expectation that N would not fall below 1254 was the\nwrong invariant (accepted on review). The right law is OCCURRENCE CONSERVATION, N == S + R + E − P: a\ncontradiction mirrored on both witnesses de-poisons by MERGING one source + one reference occurrence\ninto ONE matched cell, so N legitimately falls (a merge, not a loss). No detected candidate is dropped;\nevery occurrence is incident to exactly one unit; R is unchanged.\n\nSkipped cleanly when the farchive is absent (fresh-clone CI stays green); marked slow (the whole\nslice assesses in well under a minute but is deselected by default).\n'
+"""Sequence-A UNIVERSAL HE op-equivalence disposition census over a FROZEN slice (task #37).
+
+This is the reproducible, anti-benchmaxxing census that formalizes "verified disposition with an
+honestly-typed tail" for HE PDF↔XML proposed-op equivalence. It ranges over a PRE-DECLARED,
+OBJECTIVE slice — every 2023 government proposal (HE) for which the farchive holds BOTH main.pdf and
+main.xml (:mod:`lawvm.finland.he_op_equivalence_slice`) — and asserts:
+
+  * MANIFEST INTEGRITY: the frozen slice is EXACTLY the objective criterion's output over the live
+    farchive (re-derived by :func:`enumerate_slice_from_farchive`), so it provably was not
+    cherry-picked toward any REFERENCE_EXACT count.
+  * ASSESSED STRATUM (task #38): born-digital is a CLASSIFICATION, not a filter — every paired
+    member is classified into a source stratum and stays in the denominator regardless of stratum.
+  * UNIVERSAL DENOMINATOR (task #38): every op/clause candidate the lowering DETECTS but cannot
+    turn into a comparable op enters the universe as a typed ``Unresolved(CENSUS_INCOMPLETE)``
+    SENTINEL — no candidate is silently dropped from N.
+  * THE FROZEN CENSUS: the full aggregate disposition census (both the Assessment wire census —
+    reliance-grade — and the lawvm-native account census) is frozen COUNT-for-COUNT, so any drift is
+    caught. The headline is the CENSUS (R / C=0 / U by reason), never an RX percentage.
+  * C = 0 is MANDATORY: v1 refuses Corroborated; no cell carries it.
+  * RELIANCE-GRADE RX: every emitted REFERENCE_EXACT cell is re-proven genuine — registered disjoint
+    lineage, byte-identity payload, the strict spec, an empty fired receipt — and the DISCOVERED
+    reliance-positives are recorded by locus + source sha256 (loci + hashes, NEVER payload text).
+
+HONEST SHAPE (task #40 — independent lowerer covers COORDINATED MULTI-VERB enacting clauses): over the
+whole 2023 slice the census is **REFERENCE_EXACT (reliance-grade) = 44 / CORROBORATED = 0 / UNRESOLVED
+= 1184 (N = 1228)**. This is the #39 census (RX=20 wire / 21 native) with the independent AKN lowerer
+GENERALIZED (:mod:`lawvm.finland.he_independent_lowering`, ``LOWERING_ID`` bumped ``@b1``→``@b2``): a
+coordinated enacting clause ("muutetaan A:n 5 § … ja lisätään A:han uusi 6 § …") is now SEGMENTED into
+verb-governed spans and each span lowered INDEPENDENTLY, instead of the whole bill collapsing to a
+``mixed_or_no_verb`` residual with NO independent op. This does NOT touch the op-occurrence UNIVERSE
+(the shared-parser enumeration is unchanged), so N, S, R, P, E, the sentinel shapes and the stratum
+are all IDENTICAL to #39 — the segmentation only re-derives the INDEPENDENT reference op that the
+matched-cell promotion consumes. Where a multi-verb bill's per-span whole-section target now byte-
+matches the source op under the strict (empty-fold) relation with disjoint lineage, an
+``independent_path_unavailable`` cell is DISCOVERED to be a reliance-grade ReferenceExact: wire RX
+20→44 (+24), native RX 21→61 (+40; 17 fail CLOSED to ``census_incomplete`` on the wire).
+``independent_path_unavailable`` (wire ``no_verifying_evidence``) 1022→951 absorbs the flip; the newly
+lowered but NON-matching per-span cells surface HONESTLY as ``equivalence_masking_risk`` (wire
+``content_difference``) 10→29 and ``independent_apply_disagreement`` (wire ``witness_disagreement``)
+4→16 — never a silent promotion. The ALL-20 pre-#39 RX are PRESERVED exactly (same structural address
++ source hashes); every new RX is a legitimately DISCOVERED multi-verb reliance-positive, byte-equal
+with a disjoint lineage and an empty receipt — nothing was tuned toward any unit. The ~96% Unresolved
+tail remains the EXPECTED honest shape: the independent AKN path is whole-section-granular, so
+sub-section (momentti / kohta) targets and genuinely ambiguous coordination legitimately cannot be
+corroborated. (The 12 non-``mod`` RX carry their ``~insert-destination`` family marker in the reported
+unit_locus — no cosmetic projection back to the bare address.)
+
+NOTE (denominator direction): the earlier #39 expectation that N would not fall below 1254 was the
+wrong invariant (accepted on review). The right law is OCCURRENCE CONSERVATION, N == S + R + E − P: a
+contradiction mirrored on both witnesses de-poisons by MERGING one source + one reference occurrence
+into ONE matched cell, so N legitimately falls (a merge, not a loss). No detected candidate is dropped;
+every occurrence is incident to exactly one unit; R is unchanged.
+
+Skipped cleanly when the farchive is absent (fresh-clone CI stays green); marked slow (the whole
+slice assesses in well under a minute but is deselected by default).
+"""
 import json
 from pathlib import Path
 
@@ -368,13 +423,12 @@ def test_discovered_rx_cells_are_frozen_and_reliance_grade(_census) -> None:
 
 
 def test_emit_dir_reemits_per_he_bundles(tmp_path) -> None:
-    from lawvm.core.assessment_bundle import structural_check
-    from lawvm.tools.fi_he_op_census import assess_slice
-
     # A tiny objective sub-run (first RX HE) proves the census runner can point the integrator at a
     # per-HE bundle re-emit. (The reuse of run_from_farchive's --out is exercised here without
     # re-emitting all 109 bundles in the test tmp dir.)
     import lawvm.finland.he_op_equivalence_slice as sm
+    from lawvm.finland.assessment_bundle_wire import structural_check
+    from lawvm.tools.fi_he_op_census import assess_slice
 
     orig = sm.SLICE_PREFIX_CAP
     try:

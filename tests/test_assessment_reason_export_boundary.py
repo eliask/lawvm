@@ -1,10 +1,16 @@
 "The shared assessment import graph must not require a consumer/vendor-specific module.\n\nWhatever the exporter drops, the SURVIVING\nshared code must still import, and the producer must still emit its bundle: a shared module may\nnot route its reason vocabulary through an excluded module.\n\nThe check runs in a fresh interpreter with a meta-path blocker that mirrors the export filter by\nmodule FILE NAME, so the assertion is about the import graph the exporter would see — not about\nthis worktree's file list. The blocker is fire-drilled on a synthetic module first, so a blocker\nthat silently matched nothing could not pass this test.\n"
 
 import os
+import re
 import subprocess
 import sys
 import textwrap
 
+import pytest
+
+from lawvm.finland import assessment_bundle_wire as wire
+from lawvm.finland.he_disposition_adapter import HEAssessmentInputs, assess_he_operations
+from lawvm.finland.statute_disposition_adapter import StatuteAssessmentInputs, assess_statute_sections
 
 _FILTERED_IMPORT_PROBE = textwrap.dedent(
     """
@@ -13,6 +19,7 @@ _FILTERED_IMPORT_PROBE = textwrap.dedent(
     import pathlib
     import sys
 
+    src_root = pathlib.Path(sys.argv[1]).resolve()
     BLOCKED_STEM = "private_bridge"
 
     class ExportFilter(importlib.abc.MetaPathFinder):
@@ -38,6 +45,7 @@ _FILTERED_IMPORT_PROBE = textwrap.dedent(
 
     # The shared assessment graph, the CLI and the Finnish tool modules must all import.
     import lawvm
+    assert pathlib.Path(lawvm.__file__).resolve() == src_root / "lawvm/__init__.py"
     import lawvm.core.assessment_bundle
     import lawvm.core.projection_loss
     import lawvm.finland.assessment_reason_projection
@@ -86,6 +94,11 @@ _FILTERED_IMPORT_PROBE = textwrap.dedent(
     )
     assert "no_verifying_evidence" in reasons, reasons
     assert report.canonical_json()
+    for name, module in tuple(sys.modules.items()):
+        if name == "lawvm" or name.startswith("lawvm."):
+            path = getattr(module, "__file__", None)
+            if path is not None:
+                assert pathlib.Path(path).resolve().is_relative_to(src_root / "lawvm"), (name, path)
     print("FILTERED_IMPORT_OK")
     """
 )
@@ -107,12 +120,12 @@ def test_shared_assessment_imports_and_emits_without_a_vendor_named_module(tmp_p
     (tmp_path / "neutral_marker.py").write_text("MARKER = 'neutral'\n", encoding="utf-8")
 
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(tmp_path), _src_root(), env.get("PYTHONPATH", "")]
-    ).rstrip(os.pathsep)
+    src_root = _src_root()
+    env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), src_root])
+    env["PYTHONNOUSERSITE"] = "1"
 
     completed = subprocess.run(
-        [sys.executable, "-c", _FILTERED_IMPORT_PROBE],
+        [sys.executable, "-P", "-c", _FILTERED_IMPORT_PROBE, src_root],
         capture_output=True,
         text=True,
         env=env,
@@ -122,3 +135,26 @@ def test_shared_assessment_imports_and_emits_without_a_vendor_named_module(tmp_p
         f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
     )
     assert "FILTERED_IMPORT_OK" in completed.stdout
+
+
+@pytest.mark.parametrize("producer", ["he", "statute"])
+def test_assessment_producer_rejects_mislabeled_bundle(
+    producer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Corrupt only the record presented for validation. Both production routes
+    # must refuse it rather than treating incoming metadata as the expected ID.
+    build = wire.build_assessment_bundle
+
+    def mislabel(*args, **kwargs):
+        return {**build(*args, **kwargs), "schema_id": "invalid.assessment_bundle/v1"}
+
+    monkeypatch.setattr(wire, "build_assessment_bundle", mislabel)
+    with pytest.raises(wire.AssessmentBundleShapeError, match=rf"^schema_id must be {re.escape(repr(wire.SCHEMA_ID))}$"):
+        if producer == "he":
+            assess_he_operations(HEAssessmentInputs(
+                xml_bytes=b"<akomaNtoso/>", reading_text="", he_year=2020, he_number=1,
+            ))
+        else:
+            assess_statute_sections(StatuteAssessmentInputs(
+                xml_bytes=b"<statute><body/></statute>", reading_text="", year=2099, number=1,
+            ))

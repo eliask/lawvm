@@ -1,6 +1,8 @@
 # LawVM operation-claim overlay — design proposal 
 
-Status: IMPLEMENTED (2026-07-15). It is built in
+Status: IMPLEMENTED (2026-07-15). This note defines the LawVM-OWNED durable
+disposition that carries the FULL operation tuple LawVM already proves internally, kept STRICTLY
+SEPARATE from — and never merged into — the downstream assessment consumer wire claim. It is built in
 `src/lawvm/finland/he_operation_claim_overlay.py` and emitted separately with
 `lawvm fi-he-assessment-bundle --overlay-out`.
 
@@ -13,6 +15,7 @@ assert:
   `ReferenceExact` ONLY after proving the WHOLE operation tuple `(action, target, payload)` equal
   across two lineage-disjoint lowerings, under the strict empty-fold quotient. The op action and the
   structural target are load-bearing inputs to that promotion.
+- WIRE (the downstream assessment consumer seam, `finland/assessment_bundle_wire.py`): the emitter DISCARDS action + target and
   publishes each cell as a payload-text-only `codepoint_sequence` claim, `claim_family =
   declared_pdf_unicode_mapping`, `dimension = unicode_codepoints`. So a wire `reference_exact`
   certifies ONLY declared-PDF-mapping (/ToUnicode) op-body byte-equality at the matched locus. It
@@ -23,12 +26,13 @@ The wire projection is VALID but QUALIFIED, and it is now LOCKED against drift b
 `tests/test_notes_wire_rx_language_ratchet.py`). What is MISSING is a durable, first-class home for
 the operation-level assurance LawVM actually computed. Today that assurance exists only transiently
 inside the promotion call and is summarized (as a count) in the native account census; it is not a
-persisted, replayable, self-describing disposition.
+persisted, replayable, self-describing disposition. This proposal gives it one — WITHOUT touching the
+wire and WITHOUT putting legal-operation semantics into the downstream assessment consumer core.
 
 ## 2. Design constraints (non-negotiable)
 
-1. LAWVM-OWNED. The overlay lives entirely in LawVM (`finland/` + `core/source_document/`). The
-   overlay has no downstream imports. The consumer does not interpret legal operations. The firewall
+1. LAWVM-OWNED. The overlay lives entirely in LawVM (`finland/` + `core/source_document/`). No
+   the downstream assessment consumer import; the downstream assessment consumer core learns nothing about legal-operation semantics. The firewall
    (`tests/test_core_firewall_*`, `tests/test_determinism_firewall.py`) stays green.
 2. DOES NOT WEAKEN OR DUPLICATE the wire claim. The declared-mapping wire cell remains the sole
    cross-repo artifact; the overlay is a PARALLEL, LawVM-internal record. It never re-emits, mutates,
@@ -61,7 +65,7 @@ class OperationReferenceExact:
     reference_lineage_id: str       # INDEPENDENT_AKN_LINEAGE class-set fingerprint
     # MATERIALITY: the EXPLICIT LawVM equivalence the tuple is declared equal under.
     operation_materiality_id: str   # a DECLARED operation-level equivalence id (see §4)
-    # PROVENANCE / relation to the wire (internal use only):
+    # PROVENANCE / relation to the wire (never a pointer the downstream assessment consumer consumes):
     reference_id: str               # "<statute_id>/<section_label>" (same key the wire cell used)
     wire_projection: str            # "declared_pdf_unicode_mapping" (the strictly-weaker wire claim)
     visible_pdf_caveat: str         # "K-22A: declared /ToUnicode mapping, not visible glyph"
@@ -119,7 +123,8 @@ overlay makes durable.)
 A LawVM-owned sidecar, NOT the wire bundle. `operation_claims` is carried on the per-HE
 census/report object the runner already builds (`tools/fi_he_op_census.py` /
 `tools/fi_he_assessment_bundle.py`), serialized to its own canonical-JSON file
-(`he_<n>_<year>_operation_overlay.json`) alongside — never inside — the assessment bundle. This keeps the seam byte-for-byte unchanged and guarantees the overlay is not
+(`he_<n>_<year>_operation_overlay.json`) alongside — never inside — the assessment bundle. No
+cross-repo publish path exists in this checkout to read it (that lane was removed with the downstream assessment consumer bridge). This keeps the seam byte-for-byte unchanged and guarantees the overlay is not
 mistaken for a wire artifact.
 
 ## 7. Relation to the wire cell and K-22A (explicit)
@@ -138,6 +143,7 @@ mistaken for a wire artifact.
 ## 8. Ratchets carried by the build
 
 - A firewall assertion that the overlay type + its producer live in LawVM only and are never imported
+  by, or serialized into, the downstream assessment consumer wire bundle.
 - A subset invariant: `{overlay cells} ⊆ {native reference_exact cells}` and every overlay's
   `payload_equivalence_id` equals the promotion's `independent_equivalence_id` for that locus.
 - A no-payload-text assertion (the overlay stores loci + equivalence ids + hashes, never HE body
@@ -148,6 +154,7 @@ mistaken for a wire artifact.
 
 ## 9. Explicitly out of scope
 
+- No change to the 44 wire RX, the census counts (N=1228 / R=44), or the downstream assessment consumer seam.
 - No Corroborated / caller-risk authority in LawVM core (`test_no_local_corroboration_authority`
   stays green).
 - No visible-PDF (K-22A) resolution.
