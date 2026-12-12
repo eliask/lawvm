@@ -1,8 +1,44 @@
 # Changelog
 
-## v0.1.0 - Unreleased
+## v0.5.0 - 2026-12-12
 
-Release target date: not fixed.
+About 14,800 commits since v0.1.0. The jump in number signals how much changed;
+it is not a stability promise. In 0.x, import paths, CLI and HTTP JSON output,
+finding identifiers and strict-profile details may still change in any release.
+
+### Changed
+
+- Status moves from alpha research preview to beta-stage research compiler.
+- The architecture is now specified as a pipeline contract (planes, phases,
+  waists, seams) and a semantic spine of owners for identity and lineage,
+  legal-state values, topology, materialization, source compilation and
+  effective-time planning. Start at `notes/LAWVM_ARCHITECTURE_INDEX.md`; what
+  the serving path has already cut over is in
+  `notes/LAWVM_SEMANTIC_SPINE_STATUS.md`.
+- Conservation, determinism, naming and module-role ratchets now constrain
+  changes (`notes/DISCIPLINE_GATES.md`); ownership ratchets live in `tests/`.
+
+### Added
+
+- Frontends for New Zealand, Poland, Switzerland, Japan, South Korea and the
+  Open Law Library; see `docs/jurisdictions.md` for what each one claims.
+- US federal grew from bootstrap tooling to USLM Public Law and U.S. Code
+  acquisition, candidate lowering and dry-run accounts.
+- HTTP API (`lawvm-api`, `api` extra): a versioned `/v1/` read surface over
+  precomputed, checked projections, with every `/v1/` response carrying its
+  release identity (a mutable `dev` identity until a release registry exists).
+- LawVM Explorer (`viewer/statute-timeline.html`): law in force over time in
+  the browser, in Finnish, Swedish and English, with each date's structure
+  checked against the engine hash; it can load its catalog from the HTTP API.
+- A relation-graph viewer (`viewer/law-graph.html`) over content-hashed
+  substrate packs, which `src/lawvm/substrate/` builds and checks.
+- `lawvm recipes`, which groups CLI commands by task.
+
+## v0.1.0 - 2026-04-26
+
+Released 2026-04-26. This section stayed open afterwards: the Open Law demo,
+Estonia, release-hygiene, archive, package-check and local-CI entries were
+added on 2026-04-28 and 2026-05-11.
 
 ### Added
 
