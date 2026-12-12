@@ -1225,7 +1225,7 @@ def test_uk_frontier_work_item_multi_enactment_records_source_membership_certifi
     work_item = uk_frontier_work_item_from_manual_frontier_row(
         {
             "statute_id": "ukpga/2003/14",
-            "effect_id": "key-8f22e9e7fa33d99bd0f8509adde4444c",
+            "effect_id": "fixture-effect-frontier-row-1",
             "affecting_act_id": "ukpga/2024/3",
             "manual_compile_rule_id": (
                 "uk_manual_frontier_multi_enactment_specified_provisions_text_patch"

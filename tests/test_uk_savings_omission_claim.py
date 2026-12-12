@@ -50,7 +50,7 @@ def _claim(**overrides: Any) -> SavingsScopedOmissionClaim:
         claim_id="claim-1",
         claim_kind=SAVINGS_SCOPED_OMISSION_CLAIM_KIND,
         statute_id="ukpga/1999/22",
-        effect_id="key-14e2626aff8e6ff508708b7dd0325672",
+        effect_id="fixture-effect-savings-omission-1",
         affected_target="ukpga/1999/22 s. 5(2)",
         omitted_text='and the registrar',
         omission_anchor="ukpga/1999/22 s. 5(2)",
@@ -140,7 +140,7 @@ def test_validate_accepts_cross_reference_basis_claim() -> None:
 
 def test_validate_accepts_matching_effect() -> None:
     effect = _FakeEffect(
-        effect_id="key-14e2626aff8e6ff508708b7dd0325672", source_text=_SOURCE
+        effect_id="fixture-effect-savings-omission-1", source_text=_SOURCE
     )
     v = validate_savings_scoped_omission_claim(_claim(), effect=effect)
     assert v.validated
@@ -196,7 +196,7 @@ def test_validate_rejects_effect_id_mismatch() -> None:
 
 def test_validate_rejects_effect_without_savings_shape() -> None:
     effect = _FakeEffect(
-        effect_id="key-14e2626aff8e6ff508708b7dd0325672",
+        effect_id="fixture-effect-savings-omission-1",
         source_text="words substituted",
     )
     v = validate_savings_scoped_omission_claim(_claim(), effect=effect)

@@ -35,7 +35,7 @@ def test_section_paragraph_subparagraph_target_yields_subparagraph_payload() -> 
     inferred = infer_source_payload_from_target(
         target=target,
         extracted_text="; and if the mental health officer disagrees, the reason for that disagreement",
-        effect_id="key-30c16e8a62fdce66904348266ca16150",
+        effect_id="fixture-effect-subparagraph-leaf-1",
         use_metadata_fallback=False,
     )
     assert inferred["kind"] == "subparagraph", (

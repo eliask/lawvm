@@ -4804,7 +4804,7 @@ def test_uk_table_entry_inline_text_insertion_lowers_to_owned_table_cell_selecto
 def test_uk_preposed_passive_word_substitution_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-b514f36ba66275b696cc718d2ec64ac2",
+        effect_id="fixture-effect-replay-01",
         effect_type="words substituted",
         applied=True,
         requires_applied=True,
@@ -4846,7 +4846,7 @@ def test_uk_preposed_passive_word_substitution_lowers_to_text_replace() -> None:
 def test_uk_preposed_beginning_word_insert_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-1a109cef2fe1892b82c9fa2922aec374",
+        effect_id="fixture-effect-replay-02",
         effect_type="words inserted",
         applied=True,
         requires_applied=True,
@@ -4887,7 +4887,7 @@ def test_uk_preposed_beginning_word_insert_lowers_to_text_replace() -> None:
 def test_uk_passive_quoted_word_omission_lowers_to_text_repeal() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-8bfffcac10012e3aab654502eb0da22b",
+        effect_id="fixture-effect-replay-03",
         effect_type="word omitted",
         applied=True,
         requires_applied=True,
@@ -4927,7 +4927,7 @@ def test_uk_passive_quoted_word_omission_lowers_to_text_repeal() -> None:
 def test_uk_post_child_quoted_word_repeal_lowers_to_text_repeal() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-1f06821a3fdd3a2ff80e11ba6a4879d1",
+        effect_id="fixture-effect-replay-04",
         effect_type="word repealed",
         applied=True,
         requires_applied=True,
@@ -4967,7 +4967,7 @@ def test_uk_post_child_quoted_word_repeal_lowers_to_text_repeal() -> None:
 def test_uk_after_reference_section_insert_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-96f18df1604c145b2295674f533b3b38",
+        effect_id="fixture-effect-replay-05",
         effect_type="words inserted",
         applied=True,
         requires_applied=True,
@@ -5016,7 +5016,7 @@ def test_uk_after_reference_section_insert_lowers_to_text_replace() -> None:
 def test_uk_from_beginning_passive_substitution_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-b6e69d8fa4c579f7b4ace4cb45cbdeb0",
+        effect_id="fixture-effect-replay-06",
         effect_type="words substituted",
         applied=True,
         requires_applied=True,
@@ -5058,7 +5058,7 @@ def test_uk_from_beginning_passive_substitution_lowers_to_text_replace() -> None
 def test_uk_from_beginning_active_comma_substitution_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-544f70aa6a2a641b1cb131902613964e",
+        effect_id="fixture-effect-replay-07",
         effect_type="words substituted",
         applied=True,
         requires_applied=True,
@@ -5099,7 +5099,7 @@ def test_uk_from_beginning_active_comma_substitution_lowers_to_text_replace() ->
 def test_uk_passive_range_to_end_repeal_lowers_to_text_repeal() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-917ac841868ff6a93a8f6605650de783",
+        effect_id="fixture-effect-replay-08",
         effect_type="words repealed",
         applied=True,
         requires_applied=True,
@@ -5141,7 +5141,7 @@ def test_uk_passive_range_to_end_repeal_lowers_to_text_repeal() -> None:
 def test_uk_after_parenthesized_anchor_insert_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-f1113ffbe8d438095b776f0d04b0fa77",
+        effect_id="fixture-effect-replay-09",
         effect_type="words inserted",
         applied=True,
         requires_applied=True,
@@ -5179,7 +5179,7 @@ def test_uk_after_parenthesized_anchor_insert_lowers_to_text_replace() -> None:
 def test_uk_bare_range_unquoted_substitution_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-30388dad5dbe57f6b427629a3a50cf41",
+        effect_id="fixture-effect-replay-10",
         effect_type="words substituted",
         applied=True,
         requires_applied=True,
@@ -5228,7 +5228,7 @@ def test_uk_bare_range_unquoted_substitution_lowers_to_text_replace() -> None:
 def test_uk_insert_text_at_end_lowers_to_append_patch() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-b4df2158228bbb9e4b7b6dae7b5bddeb",
+        effect_id="fixture-effect-replay-11",
         effect_type="word inserted",
         applied=True,
         requires_applied=True,
@@ -5269,7 +5269,7 @@ def test_uk_insert_text_at_end_lowers_to_append_patch() -> None:
 def test_uk_nested_quote_definition_after_anchor_insert_lowers_to_text_replace() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-f38bfb45f70c9f787e2a554d2e4bffa2",
+        effect_id="fixture-effect-replay-12",
         effect_type="words inserted",
         applied=True,
         requires_applied=True,
@@ -5327,7 +5327,7 @@ def test_uk_nested_quote_definition_after_anchor_insert_lowers_to_text_replace()
 def test_uk_compound_subsection_child_insert_lowers_to_child_selector() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-bf6536b7a0a6398f32dc77868e8b6bc4",
+        effect_id="fixture-effect-replay-13",
         effect_type="word inserted",
         applied=True,
         requires_applied=True,
@@ -5367,7 +5367,7 @@ def test_uk_compound_subsection_child_insert_lowers_to_child_selector() -> None:
 def test_uk_grouped_after_insert_child_row_lowers_from_source_parent_payload() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-ab53f11b55f85b914b9cfbee30e92de3",
+        effect_id="fixture-effect-replay-14",
         effect_type="words inserted",
         applied=True,
         requires_applied=True,
@@ -5432,7 +5432,7 @@ def test_uk_grouped_after_insert_child_row_lowers_from_source_parent_payload() -
 def test_uk_grouped_after_insert_all_occurrences_child_row_lowers_from_source_parent_payload() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-f026c0b6abe1ba905b5fad1098dc70a1",
+        effect_id="fixture-effect-replay-15",
         effect_type="words inserted",
         applied=True,
         requires_applied=True,
@@ -5503,7 +5503,7 @@ def test_uk_grouped_after_insert_all_occurrences_child_row_lowers_from_source_pa
 def test_uk_final_bare_quoted_word_repeal_lowers_to_final_text_repeal() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-d3e56242f5a1e2af629389e9f2e56818",
+        effect_id="fixture-effect-replay-16",
         effect_type="word repealed",
         applied=True,
         requires_applied=True,
@@ -5542,7 +5542,7 @@ def test_uk_final_bare_quoted_word_repeal_lowers_to_final_text_repeal() -> None:
 def test_uk_mixed_repeal_table_lowers_separately_named_structural_target() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-292dcbda92d5cb86343fe00b5daed96c",
+        effect_id="fixture-effect-replay-17",
         effect_type="repealed",
         applied=True,
         requires_applied=True,
@@ -5603,7 +5603,7 @@ def test_uk_mixed_repeal_table_lowers_separately_named_structural_target() -> No
 def test_uk_mixed_repeal_table_rejects_word_scoped_subsection_as_structural() -> None:
     lowering_records: list[dict[str, object]] = []
     effect = UKEffectRecord(
-        effect_id="key-292dcbda92d5cb86343fe00b5daed96c-negative",
+        effect_id="fixture-effect-replay-17-negative",
         effect_type="repealed",
         applied=True,
         requires_applied=True,
