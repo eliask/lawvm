@@ -42,10 +42,11 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date
-from functools import lru_cache
+from enum import Enum
+from functools import lru_cache, partial
 from itertools import groupby, pairwise
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast, final
 from collections.abc import Iterator, Mapping, Sequence
 import xml.etree.ElementTree as ET
 
@@ -109,7 +110,8 @@ from lawvm.substrate.canonical_json import JsonValue
 from lawvm.estonia.ee_write_receipts import emit_ee_op_receipt
 from lawvm.estonia.act_identity_registry import lookup_ee_act_identity
 from lawvm.core.op_ordering import order_ops
-from lawvm.core.operation_calculus import project_operation_identity
+from lawvm.core.operation_calculus import OperationOutcome, project_operation_identity
+from lawvm.estonia.ee_instruction_waist import EESentenceTargetMeta
 from lawvm.estonia.ordering import ee_ordering_profile
 from lawvm.estonia.peg import (
     _EE_DASH_CLASS,
@@ -7763,12 +7765,67 @@ def _ee_resolved_boundary_prefixes(
     return tuple(out)
 
 
+class _ItemInsertRoute(Enum):
+    DESTINATION_ONLY = "destination_only"
+    TYPED_SENTENCE_EDIT = "typed_sentence_edit"
+    EMPTY_SLOT = "empty_slot"
+    PUNCTUATION_UNMEASURED = "punctuation_unmeasured"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ItemInsertProposal:
+    """Evidence at a bound position, not an occurrence identifier or an authorization."""
+
+    path: tree_ops.Path
+    route: _ItemInsertRoute
+    prestate_excerpt: str | None
+    proposed_excerpt: str | None
+    sentence_target: EESentenceTargetMeta | None = None
+    applicability: ClassVar[Literal["unknown"]] = "unknown"
+
+    @property
+    def prestate_occupied(self) -> bool:
+        return self.route is not _ItemInsertRoute.EMPTY_SLOT
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ItemInsertObservation:
+    proposal: _ItemInsertProposal
+    outcome: OperationOutcome
+
+
+def _ee_write_occupied_item(
+    body: IRNode,
+    path: tree_ops.Path,
+    old_node: IRNode,
+    new_node: IRNode,
+    proposals: list[_ItemInsertProposal] | None,
+    sentence_target: EESentenceTargetMeta | None = None,
+) -> IRNode:
+    if proposals is not None:
+        proposals.append(_ItemInsertProposal(
+            path=path,
+            route=(
+                _ItemInsertRoute.TYPED_SENTENCE_EDIT
+                if sentence_target is not None else _ItemInsertRoute.DESTINATION_ONLY
+            ),
+            prestate_excerpt=old_node.text[:400],
+            proposed_excerpt=new_node.text[:400],
+            sentence_target=sentence_target,
+        ))
+    return tree_ops.replace_at(body, path, new_node)
+
+
 def _ee_apply_op(
     body: IRNode,
     op: LegalOperation,
     adjudications_out: list[CompileAdjudication] | None = None,
     declared_recovery_paths_out: list[tree_ops.Path] | None = None,
     declared_recovery_allowances_out: list[DeclaredMutationAllowance] | None = None,
+    *,
+    item_insert_proposals: list[_ItemInsertProposal] | None = None,
 ) -> IRNode:
     """Apply one LegalOperation to the body IRNode, returning an updated tree.
 
@@ -9595,6 +9652,15 @@ def _ee_apply_op(
                             attrs=dict(target_node.attrs),
                             children=tuple(target_node.children),
                         )
+                        if item_insert_proposals is not None and kind == "item":
+                            # This marks coverage of the bound destination only.
+                            # The punctuation write itself is outside the measured slice.
+                            item_insert_proposals.append(_ItemInsertProposal(
+                                path=full_path,
+                                route=_ItemInsertRoute.PUNCTUATION_UNMEASURED,
+                                prestate_excerpt=target_node.text[:400],
+                                proposed_excerpt=None,
+                            ))
                         return tree_ops.replace_at(body, full_path, new_target)
                 if kind == "item":
                     full_path = _ee_resolve_full_path(body, path)
@@ -9614,7 +9680,9 @@ def _ee_apply_op(
                                     attrs=dict(target_node.attrs),
                                     children=tuple(target_node.children),
                                 )
-                                return tree_ops.replace_at(body, full_path, new_target)
+                                return _ee_write_occupied_item(
+                                    body, full_path, target_node, new_target, item_insert_proposals, sentence_meta
+                                )
                             if sentence_meta is not None and sentence_meta.mode == "append_sentence_part":
                                 appended = _append_sentence_part(base_text, raw_ins)
                                 new_target = IRNode(
@@ -9624,7 +9692,9 @@ def _ee_apply_op(
                                     attrs=dict(target_node.attrs),
                                     children=tuple(target_node.children),
                                 )
-                                return tree_ops.replace_at(body, full_path, new_target)
+                                return _ee_write_occupied_item(
+                                    body, full_path, target_node, new_target, item_insert_proposals, sentence_meta
+                                )
                             terminal = ";"
                             if base_text.endswith(";"):
                                 base_text = base_text[:-1].rstrip()
@@ -9647,7 +9717,9 @@ def _ee_apply_op(
                                 attrs=dict(target_node.attrs),
                                 children=tuple(target_node.children),
                             )
-                            return tree_ops.replace_at(body, full_path, new_target)
+                            return _ee_write_occupied_item(
+                                body, full_path, target_node, new_target, item_insert_proposals
+                            )
                 if kind == "subsection":
                     full_path = _ee_resolve_full_path(body, path)
                     target_node = tree_ops.resolve(body, full_path) if full_path is not None else None
@@ -9844,6 +9916,15 @@ def _ee_apply_op(
                                         },
                                         children=tuple(new_node.children),
                                     )
+                        if item_insert_proposals is not None and not any(
+                            child.label == label for child in existing_items
+                        ):
+                            item_insert_proposals.append(_ItemInsertProposal(
+                                path=(*parent_path, ("item", label)),
+                                route=_ItemInsertRoute.EMPTY_SLOT,
+                                prestate_excerpt=None,
+                                proposed_excerpt=None,
+                            ))
                 updated_body = tree_ops.insert_sorted(
                     body,
                     parent_path,
@@ -11083,6 +11164,24 @@ def apply_ee_ops(
     Returns:
         New IRStatute with all ops applied. Original is not modified.
     """
+    return _fold_ee_ops(
+        statute, ops, blame_map, lo_ops_out, adjudications_out, seam_observations_out,
+        write_receipts_out,
+    )[0]
+
+
+def _fold_ee_ops(
+    statute: IRStatute,
+    ops: list[LegalOperation],
+    blame_map: dict[str, LegalOperation] | None,
+    lo_ops_out: list[LegalOperation] | None,
+    adjudications_out: list[CompileAdjudication] | None,
+    seam_observations_out: list[Finding] | None,
+    write_receipts_out: list[WriteReceipt] | None,
+    *,
+    observe_item_inserts: bool = False,
+) -> tuple[IRStatute, tuple[_ItemInsertObservation, ...]]:
+    observations: list[_ItemInsertObservation] | None = [] if observe_item_inserts else None
     # §1.7 same-moment cross-act conflict pre-pass (AGENTS.md §1.7), now routed
     # through the unified ordering kernel (Wave 0,
     # ``notes/CORE_PIPELINE_UNIFICATION_DESIGN.md`` §3.2 / §4).
@@ -11176,7 +11275,10 @@ def apply_ee_ops(
     # gate (``off``; EE keeps its own probe so it stays the single producer of
     # ``ee_replay_mutation_boundary_per_op_violation_observed``).
     def _ee_materialize_one(
-        before_body: IRNode, op: LegalOperation
+        before_body: IRNode,
+        op: LegalOperation,
+        *,
+        item_insert_proposals: list[_ItemInsertProposal] | None = None,
     ) -> MaterializeResult[IRNode]:
         # When the per-op mutation-boundary probe is ON, collect the concrete
         # full paths of any recovery lane that INTENTIONALLY retargets the write
@@ -11200,6 +11302,7 @@ def apply_ee_ops(
             adjudications_out=adjudications_out,
             declared_recovery_paths_out=declared_recovery_paths,
             declared_recovery_allowances_out=declared_recovery_allowances,
+            item_insert_proposals=item_insert_proposals,
         )
         # ── LS-01 chapter-nesting boundary declaration (#108-EE). ────────────
         # EE's PEG emits FLAT op targets (``section:3``) while the body nests
@@ -11513,13 +11616,29 @@ def apply_ee_ops(
         # receipt/coverage outputs. The boundary gate is ``off`` here: EE keeps
         # its own per-op probe below so it stays the single producer of the
         # projected mutation-boundary observation (byte-identical env-ON output).
+        # Only the opted-in fold allocates a proposal buffer. Bind it to this
+        # apply invocation, never to the legacy operation ID. The EE profile
+        # does not rematerialize through the seam's recovery-rewrite lane.
+        proposals: list[_ItemInsertProposal] | None = None
+        profile = ee_apply_profile
+        if observations is not None:
+            proposals = []
+            profile = replace(
+                ee_apply_profile,
+                materializer=partial(_ee_materialize_one, item_insert_proposals=proposals),
+            )
         applied_result: AppliedOp[IRNode] = apply_op(
             body,
             op,
             provenance=op.source,
-            profile=ee_apply_profile,
+            profile=profile,
             source_statute=op.source.statute_id if op.source is not None else "",
         )
+        if observations is not None and proposals:
+            observations.extend(
+                _ItemInsertObservation(proposal=proposal, outcome=applied_result.outcome)
+                for proposal in proposals
+            )
         new_body = applied_result.new_state
         # ── I1-strong conservation: derive the applied signal from the CONTENT
         # footprint, not object identity (#185). ───────────────────────────────
@@ -11868,15 +11987,16 @@ def apply_ee_ops(
                                 )
                             )
 
+    evidence = tuple(observations) if observations is not None else ()
     if title_noop_preserved_input and replayed is statute and body is statute.body:
-        return statute
+        return statute, evidence
     return IRStatute(
         statute_id=replayed.statute_id,
         title=replayed.title,
         body=body,
         supplements=list(replayed.supplements),
         metadata=dict(replayed.metadata),
-    )
+    ), evidence
 
 
 # ---------------------------------------------------------------------------
@@ -12005,6 +12125,25 @@ def apply_ee_ops_conserved(
     Empty or duplicate ``op_id`` values would mis-partition and are rejected
     with a ``ValueError`` rather than silently dropping or mis-bucketing an op.
     """
+    return _apply_ee_ops_conserved(
+        statute, ops, blame_map=blame_map, lo_ops_out=lo_ops_out,
+        adjudications_out=adjudications_out, seam_observations_out=seam_observations_out,
+        write_receipts_out=write_receipts_out,
+    )[0]
+
+
+def _apply_ee_ops_conserved(
+    statute: IRStatute,
+    ops: list[LegalOperation] | tuple[LegalOperation, ...],
+    *,
+    blame_map: dict[str, LegalOperation] | None = None,
+    lo_ops_out: list[LegalOperation] | None = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    seam_observations_out: list[Finding] | None = None,
+    write_receipts_out: list[WriteReceipt] | None = None,
+    observe_item_inserts: bool = False,
+) -> tuple[EEApplyResult, tuple[_ItemInsertObservation, ...]]:
+    """Return private evidence as data; publication is a separate caller action."""
     ops_list = list(ops)
     # Conservation requires a robust op IDENTITY for the accepted/rejected
     # partition. The op_id string is NOT a safe identity key: it defaults to
@@ -12045,7 +12184,7 @@ def apply_ee_ops_conserved(
     adjudications: list[CompileAdjudication] = (
         adjudications_out if adjudications_out is not None else []
     )
-    applied_statute = apply_ee_ops(
+    applied_statute, observations = _fold_ee_ops(
         statute,
         ops_list,
         blame_map=blame_map,
@@ -12053,6 +12192,7 @@ def apply_ee_ops_conserved(
         adjudications_out=adjudications,
         seam_observations_out=seam_observations_out,
         write_receipts_out=write_receipts_out,
+        observe_item_inserts=observe_item_inserts,
     )
     # Partition: an op is REJECTED iff its op_id appears on a per-op SKIP
     # adjudication. Cross-act findings (empty op_id) and recovery-rule
@@ -12108,4 +12248,4 @@ def apply_ee_ops_conserved(
         statute=applied_statute,
         filter_result=filter_result,
         conservation_report=assert_filter_result_conservation(ops_list, filter_result),
-    )
+    ), observations

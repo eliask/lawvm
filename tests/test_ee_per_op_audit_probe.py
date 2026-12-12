@@ -28,6 +28,8 @@ the probes are the discipline-disclosing first step, observation-only at v0.
 """
 import inspect
 
+from types import SimpleNamespace
+
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -321,16 +323,50 @@ class TestEEMutationBoundaryProbe:
         monkeypatch.setenv(_MB_ENV_FLAG, "1")
         assert mutation_boundary_probe_enabled() is True
 
-    def test_wired_into_apply_ee_ops(self) -> None:
-        """Static-line proof that the probe is invoked from ``apply_ee_ops``
-        behind the default-off gate — i.e. the call site exists, not dead code."""
-        src = inspect.getsource(grafter_module.apply_ee_ops)
-        assert "_ee_mutation_boundary_probe_enabled" in src
-        assert "_ee_probe_op_mutation_boundary" in src
-        # The gate must precede the probe call (default-off short-circuit).
-        gate_idx = src.index("_ee_mutation_boundary_probe_enabled")
-        call_idx = src.index("_ee_probe_op_mutation_boundary(")
-        assert gate_idx < call_idx
+    def test_wired_into_apply_ee_ops(self, monkeypatch) -> None:
+        """Behavioural proof that the public ``apply_ee_ops`` path reaches the
+        per-op mutation-boundary probe through ``_fold_ee_ops``: an escaping
+        write injected at the seam MUST surface the violation adjudication."""
+        before = _body(
+            _chapter(_section("1", text="original-1"), _section("2", text="original-2"))
+        )
+        escaped = _body(
+            _chapter(_section("1", text="original-1"), _section("2", text="tampered"))
+        )
+        op = _text_replace_op_targeting_section_1()
+        statute = _statute(before, statute_id="ee/boundary/wiring")
+        monkeypatch.setattr(
+            grafter_module,
+            "apply_op",
+            lambda *_args, **_kwargs: SimpleNamespace(
+                new_state=escaped,
+                applied=True,
+                observations=(),
+                findings=(),
+                declared_recovery_prefixes=(),
+            ),
+        )
+
+        monkeypatch.delenv(_MB_ENV_FLAG, raising=False)
+        off: list[CompileAdjudication] = []
+        apply_ee_ops(statute, [op], adjudications_out=off)
+        assert not any(a.kind == _MB_KIND for a in off), (
+            "the default-off gate must suppress the probe on the public apply path"
+        )
+
+        monkeypatch.setenv(_MB_ENV_FLAG, "1")
+        on: list[CompileAdjudication] = []
+        apply_ee_ops(statute, [op], adjudications_out=on)
+        violations = [a for a in on if a.kind == _MB_KIND]
+        assert violations, (
+            "apply_ee_ops must reach the mutation-boundary probe through "
+            "_fold_ee_ops so an escaping write still produces the violation"
+        )
+        assert violations[0].detail["op_id"] == op.op_id
+        assert any(
+            "section:2" in path
+            for path in violations[0].detail["out_of_boundary_paths"]
+        )
 
     def test_default_off_through_apply_ee_ops_is_byte_stable(self, monkeypatch) -> None:
         """Corpus-scale guard-liveness: with the env unset, the real EE grafter
