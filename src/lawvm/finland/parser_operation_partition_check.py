@@ -1785,15 +1785,6 @@ def check_parser_operation_partition(
         reject(
             ParserOperationPartitionCheckCode.POPULATION, "normalized_operations", "exact AmendmentOp tuple required"
         )
-    for payload in stage.inline_attachment_payload_refusals:
-        instruction = payload.instruction
-        subject = f"{instruction.action.value} {instruction.target}" if instruction is not None else "inline annex payloads"
-        excerpt = _instruction_excerpt(instruction, parser_evidence) if type(parser_evidence) is ClauseParserEvidenceTape else ""
-        reject(
-            ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD,
-            subject,
-            f"{INLINE_ATTACHMENT_PAYLOAD_RULE_ID}: {payload.code.value}: {payload.detail}. {excerpt}".rstrip(),
-        )
     captured_roots = stage.normalized_operation_value_roots
     if (
         type(captured_roots) is not tuple
@@ -1814,7 +1805,17 @@ def check_parser_operation_partition(
         else:
             if rebuilt_capture != captured_roots:
                 reject(ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE, "normalized_operation_value_roots", "values differ from the original normalization capture")
-    if findings:
+    prerequisites_failed = bool(findings)
+    for payload in stage.inline_attachment_payload_refusals:
+        instruction = payload.instruction
+        subject = f"{instruction.action.value} {instruction.target}" if instruction is not None else "inline annex payloads"
+        excerpt = _instruction_excerpt(instruction, parser_evidence) if type(parser_evidence) is ClauseParserEvidenceTape else ""
+        reject(
+            ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD,
+            subject,
+            f"{INLINE_ATTACHMENT_PAYLOAD_RULE_ID}: {payload.code.value}: {payload.detail}. {excerpt}".rstrip(),
+        )
+    if prerequisites_failed:
         return disagreement()
     if (
         type(original_check) is not OriginalLegalOperationCheckAgreement
@@ -1867,6 +1868,9 @@ def check_parser_operation_partition(
                     checked_siblings.append(checked_withheld_sibling_heading(offer, pair, inputs.raw_source_bytes))
                     sibling_finding(ParserOperationPartitionCheckCode.WITHHELD_SIBLING_HEADING, subject,
                                     f"checked source cross-heading and same-act section insertion; replay withheld. {excerpt}")
+    # Annex refusal blocks partitioning, independently of sibling-heading evidence.
+    if stage.inline_attachment_payload_refusals:
+        return disagreement()
     annex_originals = tuple(op for op in original if _has_annex_target(op))
     withheld = stage.withheld_annex_effects
     # Check before any whole-source Outside forwarding, including sources

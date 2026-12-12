@@ -50,7 +50,10 @@ from lawvm.finland.apply_resolved_op import (
     apply_resolved_op_with_audit,
 )
 from lawvm.finland.apply_structure_ops import _apply_whole_section_op
-from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
+from lawvm.finland.checked_transition_history_ingress import (
+    FinlandParentSourcePlanSlot,
+    FinlandParentSourceTerminalKind,
+)
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.effect_lowering import UNSUPPORTED_META_CLAUSE_RULE_ID
 from lawvm.finland.fi_candidate_account import FiCandidateAccountRejection
@@ -78,6 +81,9 @@ from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.amendment_payload_lookup import (
     InlineAttachmentPayloadBinding,
     InlineAttachmentPayloadCode,
+    InlineAttachmentPayloadRefusal,
+    observe_inline_attachment_payloads,
+    receive_inline_attachment_payloads,
 )
 from lawvm.finland.johtolause import extract_law_level_text_patch_los
 from lawvm.finland.johtolause.api import (
@@ -95,6 +101,7 @@ from lawvm.finland.johtolause.source_expression_denominator_check import (
 )
 from lawvm.finland.metadata import (
     FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID,
+    FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
     FinlandEnactingBlockRole,
     FinlandOperativeClauseSelection,
     FinlandOperativeClauseSelectionStatus,
@@ -2492,6 +2499,357 @@ def test_inline_attachment_selection_accounts_for_changed_source_population(
     assert finding.code is ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD
     assert expected_code.value in finding.detail
     assert not run.surface.mutation_events and not run.surface.legal_operations
+
+
+@dataclass(frozen=True, slots=True)
+class _ComposedAnnexControl:
+    raw: bytes
+    revision: SourceWitnessRecord
+    clause: FinlandParserDenominatorReceivingAgreement
+    operations: tuple[LegalOperation, ...]
+    annex: tuple[LegalOperation, ...]
+    bindings: tuple[InlineAttachmentPayloadBinding, ...]
+
+
+def _composed_annex_control() -> _ComposedAnnexControl:
+    """The 2021/499 composed E/F annex population, as a detached control."""
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    (joined,) = run.receiving
+    assert type(joined) is FinlandParserDenominatorReceivingAgreement
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    inputs = partition.evidence.inputs
+    assert inputs.source_revision is not None
+    original_check = partition.evidence.original_check
+    assert type(original_check) is OriginalLegalOperationCheckAgreement
+    operations = original_check.operations
+    annex = tuple(
+        op for op in operations if op.target.path and op.target.path[0][0] == "appendix"
+    )
+    assert [(op.action, op.target.path) for op in annex] == [
+        (StructuralAction.REPLACE, (("appendix", "E"), ("item", "2"))),
+        (StructuralAction.INSERT, (("appendix", "F"),)),
+    ]
+    return _ComposedAnnexControl(
+        raw=inputs.raw_source_bytes,
+        revision=inputs.source_revision,
+        clause=joined,
+        operations=operations,
+        annex=annex,
+        bindings=partition.checked_withheld_annex_effects,
+    )
+
+
+def _withheld_composition(
+    clause: FinlandParserDenominatorReceivingAgreement,
+) -> FinlandParserDenominatorReceivingAgreement:
+    """Replace the delivered composition with an ambiguous one at the same bytes."""
+    selection = clause.relation.selection
+    assert type(selection) is FinlandOperativeClauseSelection
+    withheld = dataclasses.replace(
+        selection,
+        selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
+        rule_id=FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
+        formula_xml_path=(),
+        block_container_xml_path=(),
+        block_xml_path=(),
+        candidate_count=2,
+        detail="operative substitutions block selection is ambiguous",
+        composed_blocks=(),
+        composed_formula_byte_span=None,
+    )
+    return dataclasses.replace(
+        clause, relation=dataclasses.replace(clause.relation, selection=withheld),
+    )
+
+
+def test_withheld_composition_refuses_each_annex_instruction_in_source_order() -> None:
+    control = _composed_annex_control()
+    clause = _withheld_composition(control.clause)
+    results = observe_inline_attachment_payloads(
+        raw=control.raw,
+        source_revision=control.revision,
+        clause=clause,
+        operations=control.operations,
+    )
+
+    assert [type(result) for result in results] == [InlineAttachmentPayloadRefusal] * 2
+    e_refusal, f_refusal = results
+    assert type(e_refusal) is InlineAttachmentPayloadRefusal
+    assert type(f_refusal) is InlineAttachmentPayloadRefusal
+    assert e_refusal.instruction is not None
+    assert f_refusal.instruction is not None
+    assert e_refusal.instruction is control.annex[0]
+    assert f_refusal.instruction is control.annex[1]
+    assert [e_refusal.instruction.sequence, f_refusal.instruction.sequence] == [22, 29]
+    assert e_refusal.code is InlineAttachmentPayloadCode.COMPOSITION_UNAVAILABLE
+    assert f_refusal.code is InlineAttachmentPayloadCode.COMPOSITION_UNAVAILABLE
+    for refusal, span in zip((e_refusal, f_refusal), ((106, 110), (147, 151)), strict=True):
+        instruction = refusal.instruction
+        assert instruction is not None
+        assert instruction.parse_witness is not None
+        assert instruction.parse_witness.source_span == span
+        assert "composition is withheld for 2 candidates" in refusal.detail
+        assert "operative substitutions block selection is ambiguous" in refusal.detail
+        assert refusal.detail.endswith(f"parser occurrence [{span[0]}, {span[1]})")
+        assert not refusal.candidates
+
+
+def test_withheld_composition_receiver_keeps_refusal_and_retains_contrary_candidates() -> None:
+    control = _composed_annex_control()
+    clause = _withheld_composition(control.clause)
+    e_row, f_wrapper = control.bindings
+    revision = e_row.source_revision
+    wrong_revision = dataclasses.replace(
+        e_row,
+        source_revision=dataclasses.replace(
+            revision,
+            manifestation=dataclasses.replace(revision.manifestation, fetched_at="other observation"),
+        ),
+    )
+    assert f_wrapper.instruction.parse_witness is not None
+    wrong_occurrence = dataclasses.replace(
+        f_wrapper,
+        instruction=dataclasses.replace(
+            f_wrapper.instruction,
+            parse_witness=dataclasses.replace(
+                f_wrapper.instruction.parse_witness, source_span=(0, 1),
+            ),
+        ),
+    )
+
+    results = receive_inline_attachment_payloads(
+        raw=control.raw,
+        source_revision=control.revision,
+        clause=clause,
+        operations=control.operations,
+        candidates=(wrong_revision, wrong_occurrence),
+    )
+
+    assert [type(result) for result in results] == [InlineAttachmentPayloadRefusal] * 3
+    e_refusal, f_refusal, foreign = results
+    assert type(e_refusal) is InlineAttachmentPayloadRefusal
+    assert type(f_refusal) is InlineAttachmentPayloadRefusal
+    assert type(foreign) is InlineAttachmentPayloadRefusal
+    assert e_refusal.instruction is control.annex[0]
+    assert e_refusal.code is InlineAttachmentPayloadCode.COMPOSITION_UNAVAILABLE
+    assert e_refusal.candidates == (wrong_revision,)
+    assert f_refusal.instruction is control.annex[1]
+    assert f_refusal.code is InlineAttachmentPayloadCode.COMPOSITION_UNAVAILABLE
+    assert not f_refusal.candidates
+    assert foreign.instruction is None
+    assert foreign.code is InlineAttachmentPayloadCode.CANDIDATE_MISMATCH
+    assert foreign.candidates == (wrong_occurrence,)
+
+
+def test_withheld_composition_keeps_an_empty_annex_population_empty() -> None:
+    control = _composed_annex_control()
+    clause = _withheld_composition(control.clause)
+    ordinary = tuple(
+        op for op in control.operations
+        if not (op.target.path and op.target.path[0][0] == "appendix")
+    )
+    assert len(ordinary) == len(control.operations) - 2
+
+    assert observe_inline_attachment_payloads(
+        raw=control.raw, source_revision=control.revision, clause=clause, operations=ordinary,
+    ) == ()
+    assert receive_inline_attachment_payloads(
+        raw=control.raw, source_revision=control.revision, clause=clause,
+        operations=ordinary, candidates=(),
+    ) == ()
+
+    run = _run_process("2019/183", "2009/1599", strict_profile=StrictProfile(name="strict"))
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert isinstance(
+        partition,
+        (ParserOperationPartitionDisagreement, ParserOperationOutsideFamilyAgreement),
+    )
+    normalization = partition.evidence.inputs.normalization
+    assert normalization.inline_attachment_payload_refusals == ()
+    assert normalization.withheld_annex_effects == ()
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "original_text", "mixed_text", "annex_sequence", "annex_span"),
+    [
+        (
+            "2019/183", "2009/1599",
+            "26 lukuun uusi 2 a § seuraavasti:",
+            "26 lukuun uusi 2 a § sekä liite seuraavasti:",
+            20, "[85, 86)",
+        ),
+        (
+            "2025/414", "1995/974",
+            "lakiin uusi 9 a, 9 b,",
+            "2 lukuun uusi 9 a § ja 9 a §:n edelle uusi väliotsikko sekä lakiin uusi 9 b,",
+            82, "[145, 146)",
+        ),
+    ],
+    ids=("checked-withheld", "binding-refusal"),
+)
+def test_annex_refusal_accounts_for_independent_sibling_heading(
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    original_text: str,
+    mixed_text: str,
+    annex_sequence: int,
+    annex_span: str,
+) -> None:
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    corpus = get_corpus()
+    assert isinstance(corpus, TransparentCorpusStore)
+    read = corpus._read_source_bytes
+    raw = read(amendment_id)
+    original = original_text.encode()
+    assert raw is not None and raw.count(original) == 1
+    mixed = raw.replace(original, mixed_text.encode())
+
+    def read_mixed_source(sid: str, lang: str = "fin") -> bytes | None:
+        return mixed if sid == amendment_id and lang == "fin" else read(sid, lang)
+
+    # Supply different bytes before acquisition so all downstream witnesses are
+    # computed from the mixed source, not patched into a receiving result.
+    monkeypatch.setattr(corpus, "_read_source_bytes", read_mixed_source)
+    strict = StrictProfile(name="strict")
+    receipts: list[WriteReceipt] = []
+    run = _run_process(
+        amendment_id, parent_id, strict_profile=strict,
+        receiving_sink_present=False, write_receipts_out=receipts,
+    )
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    evidence = partition.evidence
+    assert evidence.inputs.raw_source_bytes == mixed
+    assert type(evidence.original_check) is OriginalLegalOperationCheckAgreement
+    assert type(evidence.receiving_check) is FinlandParserDenominatorReceivingAgreement
+    assert type(evidence.eligibility_check) is FinlandParserDenominatorEligibilityAgreement
+    (refusal,) = evidence.inputs.normalization.inline_attachment_payload_refusals
+    assert refusal.code is InlineAttachmentPayloadCode.COMPOSITION_UNAVAILABLE
+    assert refusal.instruction is evidence.original_check.operations[annex_sequence]
+    assert refusal.detail.endswith(f"parser occurrence {annex_span}")
+    annex_finding, *other_findings = partition.findings
+    assert annex_finding.code is ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD
+    assert annex_finding.subject == "insert appendix:"
+    assert partition.checked_withheld_annex_effects == ()
+    assert not run.surface.mutation_events and not receipts
+
+    (sibling,) = partition.sibling_heading_findings
+    if amendment_id == "2019/183":
+        assert sibling.code is ParserOperationPartitionCheckCode.WITHHELD_SIBLING_HEADING
+        assert sibling.subject == "before chapter:6/section:39"
+        (checked,) = partition.checked_withheld_sibling_headings
+        assert checked.offer is evidence.inputs.normalization.sibling_heading_offers[0]
+        assert checked.offer.source_revision is evidence.inputs.source_revision
+        start, end = _payload_span(checked.offer.payload)
+        assert mixed[start:end] == b'<crossHeading eId="crossHeading">Purkaminen ja uusrakentaminen</crossHeading>'
+        assert other_findings == []
+        (pure_repeal,) = run.surface.legal_operations
+        assert pure_repeal.op_id == "pure_subsec_repeal_37_3_2019/183"
+    else:
+        assert sibling.code is ParserOperationPartitionCheckCode.SIBLING_HEADING_BINDING
+        assert sibling.detail == "expected one pre-conversion offer per same-act placement in the acquired revision"
+        assert other_findings == [sibling]
+        assert partition.checked_withheld_sibling_headings == ()
+        assert run.surface.legal_operations == ()
+    assert "ELAB.STRICT_REJECTED_OPERATION" in strict_fail_reasons_from_finding_ledger(
+        strict, compiled_ops=(), canonical_ops=(), failures=(), findings=result.findings(),
+    )
+
+
+def test_archived_withheld_annex_composition_is_refused_without_a_diagnostic_sink() -> None:
+    raw = get_corpus().read_source("2025/414")
+    assert raw is not None
+    assert hashlib.sha256(raw).hexdigest() == (
+        "fbca97c57f5330d13161927b13171cb55acb1b92ef6b2ba45a7ab05fd56ade54"
+    )
+
+    run = _run_process(
+        "2025/414", "1995/974",
+        strict_profile=StrictProfile(name="strict"),
+        receiving_sink_present=False,
+    )
+    assert not run.receiving
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    assert partition.checked_withheld_annex_effects == ()
+
+    normalization = partition.evidence.inputs.normalization
+    (refusal,) = normalization.inline_attachment_payload_refusals
+    assert refusal.instruction is not None
+    assert refusal.instruction.target == LegalAddress(path=(("appendix", ""),))
+    assert refusal.instruction.sequence == 81
+    assert refusal.instruction is normalization.original_legal_operation_product.operations[81]
+    assert refusal.instruction.parse_witness is not None
+    assert refusal.instruction.parse_witness.source_span == (134, 135)
+    assert refusal.code is InlineAttachmentPayloadCode.COMPOSITION_UNAVAILABLE
+    assert "composition is withheld for 4 candidates" in refusal.detail
+    assert "operative substitutions block selection is ambiguous" in refusal.detail
+    assert refusal.detail.endswith("parser occurrence [134, 135)")
+    assert not refusal.candidates
+
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD
+    assert finding.subject == "insert appendix:"
+    assert "fi.payload_binding.composed_inline_attachment.v1" in finding.detail
+    assert "composition_unavailable" in finding.detail
+    assert not run.surface.legal_operations and not run.surface.mutation_events
+    findings = result.findings()
+    assert any(
+        row.blocking and row.detail.get("codes") == (finding.code.value,)
+        for row in findings
+    )
+    assert "ELAB.STRICT_REJECTED_OPERATION" in strict_fail_reasons_from_finding_ledger(
+        StrictProfile(name="strict"), compiled_ops=(), canonical_ops=(), failures=(),
+        findings=findings,
+    )
+
+
+def test_archived_withheld_annex_composition_still_refuses_the_checked_parent_path() -> None:
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        replay_xml,
+    )
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as raised:
+        replay_xml(request=ReplayXmlRequest(
+            parent_id="1995/974",
+            mode="legal_pit",
+            as_of="2026-01-01",
+            quiet=True,
+            strict_profile=StrictProfile(name="strict"),
+        ))
+
+    disagreement = raised.value.finland_disagreement
+    (finding,) = [
+        row for row in disagreement.findings
+        if row.path == "source_terminals[7].terminal_kind"
+    ]
+    assert finding.code.value == "parent_source_terminal_unresolved"
+    terminal = disagreement.candidate.source_terminals[7]
+    assert terminal.source_work_id == "2025/414"
+    assert terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+    assert terminal.unresolved_detail == (
+        "source process parser operation partition result is missing or disagreed"
+    )
+    assert terminal.operations == () and terminal.migration_events == ()
+    (partition,) = terminal.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (annex_finding,) = partition.findings
+    assert annex_finding.code is ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD
+    assert "composition_unavailable" in annex_finding.detail
+    assert "parser occurrence [134, 135)" in annex_finding.detail
 
 
 def test_parse_snapshot_preserves_input_at_the_previous_text_boundary() -> None:

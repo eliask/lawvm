@@ -33,7 +33,6 @@ from lawvm.finland.amendment_payload_lookup import (
     InlineAttachmentPayloadRefusal,
     InlineAttachmentPayloadResult,
 )
-from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.sibling_heading_handoff import (
     SiblingHeadingOffer,
     propose_sibling_heading_offers,
@@ -130,11 +129,12 @@ class ProcessFrontendNormalizationContext:
         if checked_clause is not None:
             def check_first_lowered_payloads(operations: tuple[LegalOperation, ...]) -> None:
                 nonlocal inline_attachment_payloads, sibling_heading_offers
-                selection = checked_clause.relation.selection
-                if isinstance(selection, FinlandOperativeClauseSelection) and selection.composed_blocks:
-                    inline_attachment_payloads = self.source_model.receive_inline_attachment_payloads(
-                        source_revision=self.source_revision, clause=checked_clause, operations=operations,
-                    )
+                # The payload owner decides whether a governing composition is
+                # available and refuses each annex instruction when it is not;
+                # the caller does not pre-filter that population.
+                inline_attachment_payloads = self.source_model.receive_inline_attachment_payloads(
+                    source_revision=self.source_revision, clause=checked_clause, operations=operations,
+                )
                 if self.source_revision is not None and self.source_model.source_bytes is not None:
                     sibling_heading_offers = propose_sibling_heading_offers(
                         self.parse_result, operations, self.source_model.source_bytes, self.source_revision,

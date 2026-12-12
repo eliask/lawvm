@@ -41,7 +41,10 @@ from lawvm.finland.metadata import (
     FinlandOperativeClauseSelection,
     _metadata_source_xml_path,
 )
-from lawvm.finland.parser_denominator_receiving import FinlandParserDenominatorParseFacts
+from lawvm.finland.parser_denominator_receiving import (
+    FinlandParserDenominatorParseFacts,
+    FinlandParserDenominatorSelectionFact,
+)
 from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
     composed_clause_block_texts,
@@ -871,6 +874,7 @@ class InlineAttachmentPayloadBinding:
 
 class InlineAttachmentPayloadCode(StrEnum):
     SOURCE_MISMATCH = "source_mismatch"
+    COMPOSITION_UNAVAILABLE = "composition_unavailable"
     INSTRUCTION_MISMATCH = "instruction_mismatch"
     DUPLICATE_INSTRUCTION = "duplicate_instruction"
     MISSING_ATTACHMENT = "missing_attachment"
@@ -1044,6 +1048,27 @@ def _governing_block(
     raise _Withhold(InlineAttachmentPayloadCode.INSTRUCTION_MISMATCH, "parser occurrence is absent or outside its governing clause block")
 
 
+def _composition_refusal_detail(
+    selection: FinlandParserDenominatorSelectionFact,
+    instruction: LegalOperation,
+) -> str:
+    """Name why the annex instruction cannot be bound, at its own occurrence."""
+    if isinstance(selection, FinlandOperativeClauseSelection):
+        detail = (
+            f"operative clause composition is {selection.selection_status.value}"
+            f" for {selection.candidate_count} candidates"
+        )
+        if selection.detail:
+            detail = f"{detail}: {selection.detail}"
+    else:
+        detail = "the checked clause carries no operative clause block composition"
+    witness = instruction.parse_witness
+    if witness is None or witness.source_span is None:
+        return detail
+    start, end = witness.source_span
+    return f"{detail}; annex instruction at parser occurrence [{start}, {end})"
+
+
 def observe_inline_attachment_payloads(
     *,
     raw: bytes | None,
@@ -1053,12 +1078,22 @@ def observe_inline_attachment_payloads(
 ) -> tuple[InlineAttachmentPayloadResult, ...]:
     """Join the first lowering to the physical XML without replacing its operations."""
     relation = clause.relation
-    selection = relation.selection
-    if not isinstance(selection, FinlandOperativeClauseSelection) or not selection.composed_blocks:
-        return ()
     instructions = tuple(op for op in operations if op.target.path and op.target.path[0][0] == "appendix")
     if not instructions:
         return ()
+    selection = relation.selection
+    if not isinstance(selection, FinlandOperativeClauseSelection) or not selection.composed_blocks:
+        # No governing composition can decide which source block an annex
+        # instruction belongs to.  Refuse each instruction at its own
+        # occurrence instead of reporting an empty annex population.
+        return tuple(
+            InlineAttachmentPayloadRefusal(
+                instruction=op,
+                code=InlineAttachmentPayloadCode.COMPOSITION_UNAVAILABLE,
+                detail=_composition_refusal_detail(selection, op),
+            )
+            for op in instructions
+        )
     parse_facts = relation.parse_facts
     try:
         if (
