@@ -315,19 +315,15 @@ _NO_RULE_SPECS: dict[str, str] = {
         "content payload is contradictory — and the drop is recorded as a non-blocking "
         "adjudication, never silently discarded."
     ),
-    "no_replay_insert_occupied_direct_child_replaced": (
-        "A Norway INSERT landed on an occupied direct child; replay recovers by "
-        "replacing that child, recording the action-family conversion "
-        "(insert→replace) rather than silently overwriting it."
-    ),
     "no_replay_insert_occupied_target_replaced": (
         "A Norway INSERT landed on an occupied single target; replay recovers by "
         "replacing the target, recording the action-family conversion "
         "(insert→replace) rather than silently overwriting it."
     ),
     "no_replay_renumber_occupied_destination_removed": (
-        "A Norway RENUMBER landed on an occupied destination that was not itself "
-        "moved by the same group; replay clears the destination and records the "
+        "A Norway RENUMBER of a section or container landed on an occupied "
+        "destination that was not itself moved by the same group (section-number "
+        "reuse); replay clears the destination and records the "
         "removal as a migration_or_lineage finding rather than silently destroying "
         "it."
     ),
@@ -364,11 +360,6 @@ _NO_RULE_SPECS: dict[str, str] = {
     # --- Detail rule ids on action_family / migration_or_lineage records ---------
     # These are the detail payload rule ids that name the specific recovery
     # contract paired with their family-level ``kind`` counterparts above.
-    "no_insert_occupied_direct_child_replace": (
-        "Detail rule id on the action_family_recovery record for "
-        "no_replay_insert_occupied_direct_child_replaced — names the specific "
-        "insert→replace recovery contract on the direct child path."
-    ),
     "no_insert_occupied_target_replace": (
         "Detail rule id on the action_family_recovery record for "
         "no_replay_insert_occupied_target_replaced — names the specific "
@@ -561,5 +552,20 @@ _NO_RULE_SPECS: dict[str, str] = {
         "A Norway text_replace whose match count does not equal the admitted "
         "occurrence selection is refused rather than rewriting every match or an "
         "unselected occurrence."
+    ),
+    # --- occupied-slot refusals (no write lands) --------------------------------
+    "no_insert_occupied_direct_child_refused": (
+        "A Norway INSERT whose own target does not resolve, but whose payload "
+        "label matches an occupied child of the inferred parent, is refused with "
+        "no write: overwriting that child would land text at an address the "
+        "amendment never named and destroy the in-force occupant."
+    ),
+    "no_renumber_occupied_ledd_destination_refused": (
+        "A Norway RENUMBER whose destination below a section (ledd, punktum, "
+        "item) is still occupied when the leg runs is refused with no write, "
+        "even when the destination is a source of the same group: the occupant "
+        "is in force (partially lowered shift, or a base that already carries "
+        "the change), and a refused leg makes the leg aiming at its slot refuse "
+        "too."
     ),
 }

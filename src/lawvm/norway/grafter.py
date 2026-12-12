@@ -3719,6 +3719,11 @@ def _no_path_label(path: tree_ops.Path) -> str:
     return "/".join(f"{kind}:{label}" for kind, label in path)
 
 
+def _no_path_inside_section(path: tree_ops.Path) -> bool:
+    """True when ``path`` addresses a node strictly below a section."""
+    return any(_no_kind_value(kind) == "section" for kind, _label in path[:-1])
+
+
 def _no_replay_payload_detail(payload: IRNode | None) -> dict[str, str]:
     if payload is None:
         return {}
@@ -4844,24 +4849,28 @@ def apply_no_ops(
                     payload.label,
                 )
                 if direct_existing_path is not None:
-                    _record_action_family_recovery(
-                        kind="no_replay_insert_occupied_direct_child_replaced",
-                        message="Norway replay recovered insert into an occupied direct child by replacing that child.",
+                    # The op's own target did not resolve; this child was found
+                    # by payload label under an inferred parent. Overwriting it
+                    # would land text where the amendment never pointed and
+                    # destroy an in-force occupant, and when the texts agree the
+                    # consolidated-text comparison cannot see it (observed on
+                    # havenergilova § 10-9 and tvisteloven § 24-8).
+                    _append_no_replay_adjudication(
+                        adjudications_out,
+                        kind="replay_unsupported_action",
+                        message=(
+                            "Norway replay refused an insert whose unresolved target would "
+                            "have overwritten an occupied child the operation never named."
+                        ),
                         op=op,
                         detail={
-                            "rule_id": "no_insert_occupied_direct_child_replace",
-                            "original_action": "insert",
-                            "executed_action": "replace",
+                            "rule_id": "no_insert_occupied_direct_child_refused",
+                            "action": legacy_text_action_value(op),
                             "target": str(op.target),
                             "parent_path": _no_path_label(parent_path),
                             "occupied_child_path": _no_path_label(direct_existing_path),
                             **_no_replay_payload_detail(payload),
                         },
-                    )
-                    body = tree_ops.replace_at(
-                        body,
-                        direct_existing_path,
-                        payload,
                     )
                     _assert_no_invariant_violations(op)
                     return
@@ -4899,6 +4908,44 @@ def apply_no_ops(
                     moved = _with_no_node_label(moved, op.destination.leaf_label())
                 source_parent_path = resolved_path[:-1]
                 destination_path = _resolve_no_path(body, op.destination)
+                if (
+                    destination_path is not None
+                    and destination_path != resolved_path
+                    and _no_path_inside_section(destination_path)
+                ):
+                    # Inside a section an occupied destination is never cleared:
+                    # every such clearing observed in the corpus destroyed a ledd
+                    # in force (tvisteloven § 24-8 under a partially lowered
+                    # shift, skattebetalingsloven § 8-2 and konsesjonsloven § 4
+                    # on a section that already carried the change), and the
+                    # consolidated-text comparison shows at most one missing row
+                    # for it. Section-level number reuse keeps the removal
+                    # recovery below. Occupancy is checked even when the
+                    # destination is a source of the same group, so a refused
+                    # leg makes the leg that would fill its slot refuse too,
+                    # instead of landing a duplicate label.
+                    occupant = tree_ops.resolve(body, destination_path)
+                    _append_no_replay_adjudication(
+                        adjudications_out,
+                        kind="replay_unsupported_action",
+                        message=(
+                            "Norway replay refused a renumber whose destination inside a "
+                            "section is still occupied."
+                        ),
+                        op=op,
+                        detail={
+                            "rule_id": "no_renumber_occupied_ledd_destination_refused",
+                            "action": legacy_text_action_value(op),
+                            "source_path": _no_path_label(resolved_path),
+                            "destination_path": _no_path_label(destination_path),
+                            "destination_target": _no_address_detail(op.destination),
+                            "occupant_kind": _no_kind_value(occupant.kind) if occupant is not None else "",
+                            "occupant_label": (occupant.label or "") if occupant is not None else "",
+                            "destination_was_renumber_source": op.destination.path in renumber_sources,
+                        },
+                    )
+                    _assert_no_invariant_violations(op)
+                    return
                 if (
                     destination_path is not None
                     and destination_path != resolved_path

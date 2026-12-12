@@ -26,6 +26,7 @@ from lawvm.norway.grafter import (
     _no_unstructured_lead_looks_operative,
     _split_no_sentences,
     apply_no_ops,
+    apply_no_ops_conserved,
     iter_no_document_change_ops,
     lovdata_amendment_filename_to_id,
     lovdata_filename_to_id,
@@ -3642,43 +3643,205 @@ def test_apply_no_ops_exact_target_insert_does_not_duplicate_section() -> None:
     ]
 
 
-def test_apply_no_ops_direct_child_insert_replacement_is_adjudicated() -> None:
-    statute = IRStatute(
-        statute_id="no/lov/2025-01-01-1",
-        title="Direct child insert-as-replace test",
-        body=IRNode(
-            kind=IRNodeKind.BODY,
-            children=(IRNode(
-                    kind=IRNodeKind.SECTION,
-                    label="5",
-                    children=(IRNode(
-                            kind=IRNodeKind.SUBSECTION,
-                            label="1",
-                            children=(IRNode(kind=IRNodeKind.ITEM, label="1", text="old item"),),
-                        ),),
-                ),),
+def _ledd_section(section_label: str, *texts: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=section_label,
+        children=tuple(
+            IRNode(kind=IRNodeKind.SUBSECTION, label=str(index), text=text)
+            for index, text in enumerate(texts, start=1)
         ),
     )
-    source = OperationSource(statute_id="no/lovtid/2025-06-20-90")
+
+
+def _ledd_shift_amendment_xml(base: str, move_part: str) -> bytes:
+    # Structure of a Lovtidend ledd-shift block (Lovdata, NLOD 2.0): the lead
+    # sentence commands 3 -> 4 and 4 -> 5; ``move_part`` is the markup's own
+    # leg declaration, which may spell fewer legs than the lead.
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<html lang="nb">
+  <body>
+    <dd class="dateInForce">2025-01-01</dd>
+    <article class="document-change" data-document="{base}">
+      <article class="change" data-move-part="{move_part}">
+        <article class="defaultP">N&#229;v&#230;rende tredje og fjerde ledd blir fjerde og nytt femte ledd.</article>
+      </article>
+    </article>
+  </body>
+</html>
+""".encode()
+
+
+_NO_LEDD_RENUMBER_REFUSED = "no_renumber_occupied_ledd_destination_refused"
+
+
+def _refusals(adjudications: list[CompileAdjudication], rule_id: str) -> list[CompileAdjudication]:
+    return [a for a in adjudications if a.detail.get("rule_id") == rule_id]
+
+
+def test_apply_no_ops_ledd_renumber_refuses_occupied_destination_tvisteloven_24_8() -> None:
+    """tvisteloven § 24-8 under no/lovtid/2024-12-13-78: the markup declares only
+    the 3 -> 4 leg of a two-leg shift, so 4 is still occupied by the witness-oath
+    ledd when the leg runs. Clearing it destroyed a ledd in force, and the
+    consolidated-text comparison reports a single missing row for it."""
+    base = "lov/2005-06-17-90"
+    ops = parse_no_amendment_ops(
+        _ledd_shift_amendment_xml(
+            base,
+            f"{base}/&#167;24-8/ledd/3;;{base}/&#167;24-8/ledd/4",
+        ),
+        "no/lovtid/2024-12-13-78",
+    )
+    assert [(str(op.target), str(op.destination)) for op in ops] == [
+        ("section:24-8/subsection:3", "section:24-8/subsection:4")
+    ]
+    statute = IRStatute(
+        statute_id="no/lov/2005-06-17-90",
+        title="tvisteloven § 24-8",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _ledd_section(
+                    "24-8",
+                    "ledd 1",
+                    "ledd 2",
+                    "ledd 3",
+                    "Før forklaring gis skal retten formane vitnet til å forklare den rene og fulle sannhet.",
+                ),
+            ),
+        ),
+    )
     adjudications: list[CompileAdjudication] = []
+
+    result = apply_no_ops_conserved(statute, ops, adjudications_out=adjudications)
+
+    section = result.statute.body.children[0]
+    assert [(child.label, child.text) for child in section.children] == [
+        (child.label, child.text) for child in statute.body.children[0].children
+    ]
+    refusals = _refusals(adjudications, _NO_LEDD_RENUMBER_REFUSED)
+    assert [a.op_id for a in refusals] == [ops[0].op_id]
+    assert refusals[0].kind == "replay_unsupported_action"
+    assert refusals[0].blocking is True
+    assert refusals[0].detail["destination_path"] == "section:24-8/subsection:4"
+    assert refusals[0].detail["occupant_label"] == "4"
+    assert not [a for a in adjudications if a.kind == "no_replay_renumber_occupied_destination_removed"]
+    assert result.filter_result.accepted_items == ()
+    assert [item.item.op_id for item in result.filter_result.rejected_items] == [ops[0].op_id]
+
+
+def test_apply_no_ops_ledd_renumber_refusal_cascades_skattebetalingsloven_8_2() -> None:
+    """skattebetalingsloven § 8-2 under no/lovtid/2024-12-20-87: both legs are
+    declared, but the replayed section carries a stale fifth ledd (an earlier
+    repeal-and-shift did not lower), so 4 -> 5 lands on the regulation power.
+    That leg refuses; 3 -> 4 then finds 4 still occupied and refuses too, so
+    the shift drops whole instead of leaving a duplicate ledd 4."""
+    base = "lov/2005-06-17-67"
+    ops = parse_no_amendment_ops(
+        _ledd_shift_amendment_xml(
+            base,
+            f"{base}/&#167;8-2/ledd/3;;{base}/&#167;8-2/ledd/4 "
+            f"{base}/&#167;8-2/ledd/4;;{base}/&#167;8-2/ledd/5",
+        ),
+        "no/lovtid/2024-12-20-87",
+    )
+    texts = (
+        "ledd 1",
+        "ledd 2",
+        "ledd 3",
+        "ledd 4",
+        "Skattedirektoratet kan i forskrift gi nærmere regler om gjennomføringen av bestemmelsene.",
+    )
+    statute = IRStatute(
+        statute_id="no/lov/2005-06-17-67",
+        title="skattebetalingsloven § 8-2",
+        body=IRNode(kind=IRNodeKind.BODY, children=(_ledd_section("8-2", *texts),)),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = apply_no_ops_conserved(statute, ops, adjudications_out=adjudications)
+
+    section = result.statute.body.children[0]
+    assert [(child.label, child.text) for child in section.children] == [
+        (str(index), text) for index, text in enumerate(texts, start=1)
+    ]
+    refusals = _refusals(adjudications, _NO_LEDD_RENUMBER_REFUSED)
+    assert [a.detail["destination_path"] for a in refusals] == [
+        "section:8-2/subsection:5",
+        "section:8-2/subsection:4",
+    ]
+    assert [a.detail["destination_was_renumber_source"] for a in refusals] == [False, True]
+    assert not [a for a in adjudications if a.kind == "no_replay_renumber_occupied_destination_removed"]
+    assert result.filter_result.accepted_items == ()
+    assert len(result.filter_result.rejected_items) == 2
+
+    # Control: on a section whose fifth slot is free the same two legs shift
+    # as before, with no refusal.
+    fresh = IRStatute(
+        statute_id="no/lov/2005-06-17-67",
+        title="skattebetalingsloven § 8-2",
+        body=IRNode(kind=IRNodeKind.BODY, children=(_ledd_section("8-2", *texts[:4]),)),
+    )
+    adjudications = []
+
+    result = apply_no_ops_conserved(fresh, ops, adjudications_out=adjudications)
+
+    section = result.statute.body.children[0]
+    assert [(child.label, child.text) for child in section.children] == [
+        ("1", "ledd 1"),
+        ("2", "ledd 2"),
+        ("4", "ledd 3"),
+        ("5", "ledd 4"),
+    ]
+    assert adjudications == []
+    assert len(result.filter_result.accepted_items) == 2
+
+
+def test_apply_no_ops_direct_child_insert_is_refused_not_overwritten() -> None:
+    """An INSERT whose own target does not resolve must not land on a child the
+    payload's label happens to match under an inferred parent: that write puts
+    text where the amendment never pointed and destroys the occupant, and when
+    the texts agree the comparison against the consolidation cannot see it."""
+    occupant = "Ved avgjerd av om gebyr skal påleggjast vert det lagt vekt på momenta i lista."
+    statute = IRStatute(
+        statute_id="no/lov/2010-06-04-21",
+        title="havenergilova § 10-9",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(_ledd_section("10-9", "ledd 1", "ledd 2", "ledd 3", occupant),),
+        ),
+    )
     op = LegalOperation(
-        op_id="insert-item-1",
+        op_id="insert-ledd-5",
         sequence=1,
         action=StructuralAction.INSERT,
-        target=LegalAddress(path=(("section", "5"), ("item", "9"))),
-        payload=IRNode(kind=IRNodeKind.ITEM, label="1", text="new item"),
-        source=source,
+        target=LegalAddress(path=(("section", "10-9"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="4",
+            text="Departementet kan gi forskrift om utmåling av lovbrotsgebyr.",
+        ),
+        source=OperationSource(statute_id="no/lovtid/2020-12-18-157"),
     )
+    adjudications: list[CompileAdjudication] = []
 
-    updated = apply_no_ops(statute, [op], adjudications_out=adjudications)
+    result = apply_no_ops_conserved(statute, [op], adjudications_out=adjudications)
 
-    item = updated.body.children[0].children[0].children[0]
-    assert item.text == "new item"
-    assert [(item.kind, item.detail["rule_id"]) for item in adjudications] == [
-        ("no_replay_insert_occupied_direct_child_replaced", "no_insert_occupied_direct_child_replace")
+    section = result.statute.body.children[0]
+    assert [(child.label, child.text) for child in section.children] == [
+        ("1", "ledd 1"),
+        ("2", "ledd 2"),
+        ("3", "ledd 3"),
+        ("4", occupant),
     ]
-    assert adjudications[0].detail["target"] == "section:5/item:9"
-    assert adjudications[0].detail["occupied_child_path"] == "section:5/subsection:1/item:1"
+    assert [(a.kind, a.detail["rule_id"]) for a in adjudications] == [
+        ("replay_unsupported_action", "no_insert_occupied_direct_child_refused")
+    ]
+    assert adjudications[0].blocking is True
+    assert adjudications[0].detail["target"] == "section:10-9/subsection:5"
+    assert adjudications[0].detail["occupied_child_path"] == "section:10-9/subsection:4"
+    assert result.filter_result.accepted_items == ()
+    assert [item.item.op_id for item in result.filter_result.rejected_items] == ["insert-ledd-5"]
 
 
 def test_apply_no_ops_strict_action_family_rejects_recovery() -> None:

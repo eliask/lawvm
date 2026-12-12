@@ -1,6 +1,6 @@
 """Norway's θ totalization table — the RICH recovery table (§2.3).
 
-Design reference:  §2.3. NO is the
+NO is the
 counterpoint to SE's strict baseline: it carries three explicit RECOVER rows
 (op-rewrites) reflecting Lovdata source reality (§2.3: "NO's INSERT→REPLACE
 recovery reflects … amendment acts that say 'ny § 4 a skal lyde' for an existing
@@ -18,7 +18,10 @@ the kernel action it rewrites to. Grounded in ``norway/grafter.py``
     grafter.py:4218-4237 (kind ``no_replay_replace_recovered_by_insert``)
 * (RENUMBER, dest_occupied)  → Recover(``no_renumber_occupied_destination_removed``, RENUMBER)
     grafter.py:4414-4436 (kind ``no_replay_renumber_occupied_destination_removed``;
-    the occupant is removed and the RENUMBER proceeds)
+    the occupant is removed and the RENUMBER proceeds). Section and container
+    destinations only: below a section an occupied destination is refused
+    (``replay_unsupported_action``, rule ``no_renumber_occupied_ledd_destination_refused``)
+    because those occupants were in force in every observed case.
 * (REPEAL, target_absent)    → Reject(``replay_unresolved_target``)  grafter.py:4276-4286
 * content-identical no-op     → NoopIdempotent(``replay_noop``)  (the I1-strong cell)
 
@@ -63,9 +66,11 @@ def build_no_totalization_table() -> TotalizationTable:
             ),
             # RENUMBER destination occupied by a slot not moved by the same
             # renumber group — NO removes the occupant and proceeds with the
-            # RENUMBER (grafter.py:4422). The rewritten action is RENUMBER
-            # itself (the recovery clears the destination, it does not change
-            # the op's kind).
+            # RENUMBER (grafter.py:4422) when the destination is a section or
+            # container; below a section the grafter refuses instead, a split
+            # this (action, failure class) key cannot express. The rewritten
+            # action is RENUMBER itself (the recovery clears the destination,
+            # it does not change the op's kind).
             (StructuralAction.RENUMBER, FailureClass.DEST_OCCUPIED): Recover(
                 rule_id="no_renumber_occupied_destination_removed",
                 rewritten_action=StructuralAction.RENUMBER,
