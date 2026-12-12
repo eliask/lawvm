@@ -19,8 +19,7 @@ keeps uncertainty visible rather than repairing it by guesswork.
 ## Frontends
 
 LawVM has one shared legal-state core and multiple frontends for materially
-different source systems. This is the current frontend map—not a claim of equal
-coverage or complete jurisdiction support.
+different source systems. This is the current frontend map.
 
 | Frontend | Distinguishing source and replay shape |
 | --- | --- |
