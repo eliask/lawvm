@@ -217,6 +217,103 @@ uv run lawvm oracle-check 2002/738
 See [Getting Started](docs/getting-started.md) for source acquisition, an
 archive-free demo, package extras, and bounded smoke checks.
 
+## HTTP API for Local Tools
+
+The same read surface is served over HTTP, for consumers that should not import
+the Python package: the Lakitutka integration (Kitti), the browser viewers in
+`viewer/`, and other local tools. The transport is a swappable adapter over the
+service protocol in `src/lawvm/api/service.py`; the deterministic core runs
+without it. It is read-only: no mutation route, no source upload.
+
+```bash
+uv sync --extra api
+uv run lawvm-api --transition-dir viewer/data --host 127.0.0.1 --port 8088
+```
+
+`--transition-dir` names a directory of `transition-graph.v1/v2` SQLite exports
+(the same files the timeline viewer reads). Work, change-date, timeline,
+structure and export answers come from it; without it those routes answer `404`
+(for example `detail: "transition_dir not configured"`) or an empty export
+catalog. State, document and provision-text answers read the source archive the
+CLI reads (see Quick Start). `--host` defaults to `127.0.0.1`, `--port` to `8088`,
+each cache to 50 entries, and `--cors-origin` (repeatable) stays off until an
+origin is named. `GET /openapi.json` lists the routes this pin serves; that
+document is produced by the transport and is not a frozen contract.
+
+Every successful `/v1/` response is one envelope:
+
+```json
+{
+  "schema": "lawvm.resolve.v1",
+  "release": {
+    "release_id": "dev",
+    "engine": "lawvm",
+    "engine_version": "unknown",
+    "data_snapshot": "unset",
+    "immutable": false,
+    "note": "dev identity; immutable release registry not yet built"
+  },
+  "generated_at": "2026-12-13T00:35:22Z",
+  "data": {
+    "reference": "9/2023",
+    "jurisdiction": "fi",
+    "outcome": {
+      "kind": "work",
+      "status": "resolved",
+      "canonical_id": "9/2023",
+      "engine_id": "2023/9",
+      "address": null,
+      "display": "9/2023",
+      "note": ""
+    }
+  },
+  "request_id": "5cb4606840e14eac",
+  "detail": { "requested": "standard", "provided": "standard" }
+}
+```
+
+That is the answer to `POST /v1/resolve {"reference": "9/2023"}`; `engine_version`
+reads `unknown` on a source checkout that has no installed package metadata.
+`X-LawVM-Release-Id` repeats `release.release_id`, `ETag` hashes the body without
+`generated_at` and `request_id`, and `Cache-Control` is `no-cache` for the
+mutable `dev` release. Send `X-LawVM-Release-Id` to pin a request: a different id
+answers `410` `LAWVM_RELEASE_NOT_SERVED` everywhere except `/v1/capabilities`,
+which describes capability rather than served data. The release stays `dev` with
+`data_snapshot: "unset"` until an immutable release registry exists.
+
+Statute ids use the dash form in paths (`/v1/works/9-2023`), because Starlette
+leaves `%2F` unmatched, and the canonical `num/year` form in POST bodies
+(`{"statute_id": "9/2023"}`). `detail` accepts `summary`, `standard` or `audit`;
+a derived projection reports `detail.provided: "audit_unavailable"` instead of
+falling back to a lossier level.
+
+| Route | Answer |
+| --- | --- |
+| `GET /healthz`, `GET /readyz` | process liveness; `readyz` reports release, `transition_dir` and cache occupancy |
+| `GET /v1/capabilities`, `GET /v1/releases/current`, `GET /v1/stats` | jurisdictions and languages, per-operation maturity (`stable`/`preview`), release identity, cache counters |
+| `POST /v1/resolve` | `{reference, jurisdiction?}` → `resolved`/`ambiguous`/`unresolved`/`invalid` with canonical and engine ids |
+| `POST /v1/state/query` | `{statute_id, provision, as_of, jurisdiction?, query_type?, territory?}` → selection status, text and hashes |
+| `GET /v1/works/{id}`, `/change-dates`, `/versions` | work record, change dates, per-amendment versions; `?jurisdiction=` is required |
+| `GET /v1/works/{id}/document` | document tree, `format=flat` rows, one `address=` subtree, or the AKN/source XML projection with `?projection=pit&as_of=` |
+| `POST /v1/works/{id}/provisions/text`, `/history` | addressed text at a date; every coalesced version of an address |
+| `POST /v1/timeline/query`, `/structure/query`, `/compare` | provision versions, structure at a date, two selectors with a unified diff |
+| `POST /v1/documents/query`, `GET /v1/documents/{id}`, `/effects`, `/provision-links` | source artifacts, derived effects (`lawvm.effects.derived.v1`), target addresses |
+| `POST /v1/effect-sets/resolve`, `POST /v1/search/diachronic` | document refs → aggregate effects with explicit unresolved refs; substring scan with a scan-completeness account |
+| `GET /v1/events`, `GET /v1/upcoming-effects` | derived transition feed with a release-bound cursor; transitions effective after `as_of` |
+| `GET /v1/exports`, `/v1/exports/{id}`, `/v1/exports/{id}/download` | catalog with `sha256` and `size_bytes`, one descriptor, byte download with HEAD and Range |
+| `GET /v1/regimes`, `/v1/regimes/{id}/…` | statute-family (regime) artifacts when the directory holds them |
+| `POST /v1/batch` | up to 100 `resolve`/`state`/`timeline`/`compare` items at one release |
+
+Refused requests carry a `code`: `400` malformed JSON, `413` body over 1 MiB,
+`404` unknown work or export, `410` a release this service does not serve, `422`
+invalid parameters or an unsupported jurisdiction. Legal absence and ambiguity
+stay in `data`; a selected state that cannot be materialized for the date answers
+`503` with the same envelope and a `detail.note`.
+
+Attribution: the HTTP read surface follows the Lakitutka integration design
+(Kitti). The service protocol is the normative contract and this transport
+only carries it.
+
 ## Architecture and Repository Map
 
 Jurisdiction frontends own source acquisition, cleaning, local parsing,
