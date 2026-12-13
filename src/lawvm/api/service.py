@@ -63,6 +63,9 @@ from lawvm.api.domain import (
     ExportsResult,
     FlatDocumentResult,
     FlatDocumentRow,
+    HeCitation,
+    HeEffectsResidual,
+    HeEffectsResult,
     ProvisionHistoryResult,
     ProvisionHistoryVersion,
     ProvisionLinksResult,
@@ -167,6 +170,21 @@ class WorkNotFoundError(LookupError):
 
 class TransitionGraphCatalogError(RuntimeError):
     """A configured transition artifact cannot be catalogued safely."""
+
+
+class EffectsUnavailableError(RuntimeError):
+    """No served transition graph can answer an effects query. Maps to HTTP 503.
+
+    This is deliberately distinct from a verified empty result: an unconfigured
+    or empty served population establishes nothing about the requested subject.
+    """
+
+    rule_id = "lawvm_api_effects_unavailable"
+
+    def __init__(self, jurisdiction: str, reason: str) -> None:
+        self.jurisdiction = jurisdiction
+        self.reason = reason
+        super().__init__(f"effects are unavailable for jurisdiction {jurisdiction!r}: {reason}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,6 +303,7 @@ class LawVMService(Protocol):
     def search(self, query: SearchQuery) -> SearchResult: ...
     def events(self, query: EventsQuery) -> EventsResult: ...
     def upcoming_effects(self, as_of: str, *, jurisdiction: str = "fi") -> UpcomingEffectsResult: ...
+    def effects_by_proposal_citation(self, reference: str, *, jurisdiction: str = "fi") -> HeEffectsResult: ...
     def exports(self) -> ExportsResult: ...
     def regimes(self) -> RegimesResult: ...
     def regime(self, regime_id: str) -> RegimeSummary: ...
@@ -598,6 +617,80 @@ class _VersionSourceBoundary:
     kind: Literal["effective", "expiry"]
     source_id: str
     source_ref: str | None
+
+
+HE_EFFECT_OPEN_RULE = "lawvm_api_he_effects_open_failed"
+HE_EFFECT_CARRIER_MISSING_RULE = "lawvm_api_he_effects_citation_carrier_missing"
+HE_EFFECT_UNREADABLE_RULE = "lawvm_api_he_effects_citation_unreadable"
+HE_EFFECT_CONTRADICTION_RULE = "lawvm_api_he_effects_citation_contradictory"
+HE_EFFECT_UNPARSED_RULE = "lawvm_api_he_effects_citation_unparsed"
+
+
+@dataclass(frozen=True, slots=True)
+class _HeCarrierReading:
+    """One transition row's HE citation carrier read under the shared identity rule.
+
+    ``spelling`` is the carrier text exactly as the export stored it, kept as
+    evidence. ``rule_id`` is set when the row's carriers cannot be read into one
+    identity, so the row is never silently treated as an absence.
+    """
+
+    identity: tuple[str, int] | None = None
+    spelling: str | None = None
+    rule_id: str | None = None
+    detail: str = ""
+
+
+def _carrier_text(value: object) -> str | None:
+    """Return a stored carrier spelling, or ``None`` when the carrier is absent."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value
+
+
+def _read_he_carrier(source_ref: object, he_ref: object) -> _HeCarrierReading:
+    """Read one row's citation from ``source_ref``, falling back to ``he_ref``.
+
+    ``source_ref`` is the canonical carrier; ``he_ref`` answers only when the
+    canonical carrier is absent. Two carriers that name different citations
+    contradict each other, and an unparseable carrier names nothing this route
+    can check, so both yield a residual instead of a match.
+    """
+
+    canonical = _carrier_text(source_ref)
+    legacy = _carrier_text(he_ref)
+    canonical_key = domain.canonical_he_citation_key(canonical) if canonical is not None else None
+    legacy_key = domain.canonical_he_citation_key(legacy) if legacy is not None else None
+    if canonical is not None and canonical_key is None:
+        return _HeCarrierReading(
+            rule_id=HE_EFFECT_UNPARSED_RULE,
+            detail=f"source_ref={canonical!r} is not an HE citation",
+        )
+    if legacy is not None and legacy_key is None:
+        return _HeCarrierReading(
+            rule_id=HE_EFFECT_UNPARSED_RULE,
+            detail=f"he_ref={legacy!r} is not an HE citation",
+        )
+    if canonical_key is not None and legacy_key is not None and canonical_key != legacy_key:
+        return _HeCarrierReading(
+            rule_id=HE_EFFECT_CONTRADICTION_RULE,
+            detail=f"source_ref={canonical!r} disagrees with he_ref={legacy!r}",
+        )
+    if canonical_key is not None:
+        return _HeCarrierReading(identity=canonical_key, spelling=canonical)
+    if legacy_key is not None:
+        return _HeCarrierReading(identity=legacy_key, spelling=legacy)
+    return _HeCarrierReading()
+
+
+def _bounded_carrier_details(details: list[str]) -> str:
+    """Keep a work's carrier problems readable without echoing an unbounded list."""
+
+    head = "; ".join(details[:3])
+    if len(details) > 3:
+        head = f"{head}; and {len(details) - 3} more"
+    return head[:300]
 
 
 class _TransitionGraphReader:
@@ -1376,6 +1469,138 @@ class _TransitionGraphReader:
         return ProvisionLinksResult(
             document_id=canonical,
             links=tuple(sorted(links)),
+            derived=True,
+        )
+
+    def he_effects_by_citation(
+        self, citation: HeCitation, *, jurisdiction: str = "fi"
+    ) -> HeEffectsResult | None:
+        """Select enacted transitions whose amendment source names ``citation``.
+
+        The citation carrier is the export's ``source_ref`` (``he_ref`` mirrors
+        it in legacy FI exports). ``source_ref`` is authoritative and ``he_ref``
+        answers only where ``source_ref`` is absent; carriers that name different
+        citations make the row unreadable rather than selecting either.
+
+        The answer is an accounted read over the served export population: a
+        work that cannot be opened, whose carrier columns cannot be read, or
+        whose carriers disagree becomes a residual, so an incomplete scan never
+        reads as a verified empty answer.
+        """
+
+        works = self._served(jurisdiction=jurisdiction)
+        if not works:
+            return None
+        year_text = f"{citation.year:04d}"
+        effects: list[Effect] = []
+        scanned: list[str] = []
+        cited: list[str] = []
+        residuals: list[HeEffectsResidual] = []
+        for work in works:
+            try:
+                conn = self._open(work.path)
+            except self._sqlite3.DatabaseError:
+                # A catalogued artifact can stop being openable between startup
+                # and this read; that is a residual for this work, not a 500.
+                residuals.append(
+                    HeEffectsResidual(
+                        work_id=work.statute_id,
+                        rule_id=HE_EFFECT_OPEN_RULE,
+                        detail="transition export could not be opened",
+                    )
+                )
+                continue
+            try:
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(transitions)")}
+                carriers = tuple(name for name in ("source_ref", "he_ref") if name in columns)
+                if not carriers:
+                    residuals.append(
+                        HeEffectsResidual(
+                            work_id=work.statute_id,
+                            rule_id=HE_EFFECT_CARRIER_MISSING_RULE,
+                            detail="transition export has neither source_ref nor he_ref",
+                        )
+                    )
+                    continue
+                source_expr = "source_ref" if "source_ref" in columns else "NULL"
+                he_expr = "he_ref" if "he_ref" in columns else "NULL"
+                # The prefilter is deliberately weaker than the identity rule: it
+                # keeps every spelling that can parse to the requested year, and
+                # the row-level reading decides the citation.
+                predicate = " OR ".join(f"({carrier} LIKE ? AND {carrier} LIKE ?)" for carrier in carriers)
+                rows = conn.execute(
+                    "SELECT transition_id, effective_date, action, target_address, pre_hash, post_hash, "
+                    f"source_id, {source_expr} AS source_ref, {he_expr} AS he_ref FROM transitions "
+                    f"WHERE {predicate} ORDER BY effective_date, target_address, transition_id",
+                    [pattern for _ in carriers for pattern in ("%HE%", f"%{year_text}%")],
+                ).fetchall()
+            except self._sqlite3.DatabaseError:
+                residuals.append(
+                    HeEffectsResidual(
+                        work_id=work.statute_id,
+                        rule_id=HE_EFFECT_UNREADABLE_RULE,
+                        detail="transition export HE citation columns are unreadable",
+                    )
+                )
+                continue
+            finally:
+                conn.close()
+            scanned.append(work.statute_id)
+            matched: list[Effect] = []
+            problems: dict[str, list[str]] = {}
+            for row in rows:
+                reading = _read_he_carrier(row["source_ref"], row["he_ref"])
+                if reading.rule_id is not None:
+                    problems.setdefault(reading.rule_id, []).append(reading.detail)
+                    continue
+                if reading.identity != citation.identity:
+                    continue
+                matched.append(
+                    Effect(
+                        work_id=work.statute_id,
+                        transition_id=row["transition_id"],
+                        effective_date=row["effective_date"],
+                        action=row["action"],
+                        target_address=row["target_address"],
+                        pre_hash=row["pre_hash"],
+                        post_hash=row["post_hash"],
+                        source_id=row["source_id"],
+                        source_ref=reading.spelling,
+                    )
+                )
+            for rule_id, details in problems.items():
+                residuals.append(
+                    HeEffectsResidual(
+                        work_id=work.statute_id,
+                        rule_id=rule_id,
+                        detail=_bounded_carrier_details(details),
+                    )
+                )
+            if matched:
+                cited.append(work.statute_id)
+                effects.extend(matched)
+        effects.sort(
+            key=lambda effect: (
+                effect.effective_date,
+                effect.work_id,
+                effect.target_address,
+                effect.transition_id,
+            )
+        )
+        coverage = domain.EFFECT_COVERAGE_COMPLETE if not residuals else domain.EFFECT_COVERAGE_PARTIAL
+        return HeEffectsResult(
+            proposal_reference=citation.reference,
+            jurisdiction=jurisdiction,
+            proposal_resolution=domain.HE_CITATION_SYNTACTIC,
+            proposal_document_available=False,
+            effect_basis=domain.HE_EFFECT_BASIS_ENACTED_AMENDMENT_CITATION,
+            present=bool(effects),
+            coverage=coverage,
+            works_scanned=tuple(scanned),
+            works_with_citation=tuple(cited),
+            effects=tuple(effects),
+            residuals=tuple(residuals),
+            limits=domain.HE_EFFECT_LIMITS,
             derived=True,
         )
 
@@ -3574,6 +3799,7 @@ class LocalService:
                 ("akn_pit", domain.MATURITY_PREVIEW),
                 ("source", domain.MATURITY_PREVIEW),
                 ("effects", domain.MATURITY_PREVIEW),
+            ("effects_by_proposal_citation", domain.MATURITY_PREVIEW),
                 ("effect_sets", domain.MATURITY_PREVIEW),
                 ("search", domain.MATURITY_PREVIEW),
                 ("events", domain.MATURITY_PREVIEW),
@@ -4302,6 +4528,19 @@ class LocalService:
         if self._reader is None:
             return UpcomingEffectsResult(as_of=as_of, effects=(), derived=True)
         return self._reader.upcoming_effects(as_of, jurisdiction=jurisdiction)
+
+    def effects_by_proposal_citation(self, reference: str, *, jurisdiction: str = "fi") -> HeEffectsResult:
+        citation = domain.normalize_he_citation(reference)
+        served = self._adapter(jurisdiction).jurisdiction
+        if self._reader is None:
+            raise EffectsUnavailableError(served, "no transition graph is configured")
+        result = self._reader.he_effects_by_citation(citation, jurisdiction=served)
+        if result is None:
+            raise EffectsUnavailableError(served, "no transition graph is served for this jurisdiction")
+        if not result.works_scanned:
+            # No work could be read, so no empty or partial answer is established.
+            raise EffectsUnavailableError(served, "no served transition graph is readable for its HE citation carrier")
+        return result
 
     def exports(self) -> ExportsResult:
         if self._reader is None and self._regime_reader is None:

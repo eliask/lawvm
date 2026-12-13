@@ -35,6 +35,7 @@ from lawvm.api.domain import (
     EventsQuery,
     EventsResult,
     ExportsResult,
+    HeEffectsResult,
     ProvisionLinksResult,
     ProvisionTextResult,
     Readiness,
@@ -82,7 +83,7 @@ from lawvm.core.temporary_expiry_presence import (
     _recomputed_account_root,
 )
 
-from tests.api_support import make_synthetic_family_db, make_transition_dir, serve_app
+from tests.api_support import make_synthetic_family_db, make_synthetic_transition_db, make_transition_dir, serve_app
 
 
 def _download_service(tmp_path: Path, *, large: bool = False):
@@ -529,6 +530,11 @@ class _FakeService:
 
     def document_provision_links(self, document_id: str) -> ProvisionLinksResult | None:
         return ProvisionLinksResult(document_id="100/2024", links=(("9/2023", "section:1"),))
+
+    def effects_by_proposal_citation(self, reference: str, *, jurisdiction: str = "fi") -> HeEffectsResult:
+        raise AssertionError(
+            f"proposal-citation effects route is not exercised by fake: {reference}/{jurisdiction}"
+        )
 
     def effect_set(self, query) -> EffectSetResult:
         return EffectSetResult(items=(), unresolved=query.documents, coverage="partial")
@@ -1739,6 +1745,297 @@ def test_events_and_upcoming_routes(client) -> None:
     resp = client.get("/v1/upcoming-effects")
     assert resp.status_code == 200
     assert resp.json()["schema"] == "lawvm.upcoming_effects.v1"
+
+
+def test_effects_by_proposal_citation_route(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    service = LocalService(LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)))
+    with TestClient(create_app(service)) as client:
+        resp = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["schema"] == "lawvm.effects.by_proposal_citation.derived.v1"
+        assert body["detail"] == {"requested": "standard", "provided": "standard"}
+        assert resp.headers["X-LawVM-Release-Id"] == body["release"]["release_id"]
+        assert resp.headers["ETag"]
+        data = body["data"]
+        # Proposal evidence is named; the answer is enacted transitions, not proposal text.
+        assert data["proposal_reference"] == "HE 42/2023 vp"
+        assert data["proposal_resolution"] == "syntactic_only"
+        assert data["proposal_document_available"] is False
+        assert data["effect_basis"] == "enacted_amendment_cites_proposal"
+        assert data["present"] is True
+        assert data["coverage"] == "complete"
+        assert [effect["transition_id"] for effect in data["effects"]] == ["t2", "t3"]
+        assert {effect["source_ref"] for effect in data["effects"]} == {"HE 42/2023 vp"}
+        assert data["limits"]
+
+        empty = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 999/2023", "jurisdiction": "fi"},
+        )
+        assert empty.status_code == 200
+        assert empty.json()["data"]["present"] is False
+        assert empty.json()["data"]["coverage"] == "complete"
+
+        stale = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+            headers={"X-LawVM-Release-Id": "some-other-release"},
+        )
+        assert stale.status_code == 410
+        assert stale.json()["code"] == "LAWVM_RELEASE_NOT_SERVED"
+
+        invalid = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "bogus", "jurisdiction": "fi"},
+        )
+        assert invalid.status_code == 422
+        assert invalid.json()["code"] == "LAWVM_INVALID_QUERY"
+
+        missing_reference = client.get(
+            "/v1/effects/by-proposal-citation", params={"jurisdiction": "fi"}
+        )
+        assert missing_reference.status_code == 422
+        assert missing_reference.json()["code"] == "LAWVM_INVALID_QUERY"
+
+        missing_jurisdiction = client.get(
+            "/v1/effects/by-proposal-citation", params={"reference": "HE 42/2023"}
+        )
+        assert missing_jurisdiction.status_code == 422
+        assert missing_jurisdiction.json()["code"] == "LAWVM_INVALID_QUERY"
+
+        unsupported = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "xx"},
+        )
+        assert unsupported.status_code == 422
+        assert unsupported.json()["code"] == "LAWVM_UNSUPPORTED_JURISDICTION"
+
+        summary = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi", "detail": "summary"},
+        )
+        assert summary.status_code == 200
+        assert summary.json()["detail"] == {"requested": "summary", "provided": "summary"}
+        assert summary.json()["data"]["effect_count"] == 2
+        assert "effects" not in summary.json()["data"]
+        assert summary.json()["data"]["coverage"] == "complete"
+        # A summary consumer still sees the basis of that coverage claim.
+        assert summary.json()["data"]["limits"] == data["limits"]
+        assert summary.json()["data"]["effect_basis"] == "enacted_amendment_cites_proposal"
+
+        audit = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi", "detail": "audit"},
+        )
+        assert audit.status_code == 200
+        assert audit.json()["detail"]["provided"] == "audit_unavailable"
+        assert len(audit.json()["data"]["effects"]) == 2
+
+        bad_detail = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi", "detail": "bogus"},
+        )
+        assert bad_detail.status_code == 422
+
+
+def test_effects_by_proposal_citation_unavailable_is_typed() -> None:
+    from fastapi.testclient import TestClient
+
+    with TestClient(create_app(LocalService())) as client:
+        resp = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+        assert resp.status_code == 503
+        assert resp.json()["code"] == "LAWVM_EFFECTS_UNAVAILABLE"
+        assert resp.json()["rule_id"] == "lawvm_api_effects_unavailable"
+        assert resp.json()["jurisdiction"] == "fi"
+
+
+def test_effects_by_proposal_citation_carrier_identity_is_one_rule(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    directory = make_transition_dir(tmp_path)
+    path = directory / "9-2023.db"
+    # t2: the producer's zero-padded spelling is authoritative, its unpadded
+    # mirror agrees. t3: the two carriers name different proposals.
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "UPDATE transitions SET source_ref = ?, he_ref = ? WHERE transition_id = 't2'",
+            ("HE 0042/2023 vp", "HE 42/2023 vp"),
+        )
+        conn.execute(
+            "UPDATE transitions SET source_ref = ?, he_ref = ? WHERE transition_id = 't3'",
+            ("HE 7/2023 vp", "HE 42/2023 vp"),
+        )
+
+    with TestClient(create_app(LocalService(LocalServiceConfig(transition_dir=directory)))) as client:
+        resp = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert [effect["transition_id"] for effect in data["effects"]] == ["t2"]
+        # Evidence is the stored spelling, not the query spelling.
+        assert data["effects"][0]["source_ref"] == "HE 0042/2023 vp"
+        assert data["coverage"] == "partial"
+        assert [(residual["work_id"], residual["rule_id"]) for residual in data["residuals"]] == [
+            ("9/2023", "lawvm_api_he_effects_citation_contradictory")
+        ]
+
+        with sqlite3.connect(path) as conn:
+            conn.execute(
+                "UPDATE transitions SET source_ref = ?, he_ref = ? WHERE transition_id IN ('t2', 't3')",
+                ("HE 42-43/2023 vp", "HE 42-43/2023 vp"),
+            )
+        whole = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42-43/2023 vp", "jurisdiction": "fi"},
+        )
+        assert [effect["transition_id"] for effect in whole.json()["data"]["effects"]] == ["t2", "t3"]
+        assert {effect["source_ref"] for effect in whole.json()["data"]["effects"]} == {"HE 42-43/2023 vp"}
+        # An emitted compound key is one whole key, never its components.
+        component = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+        assert component.status_code == 200
+        assert component.json()["data"]["present"] is False
+        assert component.json()["data"]["coverage"] == "complete"
+
+
+def test_effects_by_proposal_citation_open_failure_is_accounted(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    directory = make_transition_dir(tmp_path)
+    served = directory / "11-2023.db"
+    make_synthetic_transition_db(served, statute_id="11/2023")
+    app = create_app(LocalService(LocalServiceConfig(transition_dir=directory)))
+    # Catalogued at startup, unopenable at request time.
+    served.unlink()
+
+    with TestClient(app) as client:
+        mixed = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+        assert mixed.status_code == 200
+        data = mixed.json()["data"]
+        assert [effect["transition_id"] for effect in data["effects"]] == ["t2", "t3"]
+        assert data["coverage"] == "partial"
+        assert [(residual["work_id"], residual["rule_id"]) for residual in data["residuals"]] == [
+            ("11/2023", "lawvm_api_he_effects_open_failed")
+        ]
+
+        (directory / "9-2023.db").unlink()
+        # No catalogued work is readable, so no empty answer is established.
+        unavailable = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+        assert unavailable.status_code == 503
+        assert unavailable.json()["code"] == "LAWVM_EFFECTS_UNAVAILABLE"
+        assert "carrier" in unavailable.json()["reason"]
+
+
+def test_effects_by_proposal_citation_unparseable_he_shaped_carrier_is_accounted(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    directory = make_transition_dir(tmp_path)
+    with sqlite3.connect(directory / "9-2023.db") as conn:
+        conn.execute(
+            "UPDATE transitions SET source_ref = ?, he_ref = ? WHERE transition_id = 't2'",
+            ("HE 42/2023 vp (draft)", ""),
+        )
+
+    with TestClient(create_app(LocalService(LocalServiceConfig(transition_dir=directory)))) as client:
+        resp = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    # The other row of the same work still answers over the ordinary route.
+    assert [effect["transition_id"] for effect in data["effects"]] == ["t3"]
+    assert data["coverage"] == "partial"
+    assert [(residual["work_id"], residual["rule_id"]) for residual in data["residuals"]] == [
+        ("9/2023", "lawvm_api_he_effects_citation_unparsed")
+    ]
+    assert "HE 42/2023 vp (draft)" in data["residuals"][0]["detail"]
+
+
+def test_effects_by_proposal_citation_empty_answer_does_not_rule_out_unindexed_citation(
+    tmp_path: Path,
+) -> None:
+    """Bounded two-citation fixture: the amendment source retains HE 42/2023 (the
+    exporter's first proposal href) and cites HE 43/2023 second; only the first
+    is represented in a retained carrier by construction."""
+
+    from fastapi.testclient import TestClient
+
+    with TestClient(
+        create_app(LocalService(LocalServiceConfig(transition_dir=make_transition_dir(tmp_path))))
+    ) as client:
+        retained = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 42/2023", "jurisdiction": "fi"},
+        )
+        assert retained.status_code == 200
+        assert retained.json()["data"]["present"] is True
+
+        unindexed = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 43/2023", "jurisdiction": "fi"},
+        )
+        assert unindexed.status_code == 200
+        data = unindexed.json()["data"]
+        assert data["present"] is False
+        assert data["effects"] == []
+        assert data["coverage"] == "complete"
+        boundary = [line for line in data["limits"] if "does not rule out" in line]
+        assert boundary
+        assert "not indexed" in boundary[0]
+
+        summary = client.get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": "HE 43/2023", "jurisdiction": "fi", "detail": "summary"},
+        )
+        assert summary.status_code == 200
+        summary_data = summary.json()["data"]
+        assert summary_data["present"] is False
+        assert summary_data["effect_count"] == 0
+        assert summary_data["coverage"] == "complete"
+        assert summary_data["limits"] == data["limits"]
+
+
+def test_remote_effects_by_proposal_citation_uses_citation_endpoint() -> None:
+    import httpx
+
+    seen: list[httpx.Request] = []
+    data = {
+        "proposal_reference": "HE 42/2023 vp",
+        "coverage": "complete",
+        "present": True,
+        "effects": [{"transition_id": "t2"}],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"data": data})
+
+    remote = RemoteService("http://lawvm-test", transport=httpx.MockTransport(handler))
+    assert remote.effects_by_proposal_citation("HE 42/2023 vp", jurisdiction="fi") == data
+    assert len(seen) == 1
+    assert seen[0].url.path == "/v1/effects/by-proposal-citation"
+    assert dict(seen[0].url.params) == {"reference": "HE 42/2023 vp", "jurisdiction": "fi"}
 
 
 def test_exports_routes(client) -> None:

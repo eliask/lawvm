@@ -128,6 +128,25 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
             "effect_count": len(_list_member(value, "effects")),
             "derived": value.get("derived"),
         }
+    if kind == "proposal_citation_effects":
+        return {
+            "proposal_reference": value.get("proposal_reference"),
+            "jurisdiction": value.get("jurisdiction"),
+            "proposal_resolution": value.get("proposal_resolution"),
+            "proposal_document_available": value.get("proposal_document_available"),
+            "effect_basis": value.get("effect_basis"),
+            "present": value.get("present"),
+            "coverage": value.get("coverage"),
+            # Summary drops effect bodies, never the basis of the coverage
+            # claim: the served-graph population and the one-carrier limit are
+            # what make `complete` mean something to a summary consumer.
+            "limits": value.get("limits", []),
+            "works_scanned_count": len(_list_member(value, "works_scanned")),
+            "works_with_citation": value.get("works_with_citation", []),
+            "effect_count": len(_list_member(value, "effects")),
+            "residual_count": len(_list_member(value, "residuals")),
+            "derived": value.get("derived"),
+        }
     if kind == "documents":
         return {
             "documents": [

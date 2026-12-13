@@ -1861,6 +1861,12 @@ class RemoteService:
     def upcoming_effects(self, as_of: str, *, jurisdiction: str = "fi") -> dict[str, Any]:
         return self._get("/v1/upcoming-effects", params={"as_of": as_of, "jurisdiction": jurisdiction})["data"]
 
+    def effects_by_proposal_citation(self, reference: str, *, jurisdiction: str = "fi") -> dict[str, Any]:
+        return self._get(
+            "/v1/effects/by-proposal-citation",
+            params={"reference": reference, "jurisdiction": jurisdiction},
+        )["data"]
+
     def exports(self) -> dict[str, Any]:
         return self._get("/v1/exports")["data"]
 

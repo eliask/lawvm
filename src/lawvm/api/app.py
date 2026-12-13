@@ -42,6 +42,7 @@ from lawvm.api.profiles import UnsupportedJurisdictionError
 from lawvm.api.selected_read import AKN_SELECTED_LEGAL_STATE_UNAVAILABLE, legal_source
 from lawvm.api.service import (
     ContentBlobUndecodable,
+    EffectsUnavailableError,
     ExportUnreadable,
     LocalService,
     LocalServiceConfig,
@@ -555,6 +556,21 @@ def create_app(
             status_code=422,
         )
 
+    @app.exception_handler(EffectsUnavailableError)
+    async def _effects_unavailable_handler(request: Request, exc: EffectsUnavailableError) -> JSONResponse:  # noqa: ARG001
+        # No served graph establishes nothing about the requested citation; this
+        # is operational unavailability, not a verified empty effect set.
+        return JSONResponse(
+            {
+                "code": "LAWVM_EFFECTS_UNAVAILABLE",
+                "rule_id": exc.rule_id,
+                "jurisdiction": exc.jurisdiction,
+                "reason": exc.reason,
+                "detail": str(exc),
+            },
+            status_code=503,
+        )
+
     @app.exception_handler(MalformedJsonError)
     async def _json_handler(request: Request, exc: MalformedJsonError) -> JSONResponse:  # noqa: ARG001
         return JSONResponse({"code": "LAWVM_INVALID_JSON", "detail": str(exc)}, status_code=400)
@@ -1018,6 +1034,30 @@ def create_app(
             svc.upcoming_effects, today, jurisdiction=request.query_params.get("jurisdiction", "fi")
         )
         return _respond("lawvm.upcoming_effects.v1", to_jsonable(result), _request_id(request))
+
+    @app.get(
+        "/v1/effects/by-proposal-citation",
+        responses={503: {"description": "no served transition graph can answer this citation"}},
+    )
+    async def effects_by_proposal_citation(request: Request) -> JSONResponse:
+        _pin(request)
+        reference = request.query_params.get("reference")
+        if not reference or not reference.strip():
+            raise QueryValidationError("reference: required query parameter")
+        jurisdiction = _require_jurisdiction(request)
+        result = await run_in_threadpool(
+            svc.effects_by_proposal_citation, reference, jurisdiction=jurisdiction
+        )
+        detail = request.query_params.get("detail", DETAIL_STANDARD)
+        data, provided, note = project_detail("proposal_citation_effects", result, detail)
+        return _respond(
+            "lawvm.effects.by_proposal_citation.derived.v1",
+            data,
+            _request_id(request),
+            detail_requested=str(detail),
+            detail_provided=provided,
+            detail_note=note,
+        )
 
     @app.get("/v1/exports")
     async def exports(request: Request) -> JSONResponse:

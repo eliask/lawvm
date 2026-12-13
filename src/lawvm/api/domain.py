@@ -17,6 +17,7 @@ Design notes:
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass, is_dataclass
 from datetime import datetime, UTC
 from types import MappingProxyType
@@ -26,6 +27,7 @@ from collections.abc import Mapping, Sequence
 from lawvm.core.effect_lifecycle import legal_address_from_wire, legal_address_wire
 from lawvm.core.ir import LegalAddress
 from lawvm.core.observation_registry import FINDING_REGISTRY
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
@@ -63,6 +65,17 @@ DETAIL_SUMMARY = "summary"
 DETAIL_STANDARD = "standard"
 DETAIL_AUDIT = "audit"
 DETAIL_LEVELS: frozenset[str] = frozenset({DETAIL_SUMMARY, DETAIL_STANDARD, DETAIL_AUDIT})
+
+# Finnish HE (hallituksen esitys / government proposal) citation vocabulary.
+# A citation is recognized syntactically; recognition is not a registry or
+# document resolution (CONSULT_QUERIES.md Q6).
+HE_CITATION_SYNTACTIC = "syntactic_only"
+# The only relation this surface answers: an enacted amendment's own source
+# names the proposal. It is not the proposal's proposed operations.
+HE_EFFECT_BASIS_ENACTED_AMENDMENT_CITATION = "enacted_amendment_cites_proposal"
+EFFECT_COVERAGE_COMPLETE = "complete"
+EFFECT_COVERAGE_PARTIAL = "partial"
+EFFECT_COVERAGE_VOCAB: frozenset[str] = frozenset({EFFECT_COVERAGE_COMPLETE, EFFECT_COVERAGE_PARTIAL})
 
 # A PIT selector is shared by state, document, structure, and projection
 # surfaces.  Keeping this vocabulary in the domain layer prevents one HTTP
@@ -2502,6 +2515,134 @@ class UpcomingEffectsResult:
     as_of: str
     effects: tuple[Effect, ...]
     derived: bool = True
+
+
+_HE_CITATION_RE = compile_classifier_regex(
+    r"HE(?P<number>[0-9-]{1,20})/(?P<year>[0-9]{4})",
+    re.IGNORECASE,
+    classifier_id="lawvm.api.domain.he_citation",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class HeCitation:
+    """A syntactically recognized Finnish HE citation (``HE 42/2023 vp``).
+
+    Recognition is not resolution: this value carries no registry row, source
+    digest, or proposal document, and must not be presented as a resolved HE
+    document or as the proposal's own text.
+
+    ``number_key`` is the whole number token of the citation with digit-group
+    zero padding removed, so ``HE 0042/2023 vp`` and ``HE 42/2023 vp`` share one
+    identity. A compound producer spelling such as ``42-43`` stays one whole
+    key; its components are never expanded into separate citations.
+    """
+
+    reference: str
+    number_key: str
+    year: int
+
+    @property
+    def identity(self) -> tuple[str, int]:
+        return (self.number_key, self.year)
+
+
+def canonical_he_citation_key(value: object) -> tuple[str, int] | None:
+    """Return the ``(number key, year)`` identity of a Finnish HE citation spelling.
+
+    This is the one identity rule shared by a query and by the carriers stored
+    in a served export, so a spelled-identically-check cannot diverge from the
+    extraction the export already performed. ``None`` means the spelling is not
+    an HE citation under that rule; callers decide whether that is a rejected
+    query or an unreadable carrier.
+    """
+
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if text[-2:].lower() == "vp":
+        text = text[:-2].rstrip()
+    # Solidus spacing is not part of the identity, so compare the compact form.
+    match = _HE_CITATION_RE.fullmatch(text.replace(" ", ""))
+    if match is None:
+        return None
+    groups = match.group("number").split("-")
+    if len(groups) > 4:
+        return None
+    for group in groups:
+        if not group.isascii() or not group.isdigit() or len(group) > 4 or int(group) < 1:
+            return None
+    return "-".join(str(int(group)) for group in groups), int(match.group("year"))
+
+
+def normalize_he_citation(value: object) -> HeCitation:
+    """Parse one Finnish HE citation into its canonical ``HE n/yyyy vp`` form.
+
+    Accepted spellings are the citation forms a Finnish source or consumer
+    actually writes: ``HE 42/2023``, ``HE 42/2023 vp``, ``HE42/2023``, spacing
+    variants around the solidus, zero-padded numbers as the exporter emits them
+    (``HE 0042/2023 vp``), and a compound number token as one whole key
+    (``HE 42-43/2023 vp``). Everything else is rejected instead of guessed,
+    because a wrong proposal number would select another proposal's effects.
+    """
+
+    if not isinstance(value, str) or not value.strip():
+        raise QueryValidationError("reference: required Finnish HE citation like 'HE 42/2023 vp'")
+    key = canonical_he_citation_key(value)
+    if key is None:
+        raise QueryValidationError(f"reference: expected a Finnish HE citation like 'HE 42/2023 vp', got {value!r}")
+    number_key, year = key
+    return HeCitation(reference=f"HE {number_key}/{year:04d} vp", number_key=number_key, year=year)
+
+
+HE_EFFECT_LIMITS: tuple[str, ...] = (
+    "One HE citation per amendment source is retained by the exporter (the first AKN proposal href, "
+    "else the first HE text match); other citations in the same amendment are not indexed, so an "
+    "empty answer for one of those does not rule out enacted effects that cite it.",
+    "Effects are the enacted transitions of served transition-graph exports, not the proposal's text or proposed operations.",
+    "The served transition-graph population is not the whole Finnish corpus; an empty answer means no "
+    "retained citation carrier in those exports matched, not that the Finnish corpus lacks such a citation.",
+    "Citation identity compares the whole number token and the year; a zero-padded spelling matches its unpadded form "
+    "and an emitted compound key matches only that whole key.",
+    "A transition row whose source_ref and he_ref name different citations is reported as a residual, never as a match.",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class HeEffectsResidual:
+    """One served work whose HE citation carrier could not be read.
+
+    A residual keeps a partial scan from reading as a verified empty answer.
+    """
+
+    work_id: str
+    rule_id: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class HeEffectsResult:
+    """Enacted effects selected by an amendment's own proposal citation."""
+
+    proposal_reference: str
+    jurisdiction: str
+    proposal_resolution: str
+    proposal_document_available: bool
+    effect_basis: str
+    present: bool
+    coverage: str
+    works_scanned: tuple[str, ...]
+    works_with_citation: tuple[str, ...]
+    effects: tuple[Effect, ...]
+    residuals: tuple[HeEffectsResidual, ...]
+    limits: tuple[str, ...]
+    derived: bool = True
+
+    def __post_init__(self) -> None:
+        if self.coverage not in EFFECT_COVERAGE_VOCAB:
+            raise ValueError(f"unsupported effect coverage: {self.coverage!r}")
+        if self.present is not bool(self.effects):
+            raise ValueError("present must state whether any effect was found")
 
 
 @dataclass(frozen=True, slots=True)

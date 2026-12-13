@@ -12,7 +12,9 @@ from typing import Any, cast
 import pytest
 
 from lawvm.api import domain
+from lawvm.api.profiles import UnsupportedJurisdictionError
 from lawvm.api.service import (
+    EffectsUnavailableError,
     LocalService,
     LocalServiceConfig,
     TransitionGraphCatalogError,
@@ -499,6 +501,302 @@ def test_document_provision_links(tmp_path: Path) -> None:
     result = _service(tmp_path).document_provision_links("100/2024")
     assert result is not None
     assert result.links == (("9/2023", "section:1"), ("9/2023", "section:2"))
+
+
+def test_effects_by_proposal_citation_selects_enacted_amendments(tmp_path: Path) -> None:
+    result = _service(tmp_path).effects_by_proposal_citation("HE 42/2023", jurisdiction="fi")
+
+    # The citation is recognized, not resolved: no proposal document or text is served.
+    assert result.proposal_reference == "HE 42/2023 vp"
+    assert result.proposal_resolution == domain.HE_CITATION_SYNTACTIC
+    assert result.proposal_document_available is False
+    assert result.effect_basis == domain.HE_EFFECT_BASIS_ENACTED_AMENDMENT_CITATION
+    # The effects are the enacted transitions of the served work, not proposal operations.
+    assert result.present is True
+    assert result.coverage == domain.EFFECT_COVERAGE_COMPLETE
+    assert result.works_scanned == ("9/2023",)
+    assert result.works_with_citation == ("9/2023",)
+    assert [effect.transition_id for effect in result.effects] == ["t2", "t3"]
+    assert {effect.source_id for effect in result.effects} == {"100/2024"}
+    assert all(effect.source_ref == "HE 42/2023 vp" for effect in result.effects)
+    assert result.residuals == ()
+    assert result.limits
+
+
+@pytest.mark.parametrize(
+    "reference",
+    ["HE 42/2023", "HE42/2023 vp", "  he 42 / 2023 VP  ", "HE 0042/2023 vp"],
+)
+def test_effects_by_proposal_citation_accepts_source_citation_spellings(tmp_path: Path, reference: str) -> None:
+    result = _service(tmp_path).effects_by_proposal_citation(reference, jurisdiction="fi")
+    assert result.proposal_reference == "HE 42/2023 vp"
+    assert [effect.transition_id for effect in result.effects] == ["t2", "t3"]
+
+
+def _retag_transition_carriers(
+    path: Path, *, transition_ids: tuple[str, ...], source_ref: str, he_ref: str
+) -> None:
+    """Write the two citation carriers a producer can emit on selected rows."""
+
+    con = sqlite3.connect(path)
+    for transition_id in transition_ids:
+        con.execute(
+            "UPDATE transitions SET source_ref = ?, he_ref = ? WHERE transition_id = ?",
+            (source_ref, he_ref, transition_id),
+        )
+    con.commit()
+    con.close()
+
+
+def test_effects_by_proposal_citation_matches_zero_padded_carrier_spelling(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    path = directory / "9-2023.db"
+    # The producer can emit a zero-padded proposal number. source_ref is the
+    # canonical carrier; an equivalent mirror agrees with it.
+    _retag_transition_carriers(
+        path, transition_ids=("t2",), source_ref="HE 0042/2023 vp", he_ref="HE 42/2023 vp"
+    )
+    # Where source_ref is absent, the legacy mirror answers.
+    _retag_transition_carriers(path, transition_ids=("t3",), source_ref="", he_ref="HE 0042/2023 vp")
+
+    result = LocalService(LocalServiceConfig(transition_dir=directory)).effects_by_proposal_citation(
+        "HE 42/2023", jurisdiction="fi"
+    )
+
+    assert result.coverage == domain.EFFECT_COVERAGE_COMPLETE
+    assert [effect.transition_id for effect in result.effects] == ["t2", "t3"]
+    # Evidence is the producer's spelling, not the query spelling.
+    assert {effect.source_ref for effect in result.effects} == {"HE 0042/2023 vp"}
+
+
+def test_effects_by_proposal_citation_keeps_a_compound_key_whole(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    _retag_transition_carriers(
+        directory / "9-2023.db",
+        transition_ids=("t2", "t3"),
+        source_ref="HE 42-43/2023 vp",
+        he_ref="HE 42-43/2023 vp",
+    )
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+
+    whole = service.effects_by_proposal_citation("HE 42-43/2023 vp", jurisdiction="fi")
+    assert [effect.transition_id for effect in whole.effects] == ["t2", "t3"]
+    assert {effect.source_ref for effect in whole.effects} == {"HE 42-43/2023 vp"}
+
+    # The compound key is not expanded into HE 42/2023 or HE 43/2023.
+    component = service.effects_by_proposal_citation("HE 42/2023", jurisdiction="fi")
+    assert component.present is False
+    assert component.coverage == domain.EFFECT_COVERAGE_COMPLETE
+    assert component.residuals == ()
+
+
+def test_effects_by_proposal_citation_reports_contradictory_mirrors_not_a_match(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    _retag_transition_carriers(
+        directory / "9-2023.db", transition_ids=("t2",), source_ref="HE 7/2023 vp", he_ref="HE 42/2023 vp"
+    )
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+
+    mirrored = service.effects_by_proposal_citation("HE 42/2023", jurisdiction="fi")
+    # t3 still carries the agreed citation; the contradictory row is not a match
+    # under either spelling.
+    assert [effect.transition_id for effect in mirrored.effects] == ["t3"]
+    assert mirrored.coverage == domain.EFFECT_COVERAGE_PARTIAL
+    assert [residual.rule_id for residual in mirrored.residuals] == [
+        "lawvm_api_he_effects_citation_contradictory"
+    ]
+    assert "HE 7/2023 vp" in mirrored.residuals[0].detail
+    assert "HE 42/2023 vp" in mirrored.residuals[0].detail
+
+    canonical = service.effects_by_proposal_citation("HE 7/2023", jurisdiction="fi")
+    assert canonical.present is False
+    assert canonical.coverage == domain.EFFECT_COVERAGE_PARTIAL
+    assert [residual.rule_id for residual in canonical.residuals] == [
+        "lawvm_api_he_effects_citation_contradictory"
+    ]
+
+
+def test_effects_by_proposal_citation_accounts_for_a_graph_that_cannot_be_opened(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    served = directory / "11-2023.db"
+    make_synthetic_transition_db(served, statute_id="11/2023")
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    served.unlink()
+
+    result = service.effects_by_proposal_citation("HE 42/2023", jurisdiction="fi")
+
+    assert [effect.transition_id for effect in result.effects] == ["t2", "t3"]
+    assert result.works_scanned == ("9/2023",)
+    assert result.coverage == domain.EFFECT_COVERAGE_PARTIAL
+    assert [(residual.work_id, residual.rule_id) for residual in result.residuals] == [
+        ("11/2023", "lawvm_api_he_effects_open_failed")
+    ]
+
+    (directory / "9-2023.db").unlink()
+    with pytest.raises(EffectsUnavailableError, match="carrier"):
+        service.effects_by_proposal_citation("HE 42/2023", jurisdiction="fi")
+
+
+def test_effects_by_proposal_citation_verified_empty_is_not_unavailable(tmp_path: Path) -> None:
+    result = _service(tmp_path).effects_by_proposal_citation("HE 999/2023", jurisdiction="fi")
+
+    assert result.present is False
+    assert result.effects == ()
+    # A complete scan of a served population that names no such citation.
+    assert result.coverage == domain.EFFECT_COVERAGE_COMPLETE
+    assert result.works_scanned == ("9/2023",)
+    assert result.works_with_citation == ()
+    assert result.residuals == ()
+
+
+@pytest.mark.parametrize(
+    "reference",
+    ["", "42/2023", "HE 42/20", "HE 0/2023", "HE 42/2023 vp extra", "HE -1/2023", "HE 42/2023 vp vp", "HE 42-0/2023"],
+)
+def test_effects_by_proposal_citation_rejects_invalid_reference(reference: str) -> None:
+    with pytest.raises(QueryValidationError):
+        LocalService().effects_by_proposal_citation(reference, jurisdiction="fi")
+
+
+def test_effects_by_proposal_citation_rejects_non_text_reference() -> None:
+    with pytest.raises(QueryValidationError):
+        domain.normalize_he_citation(42)
+
+
+def test_effects_by_proposal_citation_unavailable_without_served_graph() -> None:
+    with pytest.raises(EffectsUnavailableError) as excinfo:
+        LocalService().effects_by_proposal_citation("HE 42/2023 vp", jurisdiction="fi")
+    assert excinfo.value.jurisdiction == "fi"
+    assert "no transition graph" in excinfo.value.reason
+
+
+def test_effects_by_proposal_citation_rejects_unsupported_jurisdiction(tmp_path: Path) -> None:
+    with pytest.raises(UnsupportedJurisdictionError):
+        _service(tmp_path).effects_by_proposal_citation("HE 42/2023 vp", jurisdiction="xx")
+
+
+def _write_carrierless_transition_db(path: Path, *, statute_id: str) -> None:
+    """A readable export whose transitions carry no HE citation column."""
+
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE transitions (
+            transition_id TEXT PRIMARY KEY, effective_date TEXT, action TEXT,
+            target_address TEXT, source_id TEXT
+        );
+        CREATE TABLE source_artifacts (
+            source_id TEXT, kind TEXT, canonical_id TEXT, title TEXT, url TEXT,
+            content_hash TEXT, date TEXT
+        );
+        """
+    )
+    con.execute("INSERT INTO meta VALUES ('statute_id', ?)", (json.dumps(statute_id),))
+    con.execute("INSERT INTO meta VALUES ('jurisdiction', ?)", (json.dumps("fi"),))
+    con.execute("INSERT INTO meta VALUES ('schema_version', ?)", (json.dumps("transition-graph.v1"),))
+    con.execute("INSERT INTO transitions VALUES ('t1', '2024-01-01', 'amend', 'section:1', '100/2024')")
+    con.commit()
+    con.close()
+
+
+def test_effects_by_proposal_citation_partial_when_citation_carrier_is_missing(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    _write_carrierless_transition_db(directory / "10-2024.db", statute_id="10/2024")
+
+    result = LocalService(LocalServiceConfig(transition_dir=directory)).effects_by_proposal_citation(
+        "HE 42/2023 vp", jurisdiction="fi"
+    )
+
+    # An incomplete scan may not read as a verified empty answer.
+    assert result.present is True
+    assert result.coverage == domain.EFFECT_COVERAGE_PARTIAL
+    assert result.works_scanned == ("9/2023",)
+    assert result.works_with_citation == ("9/2023",)
+    assert [residual.work_id for residual in result.residuals] == ["10/2024"]
+    assert [residual.rule_id for residual in result.residuals] == [
+        "lawvm_api_he_effects_citation_carrier_missing"
+    ]
+
+
+def test_effects_by_proposal_citation_unavailable_when_no_carrier_is_readable(tmp_path: Path) -> None:
+    directory = tmp_path / "viewer-data"
+    directory.mkdir()
+    _write_carrierless_transition_db(directory / "9-2023.db", statute_id="9/2023")
+
+    with pytest.raises(EffectsUnavailableError, match="carrier"):
+        LocalService(LocalServiceConfig(transition_dir=directory)).effects_by_proposal_citation(
+            "HE 42/2023 vp", jurisdiction="fi"
+        )
+
+
+def _write_unreadable_projection_db(path: Path, *, statute_id: str) -> None:
+    """A catalogued work whose transitions projection fails only when read."""
+
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE transition_rows (
+            transition_id TEXT PRIMARY KEY, effective_date TEXT, action TEXT,
+            target_address TEXT, pre_hash TEXT, post_hash TEXT, source_id TEXT,
+            source_ref TEXT, he_ref TEXT
+        );
+        CREATE VIEW transitions AS SELECT * FROM transition_rows;
+        """
+    )
+    for key, value in (
+        ("statute_id", statute_id),
+        ("jurisdiction", "fi"),
+        ("schema_version", "transition-graph.v1"),
+    ):
+        con.execute("INSERT INTO meta VALUES (?, ?)", (key, json.dumps(value)))
+    # Meta stays readable for the catalog; dropping the backing table makes the
+    # view's citation projection fail at request time.
+    con.execute("DROP TABLE transition_rows")
+    con.commit()
+    con.close()
+
+
+def test_effects_by_proposal_citation_reports_unparseable_he_shaped_carrier(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    _retag_transition_carriers(
+        directory / "9-2023.db",
+        transition_ids=("t2",),
+        source_ref="HE 42/2023 vp (draft)",
+        he_ref="",
+    )
+
+    result = LocalService(LocalServiceConfig(transition_dir=directory)).effects_by_proposal_citation(
+        "HE 42/2023", jurisdiction="fi"
+    )
+
+    # The other row of the same work still answers; the unparseable row is a
+    # residual, never a silent absence or a match.
+    assert [effect.transition_id for effect in result.effects] == ["t3"]
+    assert result.coverage == domain.EFFECT_COVERAGE_PARTIAL
+    assert [(residual.work_id, residual.rule_id) for residual in result.residuals] == [
+        ("9/2023", "lawvm_api_he_effects_citation_unparsed")
+    ]
+    assert "HE 42/2023 vp (draft)" in result.residuals[0].detail
+
+
+def test_effects_by_proposal_citation_accounts_for_unreadable_transitions_projection(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    _write_unreadable_projection_db(directory / "11-2023.db", statute_id="11/2023")
+
+    result = LocalService(LocalServiceConfig(transition_dir=directory)).effects_by_proposal_citation(
+        "HE 42/2023", jurisdiction="fi"
+    )
+
+    # The readable work's matches survive; the unreadable projection is partial
+    # coverage with a typed residual, not a verified empty answer.
+    assert [effect.transition_id for effect in result.effects] == ["t2", "t3"]
+    assert result.works_with_citation == ("9/2023",)
+    assert result.coverage == domain.EFFECT_COVERAGE_PARTIAL
+    assert [(residual.work_id, residual.rule_id) for residual in result.residuals] == [
+        ("11/2023", "lawvm_api_he_effects_citation_unreadable")
+    ]
 
 
 def test_effect_set_resolve(tmp_path: Path) -> None:
