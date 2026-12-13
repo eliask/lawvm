@@ -600,6 +600,10 @@ def _run_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
     cli_main()
 
 
+def _governing_read(monkeypatch, work: str, section: str, day: str, *options: str) -> None:
+    _run_cli(monkeypatch, "read", "-j", "fi", work, section, "--as-of", day, "--query-type", "governing", *options)
+
+
 def _archived_section_wording(work: str) -> dict[str, str]:
     store = get_corpus_store(readonly=True)
     try:
@@ -1005,8 +1009,9 @@ def test_bound_cli_positive_cut_excludes_unqualified_requests(
      "sha256:299ded6ee385f0001b2ee94bc3f4d8572b6fa8614366b103b08672a7b26e3f60",
      "b1bd035698773fb6f485dea6acedd8587aade2954b10cc6d06e86cd11714daaf"),
 ])
+@pytest.mark.parametrize("surface", ["provision-state", "read"])
 def test_stock_permanent_section_uses_checked_account(
-    monkeypatch, capsys, day, source, amount, effective, enacted, occurrence, commitment,
+    monkeypatch, capsys, day, source, amount, effective, enacted, occurrence, commitment, surface,
 ):
     from lawvm.core import selected_legal_state_cut as core
 
@@ -1022,7 +1027,16 @@ def test_stock_permanent_section_uses_checked_account(
         return result
 
     monkeypatch.setattr(core, "_verify_checked_permanent_section_account", observe)
-    _dated_section(monkeypatch, "2022/368", "section:1", day)
+    if surface == "read":
+        def forbid_ordinary_admission(*args):
+            pytest.fail("stock read consulted the ordinary dated admission family")
+
+        monkeypatch.setattr(
+            "lawvm.finland.replay_request._OrdinaryDatedSectionRead.covers", forbid_ordinary_admission,
+        )
+        _governing_read(monkeypatch, "2022/368", "section:1", day, "--json")
+    else:
+        _dated_section(monkeypatch, "2022/368", "section:1", day)
     payload = json.loads(capsys.readouterr().out)
     assert winners == [occurrence]
     assert payload["provision_status"] == "selected"
@@ -1051,12 +1065,133 @@ def test_stock_permanent_section_uses_checked_account(
         assert locator["artifact_digest"] == _ALLOWANCE_ORIGINAL_DIGEST
     _assert_provision_state_commitment(payload)
     assert payload["hashes"]["derived_state_hash"] == commitment
+    if surface == "read":
+        _governing_read(monkeypatch, "2022/368", "section:1", day)
+        human = capsys.readouterr().out
+        assert f"(governing @ {day})" in human
+        assert wording in " ".join(human.split())
+        assert winners == [occurrence, occurrence]
 
 
 @pytest.mark.usefixtures("frozen_finlex")
-def test_stock_permanent_section_transfers_to_another_archived_enactment(monkeypatch, capsys):
+@pytest.mark.parametrize("foreign_cut", [False, True], ids=["missing-source-reads", "foreign-equal-root-cut"])
+def test_governing_read_withholds_unverified_materialization(monkeypatch, capsys, foreign_cut):
+    from lawvm.core import selected_legal_state_cut as core
+
     _poison_provision_state_predecessors(monkeypatch)
-    _dated_section(monkeypatch, "2022/948", "section:2", "2026-01-01")
+    replay = replay_entrypoint.replay_xml
+    withhold = core._withheld_checked_materialization_account
+    refusals = []
+
+    def corrupt(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None):
+        intent = request._stock_section_read
+        assert intent is not None
+        assert request._ordinary_dated_section_read is None and not request._ordinary_cli_bound_amendment_policy
+        current = replay(request=request, sinks=sinks)
+        if not foreign_cut:
+            assert current.run_account is not None and current.source_read_results
+            return replace(current, source_read_results=(), run_account=replace(current.run_account, source_read_results=()))
+        donor = replay(request=replace(request, _stock_section_read=replace(intent)))
+        assert donor.products._checked_dated_cut_custody is not current.products._checked_dated_cut_custody
+        selected, foreign = current.products.selected_legal_state, donor.products.selected_legal_state
+        assert type(selected) is core.MaterializationCompleted and type(foreign) is core.MaterializationCompleted
+        assert selected.cut is not foreign.cut and selected.cut.cut_root == foreign.cut.cut_root
+        products = copy(current.products)
+        products.selected_legal_state = replace(selected, cut=foreign.cut)
+        return replace(current, products=products)
+
+    def observe_refusal(**kwargs):
+        refusals.append(str(kwargs["refusal"]))
+        return withhold(**kwargs)
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", corrupt)
+    monkeypatch.setattr(core, "_withheld_checked_materialization_account", observe_refusal)
+    _governing_read(monkeypatch, "2022/368", "section:1", "2023-01-01", "--json", "--include-ir")
+    payload = json.loads(capsys.readouterr().out)
+    expected_reason = "checked_dated_cut_unavailable" if foreign_cut else "checked_replace_partition_custody_unavailable"
+    assert refusals == [expected_reason]
+    assert payload["provision_status"] == "materialization_unverified"
+    assert payload["text"] == {"rendered": "", "available": False}
+    assert payload["version"] is payload["selection"] is payload["source_locator"] is payload["ir"] is None
+    integrity = payload["materialization_integrity"]
+    assert (integrity["blocking_status"], integrity["coverage_status"], integrity["value_disposition"]) == (
+        "blocking", "absent", "withheld",
+    )
+    _assert_provision_state_commitment(payload)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_governing_read_passes_bound_fixed_term_to_compatibility(monkeypatch, capsys):
+    from lawvm.finland.checked_permanent_section_read import (
+        OutsidePermanentSectionProfile,
+        _BoundOutsidePermanentSectionProfile,
+    )
+
+    respond = provision_state._checked_permanent_section_response
+    compile_runtime = provision_state._compile_provision_state_runtime
+    decisions, requests = [], []
+
+    def observe_scope(**kwargs):
+        decision = respond(**kwargs)
+        assert isinstance(decision, _BoundOutsidePermanentSectionProfile)
+        assert decision.reason is OutsidePermanentSectionProfile.FIXED_TERM_ORIGINAL
+        assert decision.read is kwargs["read"]
+        decisions.append(decision)
+        return decision
+
+    def observe_runtime(request, **kwargs):
+        requests.append(request)
+        return compile_runtime(request, **kwargs)
+
+    monkeypatch.setattr(provision_state, "_checked_permanent_section_response", observe_scope)
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", observe_runtime)
+    _governing_read(monkeypatch, "2021/186", "section:1", "2021-04-14", "--json")
+    (decision,), (request,) = decisions, requests
+    assert request.transparent_family_expected_binding is decision.binding
+    assert not request._ordinary_cli_bound_amendment_policy and request._ordinary_repeal_read is None
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["provision_status"] == "selected"
+    assert " ".join(payload["text"]["rendered"].split()) == _archived_section_wording("2021/186")["1"]
+
+
+@pytest.mark.parametrize(("work", "section", "day", "options"), [
+    pytest.param("2022/368", "section:1", "2023-01-01", (), id="default"),
+    pytest.param("2022/368", "section:1", "2023-01-01", ("--query-type", "in_force"), id="in-force"),
+    pytest.param("2022/368", "section:1", "2023-01-01", ("--query-type", "governing", "--territory", "FI-01"), id="territory"),
+    pytest.param("2022/368", "§1:1", "2023-01-01", ("--query-type", "governing"), id="nested"),
+    pytest.param("2023/127", "section:2", "2023-02-01", ("--query-type", "governing"), id="conditioned-exact"),
+    pytest.param("2023/127", "section:4", "2026-01-26", ("--query-type", "governing"), id="whole-work-policy"),
+    pytest.param("2016/607", "section:2", "2021-01-01", ("--query-type", "governing"), id="repeal-policy"),
+    pytest.param("2021/186", "section:1", "2021-04-15", ("--query-type", "governing"), id="fixed-term-exact"),
+])
+def test_read_leaves_excluded_selectors_on_compatibility(monkeypatch, work, section, day, options):
+    class CompatibilityReached(Exception):
+        pass
+
+    def compile_runtime(request, **kwargs):
+        assert request.parent_id == work
+        assert not request._ordinary_cli_bound_amendment_policy and request._ordinary_repeal_read is None
+        assert request.transparent_family_expected_binding is None
+        raise CompatibilityReached
+
+    def forbid_checked_read(**kwargs):
+        pytest.fail("an excluded selector entered checked dispatch")
+
+    monkeypatch.setattr(provision_state, "_compile_provision_state_runtime", compile_runtime)
+    monkeypatch.setattr(provision_state, "_checked_permanent_section_response", forbid_checked_read)
+    monkeypatch.setattr(provision_state, "_ordinary_checked_section_response", forbid_checked_read)
+    with pytest.raises(CompatibilityReached):
+        _run_cli(monkeypatch, "read", "-j", "fi", work, section, "--as-of", day, "--json", *options)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("surface", ["provision-state", "read"])
+def test_stock_permanent_section_transfers_to_another_archived_enactment(monkeypatch, capsys, surface):
+    _poison_provision_state_predecessors(monkeypatch)
+    if surface == "read":
+        _governing_read(monkeypatch, "2022/948", "section:2", "2026-01-01", "--json")
+    else:
+        _dated_section(monkeypatch, "2022/948", "section:2", "2026-01-01")
     payload = json.loads(capsys.readouterr().out)
     assert payload["provision_status"] == "selected"
     assert payload["materialization_integrity"]["value_disposition"] == "equal_no_substitution"

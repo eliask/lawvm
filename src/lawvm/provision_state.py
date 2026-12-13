@@ -171,6 +171,7 @@ def resolve_provision_state(
     include_ir: bool = False,
     status_stream: TextIO | None = None,
     _ordinary_cli_bound_amendment_policy: bool = False,
+    _stock_governing_section: bool = False,
 ) -> dict[str, Any]:
     """Resolve one PIT provision state into the stable seam JSON shape."""
 
@@ -215,7 +216,8 @@ def resolve_provision_state(
     repeal_read = None
     compatibility_binding = None
     if (
-        _ordinary_cli_bound_amendment_policy and query_type == "governing"
+        (_ordinary_cli_bound_amendment_policy or _stock_governing_section)
+        and query_type == "governing"
         and territory is None
         and (address := _parse_addr(provision)) is not None
     ):
@@ -226,9 +228,13 @@ def resolve_provision_state(
             _is_direct_section,
         )
         from lawvm.finland.replay_entrypoint import supports_checked_dated_whole_work
-        from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead
+        from lawvm.finland.replay_request import _OrdinaryDatedSectionRead, _StockSectionRead, _covers_fixed_term_section
 
-        if str(address) == provision and _OrdinaryDatedSectionRead.covers(work_id, as_of, address):
+        if (
+            _ordinary_cli_bound_amendment_policy
+            and str(address) == provision
+            and _OrdinaryDatedSectionRead.covers(work_id, as_of, address)
+        ):
             read = _OrdinaryDatedSectionRead(work_id=work_id, instant=as_of, address=address)
             # The exact qualifiers are reached by the caller's own literal id; a
             # spelling that only normalizes to it keeps its parent compatibility route.
@@ -238,11 +244,16 @@ def resolve_provision_state(
                     include_ir=include_ir, status_stream=status_stream,
                 )
 
-        # Other reads of the reviewed work and the exact repeal use have their
-        # own compatibility policies, outside stock section admission.
+        # The reviewed whole work and repeal have separate policies. The stock
+        # reader accepts only exact direct sections outside those policies and
+        # the exact fixed-term qualification.
         if (
             _is_direct_section(address) and work_id != ORDINARY_REPEAL_PARENT
             and not supports_checked_dated_whole_work(work_id)
+            and (
+                _ordinary_cli_bound_amendment_policy
+                or (str(address) == provision and not _covers_fixed_term_section(work_id, as_of, address))
+            )
         ):
             stock_read = _StockSectionRead(work_id=work_id, instant=as_of, address=address)
             checked = _checked_permanent_section_response(
@@ -264,7 +275,7 @@ def resolve_provision_state(
                     refusal=CheckedPermanentSectionUnavailable("checked_compatibility_request_binding_unavailable"),
                 )
             compatibility_binding = checked.binding
-        if not include_ir:
+        if _ordinary_cli_bound_amendment_policy and not include_ir:
             intent = OrdinaryRepealRead(address, date.fromisoformat(as_of))
             if intent.names_provision(work_id):
                 repeal_read = intent
@@ -277,7 +288,7 @@ def resolve_provision_state(
             ReplayXmlRequest(
                 parent_id=statute_id,
                 quiet=True,
-                _ordinary_cli_bound_amendment_policy=True,
+                _ordinary_cli_bound_amendment_policy=_ordinary_cli_bound_amendment_policy,
                 _ordinary_repeal_read=repeal_read,
                 transparent_family_expected_binding=compatibility_binding,
             ),

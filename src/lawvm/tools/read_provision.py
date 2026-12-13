@@ -3,10 +3,9 @@
 ``read`` is a thin façade over the existing engines. It does NOT introduce a new
 replay or reconstruction kernel:
 
-  - Provision scope (a §-selector given) → replay-L1 via ``provision-state``
-    (``lawvm.provision_state.resolve_provision_state``), rendered cleanly by
-    default; ``--json`` returns the byte-identical ``lawvm.provision_state.v1``
-    pin that MeVM depends on.
+  - Provision scope uses ``resolve_provision_state``. Eligible governing section
+    requests use its checked section receiver. ``--json`` returns the stable
+    ``lawvm.provision_state.v1`` envelope.
   - Statute scope (no selector) → whole-statute replay (the same engine the
     ``replay --as-of --show-text`` command uses).
   - ``--raw`` / ``--raw --temporal-labels`` → selected L0 consolidated snapshot
@@ -117,6 +116,7 @@ def _resolve_replay_l1(args: Any, locator: str) -> dict[str, Any]:
         territory=getattr(args, "territory", None),
         include_ir=getattr(args, "include_ir", False),
         status_stream=sys.stderr,
+        _stock_governing_section=True,
     )
 
 
@@ -397,8 +397,7 @@ def main(args: Any) -> None:
     if invalid:
         _emit_invalid_provision_state_diagnostic(payload)
     if getattr(args, "json", False):
-        # Byte-identical to provision-state --json (the MeVM contract).
-        # NOTE: display_selector is NOT injected here — JSON stays the pin.
+        # The provision-state envelope excludes the human display selector.
         print(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2))
         if invalid:
             raise SystemExit(2)
