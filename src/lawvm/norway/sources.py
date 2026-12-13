@@ -80,35 +80,56 @@ _NO_AMENDMENT_LOCATOR_RE = compile_classifier_regex(
 # threads the accumulator as an optional kwarg so destructuring stays intact.
 NO_ARCHIVE_MEMBER_TOO_LARGE_REASON_CODE = "no_archive_member_too_large"
 
+#: §1.8 reason code for an archive locator the store lists but cannot read. The
+#: locator is an eligible input that was not examined, so a consumer accounting
+#: a population over the store must see it rather than infer completeness from
+#: its own iteration ending.
+NO_ARCHIVE_LOCATOR_WITHOUT_PAYLOAD_REASON_CODE = "no_archive_locator_without_payload"
+
+#: §1.8 reason code for an archive member whose name the reader's own amendment
+#: rule accepts but whose tar entry is not a regular file (directory, symlink,
+#: hardlink, device). ``safe_tar_read`` returns ``None`` there, so an eligible
+#: source has no payload; the reader has nothing to admit and the population is
+#: one source short of what its names declare.
+NO_ARCHIVE_MEMBER_NOT_REGULAR_REASON_CODE = "no_archive_member_not_regular_file"
+
 
 def _no_record_archive_skip(
     rejected_items: list[RejectedItem[str]] | None,
     *,
     exc: ArchiveMemberTooLarge,
+    source_rejections: list["NOAmendmentSourceRejection"] | None = None,
 ) -> None:
-    """Append a typed ``RejectedItem`` receipt for an oversized archive member.
+    """Append typed receipts for an oversized archive member.
 
-    When ``rejected_items`` is ``None`` (caller did not thread a sink), the
-    prior structured stderr receipt via
+    Two sinks are available because they answer different questions. The core
+    ``RejectedItem`` sink is the shared §1.8 filter lane: its ``item`` is a
+    member name and its reason is prose. A coverage consumer that must state
+    which *eligible input* it did not examine needs archive and member identity
+    as fields, so ``source_rejections`` receives
+    :class:`NOAmendmentSourceRejection`, built from the same exception and the
+    same event. Neither sink is inferred from stderr: when the caller threads
+    no sink at all the structured stderr receipt via
     :func:`log_archive_member_too_large` is preserved so the skip stays
-    greppable (the §1.8 minimum for out-of-scope destructuring consumers
-    whose signature cannot be widened here without breaking ``(id, bytes)``
-    unpacking). When ``rejected_items`` is a list, a typed
-    ``RejectedItem(item=member_name, reason=..., reason_code=..., blocking=False)``
-    is appended instead — the §1.8 contract surface upstream tooling reads,
-    not a stderr line that disappears. Mirrors the precedent at
-    ``us_federal/import_plaw.py:212`` and ``tools/import_zip.py:322``.
+    greppable.
 
-    Per AGENTS.md §1.10 the reason embeds the offending archive_path /
-    member_name / declared_size / cap_bytes so triage does not have to
-    re-run extraction to identify the rejected member. The companion
-    ``ArchiveMemberTooLargeDiagnostic.render_reason`` in
-    ``core/archive_safety.py`` omits these (it lives below the
-    frontend/core boundary and cannot reference frontend-local accumulators);
-    this helper layers them on at the §1.8 receipt surface.
+    Per AGENTS.md §1.10 the reason embeds the offending archive path /
+    member_name / declared_size / cap_bytes so triage does not have to re-run
+    extraction to identify the rejected member.
     """
+    if source_rejections is not None:
+        source_rejections.append(
+            NOAmendmentSourceRejection(
+                archive_name=exc.archive_path,
+                member_name=exc.member_name,
+                reason_code=NO_ARCHIVE_MEMBER_TOO_LARGE_REASON_CODE,
+                declared_size=exc.declared_size,
+                cap_bytes=exc.cap_bytes,
+            )
+        )
     if rejected_items is None:
-        log_archive_member_too_large(exc)
+        if source_rejections is None:
+            log_archive_member_too_large(exc)
         return
     rejected_items.append(
         RejectedItem(
@@ -127,6 +148,45 @@ def _no_record_archive_skip(
     )
 
 
+def _no_record_amendment_member_without_payload(
+    rejected_items: list[RejectedItem[str]] | None,
+    *,
+    archive_name: str,
+    member_name: str,
+    source_rejections: list["NOAmendmentSourceRejection"] | None = None,
+) -> None:
+    """Append typed receipts for an eligible amendment member with no payload.
+
+    ``safe_tar_read`` returns ``None`` when the tar entry is not a regular file,
+    so a name the reader's own amendment rule accepts yields no bytes. Folding
+    that into the same silence as "this archive holds no such member" would let
+    a consumer read completeness from its own iteration ending. A caller that
+    threads no sink keeps the previous skip.
+    """
+    if source_rejections is not None:
+        source_rejections.append(
+            NOAmendmentSourceRejection(
+                archive_name=archive_name,
+                member_name=member_name,
+                reason_code=NO_ARCHIVE_MEMBER_NOT_REGULAR_REASON_CODE,
+            )
+        )
+    if rejected_items is None:
+        return
+    rejected_items.append(
+        RejectedItem(
+            item=member_name,
+            reason=(
+                f"archive member {member_name} from {archive_name or '<archive>'} "
+                "is not a regular file, so an eligible amendment source has no "
+                "payload. Repack the archive with the member as a regular file."
+            ),
+            reason_code=NO_ARCHIVE_MEMBER_NOT_REGULAR_REASON_CODE,
+            blocking=True,
+        )
+    )
+
+
 @dataclass(frozen=True)
 class NOLocatedArtifact:
     locator: str
@@ -134,6 +194,34 @@ class NOLocatedArtifact:
     source_name: str
     member_name: str
     payload: bytes
+
+
+@dataclass(frozen=True)
+class NOAmendmentSourceRejection:
+    """One eligible amendment source the reader refused to load.
+
+    Archive and member identity are fields, not prose: a coverage consumer has
+    to name the input it did not examine. ``reason_code`` is the closed
+    ``no_archive_member_too_large`` / ``no_archive_member_not_regular_file`` /
+    ``no_archive_locator_without_payload`` vocabulary; the sizes are the
+    reader's own evidence for the cap refusal and stay ``None`` when the entry
+    declares no readable payload.
+    """
+
+    archive_name: str
+    member_name: str
+    reason_code: str
+    declared_size: int | None = None
+    cap_bytes: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "archive": self.archive_name,
+            "member_name": self.member_name,
+            "reason_code": self.reason_code,
+            "declared_size": self.declared_size,
+            "cap_bytes": self.cap_bytes,
+        }
 
 
 class NOEffectiveStatus(StrEnum):
@@ -511,6 +599,7 @@ def _iter_lovtidend_members_from_dir(
     data_dir: Path,
     *,
     rejected_items: list[RejectedItem[str]] | None = None,
+    source_rejections: list[NOAmendmentSourceRejection] | None = None,
 ) -> Iterator[tuple[str | None, str | None, str, str, bytes]]:
     for archive_path in iter_lovtidend_archives(data_dir):
         with tarfile.open(archive_path, "r:bz2") as tf:
@@ -526,9 +615,24 @@ def _iter_lovtidend_members_from_dir(
                     # :func:`_no_record_archive_skip`. Falls back to the
                     # structured stderr receipt when the caller did not
                     # thread a sink.
-                    _no_record_archive_skip(rejected_items, exc=exc)
+                    _no_record_archive_skip(
+                        rejected_items,
+                        exc=exc,
+                        source_rejections=source_rejections,
+                    )
                     continue
                 if payload is None:
+                    # The tar entry is not a regular file. When its name is an
+                    # eligible amendment source this is a refused input, not an
+                    # absent one: the population loses a source its own names
+                    # declare, so the accounting sink must hear about it.
+                    if lovdata_amendment_filename_to_id(member.name) is not None:
+                        _no_record_amendment_member_without_payload(
+                            rejected_items,
+                            archive_name=archive_path.name,
+                            member_name=member.name,
+                            source_rejections=source_rejections,
+                        )
                     continue
                 yield (
                     lovdata_filename_to_id(member.name),
@@ -552,8 +656,14 @@ def _iter_original_lti_artifacts_from_dir(data_dir: Path) -> Iterator[NOLocatedA
         )
 
 
-def _iter_amendment_artifacts_from_dir(data_dir: Path) -> Iterator[NOLocatedArtifact]:
-    for _base_id, source_id, archive_name, member_name, payload in _iter_lovtidend_members_from_dir(data_dir):
+def _iter_amendment_artifacts_from_dir(
+    data_dir: Path,
+    *,
+    source_rejections: list[NOAmendmentSourceRejection] | None = None,
+) -> Iterator[NOLocatedArtifact]:
+    for _base_id, source_id, archive_name, member_name, payload in _iter_lovtidend_members_from_dir(
+        data_dir, source_rejections=source_rejections
+    ):
         if source_id is None:
             continue
         yield NOLocatedArtifact(
@@ -625,6 +735,7 @@ def _iter_artifacts_from_farchive(
     *,
     pattern: str,
     id_from_locator: Any,
+    source_rejections: list[NOAmendmentSourceRejection] | None = None,
 ) -> Iterator[NOLocatedArtifact]:
     archive = open_no_archive(db_path, readonly=True)
     try:
@@ -634,6 +745,16 @@ def _iter_artifacts_from_farchive(
                 continue
             payload = archive.get(locator)
             if payload is None:
+                # The store lists an eligible locator it cannot materialise.
+                # Recorded, never inferred from a later absence.
+                if source_rejections is not None:
+                    source_rejections.append(
+                        NOAmendmentSourceRejection(
+                            archive_name=str(db_path),
+                            member_name=locator,
+                            reason_code=NO_ARCHIVE_LOCATOR_WITHOUT_PAYLOAD_REASON_CODE,
+                        )
+                    )
                 continue
             yield NOLocatedArtifact(
                 locator=locator,
@@ -670,16 +791,32 @@ def iter_no_original_lti_artifacts(source_path: Path | None = None) -> Iterator[
     yield from _iter_original_lti_artifacts_from_dir(source_path)
 
 
-def iter_no_amendment_artifacts(source_path: Path | None = None) -> Iterator[NOLocatedArtifact]:
+def iter_no_amendment_artifacts(
+    source_path: Path | None = None,
+    *,
+    source_rejections: list[NOAmendmentSourceRejection] | None = None,
+) -> Iterator[NOLocatedArtifact]:
+    """Yield amendment artifacts, recording eligible inputs the reader refuses.
+
+    ``source_rejections`` is the §1.8 sink for eligible amendment inputs that
+    produce no artifact: an archive member over
+    ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES``, an archive member whose eligible name
+    is not a regular file, or a farchive locator with no payload. A consumer
+    that accounts the declared amendment population must thread it; otherwise
+    iteration ending is not evidence that the population was complete.
+    """
     source_path = resolve_no_source_path(source_path)
     if is_no_farchive_path(source_path):
         yield from _iter_artifacts_from_farchive(
             source_path,
             pattern="no://lovtid/%/amendment.xml",
             id_from_locator=no_source_id_from_amendment_locator,
+            source_rejections=source_rejections,
         )
         return
-    yield from _iter_amendment_artifacts_from_dir(source_path)
+    yield from _iter_amendment_artifacts_from_dir(
+        source_path, source_rejections=source_rejections
+    )
 
 
 def load_no_current_bytes(base_id: str, source_path: Path | None = None) -> bytes | None:

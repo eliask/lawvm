@@ -26,7 +26,7 @@ import tarfile
 from collections import Counter
 from dataclasses import dataclass, replace as dc_replace
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from collections.abc import Generator, Mapping, Sequence
 
 from lxml import etree
@@ -98,6 +98,9 @@ from lawvm.core.totalization import (
     Reject,
 )
 from lawvm.norway.totalization_table import NO_TOTALIZATION_TABLE
+
+if TYPE_CHECKING:
+    from lawvm.norway.declared_targets import NODeclaredTargetPopulation
 
 NO_PARSE_REPLACE_PROMOTED_TO_INSERT_FOR_RENUMBER = "no_parse_replace_promoted_to_insert_for_same_target_renumber"
 NO_PARSE_STRUCTURED_TARGET_REBOUND_FROM_LEAD = "no_parse_structured_target_rebound_from_lead"
@@ -1577,26 +1580,136 @@ def parse_no_amendment_ops(
         reset_no_raw_source_context(_raw_source_token)
 
 
+_ENDRER_LABEL_TAGS: frozenset[str] = frozenset({"dt", "th", "label"})
+
+_CHANGES_TO_DOCUMENTS_CLASS_XPATH = (
+    "//*[contains(concat(' ', normalize-space(@class), ' '), ' changesToDocuments ')]"
+)
+
+_CHANGES_TO_DOCUMENTS_ENTRY_XPATH = (
+    "//li[ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' changesToDocuments ')]]"
+)
+
+#: Text runs inside a marked declaration body that no list entry consumes. A
+#: ``dt``/``th``/``label`` is the declaration's title, not its body, so its text
+#: is not a malformed entry.
+_CHANGES_TO_DOCUMENTS_LOOSE_TEXT_XPATH = (
+    "//*[contains(concat(' ', normalize-space(@class), ' '), ' changesToDocuments ')]"
+    "//text()[not(ancestor::li) and not(ancestor::dt) and not(ancestor::th)"
+    " and not(ancestor::label)]"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _NOEndrerDeclarationMarkup:
+    """One source's own ``Endrer`` (``changesToDocuments``) declaration body.
+
+    ``entries`` holds the declaration occurrences in document order, each DOM
+    node selected once: a container nested inside another marked container does
+    not repeat its entries, while two separate ``li`` elements declaring the
+    same act stay two occurrences. ``loose_texts`` holds nonblank text that no
+    ``li`` consumes; the container is malformed and that text cannot become a
+    target. ``present`` says the source carries a marked declaration body at
+    all, which includes an explicitly empty list: zero declarations is a
+    complete population, absence of the markup is not.
+    """
+
+    entries: tuple[str, ...]
+    loose_texts: tuple[str, ...]
+    present: bool
+
+
+def _iter_no_changes_to_documents_entries(root: etree._Element) -> _NOEndrerDeclarationMarkup:
+    """Read every ``changesToDocuments`` entry, the list's presence and loose text.
+
+    This is the source's own ``Endrer`` declaration, read next to the canonical
+    change-block parser so the declared-target population comes from the same
+    markup contract as the ops. Raw text is preserved: a ref that cannot be
+    normalized is still a declaration, not an empty population, and a blank
+    ``<li>`` is retained as an occurrence with no text. Entry and loose-text
+    selection are single XPath node-sets, so a marked container nested in
+    another marked container contributes each declaration once.
+    """
+    entries = tuple(
+        _normalize_space("".join(str(_t) for _t in li.itertext()))
+        for li in cast(list[etree._Element], root.xpath(_CHANGES_TO_DOCUMENTS_ENTRY_XPATH))
+    )
+    loose_texts = tuple(
+        text
+        for text in (
+            _normalize_space(str(node))
+            for node in cast(
+                list[str], root.xpath(_CHANGES_TO_DOCUMENTS_LOOSE_TEXT_XPATH)
+            )
+        )
+        if text
+    )
+    bodies = [
+        element
+        for element in cast(list[etree._Element], root.xpath(_CHANGES_TO_DOCUMENTS_CLASS_XPATH))
+        if _local_name(element) not in _ENDRER_LABEL_TAGS
+    ]
+    return _NOEndrerDeclarationMarkup(
+        entries=entries,
+        loose_texts=loose_texts,
+        present=bool(bodies),
+    )
+
+
+def _append_no_declared_target(
+    declarations_out: "NODeclaredTargetPopulation | None",
+    *,
+    kind: str,
+    raw_target: str,
+    defect: str | None = None,
+    identity_from_text: bool = True,
+) -> None:
+    """Record one source-declared target occurrence for the coverage check."""
+    if declarations_out is None:
+        return
+    declarations_out.record(
+        kind=kind,
+        raw_target=raw_target,
+        defect=defect,
+        identity_from_text=identity_from_text,
+    )
+
+
 def _iter_unstructured_no_change_groups(
     root: etree._Element,
     source_id: str,
     adjudications_out: list[CompileAdjudication] | None = None,
+    declarations_out: "NODeclaredTargetPopulation | None" = None,
 ) -> list[tuple[str, list[LegalOperation]]]:
     """Parse older Lovtidend amendment acts without ``document-change`` wrappers."""
-    changed_docs: list[str] = []
-    for dd in cast(
-        list[etree._Element],
-        root.xpath("//*[contains(concat(' ', normalize-space(@class), ' '), ' changesToDocuments ')]"),
-    ):
-        changed_docs.extend(
-            ref
-            for ref in (
-                normalize_lovdata_refid(_normalize_space("".join(str(_t) for _t in li.itertext())))
-                for li in cast(list[etree._Element], dd.xpath(".//li"))
-            )
-            if ref is not None
+    from lawvm.norway.declared_targets import (
+        DECLARATION_DEFECT_BLANK_ENTRY,
+        DECLARATION_DEFECT_LOOSE_TEXT,
+        DECLARATION_KIND_CHANGES_TO_DOCUMENTS,
+    )
+
+    changed_doc_refs: list[tuple[str, str | None]] = []
+    endrer = _iter_no_changes_to_documents_entries(root)
+    if declarations_out is not None and endrer.present:
+        declarations_out.markup_present = True
+    for raw in endrer.entries:
+        _append_no_declared_target(
+            declarations_out,
+            kind=DECLARATION_KIND_CHANGES_TO_DOCUMENTS,
+            raw_target=raw,
+            defect=None if raw else DECLARATION_DEFECT_BLANK_ENTRY,
         )
-    changed_docs = list(dict.fromkeys(changed_docs))
+        if raw:
+            changed_doc_refs.append((raw, normalize_lovdata_refid(raw)))
+    for loose in endrer.loose_texts:
+        _append_no_declared_target(
+            declarations_out,
+            kind=DECLARATION_KIND_CHANGES_TO_DOCUMENTS,
+            raw_target=loose,
+            defect=DECLARATION_DEFECT_LOOSE_TEXT,
+            identity_from_text=False,
+        )
+    changed_docs = list(dict.fromkeys(base for _raw, base in changed_doc_refs if base is not None))
     default_base_id = changed_docs[0] if len(changed_docs) == 1 else None
 
     sequence = 1
@@ -2777,8 +2890,19 @@ def iter_no_document_change_ops(
     source_id: str,
     *,
     adjudications_out: list[CompileAdjudication] | None = None,
+    declarations_out: "NODeclaredTargetPopulation | None" = None,
 ) -> list[tuple[str, list[LegalOperation]]]:
     """Group compiled amendment ops by base act for one Lovtidend document.
+
+    ``declarations_out``, when passed, is the sink that receives the declared
+    target population: each ``document-change`` ``data-document`` ref and each
+    ``changesToDocuments`` (``Endrer``) list entry, normalized through
+    ``normalize_lovdata_refid``. Occurrences are recorded before lowering, so
+    an act whose change block yields no op is still visible to
+    ``lawvm.norway.declared_targets``. Blank and missing occurrences are kept
+    with their defect, and the sink also learns whether the source carries
+    declaration markup at all, which is what separates an unavailable source
+    from a source that declares nothing.
 
     Architectural note:
     this is still a direct lowering seam from source-local change markup into
@@ -2786,6 +2910,15 @@ def iter_no_document_change_ops(
     change-surface and payload-surface waists above this function so replay no
     longer depends on frontend-local recovery decisions.
     """
+    from lawvm.norway.declared_targets import (
+        DECLARATION_DEFECT_BLANK_ATTRIBUTE,
+        DECLARATION_DEFECT_BLANK_ENTRY,
+        DECLARATION_DEFECT_LOOSE_TEXT,
+        DECLARATION_DEFECT_MISSING_ATTRIBUTE,
+        DECLARATION_KIND_CHANGES_TO_DOCUMENTS,
+        DECLARATION_KIND_DOCUMENT_CHANGE,
+    )
+
     root = _parse_document(html_bytes)
     grouped: list[tuple[str, list[LegalOperation]]] = []
     sequence = 1
@@ -2795,9 +2928,45 @@ def iter_no_document_change_ops(
         root.xpath("//*[contains(concat(' ', normalize-space(@class), ' '), ' document-change ')]"),
     )
     if not change_nodes:
-        return _iter_unstructured_no_change_groups(root, source_id, adjudications_out=adjudications_out)
+        return _iter_unstructured_no_change_groups(
+            root,
+            source_id,
+            adjudications_out=adjudications_out,
+            declarations_out=declarations_out,
+        )
+    endrer = _iter_no_changes_to_documents_entries(root)
+    if declarations_out is not None and (change_nodes or endrer.present):
+        declarations_out.markup_present = True
+    for raw in endrer.entries:
+        _append_no_declared_target(
+            declarations_out,
+            kind=DECLARATION_KIND_CHANGES_TO_DOCUMENTS,
+            raw_target=raw,
+            defect=None if raw else DECLARATION_DEFECT_BLANK_ENTRY,
+        )
+    for loose in endrer.loose_texts:
+        _append_no_declared_target(
+            declarations_out,
+            kind=DECLARATION_KIND_CHANGES_TO_DOCUMENTS,
+            raw_target=loose,
+            defect=DECLARATION_DEFECT_LOOSE_TEXT,
+            identity_from_text=False,
+        )
     for doc_change in change_nodes:
-        source_doc = doc_change.get("data-document", "").strip()
+        raw_document = doc_change.get("data-document")
+        source_doc = (raw_document or "").strip()
+        if raw_document is None:
+            defect = DECLARATION_DEFECT_MISSING_ATTRIBUTE
+        elif not source_doc:
+            defect = DECLARATION_DEFECT_BLANK_ATTRIBUTE
+        else:
+            defect = None
+        _append_no_declared_target(
+            declarations_out,
+            kind=DECLARATION_KIND_DOCUMENT_CHANGE,
+            raw_target=source_doc,
+            defect=defect,
+        )
         base_id = normalize_lovdata_refid(source_doc)
         if not source_doc or base_id is None:
             _append_no_parse_adjudication(
